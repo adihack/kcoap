@@ -21,6 +21,7 @@ import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
 import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.RequestHandler
+import dev.kcoap.coap.stack.unrecognizedCritical
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.ConnectionListener
 import dev.kcoap.transport.DatagramTransport
@@ -351,7 +352,7 @@ public class CoapServer private constructor(
         val qBlockAccepted = qBlock.accepts(inbound, unprotected)
         val recognized = OptionCheck.SERVER_RECOGNIZED + (if (qBlockAccepted) OptionCheck.Q_BLOCK_RECOGNIZED else emptySet()) +
             (resource?.recognizedOptions ?: emptySet())
-        val unrecognized = OptionCheck.unrecognizedCritical(options, recognized)
+        val unrecognized = options.unrecognizedCritical(recognized)
         if (unrecognized.isNotEmpty()) {
             val numbers = unrecognized.joinToString { it.number.toString() }
             if (!inbound.isConfirmable) {

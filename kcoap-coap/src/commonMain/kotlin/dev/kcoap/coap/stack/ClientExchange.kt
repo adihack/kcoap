@@ -1,10 +1,8 @@
 package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.CoapOption
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
-import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -32,8 +30,8 @@ import kotlinx.coroutines.channels.ChannelResult
  *
  * Every response is [inspect]ed before the endpoint answers it at the messaging layer: verified by the
  * [ProtectedRequest] of the request, here between the messaging layer and the layers above, where RFC 8613
- * Figure 1 places OSCORE, and then checked for critical options the caller does not recognize
- * (RFC 7252 §5.4.1). A response that fails verification is dropped (RFC 8613 §8.4 step 8) and does not end
+ * Figure 1 places OSCORE, and then checked for critical options the caller does not recognize or could not
+ * read ([unrecognizedCritical]). A response that fails verification is dropped (RFC 8613 §8.4 step 8) and does not end
  * the exchange, but is counted and reported as [EndpointEvent.ResponseRejected]: when no response verifies, the
  * [responseTimeout] carries the last such failure as its cause. One with an unrecognized critical option is
  * rejected and ends the exchange with [CoapException.Reason.BAD_RESPONSE].
@@ -51,7 +49,7 @@ internal class ClientExchange(
     val link: PeerLink,
     val token: ByteArray,
     val mode: ResponseMode,
-    /** The critical options the caller processes in a response; any other one rejects it (RFC 7252 §5.4.1). */
+    /** The critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
     private val recognizedOptions: Set<Int>,
     private val log: Logger,
 ) : DeliveryOwner {
@@ -127,7 +125,7 @@ internal class ClientExchange(
          */
         class Accepted(val response: CoapMessage) : Inspection
 
-        /** Verified, with a critical option the caller does not recognize: reject it, then [refuse] it. */
+        /** Verified, with a critical option the caller does not recognize or cannot read: reject it, then [refuse] it. */
         class Rejected(val cause: CoapException) : Inspection
 
         /**
@@ -173,7 +171,7 @@ internal class ClientExchange(
                 }
             }
         }
-        val unrecognized = unrecognizedCritical(inner.options, recognizedOptions)
+        val unrecognized = inner.options.unrecognizedCritical(recognizedOptions)
         if (unrecognized.isNotEmpty()) {
             val numbers = unrecognized.joinToString { it.number.toString() }
             // Not logged here: the Reset or the drop that follows logs it once, with this message.
@@ -346,10 +344,6 @@ internal class ClientExchange(
 
         /** The critical options of a client that does Block-wise transfers (RFC 7959): Block1 and Block2. */
         val BLOCKWISE_OPTIONS: Set<Int> = setOf(CoapOptions.BLOCK1.number, CoapOptions.BLOCK2.number)
-
-        /** RFC 7252 §5.4.1: the critical (odd-numbered) options in [options] that are not in [recognized]. */
-        fun unrecognizedCritical(options: OptionSet, recognized: Set<Int>): List<CoapOption> =
-            options.filter { it.number % 2 == 1 && it.number !in recognized }
     }
 }
 

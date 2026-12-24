@@ -137,7 +137,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   malformed URI string, `CancellationException` for a cancelled caller, and error codes are returned as
   responses; a server's handler may throw one as `CoapResponseException`. A call after `close()` fails with `CLOSED` without resolving its host, and one racing `close()`
   too, a ping on a connection included: the closed state is checked under the lock that registers the
-  exchange. A malformed link-format document from a server is `BAD_RESPONSE`, with the parser's message.
+  exchange. A malformed link-format document from a server is `BAD_RESPONSE`, with the parser's message, and so
+  is a response with a critical option that is unknown, repeated or of a length it cannot have, such as a 4-byte
+  Block2; an elective one of a bad length is ignored (RFC 7252 §5.4.1, §5.4.3).
   `Reason` may gain constants in any minor release, so a `when` over it keeps an `else` branch.
   `CoapException` is a `KcoapException` (kcoap-common), the root of every protocol's exception in kcoap, so one
   `catch` covers it and the OSCORE and EDHOC failures alike.
@@ -229,7 +231,9 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   with `CLOSED` at once on virtual time, calls after close resolve nothing, `SECURITY` and
   `UNRESOLVED_HOST` carry their causes, and cancellation is never translated. Responses that fail verification
   (`VerificationFailureTest`): each a `ResponseRejected`, and the `RESPONSE_TIMEOUT` that follows on virtual time has
-  the last as cause, for a request, an observation and a Q-Block body.
+  the last as cause, for a request, an observation and a Q-Block body. Responses no server should send
+  (`ResponseOptionsTest`): every registered option with every bad length, in a response, a notification and a later
+  block, and mutated responses to every kind of call, from which only a response or a `CoapException` comes out.
 - Observability: every reason of `MessageRejected` and `MalformedMessage` in the messaging tests
   (`UdpMessagingTest`, `ReliableMessagingTest`, `RequestResponseTest`), `RequestCompleted` per request with its
   bounded fields (`RequestCompletedTest`), `SecurityRejected` for a failed verification and a freshness challenge

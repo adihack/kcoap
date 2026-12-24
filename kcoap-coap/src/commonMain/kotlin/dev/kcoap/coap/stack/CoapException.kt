@@ -78,7 +78,10 @@ public class CoapException(
          */
         TRANSPORT_UNAVAILABLE,
 
-        /** A response violated the protocol, for example an unrecognized critical option (RFC 7252 §5.4.1). */
+        /**
+         * A response violated the protocol, for example with an unrecognized critical option (RFC 7252 §5.4.1) or a
+         * critical option of a length it cannot have.
+         */
         BAD_RESPONSE,
 
         /** A block-wise transfer could not be completed (RFC 7959), for example blocks of changing ETags. */

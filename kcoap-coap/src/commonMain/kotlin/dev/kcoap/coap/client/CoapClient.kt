@@ -150,7 +150,7 @@ public class CoapClient private constructor(
 
     /**
      * The critical options the client processes in a response: Block1 and Block2 (RFC 7959); OSCORE is gone
-     * after verification. The endpoint rejects a response with any other one (RFC 7252 §5.4.1): a separate
+     * after verification. The endpoint rejects a response with any other one, and with one it cannot read: a separate
      * response with a Reset, and the request fails with [CoapException.Reason.BAD_RESPONSE]. Requests sent
      * with Q-Block recognize Q-Block1 and Q-Block2 as well ([QBlockClient.RECOGNIZED_OPTIONS]); every other
      * request rejects them, since a server sends them only to a request that carried one (RFC 9177 §4.1).
