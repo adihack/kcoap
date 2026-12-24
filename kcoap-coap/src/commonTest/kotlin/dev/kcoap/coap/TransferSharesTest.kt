@@ -96,4 +96,21 @@ class TransferSharesTest {
         assertEquals(CoapCode.CONTENT, reader.part("r", 2).code)
         assertEquals(runs, fixture.events.count { it is EndpointEvent.LimitReached }, "served from the cache, not made again")
     }
+
+    @Test
+    fun aBodyOfOneBlockTakesNobodysPlace() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val starters = List(CAPACITY) { RawClient.of(fixture, server) }
+        starters.forEach { assertEquals(CoapCode.CONTINUE, it.block("r", 0)) }
+
+        val single = RawClient.of(fixture, server)
+        repeat(CAPACITY) { assertEquals(CoapCode.CHANGED, single.block("r", 0, more = false)) }
+        assertEquals(emptyList(), fixture.evicted())
+        starters.forEach { assertEquals(CoapCode.CHANGED, it.block("r", 1, more = false)) }
+
+        assertEquals(CoapCode.CONTINUE, single.block("r1", 0))
+        assertEquals(CoapCode.CHANGED, single.block("r1", 0, more = false), "it replaces an upload of its own")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, single.block("r1", 1, more = false))
+    }
 }

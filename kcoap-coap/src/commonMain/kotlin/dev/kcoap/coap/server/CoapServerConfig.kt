@@ -19,8 +19,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property maxConcurrentTransfers how many partial Block1 uploads and cached Block2 representations
  *   the server keeps, of each kind, for all clients together. When one more would exceed it, a client that has a
  *   quarter of them loses one of its own, as does one that has half of them when another client starts one, and a
- *   transfer that never went past its first block goes before one under way. So neither one client nor a flood from
- *   spoofed addresses ends the transfers of the others (RFC 7959 §7.1). Each one dropped is reported as
+ *   transfer that never went past its first block goes before one under way. So neither one client nor a flood
+ *   of first blocks from spoofed addresses ends the transfers of the others (RFC 7959 §7.1). Each one dropped is reported as
  *   [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `BLOCKWISE_TRANSFERS`.
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).

@@ -104,7 +104,8 @@ internal class BlockwiseServer(
             // Request-Tag included, so a block with another Content-Format finds no earlier blocks and
             // is never assembled with them (RFC 7959 §2.3).
             val upload = if (block.number == 0L) {
-                Upload(options.ifNoneMatch).also { evicted = uploads.put(key, it, now) }
+                // A body of one block is done with this one: it needs no room, but ends an upload it takes the place of.
+                Upload(options.ifNoneMatch).also { if (block.more) evicted = uploads.put(key, it, now) else uploads.remove(key) }
             } else {
                 uploads.get(key, now)
                     ?.also { it.isUnderWay = true }

@@ -8,14 +8,14 @@ import kotlin.time.Duration
 /**
  * The block-wise transfers of one kind that a server keeps for all its clients (RFC 7959 §2.4, §2.5): [capacity] at
  * most, each for [lifetime] after its last use. When it is full, a new transfer takes the place of another, chosen so
- * that no client can end the transfers of the rest (RFC 7959 §7.1):
+ * that one client cannot end the transfers of the rest (RFC 7959 §7.1):
  * - a peer that holds a quarter of the capacity or more and starts another gives up one of its own;
  * - otherwise a peer that holds half of the capacity or more gives up one, whoever starts another;
  * - otherwise it is anyone's.
  *
- * Among those, one that never went past its first block goes before one under way: a flood from spoofed addresses, each
- * a peer of its own, leaves only such, while a client that gets its answers goes on. Then the one used longest ago
- * goes. Choosing takes time in proportion to [capacity], and only when full. Not thread safe.
+ * Among those, one that never went past its first block goes before one under way: a flood of first blocks from spoofed
+ * addresses, each a peer of its own, ends only such. One that sends second blocks as well gets past that: only a
+ * server that asks for message security keeps nothing for such peers. Then the one used longest ago goes. Choosing takes time in proportion to [capacity], and only when full. Not thread safe.
  *
  * @param isUnderWay whether a transfer went past its first block.
  */
