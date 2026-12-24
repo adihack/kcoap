@@ -270,9 +270,12 @@ public class OscoreClient(
             if (!isOldest) throw MessageSecurityException("Stale notification without a Partial IV")
         }
 
-        /** The ETag of the Q-Block2 body that [message] is a block of (RFC 9177 §4.4), or null for any other message. */
+        /**
+         * The ETag of the Q-Block2 body that [message] is a block of (RFC 9177 §4.4), or null for any other message.
+         * Only the option's presence counts here: the stack checks its value after this.
+         */
         private fun bodyOf(message: CoapMessage): ByteArray? =
-            if (message.options.qBlock2 == null) null else message.options.etags.singleOrNull()
+            if (CoapOptions.Q_BLOCK2.number in message.options) message.options.etags.singleOrNull() else null
 
         /**
          * §4.1.3.5.2: the client MAY set Observe from the low three bytes of the Partial IV, so the stack's
