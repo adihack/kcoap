@@ -12,7 +12,7 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 |---|---|---|---|---|
 | 1 | Foundations: logging, hex, coverage rule, `KcoapException` | `kcoap-common`, build | unit tests | done |
 | 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; no X.509 path validator (13) |
-| 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 8613 C.4, RFC 9529 | done for what OSCORE and EDHOC need; strict decoding open (checklist foundations-1) |
+| 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 8613 C.4, RFC 9529 | done for what OSCORE and EDHOC need, with strict decoding ([ADR 0017](adr/0017-own-cbor.md)); a key's `alg` at its use open (checklist foundations-2) |
 | 4 | Post-quantum backend: ML-KEM, ML-DSA | `kcoap-crypto-bc` | FIPS 203/204 vectors (NIST ACVP) through the conformance suite | done (JVM, Android) |
 | 5 | CoAP messages and codecs (UDP and RFC 8323 framing), options, URIs, link format | `kcoap-coap-message` | RFC 7252, 8323, RFC 8613 C, RFC 6690 §5; fuzzing | done |
 | 6 | EDHOC: methods 0–3, suites 0–6 and 24, the post-quantum suite -24 (KEM and ML-DSA), EAD, exporter | `kcoap-edhoc` | RFC 9529 traces (both roles, §4 invalid messages), libedhoc live (both roles, suites 0, 2, 4, 24, -24) | done; suite 25 and CWT credentials open |

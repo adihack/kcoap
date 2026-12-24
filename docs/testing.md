@@ -13,7 +13,7 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), RFC 7748 (X25519), RFC 8032 (Ed25519), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
-| `kcoap-cbor` | RFC 8949 Appendix A |
+| `kcoap-cbor` | RFC 8949 Appendix A and F |
 | `kcoap-cose` | RFC 8613 C.4 (AAD), RFC 9529 credentials |
 | `kcoap-coap-message` | RFC 8613 Appendix C messages (codec) |
 | `kcoap-oscore` | RFC 8613 Appendix C.1–C.8, every intermediate value, both sides |
@@ -241,13 +241,13 @@ On Demand.
 
 ## The same tests on every target
 
-The common tests are one suite for every target: 404 of them run on `linuxX64`, `js` and `wasmJs` alike
-(the JVM adds its own, such as the differential and interop tests). Gradle downloads Node.js for the web
-tests; the browser test tasks are off, because Node.js has the same WebCrypto API and a browser run
-would need a headless browser wherever `check` runs. The one exception is the WebSocket client, whose
-js tests CI's browser job runs in Chrome against a JVM listener (`scripts/test browser`, which also
-takes `firefox`); its own page and a ktor server in a JVM test drive the browser, so no Karma or
-bundler is involved.
+The common tests are one suite for every target: `linuxX64`, `js` and `wasmJs` run the same ones, but for
+the few of a platform's own (the job summary has the numbers). The JVM adds its own, such as the
+differential and interop tests. Gradle downloads Node.js for the web tests; the browser test tasks are
+off, because Node.js has the same WebCrypto API and a browser run would need a headless browser wherever
+`check` runs. The one exception is the WebSocket client, whose js tests CI's browser job runs in Chrome
+against a JVM listener (`scripts/test browser`, which also takes `firefox`); its own page and a ktor
+server in a JVM test drive the browser, so no Karma or bundler is involved.
 
 A test never asks which target it is on. Where a platform may lack an algorithm, the test asks the
 backend (`crypto.supports(algorithm)`, `CipherSuite.isSupportedBy(crypto, method)`) and covers what is

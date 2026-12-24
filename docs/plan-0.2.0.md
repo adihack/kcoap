@@ -43,15 +43,17 @@ mode. V2-C fixes both and records the decision in ADR 0017.
 
 ## Work packages
 
-Finding IDs are those of the review: TR transports, EN/CR encodings and cryptography, CO CoAP semantics, ST the CoAP
-stack, SE/SEC message security, QA/TC tests and CI, M found by a verifier.
+The *Findings* column names what the review found, by area and number: TR transports, CR encodings and cryptography,
+CO CoAP semantics, ST the CoAP stack, SEC message security, TC tests and CI, and M1 and M2 what the verifiers found on
+top. "ST-1, 6, 7" means ST-1, ST-6 and ST-7. The review itself is not in the repository, and its SEC numbers are not
+those of the earlier review that the checklist cites.
 
 | Package | Content | Findings | Checklist rows |
 |---|---|---|---|
-| **V2-A** One failure boundary | A callback's own timeout or a transport's cancellation no longer silences a server or ends a loop; malformed options in requests and responses end in an answer or a `CoapException` | ST-1, 6, 7, 13, 14; TR-13; CO-1, 2; CR-14 | coap-core-4 |
-| **V2-B** Real sockets on every target | Own receive loop on native, scope IDs, port reuse, DNS off the caller's thread, a ready `EndpointResolver`; transport tests on native targets with awkward peers | TR-1, 7, 8, 12, 14, 15; TC-1, 6; M1-2 | kmp-9, coap-core-5 |
-| **V2-C** Strict CBOR and COSE | No tree to skip an item, bounded allocation, strict mode in the four consumers, COSE_Key checks, ADR 0017 | CR-3, 7, 8, 10, 11; M1-3 | foundations-1, foundations-2 |
-| **V2-D** Gates that mean something | Floors for lines and branches per module, interop that fails instead of skipping, a nightly soak, a release workflow that can be run again and has minimal rights | TC-3, 4, 5, 7, 8, 9, 12, 14, 15 | testing-cicd-1, 3, 5, x4, x7 |
+| **V2-A** One failure boundary (merged) | A callback's own timeout or a transport's cancellation no longer silences a server or ends a loop; malformed options in requests and responses end in an answer or a `CoapException` | ST-1, 6, 7, 13, 14; TR-13; CO-1, 2; CR-14 | coap-core-4 |
+| **V2-B** Real sockets on every target (merged) | Own receive loop on native, scope IDs, port reuse, DNS off the caller's thread, a ready `EndpointResolver`; transport tests on native targets with awkward peers | TR-1, 7, 8, 12, 14, 15; TC-1, 6; M1-2 | kmp-9, coap-core-5 |
+| **V2-C** Strict CBOR and COSE (merged) | No tree to skip an item, bounded allocation, strict mode in the four consumers, COSE_Key checks, ADR 0017 | CR-3, 7, 8, 10, 11; M1-3 | foundations-1, foundations-2 |
+| **V2-D** Gates that mean something (merged) | Floors for lines and branches per module, interop that fails instead of skipping, a nightly soak, a release workflow that can be run again and has minimal rights | TC-3, 4, 5, 7, 8, 9, 12, 14, 15 | testing-cicd-1, 3, 5, x4, x7 |
 | **V2-E** Connections against stalling, flooding and vanishing peers | Bounded signaling, a write-stall limit, forced close, accept retry, orderly shutdown, a share of handlers per connection, eviction of idle connections, WebSocket limits | TR-2 to 6, 9, 10, 11; ST-2, 3, 4, 9, 15; TC-2, 10, 13; M1-1, M2-1 | coap-core-20 |
 | **V2-F** Block-wise and Observe on the client, Block-wise on the server | No endless or corrupted downloads, FETCH bodies in the keys, If-None-Match, No-Response, observations that survive one failed download and always deregister | CO-3 to 6, 8, 11, 13, 15; ST-5, 8, 10, 11, 12; TC-11; M2-2 | coap-core-12, 14, 15 |
 | **V2-G** Honest cryptography | OSCORE at every message size, capability answers proven by use, causes kept, key import checked, Wycheproof subsets | CR-1, 2, 4, 5, 6, 12, 13, 15; SEC-3 | foundations-4, foundations-x6 |
