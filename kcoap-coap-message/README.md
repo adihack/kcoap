@@ -56,13 +56,16 @@ val frame = ReliableMessageCodec.WebSocket.encode(request)  // RFC 8323 §4.2: n
   from RFC 9175, Q-Block1 and Q-Block2 from RFC 9177, EDHOC from RFC 9668), and each option's OSCORE class
   (RFC 8613 §4.1). Unknown options are kept and treated as Class E.
 - **URIs, RFC 7252 §6 and RFC 8323 §8**: `coap`, `coaps`, `coap+tcp`, `coaps+tcp`, `coap+ws` and `coaps+ws`
-  URIs to and from Uri-Host, Uri-Port, Uri-Path and Uri-Query, with percent-encoding.
+  URIs to and from Uri-Host, Uri-Port, Uri-Path and Uri-Query, with percent-encoding in strict UTF-8. Dot segments
+  are resolved (RFC 3986 §5.2.4) and never become a Uri-Path; `CoapUri.resolve` resolves a relative reference
+  (RFC 3986 §5.2). For a request that goes to another endpoint than the URI names, such as a gateway,
+  `toOptions(destinationHost, destinationPort)` adds the Uri-Host and Uri-Port the server then needs.
 - **Link format, RFC 6690**: parsing and serializing `/.well-known/core` documents, with the `osc`
   attribute of RFC 8613 §9.
 - **Caller input and peer input.** `CoapUri.parse` and `LinkFormat.parse` take text the application
   supplies and throw `IllegalArgumentException` on a malformed one, a mistake of the caller.
-  `CoapUri.parseOrNull` and `LinkFormat.parseOrNull` take text a peer sent, such as a `/.well-known/core`
-  document and the link targets in it, and return null instead of throwing. `CoapUri.fromOptions` rebuilds a
+  `CoapUri.parseOrNull`, `CoapUri.resolveOrNull` and `LinkFormat.parseOrNull` take text a peer sent, such as a
+  `/.well-known/core` document and the link targets in it, and return null instead of throwing. `CoapUri.fromOptions` rebuilds a
   URI from options the application built; `CoapUri.fromOptionsOrNull` from the options of a received request,
   returning null for one no URI has, such as an empty Uri-Port (the port 0). An option may arrive with a
   value of any length: `CoapOption.toString` prints them all, and `OptionSet`'s typed properties ignore an

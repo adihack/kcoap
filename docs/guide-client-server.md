@@ -129,8 +129,14 @@ suspend fun useServer(scope: CoroutineScope) {
   by design. A lookup that times out in its own `withTimeout` is reported as `UNRESOLVED_HOST` too, so a
   `CancellationException` from a call always means that the calling coroutine was cancelled.
 - `discover` reads the server's `/.well-known/core`; a malformed document is `BAD_RESPONSE`, saying where it
-  broke. The link targets it returns are the server's text, so parse an absolute one with
-  `CoapUri.parseOrNull`, which returns null instead of throwing.
+  broke. The link targets it returns are the server's text and mostly relative, so turn one into a URI with
+  `resolveOrNull` on the server's `CoapUri`, which returns null instead of throwing:
+  `server.resolveOrNull(link.target)`.
+- `CoapUri.parse` resolves `.` and `..` before anything is sent (`/a/../b` is `/b`), takes percent-encodings of
+  UTF-8 only, and throws `IllegalArgumentException` for a URI no request can carry: one with a fragment or user
+  information, a `..` hidden as `%2E%2E`, or a host, path segment or query parameter longer than 255 bytes. To build
+  a URI from names, such as user input with spaces or slashes in them, pass them unencoded as `pathSegments` to the
+  constructor. `resolve` follows a relative reference of your own, as RFC 3986 §5.2 describes.
 - A `coaps://` URI fails with `TRANSPORT_UNAVAILABLE` before its host is resolved: kcoap has no DTLS yet, and
   nothing goes out in plaintext (RFC 7252 §6.2). Protect `coap://` requests with OSCORE instead.
 - A `coaps+tcp://` or `coaps+ws://` URI needs TLS (RFC 8323 §9): it fails the same way unless a connector or

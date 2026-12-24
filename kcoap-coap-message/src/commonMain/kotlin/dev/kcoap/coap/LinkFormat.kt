@@ -4,8 +4,8 @@ package dev.kcoap.coap
  * One link of the CoRE Link Format (RFC 6690 §2): a target URI-reference and its attributes in order.
  * An attribute without a value, such as `obs` (RFC 7641 §6), has a null value. Values are unquoted.
  *
- * The [target] stays the text the document had: a link a server sent is peer input, so to use an absolute
- * target as a URI, parse it with [CoapUri.parseOrNull].
+ * The [target] stays the text the document had, often a relative reference: a link a server sent is peer input, so to
+ * request it, resolve it against the server's URI with [CoapUri.resolveOrNull].
  */
 public class WebLink(
     public val target: String,

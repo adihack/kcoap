@@ -115,13 +115,17 @@ public class OptionSet private constructor(private val options: List<CoapOption>
 
         public fun clear(): Builder = apply { options.clear() }
 
-        /** Splits [path] on "/" into Uri-Path options; empty segments around slashes are dropped. */
-        public fun uriPath(path: String): Builder = apply {
-            remove(CoapOptions.URI_PATH.number)
-            path.split('/').filter { it.isNotEmpty() }.forEach { add(CoapOption.string(CoapOptions.URI_PATH.number, it)) }
-        }
+        /**
+         * Splits [path] on "/" into Uri-Path options; empty segments around slashes are dropped.
+         *
+         * @throws IllegalArgumentException for a segment "." or "..", which a reference resolves first (RFC 7252
+         *   §5.10.1): [CoapUri.parse] and [CoapUri.resolve] do.
+         */
+        public fun uriPath(path: String): Builder = uriPathSegments(path.split('/').filter { it.isNotEmpty() })
 
+        /** @throws IllegalArgumentException for a segment "." or ".." (RFC 7252 §5.10.1). */
         public fun uriPathSegments(segments: List<String>): Builder = apply {
+            segments.forEach { requireNoDotSegment("Uri-Path", it) }
             remove(CoapOptions.URI_PATH.number)
             segments.forEach { add(CoapOption.string(CoapOptions.URI_PATH.number, it)) }
         }
@@ -129,7 +133,13 @@ public class OptionSet private constructor(private val options: List<CoapOption>
         public fun uriQuery(query: String): Builder = add(CoapOption.string(CoapOptions.URI_QUERY.number, query))
         public fun uriHost(host: String): Builder = set(CoapOption.string(CoapOptions.URI_HOST.number, host))
         public fun uriPort(port: Int): Builder = set(CoapOption.uint(CoapOptions.URI_PORT.number, port.toLong()))
-        public fun locationPath(segment: String): Builder = add(CoapOption.string(CoapOptions.LOCATION_PATH.number, segment))
+
+        /** @throws IllegalArgumentException for the segment "." or ".." (RFC 7252 §5.10.7). */
+        public fun locationPath(segment: String): Builder {
+            requireNoDotSegment("Location-Path", segment)
+            return add(CoapOption.string(CoapOptions.LOCATION_PATH.number, segment))
+        }
+
         public fun locationQuery(query: String): Builder = add(CoapOption.string(CoapOptions.LOCATION_QUERY.number, query))
         public fun proxyUri(uri: String): Builder = set(CoapOption.string(CoapOptions.PROXY_URI.number, uri))
         public fun proxyScheme(scheme: String): Builder = set(CoapOption.string(CoapOptions.PROXY_SCHEME.number, scheme))
@@ -164,6 +174,9 @@ public class OptionSet private constructor(private val options: List<CoapOption>
         public fun noResponse(value: Int): Builder = set(CoapOption.uint(CoapOptions.NO_RESPONSE.number, value.toLong()))
 
         public fun build(): OptionSet = OptionSet(options.sortedBy { it.number })
+
+        private fun requireNoDotSegment(option: String, segment: String) =
+            require(!isDotSegment(segment)) { "$option must not be \"$segment\" (RFC 7252 §5.10)" }
     }
 
     public companion object {

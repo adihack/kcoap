@@ -367,7 +367,10 @@ final class dev.kcoap.coap/CoapUri { // dev.kcoap.coap/CoapUri|null[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.coap/CoapUri.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kcoap.coap/CoapUri.hashCode|hashCode(){}[0]
+    final fun resolve(kotlin/String): dev.kcoap.coap/CoapUri // dev.kcoap.coap/CoapUri.resolve|resolve(kotlin.String){}[0]
+    final fun resolveOrNull(kotlin/String): dev.kcoap.coap/CoapUri? // dev.kcoap.coap/CoapUri.resolveOrNull|resolveOrNull(kotlin.String){}[0]
     final fun toOptions(kotlin/Int = ...): dev.kcoap.coap/OptionSet // dev.kcoap.coap/CoapUri.toOptions|toOptions(kotlin.Int){}[0]
+    final fun toOptions(kotlin/String, kotlin/Int): dev.kcoap.coap/OptionSet // dev.kcoap.coap/CoapUri.toOptions|toOptions(kotlin.String;kotlin.Int){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap/CoapUri.toString|toString(){}[0]
 
     final object Companion { // dev.kcoap.coap/CoapUri.Companion|null[0]

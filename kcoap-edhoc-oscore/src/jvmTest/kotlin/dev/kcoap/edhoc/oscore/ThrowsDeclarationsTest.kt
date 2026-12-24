@@ -101,8 +101,9 @@ class ThrowsDeclarationsTest {
 
     /** URIs are often typed in, so Swift catches a malformed one; it is the only caller mistake that is listed. */
     @Test
-    fun coapUriParseListsIllegalArgumentException() {
+    fun coapUriParseAndResolveListIllegalArgumentException() {
         assertDeclares(setOf(IllegalArgumentException::class.java), CoapUri.Companion::class.java.methodsNamed("parse"))
+        assertDeclares(setOf(IllegalArgumentException::class.java), CoapUri::class.java.methodsNamed("resolve"))
     }
 
     /** Kotlin/Native requires every override, OSCORE's included, to keep the list of the member it overrides. */

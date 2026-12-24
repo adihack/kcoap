@@ -286,7 +286,10 @@ public final class dev/kcoap/coap/CoapUri {
 	public final fun getScheme ()Ldev/kcoap/transport/CoapScheme;
 	public fun hashCode ()I
 	public final fun isIpLiteral ()Z
+	public final fun resolve (Ljava/lang/String;)Ldev/kcoap/coap/CoapUri;
+	public final fun resolveOrNull (Ljava/lang/String;)Ldev/kcoap/coap/CoapUri;
 	public final fun toOptions (I)Ldev/kcoap/coap/OptionSet;
+	public final fun toOptions (Ljava/lang/String;I)Ldev/kcoap/coap/OptionSet;
 	public static synthetic fun toOptions$default (Ldev/kcoap/coap/CoapUri;IILjava/lang/Object;)Ldev/kcoap/coap/OptionSet;
 	public fun toString ()Ljava/lang/String;
 }

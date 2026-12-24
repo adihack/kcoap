@@ -64,7 +64,7 @@ The same concept has the same name in every module, so a named-argument call sit
 | A value built from parts | `of(parts)` | `CoapCode.of(4, 4)` |
 | Binary formats and transfer encodings | `decode` / `encode` | CBOR, CoAP messages, EDHOC messages, the OSCORE option, `SubjectPublicKeyInfo.decode` |
 | Text grammars, and DER certificates by custom | `parse` | `CoapUri.parse`, `LinkFormat.parse`, `IpLiteral.parse`, `X509Certificate.parse` |
-| Input a peer sent | `parseOrNull`, `fromOptionsOrNull`: null instead of the `IllegalArgumentException` of `parse` | `CoapUri.parseOrNull`, `LinkFormat.parseOrNull` |
+| Input a peer sent | `parseOrNull`, `resolveOrNull`, `fromOptionsOrNull`: null instead of the `IllegalArgumentException` of `parse` | `CoapUri.parseOrNull`, `LinkFormat.parseOrNull` |
 | The configuration with every default | `Default` on the companion | `CoapClientConfig.Default`, `TlsClientConfig.Default` |
 | A builder's DSL factory | a function named after the class | `CoapClientConfig { ... }`, `CoapEndpointConfig { ... }` |
 
