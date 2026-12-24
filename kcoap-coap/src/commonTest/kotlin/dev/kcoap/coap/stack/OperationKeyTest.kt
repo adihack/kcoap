@@ -55,6 +55,7 @@ class OperationKeyTest {
         val get = key(CoapCode.GET)
         assertSame(get, key(CoapCode.GET) { block2(BlockOption(3, false, 2)); observe(0) })
         assertSame(get, key(CoapCode.GET) { qBlock2(BlockOption(3, false, 2)) })
+        assertSame(get, key(CoapCode.GET) { noResponse(2) })
         val put = key(CoapCode.PUT)
         assertSame(put, key(CoapCode.PUT, "block") { block1(BlockOption(3, true, 2)) })
         assertSame(put, key(CoapCode.PUT, "block") { qBlock1(BlockOption(3, true, 2)) })

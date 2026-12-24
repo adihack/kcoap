@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -184,5 +185,53 @@ class BlockwiseConformanceTest {
         assertEquals(CoapCode.CONTINUE, put(0, true, precondition = false))
         assertEquals(CoapCode.CREATED, put(1, false, precondition = true), "only the first block's counts")
         assertEquals(listOf(true, true, false), store.preconditions)
+    }
+
+    // ---------------------------------------------------------------- No-Response
+
+    @Test
+    fun rfc7967AnUploadWithNoResponseArrivesWhole() = runTest {
+        for (value in listOf(2, 8, 16, 26)) {
+            val fixture = StackFixture(this)
+            var stored: ByteArray? = null
+            val server = fixture.server(CoapServerConfig(maxBlockSize = 64)) {
+                resource("r") {
+                    post {
+                        stored = payload
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val client = fixture.client(CoapClientConfig { requestTimeout = 5.seconds; preferredBlockSize = 64 })
+            val body = numbered(300)
+
+            val outcome = runCatching { client.post(fixture.uri(server, "/r"), body) { options { noResponse(value) } } }
+
+            assertContentEquals(body, stored, "No-Response $value")
+            if (value and 2 != 0) {
+                assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, (outcome.exceptionOrNull() as? CoapException)?.reason, "$value: $outcome")
+            } else {
+                assertEquals(CoapCode.CHANGED, outcome.getOrThrow().code)
+            }
+            assertEquals(0, client.endpoint.exchangeCount())
+        }
+    }
+
+    @Test
+    fun rfc7967TheAnswerToABlockThatMoreFollowIsNeverSuppressed() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(maxRequestBodySize = 200)) { resource("r") { post { CoapResponse.changed() } } }
+        val raw = RawClient.of(fixture, server)
+        suspend fun post(number: Long, more: Boolean, size1: Long? = null) = raw.ask(CoapCode.POST, "r", ByteArray(64)) {
+            block1(BlockOption(number, more, 2))
+            size1?.let { size1(it) }
+            noResponse(26)
+        }
+
+        assertEquals(CoapCode.CONTINUE, post(0, true).code, "a client that sends No-Response on every block goes on")
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, post(0, true, size1 = 300).code, "and learns that it cannot")
+        assertEquals(CoapCode.CONTINUE, post(0, true).code)
+        assertEquals(CoapMessageType.ACK, post(1, false).type)
+        assertNull(fixture.traffic.last().message?.code?.takeIf { it != CoapCode.EMPTY }, "the last block's answer is suppressed")
     }
 }

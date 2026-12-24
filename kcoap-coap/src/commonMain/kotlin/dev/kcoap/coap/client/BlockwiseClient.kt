@@ -88,6 +88,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
             // §2.10: If-None-Match MUST NOT be used with a later block. The server applies the first block's to the body.
             val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
+            // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
+            val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
             var offset = 0
             var restarted = false
             while (true) {
@@ -100,6 +102,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     options {
                         block1(option)
                         if (offset == 0) size1(body.size.toLong())
+                        if (more && silencesContinue) remove(CoapOptions.NO_RESPONSE.number)
                         val preferred = config.preferredBlockSize
                         if (!more && preferred != null && CoapOptions.BLOCK2.number !in request.options) {
                             block2(Blockwise.block(0, false, preferred))
@@ -260,5 +263,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
     private companion object {
         const val MAX_RESTARTS = 2
         const val ABSENT = "absent"
+
+        /** The bit of No-Response that asks for no 2.xx response (RFC 7967 §2.1). */
+        const val NO_SUCCESS = 0x02
     }
 }

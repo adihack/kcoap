@@ -788,9 +788,14 @@ public class CoapServer private constructor(
         return Reply.Single(CoapResponse(CoapCode.UNAUTHORIZED, OptionSet.build { echo(echo) }), isChallenge = true)
     }
 
-    /** RFC 7967 §2.1: bit 2 suppresses 2.xx, bit 8 4.xx and bit 16 5.xx responses. */
+    /**
+     * RFC 7967 §2.1: bit 2 suppresses 2.xx, bit 8 4.xx and bit 16 5.xx responses. Not the answer to a block that more
+     * follow: it is no response to the request but tells the client to go on or to stop, and an upload without it
+     * would end there (RFC 7959 §2.5).
+     */
     private fun isSuppressed(options: OptionSet, code: CoapCode): Boolean {
         val value = options.noResponse ?: return false
+        if (options.block1?.more == true) return false
         val mask = when (code.codeClass) {
             2 -> 0x02
             4 -> 0x08

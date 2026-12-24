@@ -167,6 +167,10 @@ public class CoapClient private constructor(
      * random access): the response holds it as it came, with the Block2 option that says which part of the body it
      * is and whether more follow. In every other response the body is whole and Block2 is gone. A Block2 option of
      * block 0 proposes the block size, in place of [CoapClientConfig.preferredBlockSize].
+     *
+     * A request with No-Response (RFC 7967) to which the server keeps quiet fails with
+     * [CoapException.Reason.RESPONSE_TIMEOUT], since a lost request looks the same. That goes for a body uploaded in
+     * blocks as well: with 8 in the option's value, a server that takes every block but refuses the whole says nothing.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun request(request: CoapRequest): CoapResponse {

@@ -16,6 +16,8 @@ import dev.kcoap.transport.Endpoint
  * - the elective NoCacheKey ones, such as Size1, Size2 and Echo;
  * - Block1, Block2, Q-Block1, Q-Block2 and Observe, which steer a transfer of what is asked for (RFC 7959 §2.4,
  *   RFC 9175 §3.3, RFC 9177 §4.3). Request-Tag stays, so uploads with different tags are different operations;
+ * - No-Response, which says what the client wants to hear of the operation, and which an upload may carry on some
+ *   blocks only (RFC 7967 §2);
  * - If-None-Match where Block1 may have taken it off the later blocks of the operation (RFC 7959 §2.10): on every
  *   method but GET, unless the request uses Q-Block, whose blocks all have the same options.
  *
@@ -78,7 +80,7 @@ internal class OperationKey private constructor(
         }
 
         private val STEERING = setOf(
-            CoapOptions.BLOCK1, CoapOptions.BLOCK2, CoapOptions.Q_BLOCK1, CoapOptions.Q_BLOCK2, CoapOptions.OBSERVE,
+            CoapOptions.BLOCK1, CoapOptions.BLOCK2, CoapOptions.Q_BLOCK1, CoapOptions.Q_BLOCK2, CoapOptions.OBSERVE, CoapOptions.NO_RESPONSE,
         ).map { it.number }.toSet()
     }
 }
