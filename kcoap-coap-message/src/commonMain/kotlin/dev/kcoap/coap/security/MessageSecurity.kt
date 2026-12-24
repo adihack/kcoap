@@ -44,6 +44,10 @@ public interface ClientMessageSecurity {
      * reason `SECURITY` and the exception as cause, so an implementation may let the failures of what it calls,
      * such as a sequence-number store, pass.
      *
+     * That client cancels a call that takes longer than its `requestTimeout`. Requests that the call itself sends
+     * through a `CoapClient`, for a handshake for example, have that long each and do not count; anything else does,
+     * such as waiting until another call has done the handshake.
+     *
      * @throws MessageSecurityException when the request must be protected and cannot be.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
