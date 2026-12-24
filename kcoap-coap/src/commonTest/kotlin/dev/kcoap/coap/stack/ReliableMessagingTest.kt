@@ -583,6 +583,22 @@ class ReliableMessagingTest {
         assertTrue(messaging.isClosed)
     }
 
+    /** One that an interceptor drops is never written, and the connection still ends without a Pong. */
+    @Test
+    fun aKeepAlivePingThatAnInterceptorDropsRunsOutToo() {
+        val config = ReliableTransportConfig(keepAliveInterval = 20.seconds, pingTimeout = 5.seconds, idleTimeout = null)
+        val dropping = object : MessageInterceptor {
+            override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? = message.takeIf { it.code != CoapCode.PING }
+        }
+        val messaging = ReliableMessaging(peer, Framing.BYTE_STREAM, isInitiator = true, config, listOf(dropping), reportsWrites = true)
+        messaging.start(Duration.ZERO)
+        messaging.receive(Duration.ZERO, csm())
+        messaging.onTimer(20.seconds)
+        assertEquals(25.seconds, messaging.nextDeadline())
+        messaging.onTimer(25.seconds)
+        assertTrue(messaging.isClosed)
+    }
+
     /** An accepted connection is tested by default, since a peer that vanished would keep it for good (§3.4). */
     @Test
     fun acceptedConnectionsAreTestedAfterALongSilence() {

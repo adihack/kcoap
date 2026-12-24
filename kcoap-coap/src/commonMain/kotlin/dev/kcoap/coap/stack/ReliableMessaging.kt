@@ -402,7 +402,6 @@ internal class ReliableMessaging(
         check(phase != Phase.NEW) { "Not started" }
         if (phase == Phase.CLOSED) throw CoapException("The connection to $peer is closed", CoapException.Reason.CONNECTION_CLOSED)
         val ping = PendingPing(minimalUnsignedBytes(nextPingToken++), custody, now)
-        if (reportsWrites) ping.writtenAt = null
         pings.addLast(ping)
         sendSignal(Signal.Ping(custody), ping.token, ping)
         return ping
@@ -531,6 +530,8 @@ internal class ReliableMessaging(
     private fun sendSignal(signal: Signal, token: ByteArray = ByteArray(0), ping: PendingPing? = null) {
         val message = interceptors.intercept(signal.toMessage(token), log) { interceptor, current -> interceptor.onSend(peer, current) }
             ?: return
+        // Not before this: nobody would report a Ping that an interceptor dropped, and its time would never run out.
+        if (reportsWrites) ping?.writtenAt = null
         write(message, framing.codec.encode(message), isPong = signal is Signal.Pong, ping)
     }
 
