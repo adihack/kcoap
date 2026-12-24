@@ -20,6 +20,8 @@ kotlin {
             implementation(project(":kcoap-transport-ktor-websocket"))
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.cio)
+            // Android's TLS provider, in the tests only: the jvm jar runs on it there (AndroidTls).
+            implementation(libs.conscrypt)
         }
         // TLS is the platform's own on the JVM (JSSE, ADR 0018). NativeTlsUnavailableTest pins that ktor-network-tls has
         // none on the native targets, so its arrival there is noticed.

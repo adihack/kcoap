@@ -1,7 +1,5 @@
 package dev.kcoap.transport.ktor
 
-import dev.kcoap.transport.ByteStreamConnection
-import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import java.io.IOException
 import javax.net.ssl.SSLEngine
@@ -11,54 +9,22 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
-/** TLS between two engines of the platform over a pipe in memory, where every byte can be looked at, cut and delayed. */
-class TlsStreamTest {
-    /** One side of a connection in memory. What it writes arrives in pieces of [pieces] bytes. */
-    private class Pipe(private val inbound: Channel<ByteArray>, private val outbound: Channel<ByteArray>) : ByteStreamConnection {
-        var pieces = Int.MAX_VALUE
-
-        /** What changes the bytes on their way out, as an attacker on the path. */
-        var tamper: (ByteArray) -> ByteArray = { it }
-
-        /** Whether the other side has stopped reading: writing waits for ever. */
-        var isStuck = false
-        val written = mutableListOf<ByteArray>()
-        private var rest = ByteArray(0)
-
-        override val remote = Endpoint.Tcp("127.0.0.1", 1)
-        override val peerIdentity = PeerIdentity.None
-
-        override suspend fun read(into: ByteArray, offset: Int, length: Int): Int {
-            if (rest.isEmpty()) rest = inbound.receiveCatching().getOrNull() ?: return -1
-            val count = minOf(length, rest.size, pieces)
-            rest.copyInto(into, offset, 0, count)
-            rest = rest.copyOfRange(count, rest.size)
-            return count
-        }
-
-        override suspend fun write(bytes: ByteArray) {
-            written += bytes
-            if (outbound.trySend(tamper(bytes)).isFailure) throw IOException("The pipe is closed")
-            if (isStuck) awaitCancellation()
-            yield()
-        }
-
-        override suspend fun close() {
-            outbound.close()
-        }
-    }
-
-    private class Side(val pipe: Pipe, val engine: SSLEngine) {
+/**
+ * TLS between two engines over a pipe in memory, where every byte can be looked at, cut and delayed: every pair of the
+ * JDK's TLS and Android's, which the same code meets there.
+ */
+abstract class TlsStreamChecks internal constructor(private val clientTls: PlatformTls, private val serverTls: PlatformTls) {
+    private class Side(val pipe: MemoryPipe, val engine: SSLEngine) {
         val stream = TlsStream(pipe, engine)
 
         suspend fun readExactly(count: Int) = TlsConnection(stream, pipe.remote, PeerIdentity.None).readExactly(count)
@@ -69,15 +35,35 @@ class TlsStreamTest {
     private val identity = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example")).identity()
     private val versions = listOf("TLSv1.2", "TLSv1.3")
 
-    private fun sides(version: String): Pair<Side, Side> {
+    private val trust = TlsTrust.Anchors(listOf(authority.certificate))
+
+    private fun clientContext(identity: TlsIdentity? = null, pinner: CertificatePinner? = null) =
+        clientTls.asPlatform { tlsContext(identity, ServerCertificateCheck(trust.trustManager(), "device.example", pinner)) }
+
+    private fun serverContext(certificates: TlsClientCertificates = TlsClientCertificates.NotRequested) =
+        serverTls.asPlatform { tlsContext(identity, certificates.trustOrNull?.trustManager()) }
+
+    private fun sides(
+        version: String,
+        client: SSLEngine = clientContext().clientEngine("device.example", Alpn.Platform),
+        server: SSLEngine = serverContext().serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform),
+    ): Pair<Side, Side> {
         val up = Channel<ByteArray>(Channel.UNLIMITED)
         val down = Channel<ByteArray>(Channel.UNLIMITED)
-        val trust = TlsTrust.Anchors(listOf(authority.certificate)).trustManager()
-        val client = tlsContext(null, ServerCertificateCheck(trust, "device.example", null)).clientEngine("device.example", Alpn.Platform)
-        val server = tlsContext(identity, null).serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform)
         client.enabledProtocols = arrayOf(version)
-        return Side(Pipe(down, up), client) to Side(Pipe(up, down), server)
+        return Side(MemoryPipe(down, up), client) to Side(MemoryPipe(up, down), server)
     }
+
+    /** How the handshake ended on each side, after which each side has closed, as the connector and the listener do. */
+    private suspend fun outcomes(client: Side, server: Side): Pair<Throwable?, Throwable?> = coroutineScope {
+        suspend fun outcomeOf(side: Side) = runCatching { side.stream.handshake(5.seconds) }.exceptionOrNull().also { if (it != null) side.stream.close() }
+        val ofClient = async { outcomeOf(client) }
+        outcomeOf(server).let { ofClient.await() to it }
+    }
+
+    private fun tlsOf(side: Side, client: Side) = if (side === client) clientTls else serverTls
+
+    private fun Throwable?.mentions(text: String) = text in this?.message.orEmpty().lowercase()
 
     private suspend fun shakeHands(client: Side, server: Side) = coroutineScope {
         launch { client.stream.handshake(5.seconds) }
@@ -143,10 +129,12 @@ class TlsStreamTest {
         client.stream.write(byteArrayOf(1, 2))
         client.pipe.close()
         assertContentEquals(byteArrayOf(1, 2), server.readExactly(2))
+        val before = server.pipe.written.size
         repeat(2) {
             val error = assertFailsWith<SSLException> { server.readOne() }
             assertTrue("without TLS close_notify" in error.message.orEmpty(), error.message)
         }
+        assertEquals(before, server.pipe.written.size, "the engine has not failed, so it has no alert")
         server.stream.close()
         assertEquals(-1, server.readOne(), "closed by this side")
     }
@@ -158,7 +146,7 @@ class TlsStreamTest {
         client.stream.write(byteArrayOf(1, 2))
         repeat(2) { assertFailsWith<SSLException>(version) { server.readOne() } }
         val error = assertFailsWith<SSLException> { client.readOne() }
-        assertTrue("bad_record_mac" in error.message.orEmpty(), "$version: ${error.message}")
+        assertTrue(error.mentions("bad_record_mac"), "$version: ${error.message}")
     }
 
     @Test
@@ -166,8 +154,8 @@ class TlsStreamTest {
         val (client, server) = sides("TLSv1.3")
         client.pipe.write("GET / HTTP/1.1\r\n\r\n".encodeToByteArray())
         assertFailsWith<SSLException> { server.stream.handshake(5.seconds) }
-        // The alert went out, and the client had its time to close before the server did.
-        assertEquals(1, server.pipe.written.size)
+        // The alert went out, and the client had its time to close before the server did. Android's engine has none for this.
+        assertEquals(if (serverTls == PlatformTls.ANDROID) 0 else 1, server.pipe.written.size)
         val (silent, waiting) = sides("TLSv1.3")
         silent.pipe.close()
         val error = assertFailsWith<SSLHandshakeException> { waiting.stream.handshake(5.seconds) }
@@ -195,12 +183,14 @@ class TlsStreamTest {
     @Test
     fun rfc8446Section4_6_3NewKeysAreAnsweredAndARenegotiationIsRefused() = connected { version, client, server ->
         for ((asking, asked) in listOf(client to server, server to client)) {
+            // Android's engine cannot ask. When it is asked, it answers with what it sends next, as the RFC has it too.
+            if (tlsOf(asking, client) == PlatformTls.ANDROID) continue
             asking.engine.beginHandshake()
             if (version == "TLSv1.3") {
                 asking.stream.write(byteArrayOf(5))
                 val before = asked.pipe.written.size
                 assertContentEquals(byteArrayOf(5), asked.readExactly(1))
-                assertEquals(before + 1, asked.pipe.written.size, "answered at once")
+                if (tlsOf(asked, client) == PlatformTls.JDK) assertEquals(before + 1, asked.pipe.written.size, "answered at once")
                 asked.stream.write(byteArrayOf(6))
                 assertContentEquals(byteArrayOf(6), asking.readExactly(1))
             } else {
@@ -209,7 +199,7 @@ class TlsStreamTest {
                 val result = asking.engine.wrap(java.nio.ByteBuffer.allocate(0), java.nio.ByteBuffer.wrap(hello))
                 asking.pipe.write(hello.copyOf(result.bytesProduced()))
                 val error = assertFailsWith<SSLException> { asked.readOne() }
-                assertTrue("renegotiation" in error.message.orEmpty(), error.message)
+                assertTrue(error.mentions("renegotiation"), error.message)
                 break
             }
         }
@@ -232,12 +222,77 @@ class TlsStreamTest {
     @Test
     fun aServerThatCannotSignRefusesTheHandshake() = real {
         val up = Channel<ByteArray>(Channel.UNLIMITED)
-        val server = tlsContext(null, null).serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform)
+        val server = serverTls.asPlatform { tlsContext(null, null) }.serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform)
         val (client, _) = sides("TLSv1.3")
         coroutineScope {
             launch { assertFailsWith<SSLException> { client.stream.handshake(300.milliseconds) } }
             up.send(client.awaitHello())
-            assertFailsWith<SSLHandshakeException> { TlsStream(Pipe(up, Channel(Channel.UNLIMITED)), server).handshake(5.seconds) }
+            assertFailsWith<SSLHandshakeException> { TlsStream(MemoryPipe(up, Channel(Channel.UNLIMITED)), server).handshake(5.seconds) }
+        }
+    }
+
+    /** RFC 8446 §4.4.2: the certificate of a client arrives, and one that has none is refused, and told so. */
+    @Test
+    fun rfc8446Section4_4_2AClientShowsItsCertificateOrIsRefused() = real {
+        val device = TestCertificates.issue(authority, "device 7", isClient = true)
+        val required = TlsClientCertificates.Required(trust)
+        for (version in versions) {
+            val (client, server) = sides(
+                version,
+                clientContext(device.identity()).clientEngine("device.example", Alpn.Platform),
+                serverContext(required).serverEngine(required, Alpn.Platform),
+            )
+            shakeHands(client, server)
+            assertEquals(device.certificate, server.engine.session.peerCertificates.first(), version)
+            client.stream.write(byteArrayOf(1))
+            assertContentEquals(byteArrayOf(1), server.readExactly(1))
+
+            val (stranger, strict) = sides(version, server = serverContext(required).serverEngine(required, Alpn.Platform))
+            val (ofClient, ofServer) = outcomes(stranger, strict)
+            assertIs<SSLException>(ofServer, version)
+            // In TLS 1.3 the client is done before the server has looked at what it sent.
+            val alert = ofClient ?: assertFailsWith<SSLException>(version) { stranger.readOne() }
+            assertTrue(alert.mentions("alert"), "$version: ${alert.message}")
+        }
+    }
+
+    /** RFC 8446 §6.2: a client that does not take the server's certificate says so, which an operator then sees. */
+    @Test
+    fun rfc8446Section6_2AServerLearnsThatItsCertificateWasRefused() = real {
+        for (version in versions) {
+            val (client, server) = sides(version, clientContext(pinner = { _, _ -> false }).clientEngine("device.example", Alpn.Platform))
+            val (ofClient, ofServer) = outcomes(client, server)
+            assertIs<SSLHandshakeException>(ofClient, version)
+            assertTrue(ofServer.mentions("certificate_unknown"), "$version: $ofServer")
+        }
+    }
+
+    /**
+     * RFC 5246 §7.3: in the handshake of a resumed session the client's Finished comes last, not the server's. Only a
+     * client that names its server resumes one, which kcoap's own does not.
+     */
+    @Test
+    fun rfc5246Section7_3ASessionIsResumed() = real {
+        // As a server Android's TLS resumes no session of TLS 1.3 here, which costs a handshake and nothing else.
+        for (version in if (serverTls == PlatformTls.ANDROID) listOf("TLSv1.2") else versions) {
+            var checks = 0
+            val clients = clientContext(pinner = { _, _ -> true.also { checks++ } })
+            val servers = serverContext()
+            repeat(2) {
+                val named = clients.createSSLEngine("device.example", 5684).apply {
+                    useClientMode = true
+                    sslParameters = clients.clientEngine("device.example", Alpn.Platform).sslParameters
+                }
+                val (client, server) = sides(version, named, servers.serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform))
+                shakeHands(client, server)
+                // To the end, since the ticket of TLS 1.3 comes after the handshake.
+                server.stream.write(byteArrayOf(1))
+                assertContentEquals(byteArrayOf(1), client.readExactly(1))
+                client.stream.close()
+                assertEquals(-1, server.readOne(), version)
+                server.stream.close()
+            }
+            assertEquals(1, checks, "$version, resumed")
         }
     }
 
@@ -246,3 +301,11 @@ class TlsStreamTest {
         return pipe.written.first()
     }
 }
+
+class TlsStreamTest : TlsStreamChecks(PlatformTls.JDK, PlatformTls.JDK)
+
+class AndroidClientTlsStreamTest : TlsStreamChecks(PlatformTls.ANDROID, PlatformTls.JDK)
+
+class AndroidServerTlsStreamTest : TlsStreamChecks(PlatformTls.JDK, PlatformTls.ANDROID)
+
+class AndroidTlsStreamTest : TlsStreamChecks(PlatformTls.ANDROID, PlatformTls.ANDROID)

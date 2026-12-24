@@ -237,6 +237,10 @@ What the `coaps+tcp` client does, and what it does not:
   asks for a renegotiation is refused.
 - **A stream that ends without the server's close_notify fails** (RFC 8446 §6.1), since anybody on the path could have
   cut it. A fatal alert is in the exception, with its name.
+- **kcoap sends close_notify too, except on Android 8.0 and 8.1**, whose engine gives none out once it is closed (by
+  AOSP's sources, not tried on a device). A peer that insists on it takes the end of such a connection for a cut one. A
+  CoAP endpoint has the Release message by then, which says that the end is orderly (RFC 8323 §5.5). A certificate that
+  the app refuses reaches the server as an alert there as well.
 
 ktor-network-tls's own name check, which ktor's CIO client relies on, accepts a certificate that has no DNS name for
 any host name, and CIO checks an IP literal by the name a reverse DNS lookup gives for it
@@ -252,7 +256,7 @@ front of kcoap ([ADR 0010](adr/0010-server-side-tls.md)).
 
 | Runtime | `coaps+tcp` | `coaps+ws` |
 |---|---|---|
-| JVM, Android | `KtorTlsListener` (kcoap-transport-ktor) on JSSE. Tested against JSSE clients (`KtorTlsListenerTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`LibcoapClientAgainstKcoapTlsTest`); not run on Android. Or a TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
+| JVM, Android | `KtorTlsListener` (kcoap-transport-ktor) on JSSE. Tested against JSSE clients (`KtorTlsListenerTest`), on Android's provider too (`AndroidTlsTest`), and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`LibcoapClientAgainstKcoapTlsTest`); not run on an Android device. Or a TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
 | Linux native, Apple | A TLS-terminating reverse proxy in front of `KtorTcpListener`, the recommended way for native gateways | A TLS-terminating proxy: the CIO server engine has no TLS |
 | Browsers, Node.js | No listeners | No listeners |
 

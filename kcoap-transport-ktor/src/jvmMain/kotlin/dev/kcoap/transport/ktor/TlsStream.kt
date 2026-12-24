@@ -24,7 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * TLS over the byte stream [raw]. The platform's TLS, [engine], does the protocol; it takes and gives records in memory,
- * and this moves them. One coroutine may read while another writes and a third closes.
+ * and this moves them. One coroutine may read while another writes and a third closes. The engine is the JDK's or, on
+ * Android, Conscrypt's, which reports its states in other ways.
  *
  * It holds one record received and one decrypted, and while it writes a message, that message encrypted.
  *
@@ -57,7 +58,7 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
             withTimeoutOrNull(NOTIFY_TIMEOUT) {
                 writeLock.withLock {
                     engine.closeOutbound()
-                    send(NOTHING)
+                    send(NOTHING, isDue = true)
                 }
             }
         } catch (e: IOException) {
@@ -68,7 +69,8 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
     }
 
     /**
-     * Runs the handshake, in [timeout] at most.
+     * Runs the handshake, in [timeout] at most. It takes a thread that may be kept busy: Conscrypt checks certificates
+     * and signs in the call that takes the peer's record.
      *
      * @throws SSLException when it fails, which the peer was told with a fatal alert, or takes too long.
      * @throws IOException when [raw] fails.
@@ -110,7 +112,7 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
         while (true) {
             val goesOn = when (engine.handshakeStatus) {
                 HandshakeStatus.NEED_TASK -> true.also { runTasks() }
-                HandshakeStatus.NEED_WRAP -> writeLock.withLock { send(NOTHING) }
+                HandshakeStatus.NEED_WRAP -> sendFlight()
                 HandshakeStatus.NEED_UNWRAP -> receiveRecord() != null
                 else -> return
             }
@@ -118,7 +120,18 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
         }
     }
 
-    /** Certificates are checked and signatures made here, which takes long enough to keep the caller's thread free of it. */
+    /**
+     * Sends this side's part of the handshake; false when the engine is closed. One wrap without bytes is no end:
+     * Conscrypt wants it after the peer's last flight, to say that the handshake is over.
+     */
+    private suspend fun sendFlight(): Boolean {
+        val sent = writeLock.withLock { send(NOTHING) }
+        if (sent.isLast) return false
+        if (sent.isEmpty && engine.handshakeStatus == HandshakeStatus.NEED_WRAP) throw SSLException("The TLS engine asks to send, and has nothing")
+        return true
+    }
+
+    /** The JDK's engine checks certificates and makes signatures in tasks. Conscrypt has none ([handshake]). */
     private suspend fun runTasks() = withContext(Dispatchers.IO) {
         while (true) (engine.delegatedTask ?: break).run()
     }
@@ -208,31 +221,40 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
 
     /**
      * Sends [source], and what the engine has to say itself: its part of the handshake, new keys, alerts. All of it goes
-     * to [raw] at once. Needs [writeLock]. Returns false when there was nothing to send.
+     * to [raw] at once. Needs [writeLock].
+     *
+     * With [isDue] the engine is asked once in any case, for a close_notify or an alert: the JDK's announces them with
+     * NEED_WRAP, and Conscrypt keeps them without a word.
      */
-    private suspend fun send(source: ByteBuffer): Boolean {
+    private suspend fun send(source: ByteBuffer, isDue: Boolean = false): Sent {
         val records = ByteArrayOutputStream()
         var record = ByteArray(engine.session.packetBufferSize)
-        while (source.hasRemaining() || engine.handshakeStatus == HandshakeStatus.NEED_WRAP) {
+        var mustAsk = isDue
+        var isLast = false
+        while (mustAsk || source.hasRemaining() || engine.handshakeStatus == HandshakeStatus.NEED_WRAP) {
             val result = engine.wrap(source, ByteBuffer.wrap(record))
             records.write(record, 0, result.bytesProduced())
             if (result.status == SSLEngineResult.Status.BUFFER_OVERFLOW) {
                 record = ByteArray(largerThan(record.size, engine.session.packetBufferSize))
-            } else if (result.status == SSLEngineResult.Status.CLOSED || result.bytesProduced() == 0) {
-                break
+                continue
             }
+            mustAsk = false
+            isLast = result.status == SSLEngineResult.Status.CLOSED
+            if (isLast || result.bytesProduced() == 0) break
         }
-        if (records.size() == 0) return false
-        raw.write(records.toByteArray())
-        return true
+        if (records.size() > 0) raw.write(records.toByteArray())
+        return Sent(isEmpty = records.size() == 0, isLast)
     }
+
+    /** What [send] did: whether there was nothing to send, and whether the engine is closed, so that this was the last. */
+    private class Sent(val isEmpty: Boolean, val isLast: Boolean)
 
     /**
      * Sends the alert that the engine has ready for the peer when it has failed; false when there is none. What it failed
      * of matters more than whether the alert arrives.
      */
     private suspend fun sendAlert(): Boolean = try {
-        withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { send(NOTHING) } } ?: false
+        withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { !send(NOTHING, isDue = true).isEmpty } } ?: false
     } catch (e: IOException) {
         // The connection is gone too.
         false

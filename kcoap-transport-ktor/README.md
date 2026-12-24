@@ -110,7 +110,7 @@ On both sides:
   cut the connection. A fatal alert is named in the exception, and a renegotiation ends the connection.
 - **Closing** a connection sends close_notify after what was written, and then closes the TCP connection as above, so a
   peer that does not read holds it for about 6 seconds at most. Closing the connector or the listener leaves its
-  connections open.
+  connections open. Android 8.0 and 8.1 have no close_notify ([platforms](../docs/platforms.md#clients)).
 - **Certificates only**: no PreSharedKey or RawPublicKey mode.
 - **The JVM and Android only.** On Linux native and Apple platforms there is no TLS yet: servers there terminate it at a
   reverse proxy in front of `KtorTcpListener`, which keeps the scheme `coap+tcp`
@@ -138,7 +138,9 @@ targets `PosixSocketTest` fills the process's descriptors up to the selector's l
 
 The TLS tests are on the JVM, with certificates the test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
-that stalls. `KtorTlsConnectorTest` has the connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and
+that stalls, client certificates and resumed sessions. It runs for every pair of the JDK's TLS and Android's, which is
+Conscrypt built for a JVM (2.5.2, a test dependency; skipped where its native library does not load, and required on
+Linux x86-64). `AndroidTlsTest` has the connector and the listener on it, and `TlsEngineStatesTest` what other versions of its engine say. `KtorTlsConnectorTest` has the connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and
 RSA, the validated path, untrusted, expired and misnamed certificates, the pinner, client certificates, the ALPN rule
 (on port 5684 itself when the test can listen there, and on a platform without ALPN), and what the ClientHello offers.
 `KtorTlsListenerTest` has the listener: client certificates, stalled handshakes, slow keys, 50 connections at once,

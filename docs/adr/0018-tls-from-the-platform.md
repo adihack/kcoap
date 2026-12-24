@@ -75,5 +75,6 @@ nothing is planned. Browsers have `coaps+ws` only.
 - An abrupt end that 0.1.0 took for the end of the stream is an error now, `CONNECTION_CLOSED` at the CoAP layer with
   the reason as its cause.
 - `coaps+ws` is not part of this: the WebSocket connector uses its ktor engine's TLS (docs/platforms.md).
-- Android runs this code with its own provider, Conscrypt. `checkAndroidApi` keeps the calls within API level 26; no
+- Android runs this code with its own provider, Conscrypt, whose engine reports its states in other ways than the JDK's.
+  The tests run on both, with Conscrypt built for a JVM, and `checkAndroidApi` keeps the calls within API level 26; no
   test has run on a device.

@@ -1,0 +1,45 @@
+package dev.kcoap.transport.ktor
+
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.PeerIdentity
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+/** KtorTlsConnector and KtorTlsListener over real sockets on the TLS of Android, each with the JDK's on the other side. */
+class AndroidTlsTest {
+    private val authority = TestCertificates.authority("kcoap test CA")
+    private val server = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
+    private val device = TestCertificates.issue(authority, "device 7", isClient = true)
+    private val trust = TlsTrust.Anchors(listOf(authority.certificate))
+
+    /** RFC 8323 §9.1 in both roles: who the peer is, bytes, and an end that is no cut. */
+    @Test
+    fun rfc8323Section9_1AndroidIsClientAndServer() = real {
+        for (ofClient in PlatformTls.entries) for (ofServer in PlatformTls.entries) {
+            val config = TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))
+            val listener = ofServer.asPlatformWhile { KtorTlsListener.bind(config, "127.0.0.1") }
+            val connector = KtorTlsConnector(TlsClientConfig(trust, identity = device.identity()))
+            coroutineScope {
+                val connecting = async { ofClient.asPlatformWhile { connector.connect(Endpoint.Tcp("127.0.0.1", listener.localEndpoint.port, usesTls = true)) } }
+                val accepted = assertIs<ByteStreamConnection>(listener.accept())
+                val client = assertIs<ByteStreamConnection>(connecting.await())
+                assertEquals(PeerIdentity.Certificate(listOf(device.certificate.encoded, authority.certificate.encoded)), accepted.peerIdentity)
+                assertEquals(PeerIdentity.Certificate(listOf(server.certificate.encoded, authority.certificate.encoded)), client.peerIdentity)
+                client.write(ByteArray(40_000) { it.toByte() })
+                assertContentEquals(ByteArray(40_000) { it.toByte() }, accepted.readExactly(40_000))
+                accepted.write(byteArrayOf(9))
+                assertContentEquals(byteArrayOf(9), client.readExactly(1))
+                client.close()
+                assertEquals(-1, accepted.read(ByteArray(1), 0, 1), "$ofClient client, $ofServer server")
+                accepted.close()
+            }
+            connector.close()
+            listener.close()
+        }
+    }
+}

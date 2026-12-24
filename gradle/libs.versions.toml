@@ -15,6 +15,8 @@ npm-ws = "8.20.1"
 # samples/android-consumer builds an app with it as minSdk.
 android-minSdk = "26"
 animal-sniffer = "1.28"
+# Android's TLS provider, built for a JVM: for kcoap-transport-ktor's jvmTest only.
+conscrypt = "2.5.2"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -30,6 +32,7 @@ bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = 
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
 # For NativeTlsUnavailableTest only: kcoap's TLS is the platform's (ADR 0018).
 ktor-network-tls = { module = "io.ktor:ktor-network-tls", version.ref = "ktor" }
+conscrypt = { module = "org.conscrypt:conscrypt-openjdk-uber", version.ref = "conscrypt" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
