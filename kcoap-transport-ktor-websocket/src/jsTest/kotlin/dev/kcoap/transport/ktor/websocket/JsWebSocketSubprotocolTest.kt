@@ -87,6 +87,7 @@ class JsWebSocketSubprotocolTest {
         try {
             val connection = assertIs<MessageConnection>(connector.connect(endpoint))
             assertEquals(endpoint, connection.remote)
+            connection.limitMessageSize(8704) // as an endpoint does; the runtime has no such limit
             val message = ByteArray(1500) { it.toByte() }
             connection.send(message)
             assertContentEquals(message, connection.receive(), "the server echoes binary frames")

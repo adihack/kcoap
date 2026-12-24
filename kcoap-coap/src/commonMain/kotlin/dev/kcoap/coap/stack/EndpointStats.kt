@@ -19,8 +19,8 @@ package dev.kcoap.coap.stack
  *   [CoapEndpointConfig.maxDeduplicationEntries]. 0 without a datagram transport.
  * @property reservedMessageIds the Message IDs reserved towards any peer (RFC 7252 §4.4), at most
  *   [CoapEndpointConfig.maxReservedMessageIds]. 0 without a datagram transport.
- * @property connections the connections open (RFC 8323), opened or accepted, the CSM exchanged or not; at most
- *   [ReliableTransportConfig.maxConnections] accepted ones.
+ * @property connections the connections open (RFC 8323), opened or accepted, the CSM exchanged or not, and those that
+ *   ended while their transport is still being closed; at most [ReliableTransportConfig.maxConnections] accepted ones.
  */
 public class EndpointStats internal constructor(
     public val exchanges: Int,

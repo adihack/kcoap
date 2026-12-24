@@ -14,6 +14,7 @@ final class dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection : dev.kco
     final val remote // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.remote|{}remote[0]
         final fun <get-remote>(): dev.kcoap.transport/Endpoint // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.remote.<get-remote>|<get-remote>(){}[0]
 
+    final fun limitMessageSize(kotlin/Long) // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.limitMessageSize|limitMessageSize(kotlin.Long){}[0]
     final fun toString(): kotlin/String // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.toString|toString(){}[0]
     final suspend fun close() // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.close|close(){}[0]
     final suspend fun receive(): kotlin/ByteArray? // dev.kcoap.transport.ktor.websocket/KtorWebSocketConnection.receive|receive(){}[0]

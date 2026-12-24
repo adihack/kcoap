@@ -7,22 +7,37 @@ import dev.kcoap.transport.Connection
 import dev.kcoap.transport.ConnectionListener
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
+import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnection
 import io.ktor.server.application.install
+import io.ktor.server.application.pluginOrNull
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.ApplicationEngineFactory
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.origin
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.application
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.ChannelConfig
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.close
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Accepts WebSockets for `coap+ws` and `coaps+ws` (RFC 8323 §4) on the ktor server, at
@@ -59,8 +74,14 @@ public class KtorWebSocketListener(
         require(scheme == CoapScheme.COAP_WS || scheme == CoapScheme.COAPS_WS) { "Not a WebSocket scheme: $scheme" }
     }
 
-    private val log = loggerFactory.logger(LogTags.TRANSPORT)
+    internal val log = loggerFactory.logger(LogTags.TRANSPORT)
     private val pending = Channel<Connection>(Channel.UNLIMITED)
+
+    /** The WebSockets handed to [accept] that nobody has closed yet. */
+    private val open = MutableStateFlow(0)
+
+    /** The WebSockets whose session ktor still runs, a closed one until its Close frame is out. */
+    private val running = MutableStateFlow(0)
 
     @Volatile
     private var server: EmbeddedServer<*, *>? = null
@@ -72,15 +93,44 @@ public class KtorWebSocketListener(
 
     override suspend fun accept(): Connection? = pending.receiveCatching().getOrNull()
 
-    /** Stops accepting, closes the WebSockets not accepted yet, and stops a server started by [start]. */
+    /**
+     * Stops accepting and closes the WebSockets not accepted yet. A server started by [start] stops with it once the
+     * accepted ones are closed, since they end with their server: at once when they are, as when a CoAP endpoint
+     * closes, and otherwise in the background when the last one closes. Until then it turns new sessions away.
+     */
     override suspend fun close() {
         pending.close()
         while (true) pending.tryReceive().getOrNull()?.close() ?: break
-        server?.let {
-            server = null
-            it.stopSuspend(gracePeriodMillis = 0, timeoutMillis = STOP_TIMEOUT_MILLIS)
-            log.info { "Stopped the WebSocket server at $localEndpoint" }
+        val stopping = server ?: return
+        server = null
+        if (open.value == 0) return stop(stopping)
+        log.info { "The WebSocket server at $localEndpoint stops once its ${open.value} open connections are closed" }
+        CoroutineScope(Dispatchers.Default + CoroutineName("coap-websocket-server-stop")).launch {
+            open.first { it == 0 }
+            stop(stopping)
         }
+    }
+
+    /** Stops [server], after a moment for the Close frames of WebSockets just closed. */
+    private suspend fun stop(server: EmbeddedServer<*, *>) {
+        withTimeoutOrNull(STOP_TIMEOUT_MILLIS) { running.first { it == 0 } }
+        server.stopSuspend(gracePeriodMillis = 0, timeoutMillis = STOP_TIMEOUT_MILLIS)
+        log.info { "Stopped the WebSocket server at $localEndpoint" }
+    }
+
+    /** A WebSocket that [accept] gives away; [over] completes when the endpoint closed it. */
+    private inner class Accepted(private val connection: KtorWebSocketConnection) : MessageConnection by connection {
+        val over = CompletableDeferred<Unit>()
+
+        override suspend fun close() {
+            try {
+                connection.close()
+            } finally {
+                over.complete(Unit)
+            }
+        }
+
+        override fun toString(): String = connection.toString()
     }
 
     /**
@@ -99,19 +149,61 @@ public class KtorWebSocketListener(
             session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "coaps+ws needs TLS"))
             return
         }
-        val connection = KtorWebSocketConnection(session, peer)
-        if (pending.trySend(connection).isFailure) {
-            session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
-            return
+        val connection = Accepted(KtorWebSocketConnection(session, peer))
+        // Counted before it can be accepted, so that a listener closed meanwhile sees it.
+        open.update { it + 1 }
+        connection.over.invokeOnCompletion { open.update { it - 1 } }
+        running.update { it + 1 }
+        try {
+            if (pending.trySend(connection).isFailure) {
+                session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
+                return
+            }
+            log.debug { "Accepted a WebSocket from $peer" }
+            select {
+                session.closeReason.onAwait { }
+                connection.over.onAwait { }
+            }
+            // ktor flushes the session when this returns, and waits for a peer that takes nothing without a limit.
+            // Cancelled, it ends the session and closes the connection under it.
+            withTimeoutOrNull(STOP_TIMEOUT_MILLIS) { session.flush() } ?: throw CancellationException("$peer takes no data")
+        } finally {
+            connection.over.complete(Unit)
+            running.update { it - 1 }
         }
-        log.debug { "Accepted a WebSocket from $peer" }
-        session.closeReason.await()
     }
+
+    /**
+     * Warns about settings of the WebSockets plugin that let one client fill the heap: ktor's own defaults, which
+     * kcoap cannot change where the application installs the plugin.
+     */
+    internal fun check(plugin: WebSockets) {
+        if (plugin.maxFrameSize > MAX_SAFE_FRAME_SIZE) {
+            log.warn {
+                "The WebSockets plugin takes frames of up to ${plugin.maxFrameSize} bytes, and memory for a whole frame " +
+                    "once its header is there: install it with maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE"
+            }
+        }
+        if (plugin.channelsConfig.incoming.isUnlimited || plugin.channelsConfig.outgoing.isUnlimited) {
+            log.warn {
+                "The WebSockets plugin queues frames without a limit, so a client that does not read fills the heap: install " +
+                    "it with channels { incoming = bounded($FRAME_QUEUE_CAPACITY); outgoing = bounded($FRAME_QUEUE_CAPACITY) }"
+            }
+        }
+    }
+
+    private val ChannelConfig.isUnlimited: Boolean get() = capacity == Channel.UNLIMITED
 
     override fun toString(): String = "KtorWebSocketListener(${localEndpoint ?: scheme.scheme})"
 
     public companion object {
         private const val STOP_TIMEOUT_MILLIS = 1000L
+
+        /** As the client side has it: ktor has a queue of this length in two layers for each direction. */
+        internal const val FRAME_QUEUE_CAPACITY = 8
+
+        /** Above this a plugin's frame limit is no limit to speak of; an endpoint may well want messages of some MiB. */
+        private const val MAX_SAFE_FRAME_SIZE = 64L shl 20
 
         /** What ktor engines report as the scheme of a request that arrived on a TLS connector. */
         private val TLS_REQUEST_SCHEMES = setOf("https", "wss")
@@ -121,9 +213,10 @@ public class KtorWebSocketListener(
 
         /**
          * Starts a ktor server on [engineFactory] that serves CoAP over WebSockets on [host] and [port]
-         * (0 picks a free one), with WebSocket pings off (RFC 8323 §4.4). Frames above [maxFrameSize] are
-         * refused by the WebSocket layer; set it at least to the endpoint's Max-Message-Size, above which
-         * CoAP itself aborts.
+         * (0 picks a free one), with WebSocket pings off (RFC 8323 §4.4) and short frame queues, so that a client
+         * that does not read holds the server up instead of filling its heap. Frames above [maxFrameSize] are
+         * refused by the WebSocket layer with 1009, until the endpoint takes the WebSocket over: then the limit follows
+         * its Max-Message-Size, above which CoAP itself aborts ([KtorWebSocketConnection.limitMessageSize]).
          *
          * The engine is the application's choice and dependency: `io.ktor.server.cio.CIO` from
          * `io.ktor:ktor-server-cio` runs on the JVM and the native targets, Netty on the JVM.
@@ -145,6 +238,10 @@ public class KtorWebSocketListener(
                     // RFC 8323 §4.4: WebSocket pings SHOULD NOT be used; CoAP pings test the connection.
                     pingPeriodMillis = 0
                     this.maxFrameSize = maxFrameSize
+                    channels {
+                        incoming = bounded(FRAME_QUEUE_CAPACITY)
+                        outgoing = bounded(FRAME_QUEUE_CAPACITY)
+                    }
                 }
                 routing { coapOverWebSockets(listener) }
             }
@@ -164,8 +261,20 @@ public class KtorWebSocketListener(
 /**
  * Serves CoAP over WebSockets at `/.well-known/coap` with the subprotocol `coap` (RFC 8323 §4.1, §8.3),
  * handing every session to [listener]. Requires the ktor WebSockets plugin; give it no ping period
- * (RFC 8323 §4.4).
+ * (RFC 8323 §4.4), and limits, since by default it has none and one client could fill the heap. A plugin without them is
+ * logged as a warning here:
+ *
+ * ```
+ * install(WebSockets) {
+ *     maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE
+ *     channels { incoming = bounded(8); outgoing = bounded(8) }
+ * }
+ * routing { coapOverWebSockets(listener) }
+ * ```
+ *
+ * Once the endpoint takes a session over, its frame limit follows the endpoint's Max-Message-Size.
  */
 public fun Route.coapOverWebSockets(listener: KtorWebSocketListener) {
+    application.pluginOrNull(WebSockets)?.let(listener::check)
     webSocket(CoapScheme.WEBSOCKET_PATH, protocol = CoapScheme.WEBSOCKET_SUBPROTOCOL) { listener.serve(this) }
 }

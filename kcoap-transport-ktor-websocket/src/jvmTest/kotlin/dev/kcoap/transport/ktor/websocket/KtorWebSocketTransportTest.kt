@@ -1,5 +1,9 @@
 package dev.kcoap.transport.ktor.websocket
 
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.MessageConnection
@@ -17,6 +21,8 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
+import java.nio.ByteBuffer
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -29,10 +35,12 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
+import io.ktor.server.websocket.WebSockets.WebSocketOptions as WebSocketServerOptions
 
 /** The WebSocket client and server adapters over real loopback sockets. */
 class KtorWebSocketTransportTest {
@@ -136,11 +144,79 @@ class KtorWebSocketTransportTest {
             }
             listener.close()
             val late = connector.connect(Endpoint.WebSocket.of("127.0.0.1", port)) as MessageConnection
-            assertNull(late.receive(), "a closed listener closes new sessions")
+            val turnedAway = assertFailsWith<WebSocketException> { late.receive() }
+            assertEquals("The peer closed the WebSocket with 1001 GOING_AWAY: not accepting", turnedAway.message)
         } finally {
             connector.close()
             app.stopSuspend(0, 1000)
         }
+    }
+
+    /** The contract of a listener: closing it leaves the connections it accepted, and its server ends with the last. */
+    @Test
+    fun closingAListenerKeepsTheConnectionsItAccepted() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val endpoint = listener.localEndpoint!!
+        val connector = KtorWebSocketConnector()
+        try {
+            val client = connector.connect(endpoint) as MessageConnection
+            val server = listener.accept() as MessageConnection
+            val waiting = connector.connect(endpoint) as MessageConnection
+
+            listener.close()
+            assertNull(waiting.receive(), "one that nobody accepted is closed")
+            client.send(byteArrayOf(1))
+            assertContentEquals(byteArrayOf(1), server.receive())
+            server.send(byteArrayOf(2))
+            assertContentEquals(byteArrayOf(2), client.receive())
+
+            server.close()
+            assertNull(client.receive(), "a normal end, not a server that went away")
+            while (runCatching { connector.connect(endpoint).close() }.isSuccess) delay(50.milliseconds)
+        } finally {
+            connector.close()
+            listener.close()
+        }
+    }
+
+    /** RFC 6455 §5.2: a header may announce 2^63 bytes. No memory is set aside for a frame above the limit. */
+    @Test
+    fun aFrameAboveTheLimitIsRefusedByItsHeader() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        try {
+            for ((limit, announced) in listOf(null to (2L shl 20), 1152L to 65_537L)) {
+                RawWebSocket(listener.localEndpoint!!).use { raw ->
+                    val server = listener.accept() as MessageConnection
+                    limit?.let(server::limitMessageSize)
+                    raw.write(byteArrayOf(0x82.toByte(), 0xff.toByte()) + ByteBuffer.allocate(12).putLong(announced).putInt(0).array())
+                    val refused = assertFailsWith<WebSocketException> { server.receive() }
+                    assertEquals("The peer sent a frame above ${limit?.let { 65536 } ?: (1 shl 20)} bytes", refused.message)
+                }
+            }
+        } finally {
+            listener.close()
+        }
+    }
+
+    /** ktor's own defaults have no limit, and one client could fill the heap of the application. */
+    @Test
+    fun aPluginWithoutLimitsIsLoggedWhereTheEndpointIsMounted() = real {
+        fun warnings(install: WebSocketServerOptions.() -> Unit): List<String> {
+            val records = CopyOnWriteArrayList<LogRecord>()
+            val listener = KtorWebSocketListener(loggerFactory = LoggerFactory(LogConfig.build { sink = LogSink { records += it } }))
+            val app = embeddedServer(CIO, port = 0, host = "127.0.0.1") {
+                install(ServerWebSockets) { install() }
+                routing { coapOverWebSockets(listener) }
+            }
+            app.start(wait = false)
+            app.stop(0, 1000)
+            return records.map { it.message }
+        }
+        val unlimited = warnings {}
+        assertEquals(2, unlimited.size, "$unlimited")
+        assertTrue("maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE" in unlimited[0], unlimited[0])
+        assertTrue("incoming = bounded(8); outgoing = bounded(8)" in unlimited[1], unlimited[1])
+        assertEquals(emptyList(), warnings { maxFrameSize = 1L shl 20; channels { incoming = bounded(8); outgoing = bounded(8) } })
     }
 
     /**

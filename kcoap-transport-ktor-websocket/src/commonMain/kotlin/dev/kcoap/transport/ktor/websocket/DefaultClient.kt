@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor.websocket
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
 
 /**
  * The client behind `KtorWebSocketConnector()`: the WebSockets plugin with no ping interval (RFC 8323
@@ -15,6 +16,29 @@ import io.ktor.client.HttpClient
  * | `js`, `wasmJs` | Js (the browser's or Node.js's WebSocket) |
  */
 internal expect fun defaultClient(): HttpClient
+
+/**
+ * What [defaultClient] sets on the WebSockets plugin, whose own defaults have no limit, except on the web, where the
+ * runtime has the say: no frame above [DEFAULT_MAX_FRAME_SIZE] until the endpoint says how large a message it takes
+ * ([KtorWebSocketConnection.limitMessageSize]), and short frame queues, so that a side that does not read holds up the
+ * other instead of filling the heap.
+ */
+internal fun WebSockets.Config.limitFrames() {
+    maxFrameSize = DEFAULT_MAX_FRAME_SIZE
+    channels {
+        incoming = bounded(FRAME_QUEUE_CAPACITY)
+        outgoing = bounded(FRAME_QUEUE_CAPACITY)
+    }
+}
+
+/** 1 MiB, as `KtorWebSocketListener.start` has it: far above the default Max-Message-Size. */
+internal const val DEFAULT_MAX_FRAME_SIZE: Long = 1L shl 20
+
+/**
+ * ktor has a queue of this length in each of two or three layers, for each direction; each holds frames of up to the
+ * frame limit.
+ */
+internal const val FRAME_QUEUE_CAPACITY: Int = 8
 
 /**
  * Whether [defaultClient] authenticates a `wss` server as `coaps+ws` needs it (RFC 8323 §9.2, RFC 6455 §4.1):
