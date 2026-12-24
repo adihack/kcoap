@@ -6,6 +6,7 @@ import dev.kcoap.cbor.CborText
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
+import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CertificateValidationException
 import dev.kcoap.crypto.CertificateValidator
@@ -182,29 +183,48 @@ class ErrorHandlingTest {
     }
 
     /**
-     * A peer's `x5chain` whose certificate kcoap cannot parse ends the session with error code 1: the
-     * parser's [CertificateFormatException] becomes an [EdhocException], never an IllegalArgumentException.
+     * A credential the peer sent by value and kcoap cannot use is one that is not trusted: a certificate that does not
+     * parse or has a key of another kind, and a CCS with an AKP key of an algorithm that is not ML-DSA, whose length
+     * nothing checks when it is read. The peer is told no more than for any other (RFC 9528 §9.7).
      */
     @Test
-    fun aMalformedCertificateFromThePeerEndsTheSession() = runTest {
+    fun aCredentialByValueThatCannotBeUsedIsAnAuthenticationFailure() = runTest {
         val signer = backend.generateKeyPair(KeyType.ED25519)
+        val honest = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9)
         val ccs = AuthenticationCredential.ccs(CwtClaimsSet("x", Fixtures.coseKey(KeyType.ED25519, signer.publicKey)))
-        val responderCredential = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9)
-        for (certificate in listOf("3000", Rfc9529Trace1.CRED_I.dropLast(2))) {
-            val chain = CredentialIdentifier.X509Chain(listOf(certificate.hex()))
-            val initiatorCredential = LocalCredential.signature(ccs, chain, signer.privateKey)
-            val (initiatorConfig, responderConfig) =
-                Fixtures.configs(method0, CipherSuite.SUITE_0, initiatorCredential, responderCredential)
-            val initiator = EdhocInitiator(initiatorConfig, backend)
-            val responder = EdhocResponder(responderConfig, backend)
-            responder.processMessage1(initiator.createMessage1())
-            initiator.processMessage2(responder.createMessage2())
-            val failure = assertFailsWith<EdhocException> { responder.processMessage3(initiator.createMessage3().bytes) }
-            assertEquals(EdhocError.UNSPECIFIED_ERROR, failure.errorCode, certificate)
-            assertTrue(failure.cause is CertificateFormatException, certificate)
-            assertEquals(EdhocPhase.ABORTED, responder.phase)
+        val rsa = TestCertificates.certificate(TestCertificates.algorithm("2a864886f70d010101"), ByteArray(270), "rsa")
+        val byValue = mapOf(
+            "no certificate" to CredentialIdentifier.X509Chain(listOf("3000".hex())),
+            "a truncated certificate" to CredentialIdentifier.X509Chain(listOf(Rfc9529Trace1.CRED_I.dropLast(2).hex())),
+            "an RSA certificate" to CredentialIdentifier.X509Chain(listOf(rsa)),
+            "an AKP key of an unknown algorithm" to akp(algorithm = -65000, length = 32),
+            "an AKP key for ES256" to akp(algorithm = SignatureAlgorithm.ES256.coseId, length = 65),
+        )
+        for ((case, identifier) in byValue) {
+            val peer = LocalCredential.signature(ccs, identifier, signer.privateKey)
+            for (isInitiator in listOf(true, false)) {
+                val (initiatorConfig, responderConfig) =
+                    Fixtures.configs(method0, CipherSuite.SUITE_0, if (isInitiator) peer else honest, if (isInitiator) honest else peer)
+                val trust = trusting(honest)
+                val initiator = EdhocInitiator(initiatorConfig.withResolver(trust), backend)
+                val responder = EdhocResponder(responderConfig.withResolver(trust), backend)
+                responder.processMessage1(initiator.createMessage1())
+                val message2 = responder.createMessage2()
+                val failure = assertFailsWith<EdhocException>(case) {
+                    initiator.processMessage2(message2)
+                    responder.processMessage3(initiator.createMessage3().bytes)
+                }
+                assertEquals(authenticationFailed, failure.error, case)
+                assertEquals(authenticationFailed.encode().toHex(), failure.errorMessage!!.toHex(), case)
+                assertEquals(identifier is CredentialIdentifier.X509Chain, failure.cause is CertificateFormatException, case)
+                assertEquals(EdhocPhase.ABORTED, if (isInitiator) responder.phase else initiator.phase, case)
+            }
         }
     }
+
+    private fun akp(algorithm: Int, length: Int) = CredentialIdentifier.Kccs(
+        CwtClaimsSet.decode(CwtClaimsSet("x", CoseKey(CoseKeyType.AKP, null, ByteArray(length) { 4 }, algorithm = algorithm)).encoded),
+    )
 
     @Test
     fun tamperedMessage3And4FailDecryption() = runTest {

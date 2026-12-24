@@ -3,6 +3,7 @@ package dev.kcoap.edhoc
 import dev.kcoap.crypto.CertificateValidationException
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.x509.CertificateFormatException
 
 /**
  * Turns a received ID_CRED_x into the peer's authentication credential (RFC 9528 §5.3.3 step 5, §5.4.3
@@ -23,6 +24,9 @@ import dev.kcoap.crypto.CryptoBackend
  * - An untrusted credential sent by value, a trusted one that does not fit the cipher suite, a rejected
  *   certificate chain and a signature or MAC that does not verify all get that same error code 1
  *   "Authentication failed"; [EdhocException.message] keeps the reason for this side's logs.
+ *   [TrustedCredentials] answers a certificate it cannot read the same way. A resolver that calls
+ *   [CredentialIdentifier.Kccs.credential] or [CredentialIdentifier.X509Chain.endEntityCredential] itself turns
+ *   their exceptions into an [EdhocException], or into an empty list.
  * - Response timing can still tell a trusted credential from an untrusted one, because only a trusted
  *   one gets its signature or MAC checked.
  *
@@ -79,15 +83,20 @@ public class TrustedCredentials(
                 credential.certificate?.let { identifier.matches(crypto, it.encoded) } == true
             }
             is CredentialIdentifier.Kccs -> {
-                val offered = identifier.credential()
-                trusted.filter { it.encoded.contentEquals(offered.encoded) }
+                // The bytes decide, so a key kcoap cannot use is one that nobody trusts, and needs no reading.
+                val offered = identifier.claimsSet.encoded
+                trusted.filter { it.encoded.contentEquals(offered) }
             }
             is CredentialIdentifier.X509Chain -> resolveChain(identifier)
             is CredentialIdentifier.Other -> emptyList()
         }
 
     private suspend fun resolveChain(chain: CredentialIdentifier.X509Chain): List<AuthenticationCredential> {
-        val endEntity = chain.endEntityCredential()
+        val endEntity = try {
+            chain.endEntityCredential()
+        } catch (e: CertificateFormatException) {
+            throw EdhocException.authenticationFailed("Peer certificate not supported", e)
+        }
         val pinned = trusted.filter { it.certificate != null && it.encoded.contentEquals(endEntity.encoded) }
         if (pinned.isNotEmpty() || certificateValidator == null) return pinned
         try {

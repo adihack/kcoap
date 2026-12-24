@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -54,7 +55,11 @@ class CredentialTest {
         val ed448 = TestCertificates.certificate(TestCertificates.algorithm("2b6571"), ByteArray(57), "ed448")
         assertFailsWith<CertificateFormatException> { AuthenticationCredential.x509(ed448) }
         val resolver = TrustedCredentials(backend, listOf(AuthenticationCredential.x509(Rfc9529Trace1.CRED_R.hex())))
-        assertFailsWith<CertificateFormatException> { resolver.resolve(CredentialIdentifier.X509Chain(listOf(truncated))) }
+        for (chain in listOf(truncated, ed448)) {
+            val refused = assertFailsWith<EdhocException> { resolver.resolve(CredentialIdentifier.X509Chain(listOf(chain))) }
+            assertEquals("Peer certificate not supported", refused.message)
+            assertIs<CertificateFormatException>(refused.cause)
+        }
     }
 
     @Test
