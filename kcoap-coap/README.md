@@ -233,11 +233,13 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   `interop/README.md`).
 - The client's error contract (`ClientErrorContractTest`): an exchange opened while `close()` runs fails
   with `CLOSED` at once on virtual time, calls after close resolve nothing, `SECURITY` and
-  `UNRESOLVED_HOST` carry their causes, and cancellation is never translated. Responses that fail verification
+  `UNRESOLVED_HOST` carry their causes, cancellation is never translated, and a transfer whose blocks run out of
+  numbers, at a size the server chose, is `BLOCKWISE_FAILED`. Responses that fail verification
   (`VerificationFailureTest`): each a `ResponseRejected`, and the `RESPONSE_TIMEOUT` that follows on virtual time has
   the last as cause, for a request, an observation and a Q-Block body. Responses no server should send
   (`ResponseOptionsTest`): every registered option with every bad length, in a response, a notification and a later
-  block, and mutated responses to every kind of call, from which only a response or a `CoapException` comes out.
+  block, and mutated responses to every kind of call, over UDP, with Q-Block and on a connection, from which only a
+  response or a `CoapException` comes out.
 - Observability: every reason of `MessageRejected` and `MalformedMessage` in the messaging tests
   (`UdpMessagingTest`, `ReliableMessagingTest`, `RequestResponseTest`), `RequestCompleted` per request with its
   bounded fields (`RequestCompletedTest`), `SecurityRejected` for a failed verification and a freshness challenge

@@ -2,13 +2,28 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.RetryAfter
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
+import dev.kcoap.coap.server.AmplificationPolicy
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.coap.stack.RawPeer
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.ByteMutator
 import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
@@ -18,10 +33,13 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -258,6 +276,102 @@ class ResponseOptionsTest {
         assertTrue(responses > 300 && failures > 300, "mutations of both kinds: $responses responses, $failures failures")
     }
 
+    /** Mutates some responses of a kcoap server on their way out, and loses every one after [MAX_SENT]. */
+    private inner class Mutator(private val random: Random) : MessageInterceptor {
+        private var sent = 0
+
+        override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? = when {
+            !message.isResponse -> message
+            sent++ >= MAX_SENT -> null
+            random.nextInt(4) == 0 -> mutate(message, random)
+            else -> message
+        }
+    }
+
+    private class Peers(val server: CoapServer, val client: CoapClient, val uri: String)
+
+    private class Gauge(private val body: ByteArray) : ObservableResource("gauge") {
+        override suspend fun handleGet(context: RequestContext) = CoapResponse.content(body)
+    }
+
+    /**
+     * What the scripted server of the test above does not do: bodies and notifications in Q-Block blocks (RFC 9177),
+     * and responses on a connection (RFC 8323). Besides the outcome of the call the client's log counts: an ERROR
+     * record is a failure that one of its boundaries caught, which a peer must not be able to cause.
+     */
+    private suspend fun TestScope.assertOnlyCoapException(
+        rounds: Int,
+        network: suspend (seed: Int, server: MessageInterceptor, routes: ResourceBuilder.() -> Unit, client: LoggerFactory) -> Peers,
+    ) {
+        val errors = mutableListOf<LogRecord>()
+        val loggers = LoggerFactory(LogConfig.build { level = LogLevel.TRACE; sink = LogSink { if (it.level == LogLevel.ERROR) errors += it } })
+        val random = Random(21)
+        val body = ByteArray(700) { 'a'.code.toByte() }
+        var failures = 0
+        var responses = 0
+        repeat(rounds) { round ->
+            val gauge = Gauge(body)
+            val peers = network(round, Mutator(random), {
+                resource("x") {
+                    get { CoapResponse.content(body, ContentFormat.TEXT_PLAIN) }
+                    put { CoapResponse.changed() }
+                    fetch { CoapResponse.content(body) }
+                }
+                add(gauge)
+            }, loggers)
+            val client = peers.client
+            val uri = peers.uri
+            val type: CoapRequest.Builder.() -> Unit = { if (round % 2 == 0) nonConfirmable() }
+            val calls = listOf<suspend () -> Any?>(
+                { client.get("$uri/x", type) },
+                { client.put("$uri/x", body, configure = type) },
+                { client.fetch("$uri/x", body, configure = type) },
+                {
+                    val changes = backgroundScope.launch { while (true) { delay(20.seconds); gauge.notifyObservers() } }
+                    // An observation whose notifications were lost to the mutations waits for the next one.
+                    withTimeoutOrNull(5.minutes) { client.observe("$uri/gauge", type).take(3).toList() }.also { changes.cancel() }
+                },
+            )
+            val error = runCatching { calls[round / 2 % calls.size]() }.exceptionOrNull()
+            if (error == null) responses++ else failures++
+            assertTrue(error == null || error is CoapException, "round $round: $error")
+            client.endpoint.close()
+            peers.server.endpoint.close()
+            assertEquals(emptyList(), errors.map { "${it.message}: ${it.error}" }, "round $round")
+        }
+        assertTrue(responses > rounds / 10 && failures > rounds / 10, "mutations of both kinds: $responses responses, $failures failures")
+    }
+
+    private val qBlockServer = CoapServerConfig(amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true))
+
+    private fun clientConfig(isQBlock: Boolean) = CoapClientConfig {
+        preferredBlockSize = 64
+        if (isQBlock) qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, onReliableTransports = true)
+    }
+
+    @Test
+    fun aMutatedQBlockResponseGivesAResponseOrCoapException() = runTest {
+        assertOnlyCoapException(300) { seed, mutator, routes, loggers ->
+            val fixture = StackFixture(this, seed)
+            val server = fixture.server(qBlockServer, fixture.endpointConfig(interceptors = listOf(mutator)), routes = routes)
+            val client = fixture.client(clientConfig(isQBlock = true), fixture.endpointConfig().toBuilder().apply { loggerFactory = loggers }.build())
+            Peers(server, client, fixture.uri(server))
+        }
+    }
+
+    @Test
+    fun aMutatedResponseOnAConnectionGivesAResponseOrCoapException() = runTest {
+        assertOnlyCoapException(300) { seed, mutator, routes, loggers ->
+            val fixture = ReliableFixture(this, chunkSize = 64)
+            val server = fixture.server(config = qBlockServer, endpointConfig = fixture.endpointConfig(interceptors = listOf(mutator)), routes = routes)
+            val client = fixture.client(
+                clientConfig(isQBlock = seed % 3 == 0),
+                fixture.endpointConfig().toBuilder().apply { loggerFactory = loggers }.build(),
+            )
+            Peers(server, client, fixture.uri())
+        }
+    }
+
     private fun codeFor(request: CoapMessage, count: Int): CoapCode = when {
         request.options.block1?.more == true -> CoapCode.CONTINUE
         count % 5 == 4 -> CoapCode.TOO_MANY_REQUESTS
@@ -279,8 +393,16 @@ class ResponseOptionsTest {
         }
     }
 
-    /** [message] with mutated options and payload; null when the result is no CoAP message, which a client never sees. */
+    /**
+     * [message] with bytes changed after its header, or null when that is no CoAP message, which a client never sees;
+     * else with one more option, or another value for it: most bytes are payload, so a changed one rarely gives an
+     * option that still parses a length outside its range.
+     */
     private fun mutate(message: CoapMessage, random: Random): CoapMessage? {
+        if (random.nextBoolean()) {
+            val option = CoapOption(CoapOptions.all.random(random).number, random.nextBytes(random.nextInt(10)))
+            return message.toBuilder().options { if (random.nextBoolean()) remove(option.number); add(option) }.build()
+        }
         val encoded = UdpMessageCodec.encode(message)
         val header = 4 + message.token.size
         val mutated = encoded.copyOfRange(0, header) + ByteMutator.mutate(encoded.copyOfRange(header, encoded.size), random)
@@ -289,5 +411,8 @@ class ResponseOptionsTest {
 
     private companion object {
         const val MAX_ANSWERS = 12
+
+        /** More than the calls need, so a transfer that a mutation keeps going ends. */
+        const val MAX_SENT = 100
     }
 }
