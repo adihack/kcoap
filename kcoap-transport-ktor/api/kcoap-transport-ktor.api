@@ -7,6 +7,13 @@ public final class dev/kcoap/transport/ktor/CertificatePinner$Companion {
 	public final fun publicKeySha256 (Ljava/util/Collection;)Ldev/kcoap/transport/ktor/CertificatePinner;
 }
 
+public final class dev/kcoap/transport/ktor/DnsEndpointResolver : dev/kcoap/coap/client/EndpointResolver {
+	public synthetic fun <init> (JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun resolve (Ldev/kcoap/coap/CoapUri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kcoap/transport/ktor/KtorTcpConnector : dev/kcoap/transport/Connector {
 	public fun <init> ()V
 	public fun <init> (Lio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;)V

@@ -15,8 +15,8 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Opens TCP connections for `coap+tcp` (RFC 8323 §8.1) on every target that has sockets: ktor-network's sockets on
- * the JVM, the operating system's on the native targets. The connection is a plain byte stream; the CoAP endpoint does the framing, the CSM exchange
- * and everything else in common code.
+ * the JVM, the operating system's on the native targets. The connection is a plain byte stream; the CoAP endpoint
+ * does the framing, the CSM exchange and everything else in common code.
  *
  * ```
  * val client = CoapClient(listOf(KtorTcpConnector()), scope)
@@ -75,8 +75,8 @@ public class KtorTcpConnector(
 }
 
 /**
- * Accepts TCP connections for `coap+tcp` (RFC 8323 §8.1), on the same sockets as [KtorTcpConnector]. Each accepted peer is an
- * [Endpoint.Tcp] with its address in [IpLiteral] form and its own port.
+ * Accepts TCP connections for `coap+tcp` (RFC 8323 §8.1), on the same sockets as [KtorTcpConnector]. Each accepted
+ * peer is an [Endpoint.Tcp] with its address in [IpLiteral] form, a link-local one with its zone, and its own port.
  *
  * ```
  * val server = CoapServer(listOf(KtorTcpListener.bind(port = 5683)), scope) { ... }
