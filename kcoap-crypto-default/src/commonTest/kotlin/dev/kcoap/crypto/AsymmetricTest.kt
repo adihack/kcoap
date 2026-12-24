@@ -107,7 +107,7 @@ class AsymmetricTest {
     /**
      * Protocol code turns a backend's exceptions into protocol errors (RFC 9528 §9.8), so unusable peer
      * keys must fail with an [Exception] on every platform, also where WebCrypto rejects them with
-     * something that is not one. Verification may instead just return false.
+     * something that is not one.
      */
     @Test
     fun unusablePeerKeysFailWithAnException() = runTest {
@@ -119,13 +119,33 @@ class AsymmetricTest {
         val x25519 = backend.generateKeyPair(KeyType.X25519)
         assertFailsWith<Exception> { backend.keyAgreement(x25519.privateKey, ByteArray(31)) }
 
-        suspend fun rejects(algorithm: SignatureAlgorithm, publicKey: ByteArray): Boolean = try {
-            !backend.verify(algorithm, publicKey, ByteArray(1), ByteArray(algorithm.signatureLength))
-        } catch (_: Exception) {
-            true
+        // A malformed key is not a wrong signature, so verification does not just return false.
+        for ((algorithm, key) in listOf(
+            SignatureAlgorithm.ES256 to notOnTheCurve,
+            SignatureAlgorithm.ES256 to xNotOnTheCurve,
+            SignatureAlgorithm.ES384 to byteArrayOf(4) + ByteArray(96) { 1 },
+            SignatureAlgorithm.ES384 to ByteArray(97),
+            SignatureAlgorithm.EDDSA to ByteArray(31),
+        )) {
+            assertFailsWith<IllegalArgumentException>("$algorithm, ${key.size} bytes") {
+                backend.verify(algorithm, key, ByteArray(1), ByteArray(algorithm.signatureLength))
+            }
         }
-        assertTrue(rejects(SignatureAlgorithm.ES256, notOnTheCurve))
-        assertTrue(rejects(SignatureAlgorithm.EDDSA, ByteArray(31)))
+    }
+
+    /**
+     * RFC 7748 §6.1: a peer key of low order gives the all-zero secret under every private key, so an attacker knows
+     * it. Some platforms refuse such a key and others return the zeros; this backend always refuses.
+     */
+    @Test
+    fun rfc7748Section6_1AKeyOfLowOrderIsRefused() = runTest {
+        val own = backend.generateKeyPair(KeyType.X25519)
+        val one = ByteArray(32).also { it[0] = 1 }
+        for (lowOrder in listOf(ByteArray(32), one)) {
+            val refused = assertFailsWith<Exception> { backend.keyAgreement(own.privateKey, lowOrder) }
+            assertFalse(refused is UnsupportedAlgorithmException, "$refused")
+        }
+        assertTrue(backend.supports(KeyType.X25519), "the algorithm is there")
     }
 
     @Test

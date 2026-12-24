@@ -11,7 +11,7 @@ platform's cryptography) and `kcoap-crypto-bc` (post-quantum on Bouncy Castle).
 | `CryptoBackend` | The SPI, all `suspend` (WebCrypto is asynchronous): digest, HMAC, the AES block, AEADs, key pairs, key agreement, signatures, KEMs, and the `supports` members that say what runs ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)) |
 | `PrivateKey`, `SoftwarePrivateKey`, `KeyPair`, `KemEncapsulation` | Opaque private-key handles with `destroy()`, a software key in memory, raw public keys, a KEM result whose secret leaves only through `sharedSecret()` |
 | `AesCcm`, `Hkdf`, `Shake256`, `Kmac256` | AES-CCM on the backend's AES block (RFC 3610), HKDF on its HMAC (RFC 5869), SHAKE256 and KMAC256 on Keccak (FIPS 202, NIST SP 800-185) |
-| `Sec1` | Compressed P-256 and P-384 points expanded to `04 \|\| x \|\| y` (SEC 1 v2 §2.3.4) |
+| `Sec1` | P-256 and P-384 points checked to be on the curve, and compressed ones expanded to `04 \|\| x \|\| y` (SEC 1 v2 §3.2.2.1, §2.3.4) |
 | `EcdsaSignatureCodec` | ECDSA signatures between raw `r \|\| s` (COSE) and DER (X.509, TLS) |
 | `x509.X509Certificate`, `x509.SubjectPublicKeyInfo`, `x509.CertificateFormatException` | The parts of a certificate and of a SubjectPublicKeyInfo that EDHOC and DTLS need; one exception for whatever cannot be used, a `KcoapException` (kcoap-common) |
 | `CertificateValidator` | The SPI for chain validation, shared by EDHOC and DTLS; no implementation ships yet (below) |
@@ -34,6 +34,10 @@ same way with every backend on every platform:
 - **A missing algorithm is `UnsupportedAlgorithmException`** and nothing else, and `supports(x)` is false
   exactly where an operation on `x` would throw it. A backend's tests check this by extending the conformance
   suite of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md), on every target the backend runs on.
+  The platform's own exception goes along as the `cause`, here and in `AeadAuthenticationException`: a missing
+  engine must not look like a forged message.
+- **A backend refuses a peer key that gives a secret away**: a P-256 or P-384 point off the curve, for
+  verification too, and an X25519 or X448 key of low order, whose shared secret is all zeros (RFC 7748 §6).
 - **ML-KEM and ML-DSA private keys are the seed or the expanded key**, told apart by length:
   `KeyType.seedLength` and `KeyType.expandedPrivateKeyLength` (FIPS 203 Algorithms 16 and 19, FIPS 204
   Algorithms 1 and 24), with ML-DSA's `tr` of `SignatureAlgorithm.trLength` bytes inside the expanded key. A

@@ -249,6 +249,7 @@ final class dev.kcoap.crypto.x509/X509Certificate { // dev.kcoap.crypto.x509/X50
 
 final class dev.kcoap.crypto/AeadAuthenticationException : kotlin/Exception { // dev.kcoap.crypto/AeadAuthenticationException|null[0]
     constructor <init>() // dev.kcoap.crypto/AeadAuthenticationException.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Throwable?) // dev.kcoap.crypto/AeadAuthenticationException.<init>|<init>(kotlin.Throwable?){}[0]
 }
 
 final class dev.kcoap.crypto/AesCcm : dev.kcoap.crypto/Aead { // dev.kcoap.crypto/AesCcm|null[0]
@@ -311,6 +312,7 @@ final class dev.kcoap.crypto/SoftwarePrivateKey : dev.kcoap.crypto/PrivateKey { 
 
 final class dev.kcoap.crypto/UnsupportedAlgorithmException : kotlin/Exception { // dev.kcoap.crypto/UnsupportedAlgorithmException|null[0]
     constructor <init>(kotlin/String) // dev.kcoap.crypto/UnsupportedAlgorithmException.<init>|<init>(kotlin.String){}[0]
+    constructor <init>(kotlin/String, kotlin/Throwable?) // dev.kcoap.crypto/UnsupportedAlgorithmException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 
     final val algorithm // dev.kcoap.crypto/UnsupportedAlgorithmException.algorithm|{}algorithm[0]
         final fun <get-algorithm>(): kotlin/String // dev.kcoap.crypto/UnsupportedAlgorithmException.algorithm.<get-algorithm>|<get-algorithm>(){}[0]
@@ -328,6 +330,7 @@ final object dev.kcoap.crypto/Kmac256 { // dev.kcoap.crypto/Kmac256|null[0]
 final object dev.kcoap.crypto/Sec1 { // dev.kcoap.crypto/Sec1|null[0]
     final fun decompress(dev.kcoap.crypto/KeyType, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/Sec1.decompress|decompress(dev.kcoap.crypto.KeyType;kotlin.ByteArray){}[0]
     final fun isCompressed(kotlin/ByteArray): kotlin/Boolean // dev.kcoap.crypto/Sec1.isCompressed|isCompressed(kotlin.ByteArray){}[0]
+    final fun uncompressed(dev.kcoap.crypto/KeyType, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/Sec1.uncompressed|uncompressed(dev.kcoap.crypto.KeyType;kotlin.ByteArray){}[0]
 }
 
 final object dev.kcoap.crypto/Shake256 { // dev.kcoap.crypto/Shake256|null[0]

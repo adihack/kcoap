@@ -88,6 +88,14 @@ public interface CryptoBackend {
      * [KeyType.publicKeyLength] bytes, and the result is the x-coordinate of the shared point (SEC 1 v2
      * §3.3.1). Callers expand compressed points with [Sec1] first; a backend may accept them too, as
      * `DefaultCryptoBackend` does, but need not.
+     *
+     * The peer chooses its key, so a backend refuses, with any exception but [UnsupportedAlgorithmException], a key
+     * that would give away a secret or lead to one that others know:
+     * - a P-256 or P-384 point that is not on the curve (SEC 1 v2 §3.2.2.1; [Sec1.uncompressed] checks it);
+     * - an X25519 or X448 key of low order, for which the shared secret is all zeros whatever the private key is
+     *   (RFC 7748 §6.1, §6.2). A platform may return the zeros, so the backend looks at the result.
+     *
+     * Other X25519 and X448 keys are valid, those with a non-canonical encoding included (RFC 7748 §5).
      */
     public suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray =
         throw UnsupportedAlgorithmException(privateKey.type.name)
@@ -103,8 +111,11 @@ public interface CryptoBackend {
     /**
      * Whether [signature] over [data] verifies under [publicKey], in the raw encoding of
      * [SignatureAlgorithm.keyType]: an uncompressed SEC1 point for ES256 and ES384, as for [keyAgreement].
-     * ECDSA signatures are raw `r || s` ([EcdsaSignatureCodec] converts DER). Returns false for a wrong
-     * signature; throws only for unusable input such as a malformed key.
+     * ECDSA signatures are raw `r || s` ([EcdsaSignatureCodec] converts DER).
+     *
+     * Returns false for a wrong signature, malformed ones included. Throws for a key that is none: one of the wrong
+     * length, or a point that is not on the curve ([Sec1.uncompressed] checks it). An Ed25519 key of 32 bytes that
+     * encodes no point either throws or verifies nothing, as the platform has it.
      */
     public suspend fun verify(
         algorithm: SignatureAlgorithm,
@@ -124,8 +135,8 @@ public interface CryptoBackend {
         throw UnsupportedAlgorithmException(privateKey.type.name)
 
     /**
-     * Whether [aead] runs [algorithm]. The default asks by building it under an all-zero key and
-     * encrypting an empty message.
+     * Whether [aead] runs [algorithm]. The default asks by encrypting a short message under a throwaway key and
+     * decrypting it again.
      */
     public suspend fun supports(algorithm: AeadAlgorithm): Boolean = Probe.aead(this, algorithm)
 
@@ -173,14 +184,26 @@ public interface Aead {
     public suspend fun decrypt(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray): ByteArray
 }
 
-public class AeadAuthenticationException : Exception("AEAD authentication failed")
+/**
+ * A ciphertext does not verify under its key, nonce and associated data. The [cause] is what the platform said, for
+ * the log of this side; a peer is told only that decryption failed (RFC 8613 §8.2).
+ */
+public class AeadAuthenticationException(cause: Throwable?) : Exception("AEAD authentication failed", cause) {
+    public constructor() : this(null)
+}
 
 /**
  * The backend does not provide [algorithm] where it runs. A backend reports a missing capability this
  * way and no other, and the `supports` members of [CryptoBackend] answer false exactly where an
  * operation would throw it.
+ *
+ * The [cause] is what the platform said when the operation failed, if it was asked. It may name the remedy: outside
+ * a secure context, for example, a browser has no WebCrypto at all, whatever the algorithm.
  */
 public class UnsupportedAlgorithmException(
     /** The missing algorithm, key type or curve, as the backend names it. */
     public val algorithm: String,
-) : Exception("Unsupported algorithm: $algorithm")
+    cause: Throwable?,
+) : Exception("Unsupported algorithm: $algorithm", cause) {
+    public constructor(algorithm: String) : this(algorithm, null)
+}

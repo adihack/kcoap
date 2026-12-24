@@ -72,8 +72,14 @@ backend ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)). This backend prob
 per instance, by running it on throwaway keys, and memoizes the answer, so later questions cost a lookup
 however many callers ask at once; that also absorbs the differences between browsers.
 `CipherSuite.isSupportedBy(crypto, method)` in `kcoap-edhoc` builds on them, and EDHOC offers and accepts
-only the suites they allow. Every other failure of the platform leaves as an exception, also on
-WebCrypto, whose rejections are not Kotlin exceptions, so protocol code turns them into protocol errors.
+only the suites they allow.
+
+A platform may name an algorithm it does not have and fail only when it is used, and its exceptions do not say
+which failure it was. So when a platform call fails, the backend tries the same operation once on random keys and
+input of its own. If that fails twice in a row, the algorithm is missing: `UnsupportedAlgorithmException`, with the
+platform's exception as the cause. Otherwise the failure is about this input and leaves as an exception, also on
+WebCrypto, whose rejections are not Kotlin exceptions, so protocol code turns it into a protocol error. A forged
+ciphertext is an `AeadAuthenticationException`, and a wrong signature is `false`.
 
 ChaCha20/Poly1305, X25519 and Ed25519 have no common-code fallback: they process secret keys, and
 constant-time arithmetic is not something Kotlin/JS can promise. Point decompression only sees public
@@ -91,6 +97,7 @@ values.
 | `DefaultCryptoBackendConformanceTest` | the conformance suite of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md): every `supports` answer holds on the target it runs on, what is supported reproduces a published known answer, and the capability report of the target goes to the build log |
 | `RawPrivateKeysTest` | the copies of a private key handed to the provider or taken from it are wiped, also when the provider fails, and keys stay usable after |
 | `SupportsMemoTest` | a provider that counts lookups is reached only by the first question about an algorithm, also when callers race on real threads (the testkit's `Stress`); the KEM and SHAKE256 answers, which never reach the provider, come from the memo too |
+| `MissingEngineTest` (JVM) | a JCA provider that hides or breaks one engine at a time: the capability contract holds, nothing missing is taken for a forgery, and a failure that passes is not remembered |
 | `BouncyCastleDifferentialTest` (JVM) | CCM for every tag and nonce length, GCM and ChaCha20/Poly1305 against Bouncy Castle |
 | `ConsumerRulesTest` (JVM) | the jar's R8 rules cover every Bouncy Castle class cryptography-kotlin's JDK provider refers to (below) |
 

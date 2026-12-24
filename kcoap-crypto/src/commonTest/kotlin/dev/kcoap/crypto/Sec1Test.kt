@@ -62,6 +62,38 @@ class Sec1Test {
         )
     }
 
+    /** SEC 1 v2 §3.2.2.1: a point in either form comes back uncompressed, once it is known to be on the curve. */
+    @Test
+    fun sec1Section3_2_2_1PointsOnTheCurveAreReturnedUncompressed() {
+        for ((type, compressed, uncompressed) in EcPoints.ALL) {
+            assertEquals(uncompressed, Sec1.uncompressed(type, compressed.hexToBytes()).toHex(), compressed)
+            assertEquals(uncompressed, Sec1.uncompressed(type, uncompressed.hexToBytes()).toHex(), compressed)
+        }
+    }
+
+    @Test
+    fun rejectsWhatIsNotAPointOnTheCurve() {
+        val g = EcPoints.P256_G_UNCOMPRESSED
+        val p256 = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+        val rejected = listOf(
+            KeyType.P256 to g.dropLast(1) + "4", // y changed in its last bit
+            KeyType.P256 to "04" + g.substring(66) + g.substring(2, 66), // the coordinates swapped
+            KeyType.P256 to "04" + "00".repeat(64), // not the point at infinity, which has no coordinates
+            KeyType.P256 to "00", // the point at infinity (SEC 1 v2 §2.3.3)
+            KeyType.P256 to "",
+            KeyType.P256 to "04" + p256 + g.substring(66), // x not below the prime
+            KeyType.P256 to g.dropLast(2),
+            KeyType.P256 to g + "00",
+            KeyType.P256 to "06" + g.substring(2), // the hybrid form
+            KeyType.P384 to g,
+            KeyType.P384 to EcPoints.P384_G_UNCOMPRESSED.dropLast(1) + "e",
+            KeyType.X25519 to g,
+        )
+        for ((type, point) in rejected) {
+            assertFailsWith<IllegalArgumentException>("$type $point") { Sec1.uncompressed(type, point.hexToBytes()) }
+        }
+    }
+
     @Test
     fun isCompressedLooksAtThePrefixOnly() {
         assertTrue(Sec1.isCompressed("02".hexToBytes()))

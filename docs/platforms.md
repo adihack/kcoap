@@ -111,7 +111,10 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
 - **Android: not run yet.** The jvm lines are the desktop JDK's providers. On Android, cryptography-kotlin's JDK
   provider sits on the device's providers, which differ by API level; the emulator runs of PL-2 will print a report
   per API level (checklist kmp-4). Until then, capability filtering is what keeps a missing algorithm from being
-  offered.
+  offered: `supports(...)` runs an algorithm before it says yes. By the sources of Conscrypt, not tried on a
+  device: Android 8.0 and 8.1 have no ChaCha20/Poly1305, and Android 9 has it only under a name that
+  cryptography-kotlin does not ask for, so `supports(CHACHA20_POLY1305)` is false below Android 10 and EDHOC
+  suites 4 and 5 are not offered there.
 - **Browsers** are not covered by the report: the common tests run on Node.js. What differs in browsers is
   WebCrypto's coverage per browser and version, which `supports(...)` asks at runtime, and the backend memoizes per
   instance.

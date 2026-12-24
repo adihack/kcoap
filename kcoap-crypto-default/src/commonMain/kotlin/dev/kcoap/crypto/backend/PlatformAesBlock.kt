@@ -21,6 +21,9 @@ import dev.whyoleg.cryptography.algorithms.AES
  * CBC-MAC and CTR steps (RFC 3610 §2), never as a mode of operation on messages. Where the platform's
  * cryptography is asynchronous (WebCrypto) every block is one asynchronous call: slower than a native
  * block, but fine for CoAP-sized messages.
+ *
+ * A failure of the platform leaves as an [Exception]; `DefaultCryptoBackend.aesBlockCipher` finds out whether it
+ * means that the platform lacks AES with that key length.
  */
 @OptIn(DelicateCryptographyApi::class)
 internal object PlatformAesBlock {
@@ -36,7 +39,7 @@ internal object PlatformAesBlock {
 
     suspend fun fromEcb(ecb: AES.ECB, key: ByteArray): AesBlockCipher {
         val algorithm = checkKey(key)
-        val cipher = capabilityCall(algorithm) {
+        val cipher = platformCall(algorithm) {
             ecb.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher(padding = false)
         }
         return AesBlockCipher { block ->
@@ -47,7 +50,7 @@ internal object PlatformAesBlock {
 
     suspend fun fromCtr(ctr: AES.CTR, key: ByteArray): AesBlockCipher {
         val algorithm = checkKey(key)
-        val cipher = capabilityCall(algorithm) { ctr.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher() }
+        val cipher = platformCall(algorithm) { ctr.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher() }
         return AesBlockCipher { block ->
             checkBlock(block)
             platformCall(algorithm) { cipher.encryptWithIv(iv = block, plaintext = ByteArray(BLOCK_SIZE)) }
@@ -55,7 +58,7 @@ internal object PlatformAesBlock {
     }
 
     /** Checks the key length and names the algorithm after it, as AES-128, AES-192 or AES-256. */
-    private fun checkKey(key: ByteArray): String {
+    fun checkKey(key: ByteArray): String {
         require(key.size == 16 || key.size == 24 || key.size == 32) { "Invalid AES key length: ${key.size}" }
         return "AES-${8 * key.size}"
     }

@@ -36,6 +36,7 @@ public final class dev/kcoap/crypto/AeadAlgorithm$Companion {
 
 public final class dev/kcoap/crypto/AeadAuthenticationException : java/lang/Exception {
 	public fun <init> ()V
+	public fun <init> (Ljava/lang/Throwable;)V
 }
 
 public abstract interface class dev/kcoap/crypto/AesBlockCipher {
@@ -209,6 +210,7 @@ public final class dev/kcoap/crypto/Sec1 {
 	public static final field INSTANCE Ldev/kcoap/crypto/Sec1;
 	public final fun decompress (Ldev/kcoap/crypto/KeyType;[B)[B
 	public final fun isCompressed ([B)Z
+	public final fun uncompressed (Ldev/kcoap/crypto/KeyType;[B)[B
 }
 
 public final class dev/kcoap/crypto/Shake256 {
@@ -245,6 +247,7 @@ public final class dev/kcoap/crypto/SoftwarePrivateKey : dev/kcoap/crypto/Privat
 
 public final class dev/kcoap/crypto/UnsupportedAlgorithmException : java/lang/Exception {
 	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public final fun getAlgorithm ()Ljava/lang/String;
 }
 
