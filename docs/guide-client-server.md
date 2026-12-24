@@ -118,8 +118,8 @@ suspend fun useServer(scope: CoroutineScope) {
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)
   when the collector stops. Collectors of the same resource share one registration; for a FETCH, those with the same
-  body. A large representation that cannot be downloaded, since a request got no answer or the resource kept
-  changing, does not end the flow: it goes on with the newest notification or asks again, reports
+  body. A large representation that cannot be downloaded, since a request got no answer or an error or the resource
+  kept changing, does not end the flow: it goes on with the newest notification or asks again, reports
   `EndpointEvent.PartialBodyDropped`, and fails after the fifth such failure in a row.
 - A request with a Block2 option of its own that names a later block, `options { block2(BlockOption(4, false, 6)) }`,
   gets that block alone, with its Block2 and Size2 options. Every other response holds the whole body.

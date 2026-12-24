@@ -350,8 +350,8 @@ public sealed interface EndpointEvent {
 
             /**
              * `CoapServerConfig.maxConcurrentTransfers`: a Block1 upload from [peer], whose next block gets 4.08, or
-             * the representation kept for the later Block2 blocks of a response to [peer], for which the handler then
-             * runs again, was dropped for a new one (RFC 7959 §2.4, §2.5).
+             * the representation kept for the later Block2 blocks of a response to [peer], for which the handler of a GET
+             * or FETCH then runs again, was dropped for a new one (RFC 7959 §2.4, §2.5).
              */
             BLOCKWISE_TRANSFERS,
         }
