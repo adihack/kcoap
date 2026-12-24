@@ -15,6 +15,7 @@ import dev.kcoap.transport.ktor.websocket.server.KtorWebSocketListener
 import io.ktor.server.cio.CIO
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -91,6 +92,47 @@ class StalledWebSocketPeerTest {
             assertTrue(held < 16L shl 20, "$held bytes held after $sent bytes of Pings")
 
             endpoint.close()
+            withTimeout(5.seconds) { flooding.join() }
+        }
+    }
+
+    /**
+     * RFC 6455 §5.5.2: ktor answers the Pings of the WebSocket itself, below CoAP and its count of Pongs. With short queues
+     * it stops reading once nobody takes them, so the client is held up instead.
+     */
+    @Test
+    fun aClientThatSendsWebSocketPingsAndNeverReadsIsHeldUp() = test {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val endpoint = CoapEndpoint(scope, config, listeners = listOf(listener))
+        CoapServer(endpoint) { }
+        RawWebSocket(listener.localEndpoint!!).use { client ->
+            client.write(client.frame(byteArrayOf(0x00, CoapCode.CSM.value.toByte())))
+            // A masked Ping with the largest payload a control frame may have.
+            val ping = byteArrayOf(0x89.toByte(), 0xfd.toByte(), 0, 0, 0, 0) + ByteArray(125)
+            val flood = ByteArray(ping.size * 64) { ping[it % ping.size] }
+            val before = usedMemory()
+            val sent = AtomicLong()
+            val enough = 128L shl 20
+            val flooding = scope.launch {
+                try {
+                    while (sent.get() < enough) {
+                        client.write(flood)
+                        sent.addAndGet(flood.size.toLong())
+                    }
+                } catch (_: IOException) {
+                    // The end of the test closes the socket.
+                }
+            }
+            var last = -1L
+            while (last != sent.get()) {
+                last = sent.get()
+                delay(1.seconds)
+            }
+            assertTrue(last < enough, "$last bytes were taken")
+            val held = usedMemory() - before
+            assertTrue(held < 16L shl 20, "$held bytes held after $last bytes of Pings")
+            endpoint.close()
+            client.close()
             withTimeout(5.seconds) { flooding.join() }
         }
     }

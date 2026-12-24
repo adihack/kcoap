@@ -30,7 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * own Ping and Pong test the connection. Construct it for a session whose subprotocol is `coap`.
  *
  * ktor's plugins queue frames without a limit unless told otherwise. Give the plugin `channels { }` with short queues,
- * or a peer that does not read makes this side keep everything it is sent.
+ * or a peer fills the heap that sends faster than its messages are handled, or that sends WebSocket Pings, which ktor
+ * answers by itself, and does not read. What this class sends is bounded by [send].
  */
 public class KtorWebSocketConnection(
     private val session: WebSocketSession,

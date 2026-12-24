@@ -549,7 +549,8 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   peer is still there. A Ping's time runs from when it was written, not while it waits behind a large message.
 - **Accepting goes on after a failure.** A process out of file descriptors keeps its connections waiting in the socket's
   queue; the endpoint tries again after 50 ms, then twice as long up to 5 s, and logs a warning for the first failure and
-  about every ten minutes. Only a closed listener ends it.
+  about every ten minutes. Only a closed listener ends it. A connection beyond a limit is closed beside the loop, 64 at a
+  time, since the close of a WebSocket waits for its peer.
 - **Notifications in freshness order.** On an in-order transport the client ignores Observe values, so
   the server holds back a notification until the registration response is out.
 - **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured.
