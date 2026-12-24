@@ -9,12 +9,14 @@ import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -225,7 +227,10 @@ internal class ReliableConnections(
 
     private suspend fun open(peer: Endpoint, connector: Connector): ConnectionDriver = withTimeout(config.reliable.connectTimeout) {
         val connection = connector.connect(peer)
-        check(connection.remote == peer) { "The connector opened a connection to ${connection.remote}, not $peer" }
+        if (connection.remote != peer) {
+            withContext(NonCancellable) { closeQuietly(connection) }
+            error("The connector opened a connection to ${connection.remote}, not $peer")
+        }
         val opened = withContext(NonCancellable) {
             val created = ConnectionDriver(connection, isInitiator = true, this@ReliableConnections, scope, config)
             if (registerAndStart(created) { null } != null) {
@@ -246,15 +251,32 @@ internal class ReliableConnections(
         opened
     }
 
+    /**
+     * Accepts connections until the listener is closed. A failure does not end that: the process may be out of file
+     * descriptors for a moment, or the connection may have broken before it was accepted, and the next one is waiting
+     * in the queue of the socket. It tries again after a pause that grows from [ACCEPT_RETRY_MIN] to
+     * [ACCEPT_RETRY_MAX], and logs the first failure of a run and then one in [ACCEPT_FAILURES_PER_RECORD].
+     */
     private suspend fun acceptLoop(listener: ConnectionListener) {
+        val scheme = listener.scheme.scheme
+        var failures = 0
+        var pause = ACCEPT_RETRY_MIN
         while (true) {
             val connection = try {
-                listener.accept()
+                listener.accept() ?: return
             } catch (e: Exception) {
                 rethrowOwnCancellation(e)
-                if (!isClosed) log.error(e) { "Accepting ${listener.scheme.scheme} connections failed; the listener stops" }
-                return
-            } ?: return
+                if (isClosed) return
+                if (failures++ % ACCEPT_FAILURES_PER_RECORD == 0) {
+                    log.warn(e) { "Accepting $scheme connections failed ($failures in a row); trying again" }
+                }
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(ACCEPT_RETRY_MAX)
+                continue
+            }
+            if (failures > 0) log.info { "Accepting $scheme connections again, after $failures failures" }
+            failures = 0
+            pause = ACCEPT_RETRY_MIN
             accepted(connection)
         }
     }
@@ -408,6 +430,12 @@ internal class ReliableConnections(
 
     private companion object {
         val SHUTDOWN_FLUSH_TIMEOUT = 1.seconds
+
+        val ACCEPT_RETRY_MIN = 50.milliseconds
+        val ACCEPT_RETRY_MAX = 5.seconds
+
+        /** With [ACCEPT_RETRY_MAX] between them, a record about every ten minutes. */
+        const val ACCEPT_FAILURES_PER_RECORD = 120
 
         /** The RFC 8323 scheme of [peer]; the endpoint sends only peers on connections here. */
         fun schemeOf(peer: Endpoint): CoapScheme = when (peer) {

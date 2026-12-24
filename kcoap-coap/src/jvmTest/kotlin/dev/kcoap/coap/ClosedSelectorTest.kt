@@ -19,7 +19,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -46,6 +45,7 @@ class ClosedSelectorTest {
         loggerFactory = LoggerFactory(LogConfig.build { level = LogLevel.TRACE; sink = LogSink { records += it } })
     }
     private val errors: List<String> get() = records.filter { it.level == LogLevel.ERROR }.map { it.message }
+    private val warnings: List<String> get() = records.filter { it.level == LogLevel.WARN }.map { it.message }
 
     private fun test(block: suspend CoroutineScope.() -> Unit): Unit = runBlocking {
         try {
@@ -105,8 +105,10 @@ class ClosedSelectorTest {
         val selector = SelectorManager(Dispatchers.IO)
         val server = CoapServer(listOf(KtorTcpListener.bind("127.0.0.1", selector = selector)), scope, endpointConfig = config) {}
         selector.close()
-        while (errors.isEmpty()) delay(10.milliseconds)
-        assertTrue(errors.single().startsWith("Accepting coap+tcp connections failed"), "$errors")
+        while (warnings.isEmpty()) delay(10.milliseconds)
+        // It is tried again, since most failures pass; this one does not, and is logged once in ten minutes only.
+        delay(500.milliseconds)
+        assertEquals("Accepting coap+tcp connections failed (1 in a row); trying again", warnings.single())
         server.close()
     }
 
@@ -126,6 +128,6 @@ class ClosedSelectorTest {
                 closing.awaitClosed()
             }
         }
-        assertEquals(emptyList(), errors)
+        assertEquals(emptyList(), errors + warnings)
     }
 }

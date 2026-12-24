@@ -182,21 +182,25 @@ class TransportCancellationTest {
     }
 
     @Test
-    fun anAcceptTheTransportCancelsIsLoggedAndLeavesTheConnections() = runTest {
+    fun anAcceptTheTransportCancelsIsTriedAgainAndLeavesTheConnections() = runTest {
         val fixture = ReliableFixture(this)
         val listener = fixture.listen()
         val cancelling = object : ConnectionListener by listener {
             private var accepted = 0
 
-            override suspend fun accept(): Connection? = if (accepted++ == 0) listener.accept() else throw closedSelector()
+            override suspend fun accept(): Connection? = if (accepted++ != 1) listener.accept() else throw closedSelector()
         }
         val server = CoapEndpoint(backgroundScope, fixture.endpointConfig().logged(), listeners = listOf(cancelling))
         CoapServer(server) { resource("r") { get { CoapResponse.content("ok") } } }
         val client = fixture.client()
         assertEquals("ok", client.get(fixture.uri("/r")).payloadAsText())
         delay(1.seconds)
-        assertEquals(listOf("Accepting coap+tcp connections failed; the listener stops"), errors)
+        assertEquals(
+            listOf("Accepting coap+tcp connections failed (1 in a row); trying again"),
+            records.filter { it.level >= LogLevel.WARN }.map { it.message },
+        )
         assertEquals("ok", client.get(fixture.uri("/r")).payloadAsText(), "the connection it has is still served")
+        assertEquals("ok", fixture.client().get(fixture.uri("/r")).payloadAsText(), "and the next one is accepted")
     }
 
     @Test
