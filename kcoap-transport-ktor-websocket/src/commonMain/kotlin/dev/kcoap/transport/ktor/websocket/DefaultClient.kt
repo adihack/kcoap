@@ -36,7 +36,7 @@ internal const val DEFAULT_MAX_FRAME_SIZE: Long = 1L shl 20
 
 /**
  * ktor has a queue of this length in each of two or three layers, for each direction; each holds frames of up to the
- * frame limit.
+ * frame limit. Its JVM writer has room for 1024 frames more, which [KtorWebSocketConnection.send] keeps from filling up.
  */
 internal const val FRAME_QUEUE_CAPACITY: Int = 8
 

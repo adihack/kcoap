@@ -155,7 +155,13 @@ the limit.
 otherwise. `KtorWebSocketConnector()` and `KtorWebSocketListener.start` tell it: eight frames in each queue, and no frame
 above 1 MiB until the connection is up, and then none above the endpoint's Max-Message-Size (at least 64 KiB, so that a
 message a little too large gets an Abort that says why). An `HttpClient` or a ktor server of the application's own
-keeps the application's settings; `coapOverWebSockets` logs a warning when they have no limit.
+keeps the application's settings; `coapOverWebSockets` logs a warning when they have no limit. ktor's JVM writer has room
+for 1024 frames more whatever it is told, so kcoap waits, after every 64 KiB it sends, until they are written to the
+socket; what a peer that does not read makes ktor keep is then bounded in bytes.
+
+ktor's CIO client, the default one on the JVM and Linux, starts to read before it sets the frame limit. A frame that a
+server sends together with its answer to the opening handshake is read under ktor's own limit of 2 GiB, for which the JVM
+sets the memory aside at once. Every later frame is read under kcoap's limit.
 
 | | JVM, Android | Linux native | Apple | `js`, `wasmJs` |
 |---|---|---|---|---|

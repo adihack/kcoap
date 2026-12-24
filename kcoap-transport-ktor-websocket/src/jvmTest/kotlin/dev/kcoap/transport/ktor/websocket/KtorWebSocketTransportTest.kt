@@ -219,6 +219,17 @@ class KtorWebSocketTransportTest {
         }
     }
 
+    /** A client that does not read holds the server up, or its responses pile up in ktor until the heap is full. */
+    @Test
+    fun sendingWaitsForAClientThatDoesNotRead() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        try {
+            RawWebSocket(listener.localEndpoint!!).use { assertTakesLittle(listener.accept() as MessageConnection) }
+        } finally {
+            listener.close()
+        }
+    }
+
     /** RFC 6455 §5.2: a header may announce 2^63 bytes. No memory is set aside for a frame above the limit. */
     @Test
     fun aFrameAboveTheLimitIsRefusedByItsHeader() = real {

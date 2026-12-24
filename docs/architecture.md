@@ -557,9 +557,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
 - **Adapters are thin.** The TCP and WebSocket adapters only move bytes and frames: ktor-network
   sockets, the ktor client for WebSockets (any engine, browsers included), and the ktor server for
   WebSocket servers, in a module of its own so a browser client never pulls in ktor-server. No public
-  API is platform-specific. A WebSocket adapter's queues are short, eight frames in each of ktor's layers, and its frame
-  limit follows the endpoint's Max-Message-Size, so that ktor holds little more for a connection than kcoap
-  does. `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
+  API is platform-specific. A WebSocket adapter's queues are short, eight frames in each of ktor's layers, it waits
+  after every 64 KiB until ktor wrote them to its socket, and its frame limit follows the endpoint's Max-Message-Size, so
+  that ktor holds little more for a connection than kcoap does. `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
   same on every target. `kcoap-testkit`'s `InMemoryConnections` drives the same code on virtual time.
 
 ## Three transport shapes

@@ -60,9 +60,23 @@ public class KtorWebSocketConnection(
         }
     }
 
-    /** @throws ClosedSendChannelException once the WebSocket is closed. */
+    /** What was sent since the session was last flushed, with [FRAME_OVERHEAD] for each message. */
+    @Volatile
+    private var unflushed = 0L
+
+    /**
+     * Sends [message] and, once [FLUSH_AFTER] bytes went out this way, waits until ktor wrote them to its socket. The
+     * queues of ktor's plugins are bounded in frames, not bytes, and behind them ktor's JVM writer takes up to 1024
+     * frames more, so without this a peer that does not read could make this side keep a thousand large messages.
+     *
+     * @throws ClosedSendChannelException once the WebSocket is closed.
+     */
     override suspend fun send(message: ByteArray) {
         session.send(Frame.Binary(true, message))
+        unflushed += message.size + FRAME_OVERHEAD
+        if (unflushed < FLUSH_AFTER) return
+        unflushed = 0
+        session.flush()
     }
 
     /**
@@ -157,6 +171,12 @@ public class KtorWebSocketConnection(
 
     private companion object {
         const val MIN_FRAME_LIMIT = 64L * 1024
+
+        /** Small messages go out together, without a wait for each. */
+        const val FLUSH_AFTER = 64L * 1024
+
+        /** What a queued frame costs on the heap beside its bytes, about. */
+        const val FRAME_OVERHEAD = 64
 
         /** RFC 6455 §7.4.1: no Close frame came; ktor reports it as this code. */
         const val ABNORMAL_CLOSURE: Short = 1006
