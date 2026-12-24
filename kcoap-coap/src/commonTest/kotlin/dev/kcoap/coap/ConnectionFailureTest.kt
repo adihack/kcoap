@@ -36,6 +36,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -237,10 +238,12 @@ class ConnectionFailureTest {
 
         fixture.connections.connector.connect(server) as InMemoryByteStream
         runCurrent()
-        val other = async { runCatching { reverse.get("coap+tcp://127.0.0.1:40001/r") } }
+        val patient = CoapClient(endpoint, CoapClientConfig { requestTimeout = 30.seconds })
+        val answers = listOf(reverse, patient).map { async { runCatching { it.get("coap+tcp://127.0.0.1:40001/r") } } }
         delay(1.minutes)
-        val error = assertIs<CoapException>(other.await().exceptionOrNull())
-        assertEquals(CoapException.Reason.TRANSPORT_UNAVAILABLE, error.reason, "gone without a CSM, and nothing opens another")
+        val (impatient, other) = answers.awaitAll().map { assertIs<CoapException>(it.exceptionOrNull()) }
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, impatient.reason, "its requestTimeout ends before csmTimeout")
+        assertEquals(CoapException.Reason.TRANSPORT_UNAVAILABLE, other.reason, "gone without a CSM, and nothing opens another")
     }
 
     // ---------------------------------------------------------------- messages that come late
