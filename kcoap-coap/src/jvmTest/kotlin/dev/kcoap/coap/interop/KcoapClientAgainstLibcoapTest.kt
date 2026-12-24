@@ -143,6 +143,17 @@ class KcoapClientAgainstLibcoapTest {
     }
 
     @Test
+    fun rfc7959Section2_10UploadsWithIfNoneMatchOnTheFirstBlock() = withClient { client ->
+        val body = ByteArray(3000) { ('a' + it % 26).code.toByte() }
+        val put = client.put("${server.uri}/kcoap-once", body) { options { ifNoneMatch() } }
+        assertEquals(CoapCode.CREATED, put.code)
+        val blocks = wire.filter { it.first == "out" && it.second.options.block1 != null }.map { it.second.options.ifNoneMatch }
+        assertEquals(listOf(true, false, false), blocks)
+        assertContentEquals(body, client.get("${server.uri}/kcoap-once").payload)
+        assertEquals(CoapCode.DELETED, client.delete("${server.uri}/kcoap-once").code)
+    }
+
+    @Test
     fun negotiatesASmallBlockSizeEarly() = withClient(CoapClientConfig { preferredBlockSize = 64 }) { client ->
         val random = Random(3)
         val body = ByteArray(700) { ('a' + random.nextInt(26)).code.toByte() }
