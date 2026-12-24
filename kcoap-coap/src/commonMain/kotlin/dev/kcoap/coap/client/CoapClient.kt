@@ -392,8 +392,8 @@ public class CoapClient private constructor(
     /**
      * Resource discovery (RFC 6690 §4): GETs `/.well-known/core` from [server] (any URI of the server; its
      * path is replaced), with [query] as RFC 6690 §4.1 filter such as `rt=temperature-c`, and parses it. The
-     * links are the server's input: their targets are text, and mostly relative, so read them with
-     * [CoapUri.resolveOrNull] on [server].
+     * links are the server's input: their targets are text, and mostly relative to the root of the
+     * server (RFC 6690 §2.1), so read them with [CoapUri.resolveOrNull] on its URI without a path.
      *
      * @throws CoapException with [CoapException.Reason.BAD_RESPONSE] unless the answer is 2.05 link format; for a
      *   malformed document, its message says where, and the parser's exception is its cause.
