@@ -1,5 +1,6 @@
 package dev.kcoap.coap
 
+import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.common.minimalUnsignedBytes
 import dev.kcoap.common.readUnsigned
 import dev.kcoap.common.toHex
@@ -22,6 +23,16 @@ public class CoapOption(public val number: Int, value: ByteArray) {
 
     public val definition: OptionDefinition? get() = CoapOptions.byNumber(number)
 
+    /**
+     * Whether the value has a length the registry allows for the option ([definition]); true for an option that is
+     * not registered, of which no range is known. RFC 7252 §5.4.3 treats an option outside its range like an
+     * unrecognized one: an elective option is ignored, which the typed properties of [OptionSet] do, and a critical
+     * one is rejected with its message, which kcoap-coap's stack does for requests and responses alike.
+     */
+    @InternalKcoapApi
+    public val hasRegisteredLength: Boolean
+        get() = definition?.let { length in it.minLength..it.maxLength } ?: true
+
     /** The value as UTF-8 text, for string-format options. */
     public fun stringValue(): String = bytes.decodeToString()
 
@@ -31,7 +42,9 @@ public class CoapOption(public val number: Int, value: ByteArray) {
      * @throws IllegalStateException for values longer than 7 bytes; no registered uint option is.
      */
     public fun uintValue(): Long {
-        check(bytes.size <= 7) { "Option $number value of ${bytes.size} bytes is not a supported unsigned integer" }
+        check(bytes.size <= MAX_UINT_LENGTH) {
+            "Option $number value of ${bytes.size} bytes is not a supported unsigned integer"
+        }
         return bytes.readUnsigned()
     }
 
@@ -39,21 +52,29 @@ public class CoapOption(public val number: Int, value: ByteArray) {
 
     override fun hashCode(): Int = 31 * number + bytes.contentHashCode()
 
-    /** `Uri-Path: tv1`, `Observe: 0`, or `65000: 0a0b` for unregistered numbers. */
-    override fun toString(): String {
-        val definition = definition ?: return "$number: ${bytes.toHex()}"
-        val rendered = when (definition.format) {
+    /** `Uri-Path: tv1`, `Observe: 0`, or `65000: 0a0b` for unregistered numbers. Never throws, whatever a peer sent. */
+    override fun toString(): String = definition?.let { describe(it.name, it.format) } ?: "$number: ${bytes.toHex()}"
+
+    /**
+     * `Name: value`, or the name alone for an empty value: how an option of [name] and [format] prints. A value that
+     * is no unsigned integer ([uintValue]) prints as hex, since peers' options are logged before anything checks them.
+     */
+    internal fun describe(name: String, format: OptionFormat): String {
+        val rendered = when (format) {
             OptionFormat.EMPTY -> ""
             OptionFormat.STRING -> stringValue()
-            OptionFormat.UINT -> uintValue().toString()
+            OptionFormat.UINT -> if (bytes.size <= MAX_UINT_LENGTH) uintValue().toString() else bytes.toHex()
             OptionFormat.OPAQUE -> bytes.toHex()
         }
-        return if (rendered.isEmpty()) definition.name else "${definition.name}: $rendered"
+        return if (rendered.isEmpty()) name else "$name: $rendered"
     }
 
     public companion object {
         /** RFC 7252 §3.1 allows values up to 65804 bytes; kcoap accepts the full range. */
         public const val MAX_LENGTH: Int = 65804
+
+        /** The longest value [uintValue] reads: 7 bytes always fit a positive Long. */
+        private const val MAX_UINT_LENGTH = 7
 
         public fun string(number: Int, value: String): CoapOption = CoapOption(number, value.encodeToByteArray())
 

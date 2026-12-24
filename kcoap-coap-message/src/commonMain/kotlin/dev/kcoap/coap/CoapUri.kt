@@ -141,14 +141,19 @@ public class CoapUri(
         /**
          * Rebuilds a URI like [fromOptions], or returns null where [fromOptions] throws: for the options of a
          * received request, whose Uri-Port of 0 (a valid option, RFC 7252 §5.10.1) or other bad value is the
-         * peer's, not the application's.
+         * peer's, not the application's. A Uri-* option whose length is outside its range (§5.4.3) gives null too.
          */
         public fun fromOptionsOrNull(scheme: CoapScheme, destinationHost: String, destinationPort: Int, options: OptionSet): CoapUri? {
+            if (options.any { it.number in URI_OPTIONS && !it.hasRegisteredLength }) return null
             val host = options.uriHost ?: destinationHost
             val port = options.uriPort ?: destinationPort
             if (host.isEmpty() || port !in 1..65535) return null
             return CoapUri(scheme, host, port, options.uriPath, options.uriQuery)
         }
+
+        /** The options a request's URI is made of (RFC 7252 §6.5). */
+        private val URI_OPTIONS =
+            with(CoapOptions) { listOf(URI_HOST, URI_PORT, URI_PATH, URI_QUERY) }.map { it.number }.toSet()
 
         private fun percentDecode(text: String): String {
             if ('%' !in text) return text

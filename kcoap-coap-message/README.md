@@ -64,7 +64,11 @@ val frame = ReliableMessageCodec.WebSocket.encode(request)  // RFC 8323 §4.2: n
   `CoapUri.parseOrNull` and `LinkFormat.parseOrNull` take text a peer sent, such as a `/.well-known/core`
   document and the link targets in it, and return null instead of throwing. `CoapUri.fromOptions` rebuilds a
   URI from options the application built; `CoapUri.fromOptionsOrNull` from the options of a received request,
-  returning null for one no URI has, such as an empty Uri-Port (the port 0). `CoapUri.parse` lists
+  returning null for one no URI has, such as an empty Uri-Port (the port 0). An option may arrive with a
+  value of any length: `CoapOption.toString` prints them all, and `OptionSet`'s typed properties ignore an
+  elective option whose length is outside its definition's range (RFC 7252 §5.4.3), so a 5-byte Observe
+  reads as none and a 5-byte Max-Age as the default 60. A critical one makes its message unacceptable, which
+  kcoap-coap's stack checks before anything reads it. `CoapUri.parse` lists
   `IllegalArgumentException` in `@Throws`, since URIs are often typed in: on Apple platforms Swift catches a
   malformed one as an `NSError` (`try CoapUri.Companion.shared.parse(text:)`).
 - **Value types**: `CoapRequest` and `CoapResponse` are equal by their parts (the body by content); `CoapUri`,
@@ -93,6 +97,8 @@ layers, tokens and Message IDs, Block-wise, Observe, Q-Block, the client and the
   `CoapFormatException`.
 - `CoapModelTest` and `CoapOptionsTest`: codes, options, builders, Block options, URIs, the option
   registry, and `CoapRequest` and `CoapResponse`.
+- `OptionLengthTest`: every registered option with every length from 0 to 9 bytes and beyond its range: which
+  typed properties ignore it (RFC 7252 §5.4.3), and that printing one never throws.
 - `LinkFormatTest`: the RFC 6690 §5 example document both ways, flags, escapes and quoted commas, malformed
   documents, and the §4.1 query filters.
 - `PeerInputFuzzTest`: link-format documents and URIs mutated by `ByteMutator`, as a peer might send them:

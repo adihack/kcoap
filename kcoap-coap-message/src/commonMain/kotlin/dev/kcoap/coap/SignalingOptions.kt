@@ -67,14 +67,7 @@ public object SignalingOptions {
         all.firstOrNull { it.number == number && code in it.codes }
 
     /** `Max-Message-Size: 1152`, `Custody`, or `8: 0a` for an option [code] does not define. */
-    internal fun describe(code: CoapCode, option: CoapOption): String {
-        val definition = byNumber(code, option.number) ?: return "${option.number}: ${option.value.toHex()}"
-        val rendered = when (definition.format) {
-            OptionFormat.EMPTY -> ""
-            OptionFormat.STRING -> option.stringValue()
-            OptionFormat.UINT -> if (option.length <= 7) option.uintValue().toString() else option.value.toHex()
-            OptionFormat.OPAQUE -> option.value.toHex()
-        }
-        return if (rendered.isEmpty()) definition.name else "${definition.name}: $rendered"
-    }
+    internal fun describe(code: CoapCode, option: CoapOption): String =
+        byNumber(code, option.number)?.let { option.describe(it.name, it.format) }
+            ?: "${option.number}: ${option.value.toHex()}"
 }
