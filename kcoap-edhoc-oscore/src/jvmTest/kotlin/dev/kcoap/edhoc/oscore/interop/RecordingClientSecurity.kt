@@ -27,8 +27,15 @@ internal class RecordingClientSecurity(private val delegate: ClientMessageSecuri
     /** The protected exchanges so far, in order. */
     val exchanges: MutableList<Exchange> = Collections.synchronizedList(mutableListOf())
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
-        val protected = delegate.protectRequest(request, peer) ?: return null
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
+        recording(request, peer, delegate.protectRequest(request, peer))
+
+    /** The stack calls this one: EDHOC + OSCORE needs the limit of the link (RFC 9668 §3.2.2 step 3.1). */
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
+        recording(request, peer, delegate.protectRequest(request, peer, maxMessageSize))
+
+    private fun recording(request: CoapMessage, peer: Endpoint, protected: ProtectedRequest?): ProtectedRequest? {
+        if (protected == null) return null
         val exchange = Exchange(request, protected.message, peer).also { exchanges += it }
         return object : ProtectedRequest {
             override val message: CoapMessage get() = protected.message
@@ -37,6 +44,8 @@ internal class RecordingClientSecurity(private val delegate: ClientMessageSecuri
                 exchange.arrived = response
                 return protected.unprotectResponse(response).also { exchange.response = it }
             }
+
+            override suspend fun onExchangeEnded() = protected.onExchangeEnded()
         }
     }
 }
