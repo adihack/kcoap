@@ -5,6 +5,7 @@ public final class dev/kcoap/coap/client/CoapClient {
 	public synthetic fun <init> (Ldev/kcoap/transport/DatagramTransport;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/util/List;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;)V
 	public synthetic fun <init> (Ljava/util/List;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clearCache (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun delete (Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun delete (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -62,6 +63,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig {
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
+	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
 	public final fun getSecurity ()Ldev/kcoap/coap/security/ClientMessageSecurity;
 	public final fun getSecurityReserve ()I
 	public final fun toBuilder ()Ldev/kcoap/coap/client/CoapClientConfig$Builder;
@@ -78,6 +80,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
+	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
 	public final fun getSecurity ()Ldev/kcoap/coap/security/ClientMessageSecurity;
 	public final fun getSecurityReserve ()I
 	public final fun setEchoRetry (Z)V
@@ -87,6 +90,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun setQBlock (Ldev/kcoap/coap/client/QBlockClientConfig;)V
 	public final fun setRequestTimeout-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setResolver (Ldev/kcoap/coap/client/EndpointResolver;)V
+	public final fun setResponseCache (Ldev/kcoap/coap/client/ResponseCacheConfig;)V
 	public final fun setSecurity (Ldev/kcoap/coap/security/ClientMessageSecurity;)V
 	public final fun setSecurityReserve (I)V
 }
@@ -137,6 +141,15 @@ public final class dev/kcoap/coap/client/QBlockMode : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/client/QBlockMode;
 	public static fun values ()[Ldev/kcoap/coap/client/QBlockMode;
+}
+
+public final class dev/kcoap/coap/client/ResponseCacheConfig {
+	public fun <init> ()V
+	public fun <init> (II)V
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxBytes ()I
+	public final fun getMaxEntries ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/client/RetryAfter {

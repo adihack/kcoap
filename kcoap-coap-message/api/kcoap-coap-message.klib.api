@@ -56,12 +56,15 @@ abstract interface dev.kcoap.coap.codec/MessageCodec { // dev.kcoap.coap.codec/M
 
 abstract interface dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.coap.security/ClientMessageSecurity|null[0]
     abstract suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    open suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.coap.security/ClientMessageSecurity.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
     open suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.security/ProtectedRequest|null[0]
     abstract val message // dev.kcoap.coap.security/ProtectedRequest.message|{}message[0]
         abstract fun <get-message>(): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/ProtectedRequest.message.<get-message>|<get-message>(){}[0]
+    open val cacheScope // dev.kcoap.coap.security/ProtectedRequest.cacheScope|{}cacheScope[0]
+        open fun <get-cacheScope>(): dev.kcoap.coap.security/CacheScope? // dev.kcoap.coap.security/ProtectedRequest.cacheScope.<get-cacheScope>|<get-cacheScope>(){}[0]
 
     abstract suspend fun unprotectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap.security/ResponseVerification // dev.kcoap.coap.security/ProtectedRequest.unprotectResponse|unprotectResponse(dev.kcoap.coap.CoapMessage){}[0]
     open suspend fun onExchangeEnded() // dev.kcoap.coap.security/ProtectedRequest.onExchangeEnded|onExchangeEnded(){}[0]
@@ -123,6 +126,17 @@ final class dev.kcoap.coap.codec/ReliableStreamDecoder { // dev.kcoap.coap.codec
     final object Companion { // dev.kcoap.coap.codec/ReliableStreamDecoder.Companion|null[0]
         final const val DEFAULT_MAX_MESSAGE_SIZE // dev.kcoap.coap.codec/ReliableStreamDecoder.Companion.DEFAULT_MAX_MESSAGE_SIZE|{}DEFAULT_MAX_MESSAGE_SIZE[0]
             final fun <get-DEFAULT_MAX_MESSAGE_SIZE>(): kotlin/Long // dev.kcoap.coap.codec/ReliableStreamDecoder.Companion.DEFAULT_MAX_MESSAGE_SIZE.<get-DEFAULT_MAX_MESSAGE_SIZE>|<get-DEFAULT_MAX_MESSAGE_SIZE>(){}[0]
+    }
+}
+
+final class dev.kcoap.coap.security/CacheScope { // dev.kcoap.coap.security/CacheScope|null[0]
+    constructor <init>() // dev.kcoap.coap.security/CacheScope.<init>|<init>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.security/CacheScope.toString|toString(){}[0]
+
+    final object Companion { // dev.kcoap.coap.security/CacheScope.Companion|null[0]
+        final val Unprotected // dev.kcoap.coap.security/CacheScope.Companion.Unprotected|{}Unprotected[0]
+            final fun <get-Unprotected>(): dev.kcoap.coap.security/CacheScope // dev.kcoap.coap.security/CacheScope.Companion.Unprotected.<get-Unprotected>|<get-Unprotected>(){}[0]
     }
 }
 
@@ -271,6 +285,8 @@ final class dev.kcoap.coap/CoapOption { // dev.kcoap.coap/CoapOption|null[0]
 final class dev.kcoap.coap/CoapRequest { // dev.kcoap.coap/CoapRequest|null[0]
     constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.coap/OptionSet = ..., kotlin/ByteArray = ..., kotlin/Boolean = ...) // dev.kcoap.coap/CoapRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.coap.OptionSet;kotlin.ByteArray;kotlin.Boolean){}[0]
 
+    final val bypassesCache // dev.kcoap.coap/CoapRequest.bypassesCache|{}bypassesCache[0]
+        final fun <get-bypassesCache>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.bypassesCache.<get-bypassesCache>|<get-bypassesCache>(){}[0]
     final val isConfirmable // dev.kcoap.coap/CoapRequest.isConfirmable|{}isConfirmable[0]
         final fun <get-isConfirmable>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.isConfirmable.<get-isConfirmable>|<get-isConfirmable>(){}[0]
     final val method // dev.kcoap.coap/CoapRequest.method|{}method[0]
@@ -297,6 +313,9 @@ final class dev.kcoap.coap/CoapRequest { // dev.kcoap.coap/CoapRequest|null[0]
         final val uri // dev.kcoap.coap/CoapRequest.Builder.uri|{}uri[0]
             final fun <get-uri>(): dev.kcoap.coap/CoapUri // dev.kcoap.coap/CoapRequest.Builder.uri.<get-uri>|<get-uri>(){}[0]
 
+        final var bypassesCache // dev.kcoap.coap/CoapRequest.Builder.bypassesCache|{}bypassesCache[0]
+            final fun <get-bypassesCache>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.Builder.bypassesCache.<get-bypassesCache>|<get-bypassesCache>(){}[0]
+            final fun <set-bypassesCache>(kotlin/Boolean) // dev.kcoap.coap/CoapRequest.Builder.bypassesCache.<set-bypassesCache>|<set-bypassesCache>(kotlin.Boolean){}[0]
         final var isConfirmable // dev.kcoap.coap/CoapRequest.Builder.isConfirmable|{}isConfirmable[0]
             final fun <get-isConfirmable>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.Builder.isConfirmable.<get-isConfirmable>|<get-isConfirmable>(){}[0]
             final fun <set-isConfirmable>(kotlin/Boolean) // dev.kcoap.coap/CoapRequest.Builder.isConfirmable.<set-isConfirmable>|<set-isConfirmable>(kotlin.Boolean){}[0]

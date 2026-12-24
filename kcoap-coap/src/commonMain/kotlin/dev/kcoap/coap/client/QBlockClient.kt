@@ -129,7 +129,7 @@ internal class QBlockClient(private val client: CoapClient) {
          * before it (RFC 7641 §3.4); the blocks of a stale body are ignored. [isProtected] when it came on an
          * exchange that message security protects, which orders notifications itself (RFC 8613 §4.1.3.5.2).
          */
-        fun isFresh(value: Long, isProtected: Boolean): Boolean
+        suspend fun isFresh(value: Long, isProtected: Boolean): Boolean
 
         /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641

@@ -34,6 +34,9 @@ internal class OperationKey private constructor(
     /** The body of a FETCH, or null when the key has none. */
     private val body: ByteArray?,
 ) {
+    /** How many bytes of a FETCH's body the key keeps. */
+    val bodySize: Int get() = body?.size ?: 0
+
     private val hash = (((peer.hashCode() * 31 + identity.hashCode()) * 31 + method) * 31 + options.hashCode()) * 31 + body.contentHashCode()
 
     /**
@@ -52,7 +55,7 @@ internal class OperationKey private constructor(
     override fun hashCode(): Int = hash
 
     /** Neither option values nor the body, which message security may have protected. */
-    override fun toString(): String = "OperationKey($peer, method=$method, ${options.size} options, body=${body?.size ?: 0} bytes)"
+    override fun toString(): String = "OperationKey($peer, method=$method, ${options.size} options, body=$bodySize bytes)"
 
     companion object {
         /** The key of [request] from or to [peer], which message security authenticated as [identity], null without it. */

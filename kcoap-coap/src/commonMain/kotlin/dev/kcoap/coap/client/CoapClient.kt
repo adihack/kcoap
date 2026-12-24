@@ -26,6 +26,7 @@ import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -42,7 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * directions (RFC 7959, or Q-Block of RFC 9177 when [CoapClientConfig.qBlock] turns it on and the server
  * supports it), separate responses are awaited (RFC 7252 §5.2.2), a request answered by a 4.01 with Echo is
  * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry]), and message
- * security protects each message ([CoapClientConfig.security]).
+ * security protects each message ([CoapClientConfig.security]). With [CoapClientConfig.responseCache] set, a GET or
+ * FETCH may be answered from the client's own cache instead (RFC 7252 §5.6).
  *
  * **Errors.** Error codes (4.xx, 5.xx) are returned as responses, not thrown. A call fails with:
  * - [CoapException] for everything that goes wrong at runtime, whatever the layer; its [CoapException.reason]
@@ -143,6 +145,10 @@ public class CoapClient private constructor(
 
     /** Q-Block (RFC 9177), when [CoapClientConfig.qBlock] turns it on. */
     internal val qBlock: QBlockClient? = if (config.qBlock.isEnabled) QBlockClient(this) else null
+
+    /** The response cache, when [CoapClientConfig.responseCache] turns it on. */
+    internal val caching: CachingClient? = config.responseCache?.let { CachingClient(this, it) }
+
     /** Guards [observations]; internal for tests. */
     internal val observationLock = Mutex()
     private val observations = HashMap<OperationKey, ClientObservation>()
@@ -166,6 +172,11 @@ public class CoapClient private constructor(
      * allows it and the server supports it, otherwise with Block1 and Block2 (RFC 7959) where the body needs
      * them.
      *
+     * With [CoapClientConfig.responseCache] set, a GET or FETCH that a kept response answers, fresh by its Max-Age, sends
+     * nothing unless it [bypasses the cache][CoapRequest.bypassesCache]; its response has the Max-Age that is left. One
+     * that is no longer fresh but has an ETag is validated: the caller gets it as a 2.05, never the server's 2.03. A request
+     * with an ETag option of its own always goes to the server, and its 2.03 to the caller.
+     *
      * A request whose own Block2 option names block 1 or a later one asks for that block alone (RFC 7959 §2.4,
      * random access): the response holds it as it came, with the Block2 option that says which part of the body it
      * is and whether more follow. In every other response the body is whole and Block2 is gone. A Block2 option of
@@ -180,8 +191,7 @@ public class CoapClient private constructor(
         val peer = resolve(request.uri)
         log.debug { "$request to $peer" }
         val message = message(request, peer)
-        qBlock?.send(peer, message, request.isConfirmable)?.let { return it }
-        return blockwise.send(peer, message, request.isConfirmable)
+        return caching?.send(peer, message, request.isConfirmable, request.bypassesCache) ?: send(peer, message, request.isConfirmable)
     }
 
     /** Sends a [method] request to [uri], set up by [configure]. */
@@ -417,12 +427,25 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun discover(server: String, query: String? = null): List<WebLink> = discover(CoapUri.parse(server), query)
 
+    /**
+     * Forgets every response [CoapClientConfig.responseCache] keeps, those of requests under way included; without a cache it
+     * does nothing. For when the application knows more than Max-Age says: a user signed out, a right was withdrawn, or
+     * the device was asleep, whose clock may not have counted that time.
+     */
+    public suspend fun clearCache() {
+        caching?.store?.clear()
+    }
+
     /** Closes the endpoint if the client created it. */
     public suspend fun close() {
         if (ownsEndpoint) endpoint.close()
     }
 
     // ---------------------------------------------------------------- internals
+
+    /** Sends [message], past the cache, and returns its whole response. */
+    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
+        qBlock?.send(peer, message, confirmable) ?: blockwise.send(peer, message, confirmable)
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
@@ -562,10 +585,13 @@ public class CoapClient private constructor(
             withContext(NonCancellable) { opened?.cancel() }
             throw e
         }
-        return opened ?: throw CoapException(
+        val exchange = opened ?: throw CoapException(
             "The request to $peer could not be sent within $requestTimeout",
             CoapException.Reason.RESPONSE_TIMEOUT,
         )
+        // Only for this client's own calls: one without a cache may be sending for the security layer of a call that has a witness.
+        if (caching != null) currentCoroutineContext()[ScopeWitness]?.saw(exchange.protectedRequest)
+        return exchange
     }
 
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {

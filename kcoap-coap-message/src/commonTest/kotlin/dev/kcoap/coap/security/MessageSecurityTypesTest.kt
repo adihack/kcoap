@@ -2,11 +2,14 @@ package dev.kcoap.coap.security
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlinx.coroutines.test.runTest
 
 /**
  * The values of the message-security SPI on their own. How the stack acts on them is tested in kcoap-coap
@@ -50,6 +53,32 @@ class MessageSecurityTypesTest {
             override suspend fun protectResponse(response: CoapMessage) = response
         }
         assertNull(request.challenge)
+    }
+
+    /** A security layer written before there was a response cache: nothing it protects may be cached. */
+    @Test
+    fun aSecurityLayerThatSaysNothingAboutCachingIsNotCached() = runTest {
+        val security = object : ClientMessageSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint) = object : ProtectedRequest {
+                override val message = request
+                override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+            }
+        }
+        val request = CoapMessage.request(CoapCode.GET)
+        val peer = Endpoint.Udp("192.0.2.1", 5683)
+
+        assertNull(security.cacheScope(request, peer))
+        assertNull(security.protectRequest(request, peer).cacheScope)
+    }
+
+    @Test
+    fun cacheScopesAreEqualToThemselvesOnly() {
+        val scope = CacheScope()
+
+        assertEquals(scope, scope)
+        assertNotEquals(scope, CacheScope())
+        assertNotEquals(scope, CacheScope.Unprotected)
+        assertEquals(listOf("CacheScope", "CacheScope.Unprotected"), listOf(scope, CacheScope.Unprotected).map { it.toString() })
     }
 
     @Test

@@ -61,12 +61,32 @@ public interface ClientMessageSecurity {
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
         protectRequest(request, peer)
+
+    /**
+     * The scope [request] to [peer] would be protected in now, so that a client with a response cache (kcoap-coap's
+     * `CoapClientConfig.responseCache`) can look for a response before anything is sent: [CacheScope.Unprotected] where
+     * [protectRequest] would return null, and null, the default, when the response must not come from a cache or go into
+     * one. Only such a client calls it, once per GET and FETCH and before [protectRequest].
+     *
+     * It must change nothing, send nothing and take no sequence number. An exception counts as null: the request then goes
+     * past the cache, and [protectRequest] says what is wrong. A decorator passes it on, and one that chooses between layers
+     * asks the one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
+     * stores it files under [ProtectedRequest.cacheScope], and only if that is the same.
+     */
+    @Throws(MessageSecurityException::class, CancellationException::class)
+    public suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = null
 }
 
 /** A request on its way out, with what is needed to read the answers to it. */
 public interface ProtectedRequest {
     /** The message to send in place of the original request. */
     public val message: CoapMessage
+
+    /**
+     * The scope this request was protected in ([ClientMessageSecurity.cacheScope]), or null, the default, when its responses
+     * must not go into a cache. A decorator passes it on.
+     */
+    public val cacheScope: CacheScope? get() = null
 
     /**
      * Verifies and decrypts a response to this request, and says whether it verified. Called once per response,

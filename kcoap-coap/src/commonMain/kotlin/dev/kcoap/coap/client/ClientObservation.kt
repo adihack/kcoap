@@ -129,8 +129,12 @@ internal class ClientObservation(
     private val qBlockObserver = object : QBlockClient.Observer {
         // The security layer orders what it protects (RFC 8613 §4.1.3.5.2); a client with security whose resolver
         // left this registration unprotected orders it here, like the RFC 7959 path does.
-        override fun isFresh(value: Long, isProtected: Boolean): Boolean =
-            capabilities.isOrdered || isProtected || order.accept(value, client.endpoint.now())
+        override suspend fun isFresh(value: Long, isProtected: Boolean): Boolean {
+            val isFresh = capabilities.isOrdered || isProtected || order.accept(value, client.endpoint.now())
+            // From the first block of a body on: one that is given up says that the resource changed all the same.
+            if (isFresh) markCached()
+            return isFresh
+        }
 
         override fun onEstablished(token: ByteArray, forgets: Boolean) {
             qBlockToken = token
@@ -139,6 +143,7 @@ internal class ClientObservation(
         }
 
         override suspend fun onNotification(response: CoapResponse) {
+            markCached()
             mutableEvents.emit(Event.Notification(response))
         }
     }
@@ -153,7 +158,9 @@ internal class ClientObservation(
 
     private suspend fun run() {
         try {
-            terminate(observe())
+            val end = observe()
+            markCached()
+            terminate(end)
         } catch (e: CancellationException) {
             throw e
         } catch (thrown: Throwable) {
@@ -188,6 +195,7 @@ internal class ClientObservation(
         if (first.options.observe == null || !first.code.isSuccess) {
             // §3.1: no Observe in the response means the server does not notify; §3.2 for errors.
             current.cancel()
+            markCached()
             // Without collectors there is nobody to download the rest of a large one for, now or once the last one leaves.
             if (!phase.compareAndSet(Phase.REGISTERING, Phase.ANSWERED)) return Event.Final(CoapResponse.from(first))
             return Event.Final(client.blockwise.complete(peer, registration, first, confirmable))
@@ -260,6 +268,7 @@ internal class ClientObservation(
         val value = notification.options.observe
         if (value == null) {
             current.cancel()
+            markCached()
             return Next.Ended(Event.Final(client.blockwise.complete(peer, registration, notification, confirmable)))
         }
         if (current.protectedRequest == null && !capabilities.isOrdered && !order.accept(value, client.endpoint.now())) {
@@ -276,6 +285,7 @@ internal class ClientObservation(
      * nor reaches its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
      */
     private suspend fun passOn(notification: CoapMessage): CoapException? {
+        markCached()
         val whole = try {
             when (val body = client.blockwise.fetch(peer, registration, notification, confirmable)) {
                 is BlockwiseClient.Body.Whole -> body.response
@@ -293,6 +303,8 @@ internal class ClientObservation(
             }
         }
         if (notification.code.isSuccess && !whole.isSuccess) return client.blockwise.failed("The body is gone: ${whole.code}")
+        // Again, as the body may be from after the notification, and a GET may have been answered in between.
+        markCached()
         mutableEvents.emit(Event.Notification(whole))
         return null
     }
@@ -320,6 +332,14 @@ internal class ClientObservation(
             request = request.withEcho(echo)
             repeats++
         }
+    }
+
+    /**
+     * The server said that the resource changed: before a collector hears of it, what the client's cache keeps of it stops
+     * being served, so that a GET made on a notification never gets an older state (RFC 7641 §3.3.1).
+     */
+    private suspend fun markCached() {
+        client.caching?.notified(peer, registration)
     }
 
     /** Emits the terminal event, once; the buffer drops the oldest events, so this never suspends or fails. */

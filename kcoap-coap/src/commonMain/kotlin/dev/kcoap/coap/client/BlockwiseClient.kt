@@ -240,6 +240,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val response = client.exchange(peer, followUp(request, next), confirmable)
             // An error too large for one message comes in blocks as well, each with its code.
             if (!response.code.isSuccess && response.code != head.code) return refused(request, response)
+            // The request names an ETag, and the resource is back at that representation: block 0 will say so too.
+            if (response.code == CoapCode.VALID) return Body.Gone("The representation became the one the request names")
             val block = response.options.block2 ?: throw failed("A follow-up response lacks Block2")
             if (response.options.etags.firstOrNull()?.toHex() != etag) return Body.Gone("The representation changed during a Block2 transfer")
             if (block.offset != body.size.toLong()) throw failed("Block ${block.number} does not continue at ${body.size}")

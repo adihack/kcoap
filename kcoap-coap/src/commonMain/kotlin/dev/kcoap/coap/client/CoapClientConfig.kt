@@ -77,6 +77,12 @@ public class CoapClientConfig private constructor(builder: Builder) {
      */
     public val qBlock: QBlockClientConfig = builder.qBlock
 
+    /**
+     * Keeps responses to GET and FETCH for later requests (RFC 7252 §5.6), or null, the default, to ask the server every
+     * time: a response from the cache may be as old as its Max-Age.
+     */
+    public val responseCache: ResponseCacheConfig? = builder.responseCache
+
     init {
         require(requestTimeout == null || requestTimeout.isPositive()) { "Request timeout must be positive: $requestTimeout" }
         val blockSize = preferredBlockSize
@@ -122,6 +128,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
         /** See [CoapClientConfig.qBlock]. Default: `QBlockClientConfig()`, Q-Block off. */
         public var qBlock: QBlockClientConfig = QBlockClientConfig()
 
+        /** See [CoapClientConfig.responseCache]. Default: null, no cache. */
+        public var responseCache: ResponseCacheConfig? = null
+
         internal constructor(config: CoapClientConfig) : this() {
             security = config.security
             requestTimeout = config.requestTimeout
@@ -132,6 +141,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
             echoRetry = config.echoRetry
             securityReserve = config.securityReserve
             qBlock = config.qBlock
+            responseCache = config.responseCache
         }
 
         /**
@@ -149,13 +159,13 @@ public class CoapClientConfig private constructor(builder: Builder) {
         private const val DEFAULT_MAX_RESPONSE_BODY_SIZE: Int = 1 shl 20
         private const val DEFAULT_SECURITY_RESERVE: Int = 64
 
-        /** Every value at its default: no message security, RFC 7959 block-wise, Q-Block off. */
+        /** Every value at its default: no message security, RFC 7959 block-wise, Q-Block and the response cache off. */
         public val Default: CoapClientConfig = Builder().build()
     }
 
     override fun toString(): String =
         "CoapClientConfig(security=${security != null}, requestTimeout=$requestTimeout, " +
-            "preferredBlockSize=$preferredBlockSize, qBlock=${qBlock.mode})"
+            "preferredBlockSize=$preferredBlockSize, qBlock=${qBlock.mode}, responseCache=$responseCache)"
 }
 
 /**

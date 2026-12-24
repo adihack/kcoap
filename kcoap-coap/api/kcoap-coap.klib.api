@@ -557,6 +557,7 @@ final class dev.kcoap.coap.client/CoapClient { // dev.kcoap.coap.client/CoapClie
     final fun observe(dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): kotlinx.coroutines.flow/Flow<dev.kcoap.coap/CoapResponse> // dev.kcoap.coap.client/CoapClient.observe|observe(dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final fun observe(kotlin/String, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): kotlinx.coroutines.flow/Flow<dev.kcoap.coap/CoapResponse> // dev.kcoap.coap.client/CoapClient.observe|observe(kotlin.String;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.client/CoapClient.toString|toString(){}[0]
+    final suspend fun clearCache() // dev.kcoap.coap.client/CoapClient.clearCache|clearCache(){}[0]
     final suspend fun close() // dev.kcoap.coap.client/CoapClient.close|close(){}[0]
     final suspend fun delete(dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.delete|delete(dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun delete(kotlin/String, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.delete|delete(kotlin.String;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
@@ -595,6 +596,8 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final fun <get-requestTimeout>(): kotlin.time/Duration? // dev.kcoap.coap.client/CoapClientConfig.requestTimeout.<get-requestTimeout>|<get-requestTimeout>(){}[0]
     final val resolver // dev.kcoap.coap.client/CoapClientConfig.resolver|{}resolver[0]
         final fun <get-resolver>(): dev.kcoap.coap.client/EndpointResolver // dev.kcoap.coap.client/CoapClientConfig.resolver.<get-resolver>|<get-resolver>(){}[0]
+    final val responseCache // dev.kcoap.coap.client/CoapClientConfig.responseCache|{}responseCache[0]
+        final fun <get-responseCache>(): dev.kcoap.coap.client/ResponseCacheConfig? // dev.kcoap.coap.client/CoapClientConfig.responseCache.<get-responseCache>|<get-responseCache>(){}[0]
     final val security // dev.kcoap.coap.client/CoapClientConfig.security|{}security[0]
         final fun <get-security>(): dev.kcoap.coap.security/ClientMessageSecurity? // dev.kcoap.coap.client/CoapClientConfig.security.<get-security>|<get-security>(){}[0]
     final val securityReserve // dev.kcoap.coap.client/CoapClientConfig.securityReserve|{}securityReserve[0]
@@ -627,6 +630,9 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final var resolver // dev.kcoap.coap.client/CoapClientConfig.Builder.resolver|{}resolver[0]
             final fun <get-resolver>(): dev.kcoap.coap.client/EndpointResolver // dev.kcoap.coap.client/CoapClientConfig.Builder.resolver.<get-resolver>|<get-resolver>(){}[0]
             final fun <set-resolver>(dev.kcoap.coap.client/EndpointResolver) // dev.kcoap.coap.client/CoapClientConfig.Builder.resolver.<set-resolver>|<set-resolver>(dev.kcoap.coap.client.EndpointResolver){}[0]
+        final var responseCache // dev.kcoap.coap.client/CoapClientConfig.Builder.responseCache|{}responseCache[0]
+            final fun <get-responseCache>(): dev.kcoap.coap.client/ResponseCacheConfig? // dev.kcoap.coap.client/CoapClientConfig.Builder.responseCache.<get-responseCache>|<get-responseCache>(){}[0]
+            final fun <set-responseCache>(dev.kcoap.coap.client/ResponseCacheConfig?) // dev.kcoap.coap.client/CoapClientConfig.Builder.responseCache.<set-responseCache>|<set-responseCache>(dev.kcoap.coap.client.ResponseCacheConfig?){}[0]
         final var security // dev.kcoap.coap.client/CoapClientConfig.Builder.security|{}security[0]
             final fun <get-security>(): dev.kcoap.coap.security/ClientMessageSecurity? // dev.kcoap.coap.client/CoapClientConfig.Builder.security.<get-security>|<get-security>(){}[0]
             final fun <set-security>(dev.kcoap.coap.security/ClientMessageSecurity?) // dev.kcoap.coap.client/CoapClientConfig.Builder.security.<set-security>|<set-security>(dev.kcoap.coap.security.ClientMessageSecurity?){}[0]
@@ -662,6 +668,17 @@ final class dev.kcoap.coap.client/QBlockClientConfig { // dev.kcoap.coap.client/
         final fun <get-withMessageSecurity>(): kotlin/Boolean // dev.kcoap.coap.client/QBlockClientConfig.withMessageSecurity.<get-withMessageSecurity>|<get-withMessageSecurity>(){}[0]
 
     final fun toString(): kotlin/String // dev.kcoap.coap.client/QBlockClientConfig.toString|toString(){}[0]
+}
+
+final class dev.kcoap.coap.client/ResponseCacheConfig { // dev.kcoap.coap.client/ResponseCacheConfig|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.coap.client/ResponseCacheConfig.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val maxBytes // dev.kcoap.coap.client/ResponseCacheConfig.maxBytes|{}maxBytes[0]
+        final fun <get-maxBytes>(): kotlin/Int // dev.kcoap.coap.client/ResponseCacheConfig.maxBytes.<get-maxBytes>|<get-maxBytes>(){}[0]
+    final val maxEntries // dev.kcoap.coap.client/ResponseCacheConfig.maxEntries|{}maxEntries[0]
+        final fun <get-maxEntries>(): kotlin/Int // dev.kcoap.coap.client/ResponseCacheConfig.maxEntries.<get-maxEntries>|<get-maxEntries>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.client/ResponseCacheConfig.toString|toString(){}[0]
 }
 
 final class dev.kcoap.coap.client/RetryAfter { // dev.kcoap.coap.client/RetryAfter|null[0]
