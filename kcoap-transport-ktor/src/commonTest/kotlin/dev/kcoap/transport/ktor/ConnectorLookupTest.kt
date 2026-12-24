@@ -21,7 +21,11 @@ class ConnectorLookupTest {
     @Test
     fun theNextAddressIsTriedAndTheConnectionKeepsThePeersName() = real {
         val asked = mutableListOf<String>()
-        val listener = KtorTcpListener.bind("127.0.0.1")
+        var listener = KtorTcpListener.bind("127.0.0.1")
+        while (!ipv6Refuses(listener.localEndpoint.port)) {
+            listener.close()
+            listener = KtorTcpListener.bind("127.0.0.1")
+        }
         val connector = KtorTcpConnector(HostLookup { name ->
             asked += name
             listOf("::1", "127.0.0.1").map { IpAddress.parse(it)!! }

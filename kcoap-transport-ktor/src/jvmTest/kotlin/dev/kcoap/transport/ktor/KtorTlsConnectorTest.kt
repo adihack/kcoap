@@ -99,7 +99,12 @@ class KtorTlsConnectorTest {
     @Test
     fun theNextAddressOfANameIsTriedAndTheCertificateMustNameTheHost() = real {
         val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example"))
-        serverFor(leaf).use { server ->
+        var open = serverFor(leaf)
+        while (!ipv6Refuses(open.port)) {
+            open.close()
+            open = serverFor(leaf)
+        }
+        open.use { server ->
             // The server is on 127.0.0.1 only, so ::1 refuses.
             val lookup = HostLookup { listOf("::1", "127.0.0.1").map { IpAddress.parse(it)!! } }
             val connector = KtorTlsConnector(

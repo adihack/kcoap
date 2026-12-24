@@ -56,6 +56,19 @@ internal interface RawTcpClient {
 
 internal expect fun connectRaw(to: Endpoint.Tcp): RawTcpClient
 
+/** Whether ::1 refuses [port]. Another program of this machine may have it there while a test has it on 127.0.0.1. */
+internal suspend fun ipv6Refuses(port: Int): Boolean {
+    val connector = KtorTcpConnector()
+    return try {
+        connector.connect(Endpoint.Tcp("::1", port)).close()
+        false
+    } catch (e: IOException) {
+        true
+    } finally {
+        connector.close()
+    }
+}
+
 /**
  * How [block] fails, which must be with an IOException, and not with a CancellationException: the coroutines of an
  * endpoint take one for their own end and stop without a word.
