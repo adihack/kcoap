@@ -6,10 +6,12 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.TransmissionParameters
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -114,8 +116,53 @@ class FetchBodyTest {
         assertContentEquals(ByteArray(36) { 'a'.code.toByte() }, block(1, "").payload, "as with kcoap 0.1.0")
         assertEquals(listOf("a"), resource.queries)
         block(0, "b")
-        block(1, "")
-        assertEquals(listOf("a", "b", ""), resource.queries, "with two it fits none for sure, so the handler runs")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, block(1, "").code, "with two it fits none for sure")
+        assertEquals(CoapCode.CONTENT, block(1, "b").code, "and one with its body needs no guess")
+        assertEquals(listOf("a", "b"), resource.queries, "the handler never answers a query nobody asked")
+    }
+
+    @Test
+    fun aFollowUpWithoutItsBodyIsRefusedWhenItsRepresentationIsGone() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Query(100)
+        val config = CoapServerConfig(maxBlockSize = 64, amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true))
+        val server = fixture.server(config) { add(resource) }
+        val raw = RawClient.of(fixture, server)
+        suspend fun ask(query: String, block: OptionSet.Builder.() -> Unit) = raw.ask(CoapCode.FETCH, "query", query.encodeToByteArray(), block)
+
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, ask("") { block2(BlockOption(1, false, 2)) }.code)
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, ask("") { qBlock2(BlockOption(1, false, 2)) }.code)
+        assertEquals(emptyList(), resource.queries)
+        val later = ask("a") { block2(BlockOption(1, false, 2)) }
+        assertContentEquals(ByteArray(36) { 'a'.code.toByte() }, later.payload, "one that repeats its body says what to run")
+    }
+
+    @Test
+    fun rfc7959Section2_7AnUploadedFetchDoesNotStartOverWithoutItsBody() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        fixture.scripted(transport) { request ->
+            val part = request.options.block1
+            val number = request.options.block2?.number ?: 0
+            CoapMessage.build {
+                code = if (part?.more == true) CoapCode.CONTINUE else CoapCode.CONTENT
+                options {
+                    part?.let { block1(it) }
+                    if (part?.more != true) {
+                        // Another representation with every block.
+                        etag(byteArrayOf(number.toByte()))
+                        block2(BlockOption(number, true, 2))
+                    }
+                }
+                if (part?.more != true) payload = ByteArray(64)
+            }
+        }
+        val client = fixture.client(CoapClientConfig { preferredBlockSize = 64 })
+
+        val error = assertFailsWith<CoapException> { client.request(request(transport.uri(), "a".repeat(200))) }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
+        val requests = fixture.traffic.mapNotNull { it.message }.filter { it.isRequest }
+        assertEquals(5, requests.size, "four blocks up and one down: a FETCH without its body asks for something else")
     }
 
     @Test

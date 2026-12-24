@@ -472,8 +472,8 @@ internal class QBlockServer(
                         CoapResponse.error(CoapCode.BAD_REQUEST, "Q-Block2 request fits more than one body: add its Request-Tag"),
                     )
                     // §4.4: a body that is no longer cached cannot be continued without running an unsafe method
-                    // again; an unsafe 0/M=1 whose body is gone is a new request.
-                    Lookup.Missing -> if (isSafe || isWholeBody) {
+                    // again, or a FETCH without its body; an unsafe 0/M=1 whose body is gone is a new request.
+                    Lookup.Missing -> if (isWholeBody || server.canRunAgain(request)) {
                         null
                     } else {
                         Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))

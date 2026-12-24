@@ -150,7 +150,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
      *
      * A representation that is gone midway, since a block has another ETag or the server refuses it, as it does one
      * beyond the end of a body that got shorter, makes a GET or FETCH start over, [MAX_RESTARTS] times at most. What the
-     * resource answers then is the response, an error included.
+     * resource answers then is the response, an error included. Not a FETCH whose body was uploaded in blocks:
+     * without it, it would ask for something else (RFC 8132 §2).
      *
      * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
      * came, with the Block2 and Size2 that say which part of the body it is.
@@ -168,7 +169,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
     /** Like [complete], but says so when no representation lasted, which does not mean that the next one will not. */
     suspend fun fetch(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): Body {
         if (asksForLaterBlock(request)) return Body.Whole(CoapResponse.from(first))
-        val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH
+        val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
         var restarts = 0
         var head = first
         while (true) {

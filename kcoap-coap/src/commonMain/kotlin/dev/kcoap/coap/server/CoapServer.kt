@@ -421,8 +421,7 @@ public class CoapServer private constructor(
 
         if (block2 != null && block2.number > 0 && block1 == null) {
             blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
-            if (request.code != CoapCode.GET && request.code != CoapCode.FETCH) {
-                // Re-running an unsafe method for a later block would repeat its effect.
+            if (!canRunAgain(request)) {
                 return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
             }
         }
@@ -572,6 +571,15 @@ public class CoapServer private constructor(
         // and is still refused gets 4.03 (§5.9.2.4).
         return CoapResponse(if (identity == null) CoapCode.UNAUTHORIZED else CoapCode.FORBIDDEN)
     }
+
+    /**
+     * Whether the handler may run for [request], which asks for a later block of a response that is no longer kept: a GET
+     * or FETCH only, as an unsafe method would have its effect twice (RFC 7252 §5.1), and a FETCH only with its body.
+     * Clients may leave that out here (RFC 7959 §2.7), and without it the FETCH asks for something else (RFC 8132 §2),
+     * whose blocks the client would take for the rest of what it has.
+     */
+    internal fun canRunAgain(request: CoapMessage): Boolean =
+        request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
 
     /** The resource a request names, null if none, and the policy that governs it. */
     private class Target(val resource: CoapResource?, val access: AccessPolicy)
