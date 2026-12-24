@@ -287,44 +287,11 @@ public class DefaultCryptoBackend internal constructor(
         capabilities.answer(operation) { succeeds(operation) || succeeds(operation) }
 
     private suspend fun succeeds(operation: PlatformOperation): Boolean = try {
-        rehearse(operation)
+        operation.rehearse(this)
         true
     } catch (e: Throwable) {
         if (!isPlatformFailure(e)) throw e
         false
-    }
-
-    /**
-     * Runs [operation] on fresh keys and valid input, straight on the platform: it must not come back to [using],
-     * which would ask [runs] about the same operation. Keys and nonces are random, since a platform may refuse a
-     * nonce it saw under the same key (JCA does, and pools its engines).
-     */
-    private suspend fun rehearse(operation: PlatformOperation) {
-        val message = ByteArray(16)
-        when (operation) {
-            is PlatformOperation.Hashing -> hash(operation.hash, message)
-            is PlatformOperation.Authentication -> authenticate(operation.hash, randomBytes(32), message)
-            is PlatformOperation.BlockEncryption ->
-                PlatformAesBlock.create(provider, randomBytes(operation.keyLength)).encryptBlock(message)
-
-            is PlatformOperation.Sealing -> {
-                val cipher = cipher(operation.aead, randomBytes(operation.aead.keyLength))
-                val nonce = randomBytes(operation.aead.nonceLength)
-                cipher.open(nonce, cipher.seal(nonce, message, message), message)
-            }
-
-            is PlatformOperation.KeyGeneration -> generate(operation.type).privateKey.destroy()
-            is PlatformOperation.KeyAgreement -> withFreshKey(operation.type) { raw, publicKey ->
-                agree(operation.type, raw, publicKey).wipe()
-            }
-
-            is PlatformOperation.Signing -> withFreshKey(operation.signature.keyType) { raw, publicKey ->
-                val signature = signature(operation.signature, raw, message)
-                check(verifier(operation.signature, publicKey).tryVerifySignature(message, signature)) {
-                    "${operation.signature} does not verify its own signature"
-                }
-            }
-        }
     }
 
     private suspend inline fun withFreshKey(type: KeyType, use: (raw: ByteArray, publicKey: ByteArray) -> Unit) {
@@ -468,7 +435,93 @@ public class DefaultCryptoBackend internal constructor(
         }
     }
 
+    /**
+     * Something the platform's cryptography does or does not do. When a call into the platform fails, the backend
+     * asks whether the operation runs at all, and keeps the answer in its [CapabilityMemo], whose question this is.
+     * The answers of `supports` are kept there too, under the algorithms themselves.
+     *
+     * Each operation has its own [rehearse], and there is no function that knows them all: a JavaScript bundle then
+     * holds only what the application uses, which with OSCORE alone is no key agreement and no signature.
+     */
+    private sealed interface PlatformOperation {
+        /** The algorithm, as an `UnsupportedAlgorithmException` names it. */
+        val algorithm: String
+
+        /**
+         * Runs the operation on fresh keys and valid input, straight on the platform of [backend]: it must not come
+         * back to [using], which would ask [runs] about the same operation. Keys and nonces are random, since a
+         * platform may refuse a nonce it saw under the same key (JCA does, and pools its engines).
+         */
+        suspend fun rehearse(backend: DefaultCryptoBackend)
+
+        data class Sealing(val aead: AeadAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = aead.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                val cipher = backend.cipher(aead, backend.randomBytes(aead.keyLength))
+                val nonce = backend.randomBytes(aead.nonceLength)
+                cipher.open(nonce, cipher.seal(nonce, MESSAGE, MESSAGE), MESSAGE)
+            }
+        }
+
+        data class BlockEncryption(val keyLength: Int) : PlatformOperation {
+            override val algorithm: String get() = "AES-${8 * keyLength}"
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                PlatformAesBlock.create(backend.provider, backend.randomBytes(keyLength)).encryptBlock(MESSAGE)
+            }
+        }
+
+        data class KeyGeneration(val type: KeyType) : PlatformOperation {
+            override val algorithm: String get() = type.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.generate(type).privateKey.destroy()
+            }
+        }
+
+        data class KeyAgreement(val type: KeyType) : PlatformOperation {
+            override val algorithm: String get() = type.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.withFreshKey(type) { raw, publicKey -> backend.agree(type, raw, publicKey).wipe() }
+            }
+        }
+
+        data class Signing(val signature: SignatureAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = signature.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.withFreshKey(signature.keyType) { raw, publicKey ->
+                    val signed = backend.signature(signature, raw, MESSAGE)
+                    check(backend.verifier(signature, publicKey).tryVerifySignature(MESSAGE, signed)) {
+                        "$signature does not verify its own signature"
+                    }
+                }
+            }
+        }
+
+        data class Hashing(val hash: HashAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = hash.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.hash(hash, MESSAGE)
+            }
+        }
+
+        data class Authentication(val hash: HashAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = "HMAC-${hash.name}"
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.authenticate(hash, backend.randomBytes(32), MESSAGE)
+            }
+        }
+    }
+
     private companion object {
+        /** What a rehearsal encrypts, signs or hashes. */
+        val MESSAGE = ByteArray(16)
+
         fun HashAlgorithm.sha2Id(): CryptographyAlgorithmId<Digest> = when (this) {
             HashAlgorithm.SHA_256 -> SHA256
             HashAlgorithm.SHA_384 -> SHA384
