@@ -280,7 +280,7 @@ on</code></pre></div>
     client.<span class="tok-f">close</span>()
 }</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The code of <code>GuideExamplesTest.theTcpAndWebSocketExamplesWork</code>, which compiles and runs it in CI and checks the three lines of output; here its long lines are split, with the URIs in variables.</span></p>
-        <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
+        <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period but with a <code>maxFrameSize</code> and short <code>channels</code>, which ktor does not limit by itself, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
 
         <h3 id="tests">A test without a network</h3>
         <p><code>kcoap-testkit</code> runs a server and a client on an in-memory network that loses and duplicates datagrams, on the test’s virtual time, so a test of a 93-second give-up takes milliseconds.</p>
