@@ -8,6 +8,7 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -94,6 +95,9 @@ public class CombinedRequestSecurity internal constructor(
 
     /** Whether the server is not known to have processed message_3 yet, so a request may still have to bring it. */
     public suspend fun isMessage3Pending(): Boolean = lock.withLock { pendingMessage3 != null }
+
+    /** The scope of [oscore]'s context, whether message_3 goes along with the request or not. */
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = oscore.cacheScope(request, peer)
 
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
         protectRequest(request, peer, DEFAULT_MAX_MESSAGE_SIZE)
@@ -212,6 +216,8 @@ public class CombinedRequestSecurity internal constructor(
         override val message: CoapMessage,
         private val attempt: Attempt,
     ) : ProtectedRequest {
+        override val cacheScope: CacheScope? get() = protected.cacheScope
+
         override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
             val verification = protected.unprotectResponse(response)
             when (verification) {

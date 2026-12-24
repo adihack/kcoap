@@ -8,6 +8,7 @@ public final class dev/kcoap/edhoc/oscore/CombinedHandshake {
 
 public final class dev/kcoap/edhoc/oscore/CombinedRequestSecurity : dev/kcoap/coap/security/ClientMessageSecurity {
 	public fun <init> (Ldev/kcoap/coap/security/ClientMessageSecurity;[B)V
+	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isMessage3Pending (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -167,6 +168,7 @@ public final class dev/kcoap/edhoc/oscore/PeerSecurity : dev/kcoap/coap/security
 	public fun <init> ()V
 	public fun <init> (Ljava/util/Set;Z)V
 	public synthetic fun <init> (Ljava/util/Set;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun install (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun install (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isProtected (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

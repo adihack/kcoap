@@ -7,6 +7,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -91,6 +92,7 @@ internal class EdhocStack private constructor(
             allowUnprotected: Boolean = false,
             qBlock: QBlockClientConfig = QBlockClientConfig(),
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
+            responseCache: ResponseCacheConfig? = null,
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
             },
@@ -149,6 +151,7 @@ internal class EdhocStack private constructor(
                 CoapClientConfig {
                     this.security = security
                     this.qBlock = qBlock
+                    this.responseCache = responseCache
                     resolver = EndpointResolver { uri ->
                         val resolved = EndpointResolver.Default.resolve(uri)
                         clientSide?.peer(resolved) ?: resolved

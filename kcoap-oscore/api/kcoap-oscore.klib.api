@@ -78,6 +78,7 @@ final class dev.kcoap.oscore/OscoreClient : dev.kcoap.coap.security/ClientMessag
     constructor <init>(dev.kcoap.oscore/ClientContextResolver, dev.kcoap.log/LoggerFactory = ..., kotlin/Boolean = ...) // dev.kcoap.oscore/OscoreClient.<init>|<init>(dev.kcoap.oscore.ClientContextResolver;dev.kcoap.log.LoggerFactory;kotlin.Boolean){}[0]
     constructor <init>(dev.kcoap.oscore/SecurityContext, dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.oscore/OscoreClient.<init>|<init>(dev.kcoap.oscore.SecurityContext;dev.kcoap.log.LoggerFactory){}[0]
 
+    final suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.oscore/OscoreClient.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
     final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.oscore/OscoreClient.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
 }
 

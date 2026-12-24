@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.resolvePeer
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -106,6 +107,18 @@ public class PeerSecurity(
     /** As the other [protectRequest], with the link's limit for the installed protection. */
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
         protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
+
+    /**
+     * The scope the installed protection gives for [request], or [CacheScope.Unprotected] when it goes out unprotected
+     * on purpose. The context of every session has a scope of its own, so once the protection of a new session is
+     * installed, a client with a response cache serves nothing that came under the old one.
+     *
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     */
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
+        val security = protectionFor(request, peer) ?: return CacheScope.Unprotected
+        return security.cacheScope(request, peer)
+    }
 
     /** The protection [request] goes through, or null when it goes unprotected on purpose. */
     private suspend fun protectionFor(request: CoapMessage, peer: Endpoint): ClientMessageSecurity? {

@@ -36,7 +36,7 @@ The packages kept their names when they moved here from kcoap-coap, so imports d
 |---|---|
 | `dev.kcoap.coap` | `CoapMessage` and its `Builder`, `CoapCode`, `CoapMessageType`, `CoapOption`, `OptionSet` and its `Builder`, the option registry `CoapOptions` with `OptionDefinition` and each option's OSCORE class, `ContentFormat`, `BlockOption`, `CoapUri`, the application model `CoapRequest` and `CoapResponse`, `LinkFormat` and `WebLink` (RFC 6690), and `SignalingOptions` (RFC 8323 §5.2) |
 | `dev.kcoap.coap.codec` | `MessageCodec`; `UdpMessageCodec` (RFC 7252 §3); `ReliableMessageCodec` for TCP and WebSocket framing and `ReliableStreamDecoder` for byte streams (RFC 8323 §3.2, §4.2); `CoapFormatException`. `OptionCodec`, the option encoding shared with kcoap-oscore, is `@InternalKcoapApi` |
-| `dev.kcoap.coap.security` | The message-security SPI: `ClientMessageSecurity`, `ProtectedRequest`, `ServerMessageSecurity`, `UnprotectedRequest`, `SecurityIdentity`, `ResponseVerification`, `MessageSecurityException` |
+| `dev.kcoap.coap.security` | The message-security SPI: `ClientMessageSecurity`, `ProtectedRequest`, `ServerMessageSecurity`, `UnprotectedRequest`, `SecurityIdentity`, `CacheScope`, `ResponseVerification`, `MessageSecurityException` |
 
 ```kotlin
 val request = CoapMessage.request(CoapCode.GET) {

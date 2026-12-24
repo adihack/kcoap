@@ -72,6 +72,11 @@ Through kcoap-coap's client and server, both fail closed
   plain CoAP instead. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
   `ResponseVerification.Unverified`, which acts on nothing in them: the request fails with
   `CoapException.Reason.UNVERIFIED_RESPONSE`. Any other unprotected response is dropped.
+- A client with a response cache (`CoapClientConfig.responseCache`) keeps the responses of every `SecurityContext` apart
+  ([ADR 0020](../docs/adr/0020-response-cache.md)): one obtained under a context is served only while the
+  `ClientContextResolver` finds that same object, not for another context with the same server, one derived again, or
+  an unprotected request. The resolver is asked once more for each GET and FETCH then. A cached response takes no
+  sequence number.
 - A server with `security = OscoreServer(...)` refuses requests without OSCORE on every resource that is not
   `AccessPolicy.Public` (`CoapServerConfig.defaultAccess`). Each verified request carries its context's
   `SecurityContext.identity`: the `OscoreIdentity` (Recipient ID, ID Context) unless the context was derived

@@ -1,6 +1,7 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.cbor.CborWriter
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.common.KcoapException
 import dev.kcoap.common.constantTimeEquals
@@ -83,6 +84,12 @@ public class SecurityContext private constructor(
      * released C_R, has its own.
      */
     public val identity: SecurityIdentity = identity ?: OscoreIdentity(parameters.recipientId, parameters.idContext)
+
+    /**
+     * Whose responses a response cache may serve to requests under this context: this object's own. Not those of [identity],
+     * which on a client names the server, so that two contexts with one server, allowed different things there, share it.
+     */
+    internal val cacheScope: CacheScope = CacheScope()
 
     /** The next Sender Sequence Number this context will use. */
     public suspend fun peekSequenceNumber(): Long = senderLock.withLock { nextSequenceNumber }

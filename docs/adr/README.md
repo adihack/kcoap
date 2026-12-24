@@ -24,9 +24,10 @@ implemented. New records take the next number.
 | [0016](0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them | Accepted |
 | [0017](0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads | Accepted |
 | [0018](0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor | Accepted |
+| [0020](0020-response-cache.md) | The client's response cache is private, above message security, and keyed by security context | Accepted |
 | [0021](0021-fresh-requests.md) | Resources may ask for fresh requests: shared random Echo values, for protected requests only, checked on every block | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
 a record (§4.1); 0011 to 0015 write down decisions that work packages A1 to D2 settled in code, and 0016 the BOM of
-WP-C3. 0017 and 0018 come from the 0.2.0 review.
+WP-C3. 0017, 0018 and 0020 come from the 0.2.0 review.

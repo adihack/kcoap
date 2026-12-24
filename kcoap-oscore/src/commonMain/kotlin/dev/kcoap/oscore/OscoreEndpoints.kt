@@ -3,6 +3,7 @@ package dev.kcoap.oscore
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -22,6 +23,9 @@ import kotlinx.coroutines.sync.withLock
  * Chooses the security context for an outgoing request. Null means no context: [OscoreClient] then fails the
  * request with [MessageSecurityException] unless it was built with `allowUnprotected`, when null sends the
  * request in plaintext (ADR 0008).
+ *
+ * A client with a response cache (kcoap-coap's `CoapClientConfig.responseCache`) asks once more for each GET and FETCH,
+ * before it looks for a response, so an answer should be quick and change nothing.
  */
 public fun interface ClientContextResolver {
     public suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext?
@@ -99,6 +103,10 @@ public class OscoreIdentity(recipientId: ByteArray, idContext: ByteArray?) : Sec
  * `CoapException.Reason.SECURITY` with it as cause, as it does any failure here. With [allowUnprotected], null sends
  * the request unprotected instead, for a client that talks OSCORE to some servers and plain CoAP to others.
  *
+ * **Response cache.** Every [SecurityContext] object is a scope of its own ([cacheScope]): a client with a response cache
+ * serves what came under one context only to requests that would go out under it, never to those of another context with
+ * the same server, of one derived anew, or without a context.
+ *
  * @param allowUnprotected whether a request [contexts] finds no context for goes out unprotected; false by
  *   default, which fails it.
  */
@@ -124,6 +132,15 @@ public class OscoreClient(
         return ClientExchange(protected, binding)
     }
 
+    /**
+     * The scope of the context that [request] to [peer] would be protected with, [CacheScope.Unprotected] when it would go
+     * out unprotected, or null when it would fail. Takes no sequence number.
+     */
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
+        val context = contexts.contextFor(peer, request) ?: return if (allowUnprotected) CacheScope.Unprotected else null
+        return context.cacheScope
+    }
+
     /** No context for [request]: plaintext when [allowUnprotected] says so, otherwise a failure (fail closed). */
     private fun noContext(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
         if (allowUnprotected) {
@@ -138,6 +155,8 @@ public class OscoreClient(
         override val message: CoapMessage,
         private val binding: RequestBinding,
     ) : ProtectedRequest {
+        override val cacheScope: CacheScope get() = binding.context.cacheScope
+
         private val lock = Mutex()
 
         /** Whether a response without a Partial IV used the request's nonce (§8.3 step 3), which one may. */

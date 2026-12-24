@@ -142,6 +142,8 @@ as `TRANSMISSION_TIMEOUT`, after which the next request tries again, or an `Edho
 
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
 `ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
+For a client with a response cache it passes both `cacheScope` members on as well; without them nothing is cached. Every
+session has a scope of its own, so what the client kept under one is not served under the next.
 
 `EdhocClientHandshake` takes a `suspend (CoapRequest) -> CoapResponse` function, the shape of
 `CoapClient.request`, which `over` passes; any other carrier, or a test double such as
