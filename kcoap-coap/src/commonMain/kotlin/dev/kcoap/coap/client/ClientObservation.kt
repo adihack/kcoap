@@ -92,11 +92,11 @@ internal class ClientObservation(
     private var exchange: ClientExchange? = null
 
     private enum class Phase {
-        /** The registration is on its way, or was not answered with a notification yet. */
+        /** The registration is on its way, or was not answered yet. */
         REGISTERING,
 
-        /** The server has the client as an observer. */
-        ESTABLISHED,
+        /** The registration was answered, with a notification or a response that ends the observation. */
+        ANSWERED,
 
         /** The last collector left before that ([stop]). */
         ABANDONED,
@@ -187,8 +187,8 @@ internal class ClientObservation(
         if (first.options.observe == null || !first.code.isSuccess) {
             // §3.1: no Observe in the response means the server does not notify; §3.2 for errors.
             current.cancel()
-            // Nobody is left to download the rest of a large one for.
-            if (phase.load() == Phase.ABANDONED) return Event.Final(CoapResponse.from(first))
+            // Without collectors there is nobody to download the rest of a large one for, now or once the last one leaves.
+            if (!phase.compareAndSet(Phase.REGISTERING, Phase.ANSWERED)) return Event.Final(CoapResponse.from(first))
             return Event.Final(client.blockwise.complete(peer, registration, first, confirmable))
         }
         if (!establish()) awaitCancellation()
@@ -356,7 +356,7 @@ internal class ClientObservation(
      * without Reset [stop] left it to this to end the observation, and has cancelled this coroutine on any other.
      */
     private fun establish(): Boolean {
-        if (phase.compareAndSet(Phase.REGISTERING, Phase.ESTABLISHED)) return true
+        if (phase.compareAndSet(Phase.REGISTERING, Phase.ANSWERED)) return true
         if (!capabilities.hasReset) end()
         return false
     }
@@ -397,7 +397,7 @@ internal class ClientObservation(
             withContext(NonCancellable) {
                 val forget = client.config.observeCancellation == ObserveCancellation.FORGET && capabilities.hasReset
                 // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
-                val isUnanswered = capabilities.hasReset && phase.load() != Phase.ESTABLISHED
+                val isUnanswered = capabilities.hasReset && phase.load() != Phase.ANSWERED
                 if (isUnanswered || forget || !current.isOpen) {
                     current.cancel()
                     return@withContext

@@ -1,5 +1,6 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.ObserveCancellation
 import dev.kcoap.coap.codec.UdpMessageCodec
@@ -8,6 +9,7 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.ReliableTransportConfig
@@ -330,6 +332,34 @@ class ObservationContinuityTest {
         delay(5.seconds)
         assertEquals(1, fixture.sent(byServer = false).count { it.isRequest }, "nothing was registered")
         assertEquals(0, client.endpoint.exchangeCount())
+        server.close()
+    }
+
+    @Test
+    fun aCollectorThatLeavesDuringTheDownloadOfAnAnswerWithoutObserveStopsIt() = runTest {
+        val fixture = ReliableFixture(this)
+        val server = fixture.server {
+            resource("plain") {
+                get {
+                    delay(500.milliseconds)
+                    CoapResponse.content(ByteArray(300))
+                }
+            }
+        }
+        val connector = StallingConnector(fixture.connections.connector)
+        val client = CoapClient(
+            CoapEndpoint(backgroundScope, fixture.endpointConfig(), connectors = listOf(connector)),
+            CoapClientConfig { preferredBlockSize = 64 },
+        )
+        val job = launch { client.observe(fixture.uri("/plain")).collect {} }
+        delay(200.milliseconds)
+        connector.isStalled = true
+        delay(800.milliseconds)
+        assertEquals(1, client.endpoint.exchangeCount(), "the request for the second block")
+
+        job.cancel()
+        delay(1.milliseconds)
+        assertEquals(0, client.endpoint.exchangeCount(), "nobody is left to download the rest for")
         server.close()
     }
 
