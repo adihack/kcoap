@@ -308,13 +308,16 @@ internal class ReliableConnections(
             return
         }
         val driver = ConnectionDriver(connection, isInitiator = false, this, scope, config)
-        val refusal = registerAndStart(driver) {
-            when {
-                peer in drivers -> Refusal.DUPLICATE
-                // RFC 7252 §11.3 for connections: established ones cannot pile up either, nor those that are over
-                // but whose peer keeps them open by not reading.
-                drivers.size + closing.size >= config.reliable.maxConnections -> Refusal.FULL
-                else -> null
+        // Not cancellable: once accepted, only the driver or a refusal closes the connection.
+        val refusal = withContext(NonCancellable) {
+            registerAndStart(driver) {
+                when {
+                    peer in drivers -> Refusal.DUPLICATE
+                    // RFC 7252 §11.3 for connections: established ones cannot pile up either, nor those that are over
+                    // but whose peer keeps them open by not reading.
+                    drivers.size + closing.size >= config.reliable.maxConnections -> Refusal.FULL
+                    else -> null
+                }
             }
         }
         if (refusal != null) {
@@ -337,7 +340,8 @@ internal class ReliableConnections(
      * Registers [driver] for its peer and starts it, in one step under [lock], unless the endpoint is closed
      * or [refusal] names a reason, which is returned. [close] therefore finds every driver it can see
      * started, and shuts it down; a driver it closed before its start would have failed that start with
-     * "Already started" and never closed its connection, which only the started writer does.
+     * "Already started" and never closed its connection, which only the started writer does. In a scope that was
+     * cancelled a moment ago the writer starts all the same, and closes the connection.
      *
      * A registered connection is reported as [EndpointEvent.ConnectionOpened] once the lock is released, since
      * every accept, connect and teardown takes it and a listener may be slow, and only then does its driver start

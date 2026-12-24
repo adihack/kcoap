@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -145,7 +146,11 @@ internal class ConnectionDriver(
      * Not suspending, so that the owner registers and starts a driver in one step under its own lock, and
      * a close in between can never find it registered but not started. Until this returns nothing else can
      * reach the driver, so its lock is free; starting only queues the CSM, which [absorb] does.
+     *
+     * The writer starts whatever happens, also in a scope that is cancelled already or before the writer gets its turn:
+     * only its end closes the transport, and nobody else would.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     fun start() {
         limitMessageSize()
         check(lock.tryLock()) { "$this is in use before it started" }
@@ -157,7 +162,7 @@ internal class ConnectionDriver(
             lock.unlock()
         }
         wakeups.trySend(Unit)
-        writer = scope.launch(CoroutineName("coap-connection-writer")) { writeLoop() }
+        writer = scope.launch(CoroutineName("coap-connection-writer"), CoroutineStart.ATOMIC) { writeLoop() }
         reader = scope.launch(CoroutineName("coap-connection-reader"), CoroutineStart.LAZY) { readLoop() }
         scope.launch(CoroutineName("coap-connection-timers")) { timerLoop() }
     }
