@@ -919,7 +919,8 @@ internal class QBlockServer(
         val observation = target.observation
         try {
             val message = body.block(num, more, observation.token, body.observeFor(target))
-            val outgoing = observation.unprotected?.protectResponse(message) ?: message
+            // Null when the security context went meanwhile, which removed the observer and so stopped the body.
+            val outgoing = server.protect(observation, message) ?: return
             val owner = blockOwner(body, num, target)
             observation.link.notify(outgoing, target.type == CoapMessageType.CON, owner, slotHold = null)
         } catch (e: CoapException) {

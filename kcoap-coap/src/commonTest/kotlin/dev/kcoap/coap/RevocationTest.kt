@@ -1,5 +1,6 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
@@ -26,17 +27,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 /**
- * When an observation ends because its access policy no longer permits it, and what ends an observation on the server's side: its last message (RFC 7641 §4.2) reaches the client, and nothing
- * follows it. A scripted client ([QBlockPeer]) registers and acknowledges by hand, so the tests decide what the
+ * When the server ends an observation because its access policy no longer permits it or its security context is gone,
+ * and how: the last message (RFC 7641 §4.2), if there can be one, reaches the client, and nothing follows it. A scripted client ([QBlockPeer]) registers and acknowledges by hand, so the tests decide what the
  * server learns and when; message security is a toy, in which the OSCORE option names the sender.
  */
 class RevocationTest {
     /** An observable resource that answers with [reply]. */
-    private class Counter(var reply: suspend RequestContext.() -> CoapResponse = { CoapResponse.content("state") }) : ObservableResource("counter") {
+    private class Counter(
+        override val notificationType: CoapMessageType = CoapMessageType.CON,
+        var reply: suspend RequestContext.() -> CoapResponse = { CoapResponse.content("state") },
+    ) : ObservableResource("counter") {
         override suspend fun handleGet(context: RequestContext): CoapResponse = context.reply()
 
         fun change() = notifyObservers()
@@ -46,8 +51,16 @@ class RevocationTest {
         override val description: String get() = "kid $kid"
     }
 
-    /** Requests with the OSCORE option come from the kid in it; the responses to them get an empty one. */
+    /**
+     * Requests with the OSCORE option come from the kid in it; the responses to them get an empty one. The context of a
+     * [withdrawn] kid is gone: it is not current, and protects nothing but the first response to a request.
+     */
     private class Toy : ServerMessageSecurity {
+        val withdrawn = mutableSetOf<Int>()
+
+        /** What the question for a context fails with, if it does. */
+        var failure: Exception? = null
+
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val kid = request.options.oscore?.first()?.toInt() ?: return null
             return Unprotected(kid, request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build())
@@ -55,9 +68,17 @@ class RevocationTest {
 
         private inner class Unprotected(private val kid: Int, override val message: CoapMessage) : UnprotectedRequest {
             override val identity: SecurityIdentity = Kid(kid)
+            private var responses = 0
 
-            override suspend fun protectResponse(response: CoapMessage): CoapMessage =
-                response.toBuilder().options { oscore(ByteArray(0)) }.build()
+            override suspend fun protectResponse(response: CoapMessage): CoapMessage {
+                if (responses++ > 0 && kid in withdrawn) throw MessageSecurityException("withdrawn")
+                return response.toBuilder().options { oscore(ByteArray(0)) }.build()
+            }
+
+            override suspend fun isCurrent(): Boolean {
+                failure?.let { throw it }
+                return kid !in withdrawn
+            }
         }
     }
 
@@ -303,5 +324,102 @@ class RevocationTest {
         assertNull(f.peer.next())
         assertEquals(1, handled, "the handler ran for the registration only")
         assertEquals(listOf(Reason.RESOURCE_REMOVED), f.removals)
+    }
+
+    /**
+     * RFC 8613 §8.3: an error is protected like any response, so nothing can be said under a withdrawn context. The
+     * observation ends without a message, before its handler runs; that of another context goes on.
+     */
+    @Test
+    fun rfc8613Section8_3AnObservationWhoseContextIsGoneEndsWithoutAMessage() = runTest {
+        val security = Toy()
+        val readers = mutableListOf<SecurityIdentity?>()
+        val counter = Counter(reply = { readers += securityIdentity; CoapResponse.content("state") })
+        val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+        f.register(kid = 1)
+        val other = f.register(kid = 2).token
+        counter.change()
+        assertEquals(2, f.settle().size, "both hear of a change")
+        readers.clear()
+
+        security.withdrawn += 1
+        repeat(2) {
+            counter.change()
+            assertTrue(f.settle().single().hasToken(other))
+        }
+
+        assertEquals(listOf<SecurityIdentity?>(Kid(2), Kid(2)), readers, "the handler does not run for the first")
+        assertEquals(1, counter.observerCount)
+        assertEquals(listOf(Reason.SECURITY_CONTEXT_GONE), f.removals)
+        assertEquals(emptyList(), f.errors)
+    }
+
+    /**
+     * The context goes while the handler prepares the notification: neither a state nor an error is sent, and that is no
+     * failure of the server.
+     */
+    @Test
+    fun rfc8613Section8_3AContextThatGoesWhileTheNotificationIsPreparedEndsItToo() = runTest {
+        val security = Toy()
+        for (last in listOf(CoapResponse.content("state"), CoapResponse(CoapCode.FORBIDDEN))) {
+            security.withdrawn.clear()
+            var gate: CompletableDeferred<Unit>? = null
+            val counter = Counter(reply = { gate?.await(); if (gate == null) CoapResponse.content("state") else last })
+            val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+            f.register(kid = 1)
+            counter.change()
+            assertEquals(1, f.settle().size)
+
+            gate = CompletableDeferred()
+            counter.change()
+            testScheduler.runCurrent()
+            security.withdrawn += 1
+            gate.complete(Unit)
+
+            assertEquals(emptyList(), f.settle(), "$last")
+            assertEquals(0, counter.observerCount)
+            assertEquals(listOf(Reason.SECURITY_CONTEXT_GONE), f.removals, "$last")
+            assertEquals(emptyList(), f.errors, "$last")
+        }
+    }
+
+    /** RFC 9177 §4.5: a notification body on its way stops with the context: each further block would be protected with it. */
+    @Test
+    fun rfc9177Section4_5ANotificationBodyStopsWhenItsContextIsGone() = runTest {
+        val security = Toy()
+        val counter = Counter(CoapMessageType.NON) { CoapResponse.content(ByteArray(3000), ContentFormat.OCTET_STREAM) }
+        val f = fixture(CoapServerConfig(security = security, qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true))) { add(counter) }
+        f.register(kid = 1) { qBlock2(BlockOption(0, true, 2)) }
+        f.settle()
+        counter.change()
+        assertEquals(47, f.settle().size, "a body goes out whole")
+
+        counter.change()
+        val set = f.peer.drain()
+        assertEquals((0L..9L).toList(), set.map { it.options.qBlock2?.number }, "MAX_PAYLOADS blocks, then a pause (RFC 9177 §7.2)")
+        security.withdrawn += 1
+
+        assertEquals(emptyList(), f.settle())
+        assertEquals(0, counter.observerCount)
+        assertEquals(listOf(Reason.SECURITY_CONTEXT_GONE), f.removals)
+        assertEquals(emptyList(), f.errors)
+    }
+
+    /** When nobody can say whether the context is in force, it does not count as one (fail closed). */
+    @Test
+    fun aFailingQuestionForTheContextEndsTheObservation() = runTest {
+        val security = Toy()
+        val counter = Counter()
+        val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+        f.register(kid = 1)
+        counter.change()
+        assertEquals(CoapCode.CONTENT, f.nextAcknowledged().code)
+
+        security.failure = IllegalStateException("the repository does not answer")
+        counter.change()
+
+        assertEquals(emptyList(), f.settle())
+        assertEquals(listOf(Reason.FAILED), f.removals)
+        assertEquals(1, f.errors.size, "${f.errors}")
     }
 }

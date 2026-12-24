@@ -3,8 +3,14 @@ package dev.kcoap.oscore
 /**
  * Finds the Recipient Context for an incoming request by its 'kid' and optional 'kid context'
  * (RFC 8613 §8.2 step 2). Implementations may derive a context on demand, as Appendix B.2 and EDHOC do.
+ *
+ * [OscoreServer] asks for every request, and again before every notification of an observation, whether the context of
+ * its registration is still the one held here: that very object, so an implementation returns one instance per
+ * context, which [SecurityContext.derive] requires anyway. A context it no longer finds, or an exception, ends the
+ * observation.
  */
 public fun interface SecurityContextRepository {
+    /** The context whose Recipient ID is [recipientId] and, if not null, whose ID Context is [idContext], or null. */
     public suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext?
 }
 
@@ -48,6 +54,11 @@ public interface MutableSecurityContextRepository : SecurityContextRepository {
      * only when [context] is the very context held under its Recipient ID and ID Context. A context that has
      * been replaced or evicted already leaves the newer one in place, so a late removal, such as an expiry timer
      * or a second revocation, never takes out another client's context that got the same Recipient ID since.
+     *
+     * This is how an application revokes a client. Requests under [context] get 4.01 from now on, and an observation
+     * registered under it ends when the next notification would go out, without a message: nothing may be protected
+     * with [context] any more (RFC 8613 §8.3). One notification that was being encrypted meanwhile may still go. To
+     * tell the client, withdraw its right in the resource's `AccessPolicy` before its context.
      */
     public suspend fun remove(context: SecurityContext): Boolean
 }

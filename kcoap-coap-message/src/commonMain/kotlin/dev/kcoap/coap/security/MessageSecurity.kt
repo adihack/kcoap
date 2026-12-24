@@ -169,6 +169,19 @@ public interface UnprotectedRequest {
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun protectResponse(response: CoapMessage): CoapMessage
+
+    /**
+     * Whether the security context that verified this request is still in force. The stack asks before it prepares a
+     * notification for an observation this request registered, and after [protectResponse] failed for one. When it is
+     * not, the observation ends and nothing more is sent for it, not even an error, which would need the withdrawn
+     * context (RFC 8613 §8.3). An exception ends the observation too.
+     *
+     * An implementation whose contexts can be withdrawn also refuses in [protectResponse], for a context that goes
+     * while the notification is prepared. The default suits one whose contexts cannot be. A decorator passes the
+     * call on.
+     */
+    @Throws(MessageSecurityException::class, CancellationException::class)
+    public suspend fun isCurrent(): Boolean = true
 }
 
 /**

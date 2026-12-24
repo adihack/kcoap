@@ -542,6 +542,12 @@ public sealed interface EndpointEvent {
              * Forbidden (RFC 7641 §4.2).
              */
             ACCESS_REVOKED,
+
+            /**
+             * The security context of the registration is not in force any more: it was removed, replaced, evicted or
+             * expired. The observer got nothing, since an error would have needed that context (RFC 8613 §8.3).
+             */
+            SECURITY_CONTEXT_GONE,
         }
 
         override fun toString(): String =

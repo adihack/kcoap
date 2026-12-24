@@ -949,8 +949,8 @@ public class CoapServer private constructor(
      * A notification for [observation] with the resource's current state (RFC 7641 §4.2): the handler's
      * 2.xx response with a new Observe value, the first block if it is large (RFC 7959 §2.6), protected
      * with the registration's context. Null when there is nothing for the caller to send: the observation ended, with
-     * the last message its client gets ([end]), since the client may not have the state any more ([endIfRevoked]),
-     * the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an observation
+     * the last message its client gets if it gets one ([end]), since the client may not have the state any more
+     * ([endIfRevoked]), the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an observation
      * registered with Q-Block, a 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177
      * §4.5). The caller holds the observation's lock.
      */
@@ -983,12 +983,17 @@ public class CoapServer private constructor(
     }
 
     /**
-     * Ends [observation] when its client may not have the resource's state any more, and says whether it did: a policy
-     * decides about rights, which may be withdrawn after the registration (ADR 0008). The one that governs the
-     * resource now is asked about the registration's request, and the client gets what a request would get now. A policy
-     * that fails permits nothing. The caller holds the observation's lock.
+     * Ends [observation] when its client may not have the resource's state any more, and says whether it did. Its
+     * security context may have been withdrawn since the registration: then it ends silently ([contextGone]). So may
+     * its right (ADR 0008): the policy that governs the resource now is asked about the registration's request, and the
+     * client gets what a request would get now. A policy that fails permits nothing. The caller holds the
+     * observation's lock.
      */
     private suspend fun endIfRevoked(observation: ServerObservation): Boolean {
+        if (observation.unprotected?.isCurrent() == false) {
+            contextGone(observation)
+            return true
+        }
         val policy = governing(observation.resource)
         if (policy == null) {
             // Its removal is under way and sends the same, unless this comes first (ObservationRegistry.removed).
@@ -1018,14 +1023,36 @@ public class CoapServer private constructor(
      * out, so an acknowledgement would lose it. The caller holds the observation's lock.
      */
     internal suspend fun end(observation: ServerObservation, response: CoapResponse, reason: ObserverRemoved.Reason, detail: String? = null) {
-        observations.remove(observation, reason, detail)
         val message = response.withOptions { remove(CoapOptions.OBSERVE.number) }.toMessage(observation.token)
-        observation.link.notify(protect(observation, message), confirmable = true, owner = observation, slotHold = null)
+        val outgoing = protect(observation, message) ?: return
+        observations.remove(observation, reason, detail)
+        observation.link.notify(outgoing, confirmable = true, owner = observation, slotHold = null)
     }
 
-    /** [message] protected with the context of the registration, if it had one (RFC 8613 §8.3). */
-    internal suspend fun protect(observation: ServerObservation, message: CoapMessage): CoapMessage =
-        observation.unprotected?.protectResponse(message) ?: message
+    /**
+     * [message] protected with the context of the registration, if it had one (RFC 8613 §8.3). Null when that context
+     * went while the message was prepared, which ended [observation].
+     */
+    internal suspend fun protect(observation: ServerObservation, message: CoapMessage): CoapMessage? {
+        val unprotected = observation.unprotected ?: return message
+        return try {
+            unprotected.protectResponse(message)
+        } catch (e: MessageSecurityException) {
+            if (unprotected.isCurrent()) throw e
+            contextGone(observation)
+            null
+        }
+    }
+
+    /**
+     * The security context of [observation] is not in force any more. The client is not told: an error for it is
+     * protected like every notification (RFC 8613 §8.3), which would use the withdrawn context, and an unprotected one
+     * would prove nothing to it. It learns at its next request, which gets 4.01 (§8.2).
+     */
+    private suspend fun contextGone(observation: ServerObservation) {
+        log.debug { "An observation of ${observation.peer} ends without a message: its security context is gone" }
+        observations.remove(observation, ObserverRemoved.Reason.SECURITY_CONTEXT_GONE)
+    }
 
     override fun toString(): String = "CoapServer($endpoint)"
 

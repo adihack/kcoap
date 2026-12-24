@@ -314,6 +314,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry NOT_ACKNOWLEDGED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.NOT_ACKNOWLEDGED|null[0]
             enum entry RESET // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.RESET|null[0]
             enum entry RESOURCE_REMOVED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.RESOURCE_REMOVED|null[0]
+            enum entry SECURITY_CONTEXT_GONE // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.SECURITY_CONTEXT_GONE|null[0]
             enum entry SESSION_ENDED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.SESSION_ENDED|null[0]
 
             final val entries // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.entries|#static{}entries[0]

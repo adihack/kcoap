@@ -693,6 +693,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason : j
 	public static final field NOT_ACKNOWLEDGED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field RESET Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field RESOURCE_REMOVED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
+	public static final field SECURITY_CONTEXT_GONE Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field SESSION_ENDED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;

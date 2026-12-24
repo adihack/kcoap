@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -43,7 +44,7 @@ class MessageSecurityTypesTest {
     }
 
     @Test
-    fun anUnprotectedRequestRequiresNoChallengeUnlessItSaysSo() {
+    fun anUnprotectedRequestRequiresNoChallengeAndStaysCurrentUnlessItSaysSo() = runTest {
         val request = object : UnprotectedRequest {
             override val message = CoapMessage.request(CoapCode.GET)
             override val identity = object : SecurityIdentity {
@@ -53,6 +54,7 @@ class MessageSecurityTypesTest {
             override suspend fun protectResponse(response: CoapMessage) = response
         }
         assertNull(request.challenge)
+        assertTrue(request.isCurrent(), "a layer whose contexts cannot be withdrawn has nothing to add")
     }
 
     /** A security layer written before there was a response cache: nothing it protects may be cached. */

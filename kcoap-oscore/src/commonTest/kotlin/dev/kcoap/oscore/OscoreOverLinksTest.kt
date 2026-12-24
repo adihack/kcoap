@@ -16,6 +16,9 @@ import dev.kcoap.coap.codec.OptionCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
@@ -25,6 +28,9 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved
+import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.common.ByteArrayBuilder
 import dev.kcoap.common.hexToBytes
@@ -42,12 +48,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -94,6 +102,8 @@ abstract class OscoreOverLinksTest {
         val side: InMemoryLink.Side,
         val endpointConfig: CoapEndpointConfig,
         val counter: Counter,
+        val repository: MutableSecurityContextRepository,
+        val events: List<EndpointEvent>,
         val seen: List<SecurityIdentity?>,
         val stored: List<ByteArray>,
         val door: Door,
@@ -105,6 +115,12 @@ abstract class OscoreOverLinksTest {
         val heldBack = mutableListOf<CoapMessage>()
 
         fun uri(path: String): String = link.uri + path
+
+        /** Why observers were removed, in order. */
+        val removals: List<ObserverRemoved.Reason> get() = events.filterIsInstance<ObserverRemoved>().map { it.reason }
+
+        /** The responses that came on the wire since the last call. */
+        fun newResponses(): List<CoapMessage> = wire.filter { it.isResponse }.also { wire.clear() }
 
         /** A client on a new endpoint with [security]. */
         suspend fun client(scope: CoroutineScope, security: ClientMessageSecurity?, echoRetry: Boolean = true): CoapClient {
@@ -135,17 +151,28 @@ abstract class OscoreOverLinksTest {
     private suspend fun TestScope.setup(restarted: Boolean = false): Setup =
         setup(if (restarted) restoredContext(serverParameters, crypto) else ephemeralContext(serverParameters, crypto))
 
-    private suspend fun TestScope.setup(serverContext: SecurityContext): Setup {
+    private suspend fun TestScope.setup(
+        serverContext: SecurityContext,
+        repository: MutableSecurityContextRepository = InMemoryContextRepository(),
+        isPermitted: () -> Boolean = { true },
+        decorate: (ServerMessageSecurity) -> ServerMessageSecurity = { it },
+    ): Setup {
         val link = link(InMemoryNetwork(backgroundScope, Random(1)), InMemoryConnections(chunkSize = 7))
-        val repository = InMemoryContextRepository().apply { add(serverContext) }
-        val config = CoapEndpointConfig { timeSource = testScheduler.timeSource; random = Random(1) }
+        repository.add(serverContext)
+        val events = mutableListOf<EndpointEvent>()
+        val config = CoapEndpointConfig {
+            timeSource = testScheduler.timeSource
+            random = Random(1)
+            eventListener = EndpointEventListener { events += it }
+        }
         val side = link.server()
         val counter = Counter()
         val seen = mutableListOf<SecurityIdentity?>()
         val stored = mutableListOf<ByteArray>()
         val door = Door()
         val endpoint = CoapEndpoint(backgroundScope, config, side.transport, side.connectors, side.listeners)
-        val server = CoapServer(endpoint, CoapServerConfig(security = OscoreServer(repository))) {
+        val server = CoapServer(endpoint, CoapServerConfig(security = decorate(OscoreServer(repository)))) {
+            access = AccessPolicy { AccessPolicy.MessageSecurityRequired.permits(it) && isPermitted() }
             add(counter)
             resource("lights") {
                 get {
@@ -174,7 +201,7 @@ abstract class OscoreOverLinksTest {
                 }
             }
         }
-        return Setup(link, server, side, config, counter, seen, stored, door)
+        return Setup(link, server, side, config, counter, repository, events, seen, stored, door)
     }
 
     private suspend fun TestScope.protectedClient(setup: Setup): CoapClient =
@@ -271,6 +298,148 @@ abstract class OscoreOverLinksTest {
         assertEquals(listOf("0", "1"), values)
         assertTrue(setup.wire.none { it.isResponse && it.options.oscore != null }, "nothing is protected any more")
         observation.cancel()
+    }
+
+    /**
+     * Observes the counter with [client] until its flow ends: the values that arrived. The first notification has arrived when
+     * this returns, so a test that expects silence afterwards has seen that there was something to hear.
+     */
+    private suspend fun TestScope.observing(setup: Setup, client: CoapClient): List<String> {
+        val values = mutableListOf<String>()
+        val before = setup.counter.value
+        backgroundScope.launch { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } }
+        delay(1.seconds)
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("$before", "${before + 1}"), values, "observing")
+        assertEquals(1, setup.counter.observerCount)
+        setup.wire.clear()
+        return values
+    }
+
+    /**
+     * An application revokes a client by removing its context. Its observation ends then: nothing more goes to it,
+     * not even an error, since that would need the withdrawn context (RFC 8613 §8.3: errors are protected too).
+     */
+    @Test
+    fun aRemovedContextEndsItsObservationSilently() = runTest {
+        val setup = setup()
+        val client = protectedClient(setup)
+        val values = observing(setup, client)
+        val context = assertNotNull(setup.repository.find(byteArrayOf(0x0a), null))
+
+        assertTrue(setup.repository.remove(context))
+        val sequence = context.peekSequenceNumber()
+        repeat(3) {
+            setup.counter.change()
+            delay(1.minutes)
+        }
+
+        assertEquals(emptyList(), setup.newResponses(), "nothing on the wire")
+        assertEquals(sequence, context.peekSequenceNumber(), "nothing was protected with the removed context")
+        assertEquals(2, values.size)
+        assertEquals(0, setup.counter.observerCount)
+        assertEquals(listOf(ObserverRemoved.Reason.SECURITY_CONTEXT_GONE), setup.removals)
+        // The client learns it at its next request (RFC 8613 §8.2 step 2).
+        val failure = assertIs<CoapException>(runCatching { client.get(setup.uri("/lights")) }.exceptionOrNull())
+        assertEquals(CoapCode.UNAUTHORIZED, assertNotNull(failure.response).code)
+    }
+
+    /** The context that replaces another has the same identifiers and other keys: the observation belongs to the old one. */
+    @Test
+    fun aReplacedContextEndsItsObservationSilently() = runTest {
+        val setup = setup()
+        observing(setup, protectedClient(setup))
+
+        setup.repository.add(ephemeralContext(serverParameters, crypto))
+        setup.counter.change()
+        delay(1.minutes)
+
+        assertEquals(emptyList(), setup.newResponses())
+        assertEquals(listOf(ObserverRemoved.Reason.SECURITY_CONTEXT_GONE), setup.removals)
+    }
+
+    /**
+     * A decorator of 0.1.0 that wraps the verified request does not know [UnprotectedRequest.isCurrent], whose default then
+     * says yes. [OscoreServer] itself refuses to protect a notification under a removed context, so nothing goes out.
+     */
+    @Test
+    fun aDecoratorThatDoesNotPassTheQuestionOnStillSendsNothing() = runTest {
+        val setup = setup(ephemeralContext(serverParameters, crypto), decorate = { inner ->
+            object : ServerMessageSecurity {
+                override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
+                    val verified = inner.unprotectRequest(request, peer) ?: return null
+                    return object : UnprotectedRequest {
+                        override val message get() = verified.message
+                        override val identity get() = verified.identity
+                        override suspend fun protectResponse(response: CoapMessage) = verified.protectResponse(response)
+                    }
+                }
+            }
+        })
+        observing(setup, protectedClient(setup))
+
+        setup.repository.remove(assertNotNull(setup.repository.find(byteArrayOf(0x0a), null)))
+        setup.counter.change()
+        delay(1.minutes)
+
+        assertEquals(emptyList(), setup.newResponses())
+        assertEquals(listOf(ObserverRemoved.Reason.FAILED), setup.removals)
+    }
+
+    /** RFC 7641 §4.2, ADR 0008: a client whose right is withdrawn, and whose context is not, is told so, protected. */
+    @Test
+    fun aRevokedObserverGetsAProtected4_03() = runTest {
+        var isPermitted = true
+        val setup = setup(ephemeralContext(serverParameters, crypto), isPermitted = { isPermitted })
+        val client = protectedClient(setup)
+        val received = async { client.observe(setup.uri("/counter")).toList() }
+        delay(1.seconds)
+        setup.counter.change()
+        delay(1.seconds)
+
+        isPermitted = false
+        setup.counter.change()
+
+        assertEquals(listOf(CoapCode.CONTENT, CoapCode.CONTENT, CoapCode.FORBIDDEN), received.await().map { it.code })
+        assertNotNull(setup.newResponses().last().options.oscore, "protected")
+        assertEquals(listOf(ObserverRemoved.Reason.ACCESS_REVOKED), setup.removals)
+        assertEquals(CoapCode.FORBIDDEN, client.get(setup.uri("/lights")).code, "as a request gets now")
+    }
+
+    /**
+     * A repository answers what requests ask it: a context is still current when either the pair its requests carry or its
+     * own pair finds it. One written for clients that send no 'kid context' knows no ID Context at all, and
+     * a repository that finds by Recipient ID as long as only one context has it stops doing so once a second comes.
+     */
+    @Test
+    fun rfc8613Section3_3AContextIsCurrentUnderEitherPairThatNamesIt() = runTest {
+        val idContext = byteArrayOf(0x37, 0x01)
+        fun SecurityContextParameters.withIdContext() =
+            SecurityContextParameters(secret, senderId, recipientId, idContext = idContext, includeIdContext = false)
+        val byRecipientIdOnly = object : MutableSecurityContextRepository by InMemoryContextRepository() {
+            private var only: SecurityContext? = null
+            override suspend fun add(context: SecurityContext) {
+                only = context
+            }
+
+            override suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext? = if (idContext == null) only else null
+        }
+        for (repository in listOf(byRecipientIdOnly, InMemoryContextRepository())) {
+            val setup = setup(ephemeralContext(serverParameters.withIdContext(), crypto), repository)
+            val values = observing(setup, setup.client(backgroundScope, OscoreClient(ephemeralContext(clientParameters.withIdContext(), crypto))))
+            if (repository is InMemoryContextRepository) {
+                val second = SecurityContextParameters(secret, serverParameters.senderId, serverParameters.recipientId, idContext = byteArrayOf(0x38))
+                repository.add(ephemeralContext(second, crypto))
+                assertNull(repository.find(serverParameters.recipientId, null), "the request's own pair names two contexts now")
+            }
+
+            setup.counter.change()
+            delay(1.minutes)
+
+            assertEquals(listOf("0", "1", "2"), values)
+            assertEquals(1, setup.counter.observerCount)
+        }
     }
 
     /** A client that puts [option] inside a request it protects, where it does not belong: [OscoreClient] never does. */

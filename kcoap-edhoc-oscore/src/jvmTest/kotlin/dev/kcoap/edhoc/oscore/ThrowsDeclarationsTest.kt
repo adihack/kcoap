@@ -113,5 +113,6 @@ class ThrowsDeclarationsTest {
         assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("unprotectResponse"))
         assertDeclares(spiFailures, ServerMessageSecurity::class.java.methodsNamed("unprotectRequest"))
         assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("protectResponse"))
+        assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("isCurrent"))
     }
 }

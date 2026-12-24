@@ -2,7 +2,10 @@ package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.CredentialResolver
 import dev.kcoap.edhoc.EadHandler
@@ -19,6 +22,8 @@ import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
@@ -28,6 +33,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The sequential flow of EDHOC over CoAP (RFC 9528 Appendix A.2.1) through kcoap's client and server behaves the same
@@ -93,6 +100,42 @@ abstract class EdhocOverLinksTest {
         assertEquals("/.well-known/kex", found)
         stack.usesContextOf(stack.handshake(path = found).run())
         assertTrue(stack.sent.none { it.options.path == "/.well-known/edhoc" })
+        stack.close()
+    }
+
+    /**
+     * The application revokes a client that authenticated with EDHOC: it removes the context it got at the end of the
+     * handshake (RFC 9528 Appendix A.1). The client's observation ends with it, without a further message.
+     */
+    @Test
+    fun anObservationEndsWithTheContextOfItsHandshake() = runTest {
+        val established = mutableListOf<SecurityContext>()
+        val stack = edhocStack(crypto, link(), edhoc = { peers, contexts ->
+            EdhocServer(peers.responderConfig(), crypto, contexts, listener = EdhocSessionListener { _, context -> established += context })
+        })
+        var state = 0
+        val counter = object : ObservableResource("counter") {
+            override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content("$state")
+        }
+        stack.server.add(counter)
+        stack.usesContextOf(stack.handshake().run())
+        val values = mutableListOf<String>()
+        backgroundScope.launch { stack.client.observe(stack.uri("/counter")).collect { values += it.payloadAsText() } }
+        delay(1.seconds)
+        state = 1
+        counter.notifyObservers()
+        delay(1.seconds)
+        assertEquals(listOf("0", "1"), values)
+        val received = stack.received.size
+
+        assertTrue(stack.contexts.remove(established.single()))
+        state = 2
+        counter.notifyObservers()
+        delay(1.minutes)
+
+        assertEquals(listOf("0", "1"), values)
+        assertEquals(received, stack.received.size, "nothing on the wire")
+        assertEquals(0, counter.observerCount)
         stack.close()
     }
 

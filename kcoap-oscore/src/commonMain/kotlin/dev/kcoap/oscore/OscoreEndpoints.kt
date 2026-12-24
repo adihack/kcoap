@@ -314,6 +314,9 @@ public class OscoreClient(
  * [SecurityContext.identity]. Requests without the option are left to the stack (null). On a server with
  * message security its default access policy refuses them, so only the resources the application makes
  * `AccessPolicy.Public` (kcoap-coap's server) serve them (ADR 0008).
+ *
+ * An observation lasts as long as [contexts] has the context of its registration: once that is removed or replaced, no
+ * further notification is protected with it. A request that verified before is still answered.
  */
 public class OscoreServer(
     private val contexts: SecurityContextRepository,
@@ -323,8 +326,12 @@ public class OscoreServer(
 
     override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
         if (CoapOptions.OSCORE.number !in request.options) return null
+        var requestKidContext: ByteArray? = null
         val verified = try {
-            OscoreProtection.unprotectRequest(request) { kid, kidContext -> contexts.find(kid, kidContext) }
+            OscoreProtection.unprotectRequest(request) { kid, kidContext ->
+                requestKidContext = kidContext
+                contexts.find(kid, kidContext)
+            }
         } catch (e: OscoreException) {
             log.warn { "Rejected a request from $peer: ${e.message}" }
             throw e.toMessageSecurityException()
@@ -336,12 +343,14 @@ public class OscoreServer(
             CoapMessage.response(decrypted, CoapCode.UNAUTHORIZED) { options { echo(echo) } }
         }
         if (challenge == null) log.debug { "Verified ${decrypted.code} ${decrypted.options.path} from $peer with ${verified.binding.context}" }
-        return ServerExchange(decrypted, verified.binding, challenge)
+        return ServerExchange(decrypted, verified.binding, requestKidContext, challenge)
     }
 
-    private class ServerExchange(
+    private inner class ServerExchange(
         override val message: CoapMessage,
         private val binding: RequestBinding,
+        /** The 'kid context' the request carried, if any (RFC 8613 §6.1). */
+        private val requestKidContext: ByteArray?,
         override val challenge: CoapMessage?,
     ) : UnprotectedRequest {
         private val lock = Mutex()
@@ -354,14 +363,33 @@ public class OscoreServer(
          * (§8.3 step 3), as notifications must (§8.3.1) and as the further responses of a Q-Block body do
          * (RFC 9177 §4.3, §4.4: the blocks of a set, 4.08s on the timer), and so does a freshness challenge,
          * whose request may be a replay (Appendix B.1.2).
+         *
+         * An observation goes on for as long as it likes, so what follows its first response needs the context to be
+         * in force still ([isCurrent]). The stack asks as well, but a decorator may not pass that question on, and the
+         * context may go while the notification is prepared.
          */
         override suspend fun protectResponse(response: CoapMessage): CoapMessage {
             val first = lock.withLock { responses++ == 0 }
+            if (!first && binding.isObserveRegistration && !isCurrent()) {
+                throw MessageSecurityException("The security context of the registration is gone")
+            }
             return try {
                 OscoreProtection.protectResponse(binding, response, newPartialIv = !first || challenge != null)
             } catch (e: OscoreException) {
                 throw e.toMessageSecurityException()
             }
+        }
+
+        /**
+         * Whether [contexts] still has this very context: one that replaced it, or was derived again, belongs to
+         * another agreement on keys. Two lookups, since either may miss it. The pair the request named is the one a
+         * repository is sure to know, and stops naming one context when another of the same Recipient ID comes; the
+         * context's own pair may be unknown to a repository whose clients never send their ID Context.
+         */
+        override suspend fun isCurrent(): Boolean {
+            val context = binding.context
+            return contexts.find(binding.requestKid, requestKidContext) === context ||
+                contexts.find(context.recipientId, context.idContext) === context
         }
     }
 }
