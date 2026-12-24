@@ -166,6 +166,7 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 | | JVM, Android | Linux native | Apple | `js`, `wasmJs` |
 |---|---|---|---|---|
 | A server that sends faster than the client reads | waits | waits | waits | fills the page's memory: the browser's WebSocket delivers messages without asking |
+| A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either |
 | Frame limit | ktor's, by the frame's header | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
 | `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
 

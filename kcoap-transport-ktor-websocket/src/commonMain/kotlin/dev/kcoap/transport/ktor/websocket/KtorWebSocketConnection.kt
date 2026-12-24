@@ -68,7 +68,8 @@ public class KtorWebSocketConnection(
     /**
      * Sends [message] and, once [FLUSH_AFTER] bytes went out this way, waits until ktor wrote them to its socket. The
      * queues of ktor's plugins are bounded in frames, not bytes, and behind them ktor's JVM writer takes up to 1024
-     * frames more, so without this a peer that does not read could make this side keep a thousand large messages.
+     * frames more, so without this a peer that does not read could make this side keep a thousand large messages. On the
+     * web nothing waits: the runtime takes every message and buffers it.
      *
      * @throws ClosedSendChannelException once the WebSocket is closed.
      */
