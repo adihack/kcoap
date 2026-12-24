@@ -329,6 +329,25 @@ class RequestFreshnessTest {
         assertEquals("RequestFreshness(within=30s, methods=[0.03 PUT])", RequestFreshness(30.seconds, setOf(CoapCode.PUT)).toString())
     }
 
+    /** Fails closed, as an access policy that throws does. */
+    @Test
+    fun aFreshnessThatThrowsServesNobody() = runTest {
+        val fixture = StackFixture(this)
+        val broken = object : CoapResource("broken") {
+            override val freshness: RequestFreshness get() = error("no configuration")
+
+            override suspend fun handle(context: RequestContext): CoapResponse {
+                handled++
+                return CoapResponse.changed()
+            }
+        }
+        val server = fixture.server(secured) { add(broken) }
+
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, fixture.peer(server).send(CoapCode.GET, "broken").code)
+
+        assertEquals(0, handled)
+    }
+
     @Test
     fun adr0021ThePolicyDecidesFirst() = runTest {
         val fixture = StackFixture(this)
@@ -465,6 +484,24 @@ class RequestFreshnessTest {
         assertEquals("B".repeat(192), received)
     }
 
+    /** The price of comparing repeats: the held-back block of a client that sends each block without a value first. */
+    @Test
+    fun aHeldBackBlockWithoutAValueEndsANewerUploadAtMost() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val peer = fixture.peer(server)
+        val held = peer.seal(CoapCode.POST, "lock", body = ByteArray(64) { 1 }) { block(1, true, null) }
+        delay(60.seconds)
+        val echo = peer.send(CoapCode.POST, "lock").options.echo
+        assertEquals(CoapCode.CONTINUE, peer.send(CoapCode.POST, "lock", ByteArray(64)) { block(0, true, echo) }.code)
+
+        assertEquals(CoapCode.UNAUTHORIZED, peer.exchange(held).code)
+
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, peer.send(CoapCode.POST, "lock", ByteArray(64)) { block(1, true, echo) }.code)
+        assertEquals(0, handled)
+        assertEquals(0, server.stats().block1Transfers)
+    }
+
     /**
      * libcoap 4.3.5b, asked to send a later block again with an Echo value, sends the payload of the first block under its
      * number. The handler must not run on that.
@@ -570,6 +607,39 @@ class RequestFreshnessTest {
                 assertContentEquals(body, received)
                 assertEquals(1, handled)
                 assertEquals(1, fixture.events.count { it is EndpointEvent.QBlockFallback }, "$mode, confirmable=$isConfirmable")
+            }
+        }
+    }
+
+    @Test
+    fun rfc9177Section4_1ACoveredDownloadAndObservationFallBackFromQBlock() = runTest {
+        val body = Random(3).nextBytes(3000)
+        for (mode in listOf(QBlockMode.PROBE, QBlockMode.ASSUME_SUPPORTED)) {
+            for (isConfirmable in listOf(true, false)) {
+                val fixture = StackFixture(this)
+                lateinit var log: ObservableResource
+                val offered = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+                val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = offered)) {
+                    log = resource("log") {
+                        freshness = RequestFreshness(within = 30.seconds, setOf(CoapCode.GET))
+                        observable()
+                        get { CoapResponse.content(body + "${++handled}".encodeToByteArray()) }
+                    }
+                }
+                val uri = fixture.uri(server, "/log")
+                suspend fun client() = fixture.securedClient { qBlock = QBlockClientConfig(mode, withMessageSecurity = true) }
+                val case = "$mode, confirmable=$isConfirmable"
+
+                handled = 0
+                assertEquals(3001, client().get(uri) { this.isConfirmable = isConfirmable }.payload.size, case)
+                assertEquals(1, handled, case)
+                assertEquals(1, fixture.events.count { it is SecurityRejected }, "$case: Q-Block is no way around the check")
+
+                val received = async { client().observe(uri) { this.isConfirmable = isConfirmable }.take(2).toList() }
+                delay(60.seconds)
+                assertEquals(2, fixture.events.count { it is SecurityRejected }, case)
+                log.notifyObservers()
+                assertEquals(listOf("2", "3"), received.await().map { it.payload.drop(3000).toByteArray().decodeToString() }, case)
             }
         }
     }
