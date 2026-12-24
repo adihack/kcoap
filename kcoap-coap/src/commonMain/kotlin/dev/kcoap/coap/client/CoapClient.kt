@@ -493,27 +493,40 @@ public class CoapClient private constructor(
      * and the Echo retry of RFC 9175 §2.3. Under message security the response is a verified one: an unverified
      * answer ends the exchange with [CoapException.Reason.UNVERIFIED_RESPONSE] before anything here sees it, so
      * neither the Echo retry nor the block-wise decisions of the callers act on it (ADR 0008).
+     *
+     * [carried] keeps the Echo value between the exchanges of one upload.
      */
     internal suspend fun exchange(
         peer: Endpoint,
         request: CoapMessage,
         confirmable: Boolean,
         recognized: Set<Int> = recognizedOptions,
+        carried: CarriedEcho? = null,
     ): CoapMessage {
-        var current = request
-        var echoed = false
+        var current = carried?.value?.let { request.withEcho(it) } ?: request
+        var repeats = 0
         while (true) {
             val exchange = openExchange(peer, current, confirmable, ResponseMode.Single, recognizedOptions = recognized)
             val response = endpoint.awaitResponse(exchange, requestTimeout)
-            val echo = response.options.echo
-            if (response.code == CoapCode.UNAUTHORIZED && echo != null && config.echoRetry && !echoed) {
-                log.debug { "4.01 with Echo from $peer; repeating the request with it" }
-                current = current.toBuilder().options { echo(echo) }.build()
-                echoed = true
-                continue
-            }
-            return response
+            val echo = echoToReturn(response, current.options.echo, repeats) ?: return response
+            log.debug { "4.01 with Echo from $peer; repeating the request with it" }
+            current = current.withEcho(echo)
+            carried?.value = echo
+            repeats++
         }
+    }
+
+    /**
+     * The Echo value to repeat a request with that [response] answered (RFC 9175 §2.3), or null when the response is the
+     * request's. [sent] is the value the request carried, and [repeats] how often it was repeated already: twice at most,
+     * since a server may ask on two layers, as one with OSCORE does after a restart (RFC 8613 Appendix B.1.2) for a
+     * resource that wants fresh requests; and not when it asks for the value it just got, which it will not take the next
+     * time either. A repeat is safe for POST and PATCH as well: with this answer the request was not processed.
+     */
+    internal fun echoToReturn(response: CoapMessage, sent: ByteArray?, repeats: Int): ByteArray? {
+        val echo = response.options.echo
+        if (response.code != CoapCode.UNAUTHORIZED || echo == null || !config.echoRetry || repeats >= MAX_ECHO_REPEATS) return null
+        return echo.takeUnless { it.contentEquals(sent) }
     }
 
     /**
@@ -587,4 +600,8 @@ public class CoapClient private constructor(
     internal suspend fun observationCount(): Int = observationLock.withLock { observations.size }
 
     override fun toString(): String = "CoapClient($endpoint)"
+
+    private companion object {
+        const val MAX_ECHO_REPEATS = 2
+    }
 }

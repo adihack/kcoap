@@ -298,8 +298,8 @@ internal class ClientObservation(
     }
 
     /**
-     * Sends the registration, repeating it once with Echo after a 4.01 challenge (RFC 9175 §2.3), under message
-     * security only after a verified one: an unverified answer fails the exchange before it gets here.
+     * Sends the registration, repeating it with Echo after a 4.01 challenge (RFC 9175 §2.3, [CoapClient.echoToReturn]),
+     * under message security only after a verified one: an unverified answer fails the exchange before it gets here.
      */
     private suspend fun register(): Pair<ClientExchange, CoapMessage> {
         // RFC 7959 §2.6: the server cuts its notifications as the registration asks, so the block size goes there. Not
@@ -307,22 +307,18 @@ internal class ClientObservation(
         val preferred = client.config.preferredBlockSize
         val proposes = preferred != null && registration.payloadSize == 0 && CoapOptions.BLOCK2.number !in registration.options
         var request = if (proposes) registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build() else registration
-        var echoed = false
+        var repeats = 0
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
             val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream)
             exchange = current
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
-            val echo = first.options.echo
-            val isWanted = phase.load() != Phase.ABANDONED
-            if (first.code == CoapCode.UNAUTHORIZED && echo != null && client.config.echoRetry && !echoed && isWanted) {
-                current.cancel()
-                request = request.toBuilder().options { echo(echo) }.build()
-                echoed = true
-                continue
-            }
-            return current to first
+            val echo = client.echoToReturn(first, request.options.echo, repeats)
+            if (echo == null || phase.load() == Phase.ABANDONED) return current to first
+            current.cancel()
+            request = request.withEcho(echo)
+            repeats++
         }
     }
 

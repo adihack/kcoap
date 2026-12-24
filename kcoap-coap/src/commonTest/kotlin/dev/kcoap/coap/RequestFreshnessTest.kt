@@ -368,6 +368,19 @@ class RequestFreshnessTest {
     }
 
     @Test
+    fun rfc9175Section2_3AnUploadCostsOneRoundTripMore() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val client = fixture.securedClient { preferredBlockSize = 64 }
+
+        repeat(2) { assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/lock"), ByteArray(4 * 64)).code) }
+
+        assertEquals(2, handled)
+        assertEquals(10, fixture.sentBy(client.endpoint).count { it.isRequest }, "for each upload one more than its 4 blocks")
+        assertEquals(2, fixture.events.count { it is SecurityRejected }, "the value is not kept beyond an upload")
+    }
+
+    @Test
     fun rfc9175Section2_3AnUploadOutlivesTheWindow() = runTest {
         val fixture = StackFixture(this)
         var received: ByteArray? = null

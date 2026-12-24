@@ -63,8 +63,8 @@ public class CoapClientConfig private constructor(builder: Builder) {
     public val observeCancellation: ObserveCancellation = builder.observeCancellation
 
     /**
-     * Whether a 4.01 with Echo is answered by repeating the request once with that Echo value (RFC 9175 §2.3:
-     * SHOULD).
+     * Whether a 4.01 with Echo is answered by repeating the request with that Echo value (RFC 9175 §2.3: SHOULD), at
+     * most twice and never with the value the request just had. The blocks of one upload go on with the last value.
      */
     public val echoRetry: Boolean = builder.echoRetry
 

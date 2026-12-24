@@ -90,6 +90,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
             // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
             val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
+            // Every block has to be fresh where the resource asks for that (RFC 9175 §2.3).
+            val echo = CarriedEcho()
             var offset = 0
             var restarted = false
             while (true) {
@@ -109,7 +111,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                         }
                     }
                 }.build()
-                val response = client.exchange(peer, block, confirmable)
+                val response = client.exchange(peer, block, confirmable, carried = echo)
                 val control = response.options.block1
                 if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && control != null && !control.isBert &&
                     control.size < sizing.chunk && !restarted

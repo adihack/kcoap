@@ -9,6 +9,7 @@ import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.log.LogConfig
@@ -27,6 +28,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -252,6 +255,69 @@ class MessageSecurityTest {
         assertEquals(CoapCode.UNAUTHORIZED, client.post(fixture.uri(server, "/stubborn")).code, "only one retry")
         val noRetry = fixture.client(CoapClientConfig { echoRetry = false })
         assertEquals(CoapCode.UNAUTHORIZED, noRetry.post(fixture.uri(server, "/fresh")).code)
+    }
+
+    /** `/gate`, which asks for the values "1" to [last], one after the other, and counts what gets past them all. */
+    private var passed = 0
+
+    private fun ResourceBuilder.gate(last: Int): ObservableResource = resource("gate") {
+        observable()
+        fun answer(echo: ByteArray?): CoapResponse {
+            val returned = echo?.decodeToString()?.toInt() ?: 0
+            if (returned < last) return CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo("${returned + 1}".encodeToByteArray()) }
+            passed++
+            return CoapResponse.content("open")
+        }
+        post { answer(options.echo) }
+        get { answer(options.echo) }
+    }
+
+    @Test
+    fun rfc9175Section2_3TwoDifferentChallengesAreAnswered() = runTest {
+        // As those of an OSCORE server that restarted (RFC 8613 Appendix B.1.2) and of a resource that wants fresh requests.
+        val fixture = StackFixture(this)
+        val server = fixture.server { gate(last = 2) }
+        val client = fixture.client()
+
+        assertEquals(CoapCode.CONTENT, client.post(fixture.uri(server, "/gate")).code)
+        assertEquals(1, passed)
+        assertEquals("open", client.observe(fixture.uri(server, "/gate")).first().payloadAsText())
+        assertEquals(1, fixture.events.count { it is EndpointEvent.ObserverAdded })
+    }
+
+    @Test
+    fun rfc9175Section2_3AThirdChallengeIsHandedToTheCaller() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server { gate(last = 3) }
+        val client = fixture.client()
+
+        val answers = listOf(
+            client.post(fixture.uri(server, "/gate")),
+            client.observe(fixture.uri(server, "/gate")).single(),
+        )
+
+        for (response in answers) {
+            assertEquals(CoapCode.UNAUTHORIZED, response.code)
+            assertEquals("3", response.options.echo?.decodeToString())
+        }
+        assertEquals(0, passed)
+        assertEquals(6, fixture.sentBy(client.endpoint).count { it.isRequest }, "three requests each")
+    }
+
+    @Test
+    fun rfc9175Section2_3ARegistrationIsNotRepeatedWithTheSameValueNorWithoutTheSetting() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            resource("stubborn") {
+                observable()
+                get { CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo("again".encodeToByteArray()) } }
+            }
+        }
+        for ((config, requests) in listOf(CoapClientConfig.Default to 2, CoapClientConfig { echoRetry = false } to 1)) {
+            val client = fixture.client(config)
+            assertEquals(CoapCode.UNAUTHORIZED, client.observe(fixture.uri(server, "/stubborn")).single().code)
+            assertEquals(requests, fixture.sentBy(client.endpoint).count { it.isRequest })
+        }
     }
 
     @Test
