@@ -415,6 +415,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig {
 	public final fun getInterceptors ()Ljava/util/List;
 	public final fun getLoggerFactory ()Ldev/kcoap/log/LoggerFactory;
 	public final fun getMaxConcurrentRequests ()I
+	public final fun getMaxConcurrentRequestsPerConnection ()I
 	public final fun getMaxDeduplicationEntries ()I
 	public final fun getMaxDeduplicationEntriesPerPeer ()I
 	public final fun getMaxExchanges ()I
@@ -438,6 +439,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun getInterceptors ()Ljava/util/List;
 	public final fun getLoggerFactory ()Ldev/kcoap/log/LoggerFactory;
 	public final fun getMaxConcurrentRequests ()I
+	public final fun getMaxConcurrentRequestsPerConnection ()Ljava/lang/Integer;
 	public final fun getMaxDeduplicationEntries ()I
 	public final fun getMaxDeduplicationEntriesPerPeer ()I
 	public final fun getMaxExchanges ()I
@@ -454,6 +456,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun setInterceptors (Ljava/util/List;)V
 	public final fun setLoggerFactory (Ldev/kcoap/log/LoggerFactory;)V
 	public final fun setMaxConcurrentRequests (I)V
+	public final fun setMaxConcurrentRequestsPerConnection (Ljava/lang/Integer;)V
 	public final fun setMaxDeduplicationEntries (I)V
 	public final fun setMaxDeduplicationEntriesPerPeer (I)V
 	public final fun setMaxExchanges (I)V
@@ -567,6 +570,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/
 	public static final field BODIES_PER_PEER Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CACHED_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CONCURRENT_REQUESTS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field CONCURRENT_REQUESTS_PER_CONNECTION Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CONNECTIONS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field DEDUPLICATION_ENTRIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field DEDUPLICATION_ENTRIES_PER_PEER Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
@@ -580,6 +584,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/
 	public static final field OBSERVERS_PER_RESOURCE Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PARTIAL_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PENDING_CONNECTIONS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field PENDING_PONGS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field VERIFIED_ADDRESSES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
@@ -809,6 +814,9 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 	public fun <init> ()V
 	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAcceptedIdleTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getAnnouncesBert ()Z
 	public final fun getBlockWiseTransfer ()Z
 	public final fun getConnectTimeout-UwyO8pc ()J
@@ -820,10 +828,13 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 	public final fun getMaxPendingConnections ()I
 	public final fun getPingTimeout-UwyO8pc ()J
 	public final fun getReleaseTimeout-UwyO8pc ()J
+	public final fun getWriteStallTimeout-FghU774 ()Lkotlin/time/Duration;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/ReliableTransportConfig$Companion {
+	public final fun getDEFAULT_ACCEPTED_IDLE_TIMEOUT-UwyO8pc ()J
+	public final fun getDEFAULT_WRITE_STALL_TIMEOUT-UwyO8pc ()J
 }
 
 public abstract interface class dev/kcoap/coap/stack/TokenGenerator {

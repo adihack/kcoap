@@ -196,6 +196,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry BODIES_PER_PEER // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.BODIES_PER_PEER|null[0]
             enum entry CACHED_BODIES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CACHED_BODIES|null[0]
             enum entry CONCURRENT_REQUESTS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS|null[0]
+            enum entry CONCURRENT_REQUESTS_PER_CONNECTION // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS_PER_CONNECTION|null[0]
             enum entry CONNECTIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CONNECTIONS|null[0]
             enum entry DEDUPLICATION_ENTRIES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.DEDUPLICATION_ENTRIES|null[0]
             enum entry DEDUPLICATION_ENTRIES_PER_PEER // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.DEDUPLICATION_ENTRIES_PER_PEER|null[0]
@@ -209,6 +210,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry OBSERVERS_PER_RESOURCE // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.OBSERVERS_PER_RESOURCE|null[0]
             enum entry PARTIAL_BODIES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PARTIAL_BODIES|null[0]
             enum entry PENDING_CONNECTIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_CONNECTIONS|null[0]
+            enum entry PENDING_PONGS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_PONGS|null[0]
             enum entry VERIFIED_ADDRESSES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.VERIFIED_ADDRESSES|null[0]
 
             final val entries // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.entries|#static{}entries[0]
@@ -931,6 +933,8 @@ final class dev.kcoap.coap.stack/CoapEndpointConfig { // dev.kcoap.coap.stack/Co
         final fun <get-loggerFactory>(): dev.kcoap.log/LoggerFactory // dev.kcoap.coap.stack/CoapEndpointConfig.loggerFactory.<get-loggerFactory>|<get-loggerFactory>(){}[0]
     final val maxConcurrentRequests // dev.kcoap.coap.stack/CoapEndpointConfig.maxConcurrentRequests|{}maxConcurrentRequests[0]
         final fun <get-maxConcurrentRequests>(): kotlin/Int // dev.kcoap.coap.stack/CoapEndpointConfig.maxConcurrentRequests.<get-maxConcurrentRequests>|<get-maxConcurrentRequests>(){}[0]
+    final val maxConcurrentRequestsPerConnection // dev.kcoap.coap.stack/CoapEndpointConfig.maxConcurrentRequestsPerConnection|{}maxConcurrentRequestsPerConnection[0]
+        final fun <get-maxConcurrentRequestsPerConnection>(): kotlin/Int // dev.kcoap.coap.stack/CoapEndpointConfig.maxConcurrentRequestsPerConnection.<get-maxConcurrentRequestsPerConnection>|<get-maxConcurrentRequestsPerConnection>(){}[0]
     final val maxDeduplicationEntries // dev.kcoap.coap.stack/CoapEndpointConfig.maxDeduplicationEntries|{}maxDeduplicationEntries[0]
         final fun <get-maxDeduplicationEntries>(): kotlin/Int // dev.kcoap.coap.stack/CoapEndpointConfig.maxDeduplicationEntries.<get-maxDeduplicationEntries>|<get-maxDeduplicationEntries>(){}[0]
     final val maxDeduplicationEntriesPerPeer // dev.kcoap.coap.stack/CoapEndpointConfig.maxDeduplicationEntriesPerPeer|{}maxDeduplicationEntriesPerPeer[0]
@@ -974,6 +978,9 @@ final class dev.kcoap.coap.stack/CoapEndpointConfig { // dev.kcoap.coap.stack/Co
         final var maxConcurrentRequests // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequests|{}maxConcurrentRequests[0]
             final fun <get-maxConcurrentRequests>(): kotlin/Int // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequests.<get-maxConcurrentRequests>|<get-maxConcurrentRequests>(){}[0]
             final fun <set-maxConcurrentRequests>(kotlin/Int) // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequests.<set-maxConcurrentRequests>|<set-maxConcurrentRequests>(kotlin.Int){}[0]
+        final var maxConcurrentRequestsPerConnection // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequestsPerConnection|{}maxConcurrentRequestsPerConnection[0]
+            final fun <get-maxConcurrentRequestsPerConnection>(): kotlin/Int? // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequestsPerConnection.<get-maxConcurrentRequestsPerConnection>|<get-maxConcurrentRequestsPerConnection>(){}[0]
+            final fun <set-maxConcurrentRequestsPerConnection>(kotlin/Int?) // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxConcurrentRequestsPerConnection.<set-maxConcurrentRequestsPerConnection>|<set-maxConcurrentRequestsPerConnection>(kotlin.Int?){}[0]
         final var maxDeduplicationEntries // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxDeduplicationEntries|{}maxDeduplicationEntries[0]
             final fun <get-maxDeduplicationEntries>(): kotlin/Int // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxDeduplicationEntries.<get-maxDeduplicationEntries>|<get-maxDeduplicationEntries>(){}[0]
             final fun <set-maxDeduplicationEntries>(kotlin/Int) // dev.kcoap.coap.stack/CoapEndpointConfig.Builder.maxDeduplicationEntries.<set-maxDeduplicationEntries>|<set-maxDeduplicationEntries>(kotlin.Int){}[0]
@@ -1087,7 +1094,10 @@ final class dev.kcoap.coap.stack/EndpointStats { // dev.kcoap.coap.stack/Endpoin
 
 final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.stack/ReliableTransportConfig|null[0]
     constructor <init>(kotlin/Long = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.coap.stack/ReliableTransportConfig.<init>|<init>(kotlin.Long;kotlin.Boolean;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration? = ..., kotlin.time/Duration? = ...) // dev.kcoap.coap.stack/ReliableTransportConfig.<init>|<init>(kotlin.Long;kotlin.Boolean;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.Int;kotlin.Int;kotlin.time.Duration?;kotlin.time.Duration?){}[0]
 
+    final val acceptedIdleTimeout // dev.kcoap.coap.stack/ReliableTransportConfig.acceptedIdleTimeout|{}acceptedIdleTimeout[0]
+        final fun <get-acceptedIdleTimeout>(): kotlin.time/Duration? // dev.kcoap.coap.stack/ReliableTransportConfig.acceptedIdleTimeout.<get-acceptedIdleTimeout>|<get-acceptedIdleTimeout>(){}[0]
     final val announcesBert // dev.kcoap.coap.stack/ReliableTransportConfig.announcesBert|{}announcesBert[0]
         final fun <get-announcesBert>(): kotlin/Boolean // dev.kcoap.coap.stack/ReliableTransportConfig.announcesBert.<get-announcesBert>|<get-announcesBert>(){}[0]
     final val blockWiseTransfer // dev.kcoap.coap.stack/ReliableTransportConfig.blockWiseTransfer|{}blockWiseTransfer[0]
@@ -1110,6 +1120,8 @@ final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.sta
         final fun <get-pingTimeout>(): kotlin.time/Duration // dev.kcoap.coap.stack/ReliableTransportConfig.pingTimeout.<get-pingTimeout>|<get-pingTimeout>(){}[0]
     final val releaseTimeout // dev.kcoap.coap.stack/ReliableTransportConfig.releaseTimeout|{}releaseTimeout[0]
         final fun <get-releaseTimeout>(): kotlin.time/Duration // dev.kcoap.coap.stack/ReliableTransportConfig.releaseTimeout.<get-releaseTimeout>|<get-releaseTimeout>(){}[0]
+    final val writeStallTimeout // dev.kcoap.coap.stack/ReliableTransportConfig.writeStallTimeout|{}writeStallTimeout[0]
+        final fun <get-writeStallTimeout>(): kotlin.time/Duration? // dev.kcoap.coap.stack/ReliableTransportConfig.writeStallTimeout.<get-writeStallTimeout>|<get-writeStallTimeout>(){}[0]
 
     final fun toString(): kotlin/String // dev.kcoap.coap.stack/ReliableTransportConfig.toString|toString(){}[0]
 
@@ -1124,6 +1136,11 @@ final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.sta
             final fun <get-MAX_MAX_MESSAGE_SIZE>(): kotlin/Long // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.MAX_MAX_MESSAGE_SIZE.<get-MAX_MAX_MESSAGE_SIZE>|<get-MAX_MAX_MESSAGE_SIZE>(){}[0]
         final const val MIN_MAX_MESSAGE_SIZE // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.MIN_MAX_MESSAGE_SIZE|{}MIN_MAX_MESSAGE_SIZE[0]
             final fun <get-MIN_MAX_MESSAGE_SIZE>(): kotlin/Long // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.MIN_MAX_MESSAGE_SIZE.<get-MIN_MAX_MESSAGE_SIZE>|<get-MIN_MAX_MESSAGE_SIZE>(){}[0]
+
+        final val DEFAULT_ACCEPTED_IDLE_TIMEOUT // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.DEFAULT_ACCEPTED_IDLE_TIMEOUT|{}DEFAULT_ACCEPTED_IDLE_TIMEOUT[0]
+            final fun <get-DEFAULT_ACCEPTED_IDLE_TIMEOUT>(): kotlin.time/Duration // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.DEFAULT_ACCEPTED_IDLE_TIMEOUT.<get-DEFAULT_ACCEPTED_IDLE_TIMEOUT>|<get-DEFAULT_ACCEPTED_IDLE_TIMEOUT>(){}[0]
+        final val DEFAULT_WRITE_STALL_TIMEOUT // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.DEFAULT_WRITE_STALL_TIMEOUT|{}DEFAULT_WRITE_STALL_TIMEOUT[0]
+            final fun <get-DEFAULT_WRITE_STALL_TIMEOUT>(): kotlin.time/Duration // dev.kcoap.coap.stack/ReliableTransportConfig.Companion.DEFAULT_WRITE_STALL_TIMEOUT.<get-DEFAULT_WRITE_STALL_TIMEOUT>|<get-DEFAULT_WRITE_STALL_TIMEOUT>(){}[0]
     }
 }
 

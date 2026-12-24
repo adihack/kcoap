@@ -262,6 +262,12 @@ public sealed interface EndpointEvent {
             CONCURRENT_REQUESTS,
 
             /**
+             * [CoapEndpointConfig.maxConcurrentRequestsPerConnection]: a request on the connection to [peer] was
+             * answered with 5.03.
+             */
+            CONCURRENT_REQUESTS_PER_CONNECTION,
+
+            /**
              * [CoapEndpointConfig.maxExchangesPerPeer]: a request failed, or a separate response or
              * notification was not sent.
              */
@@ -303,6 +309,13 @@ public sealed interface EndpointEvent {
 
             /** [ReliableTransportConfig.maxConnections]: an accepted connection was closed. */
             CONNECTIONS,
+
+            /**
+             * The connection to [peer] was aborted, because more than 1024 of its Pings waited for their Pong
+             * (RFC 8323 §5.4): it does not read the Pongs, or its Pings ask for Custody of a request that is not
+             * answered yet.
+             */
+            PENDING_PONGS,
 
             /**
              * `CoapServerConfig.amplificationFactor`: a response to an address not yet verified was held back,

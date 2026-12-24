@@ -5,6 +5,7 @@ import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.time.Duration
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * The [PeerLink] of one connection of CoAP over a reliable transport (RFC 8323), on its [ConnectionDriver];
@@ -40,6 +41,8 @@ internal class ConnectionLink(
     override val capabilities: LinkCapabilities get() = LinkCapabilities.CONNECTION
 
     override val peerIdentity: PeerIdentity get() = driver.peerIdentity
+
+    override val handlerPermits: Semaphore = Semaphore(config.maxConcurrentRequestsPerConnection)
 
     // ---------------------------------------------------------------- requests this side sends
 

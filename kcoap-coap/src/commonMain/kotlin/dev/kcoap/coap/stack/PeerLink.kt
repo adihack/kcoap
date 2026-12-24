@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.time.Duration
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * How the exchange layer of a [CoapEndpoint] reaches one peer: the seam between tokens, matching, Block-wise,
@@ -30,6 +31,12 @@ internal interface PeerLink {
 
     /** What channel security authenticated about [peer]: the DTLS session of the endpoint, or TLS on the connection. */
     val peerIdentity: PeerIdentity
+
+    /**
+     * One permit per request handler that may run for this link at once, out of the endpoint's; null where only the
+     * endpoint's bound counts, as over datagrams, whose source proves nothing (RFC 7252 §11.4).
+     */
+    val handlerPermits: Semaphore? get() = null
 
     // ---------------------------------------------------------------- requests this side sends
 

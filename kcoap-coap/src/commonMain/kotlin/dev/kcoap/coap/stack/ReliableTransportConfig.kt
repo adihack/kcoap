@@ -2,6 +2,7 @@ package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.SignalingOptions
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -21,7 +22,8 @@ import kotlin.time.Duration.Companion.seconds
  *   handshakes included.
  * @property idleTimeout how long a connection this endpoint opened stays open without exchanges, pending
  *   requests or traffic before the endpoint releases it (§5.5), the dynamic connection management of §3;
- *   null keeps it open. Accepted connections are left to the peer that opened them.
+ *   null keeps it open. Accepted connections are left to the peer that opened them while it is there
+ *   ([acceptedIdleTimeout]).
  * @property releaseTimeout after sending a Release, how long to wait for the peer to close before
  *   closing anyway; after receiving one, how long to wait for pending requests to be answered and own
  *   requests to be answered before closing (§5.5).
@@ -36,7 +38,18 @@ import kotlin.time.Duration.Companion.seconds
  * @property maxConnections the most connections the endpoint keeps at once, those it opened and those it
  *   accepted. Each holds a reader, a writer, timers and buffers, and every source port is a peer of its own,
  *   so an accepted connection beyond it is closed at once and reported as [EndpointEvent.LimitReached],
- *   however it got past [maxPendingConnections]. Connections this endpoint opens are not refused.
+ *   however it got past [maxPendingConnections]. Connections this endpoint opens are not refused. A connection
+ *   counts until its transport is closed, also while its peer still has to take what is queued for it.
+ * @property writeStallTimeout how long the peer may take none of what is queued for it before the connection is
+ *   dropped, so that a peer that does not read holds neither memory nor request handlers for long. It limits the time
+ *   without progress, not the time a message takes: each 16 KiB of a message has the whole timeout, so a large message
+ *   on a slow link goes through. Null waits for as long as the transport does.
+ * @property acceptedIdleTimeout after how long without a message from its peer an accepted connection is tested with a
+ *   Ping (§5.4); when nothing arrives within [pingTimeout] after it, the connection is aborted. A client that vanished
+ *   without closing, as phones that lose their network do, so frees its place among [maxConnections], while one that is
+ *   only quiet, such as an observer, answers and stays. RFC 8323 §3.4 and §5.4 let either side test a connection at any
+ *   time. The Ping wakes the radio of a sleeping peer, so the default is long; null never tests. A shorter
+ *   [keepAliveInterval] takes its place.
  */
 public class ReliableTransportConfig(
     public val maxMessageSize: Long = DEFAULT_MAX_MESSAGE_SIZE,
@@ -49,7 +62,27 @@ public class ReliableTransportConfig(
     public val keepAliveInterval: Duration? = null,
     public val maxPendingConnections: Int = DEFAULT_MAX_PENDING_CONNECTIONS,
     public val maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
+    public val writeStallTimeout: Duration? = DEFAULT_WRITE_STALL_TIMEOUT,
+    public val acceptedIdleTimeout: Duration? = DEFAULT_ACCEPTED_IDLE_TIMEOUT,
 ) {
+    /** The constructor of 0.1.0, for code compiled against it. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        maxMessageSize: Long = DEFAULT_MAX_MESSAGE_SIZE,
+        blockWiseTransfer: Boolean = true,
+        csmTimeout: Duration = 10.seconds,
+        connectTimeout: Duration = 30.seconds,
+        idleTimeout: Duration? = 30.seconds,
+        releaseTimeout: Duration = 5.seconds,
+        pingTimeout: Duration = 30.seconds,
+        keepAliveInterval: Duration? = null,
+        maxPendingConnections: Int = DEFAULT_MAX_PENDING_CONNECTIONS,
+        maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
+    ) : this(
+        maxMessageSize, blockWiseTransfer, csmTimeout, connectTimeout, idleTimeout, releaseTimeout, pingTimeout,
+        keepAliveInterval, maxPendingConnections, maxConnections, DEFAULT_WRITE_STALL_TIMEOUT, DEFAULT_ACCEPTED_IDLE_TIMEOUT,
+    )
+
     init {
         require(maxMessageSize in MIN_MAX_MESSAGE_SIZE..MAX_MAX_MESSAGE_SIZE) {
             "Max-Message-Size must be in $MIN_MAX_MESSAGE_SIZE..$MAX_MAX_MESSAGE_SIZE: $maxMessageSize"
@@ -62,6 +95,10 @@ public class ReliableTransportConfig(
         require(keepAliveInterval == null || keepAliveInterval.isPositive()) { "Keep-alive interval must be positive" }
         require(maxPendingConnections > 0) { "At least one pending connection must be allowed: $maxPendingConnections" }
         require(maxConnections > 0) { "At least one connection must be allowed: $maxConnections" }
+        require(writeStallTimeout == null || writeStallTimeout.isPositive()) { "Write-stall timeout must be positive: $writeStallTimeout" }
+        require(acceptedIdleTimeout == null || acceptedIdleTimeout.isPositive()) {
+            "Idle timeout of accepted connections must be positive: $acceptedIdleTimeout"
+        }
     }
 
     /** Whether the CSM announces BERT: Block-Wise-Transfer with a Max-Message-Size above 1152 (§5.3.2). */
@@ -69,7 +106,8 @@ public class ReliableTransportConfig(
 
     override fun toString(): String =
         "ReliableTransportConfig(maxMessageSize=$maxMessageSize, blockWiseTransfer=$blockWiseTransfer, " +
-            "idleTimeout=$idleTimeout, keepAliveInterval=$keepAliveInterval)"
+            "idleTimeout=$idleTimeout, keepAliveInterval=$keepAliveInterval, writeStallTimeout=$writeStallTimeout, " +
+            "acceptedIdleTimeout=$acceptedIdleTimeout)"
 
     public companion object {
         /** 8 KiB BERT blocks with 512 bytes for header and options (RFC 8323 §5.3.2 implementation note). */
@@ -86,5 +124,11 @@ public class ReliableTransportConfig(
 
         /** See [maxConnections]. */
         public const val DEFAULT_MAX_CONNECTIONS: Int = 1024
+
+        /** One minute, as web servers commonly wait between two writes; see [writeStallTimeout]. */
+        public val DEFAULT_WRITE_STALL_TIMEOUT: Duration = 1.minutes
+
+        /** Ten minutes; see [acceptedIdleTimeout]. */
+        public val DEFAULT_ACCEPTED_IDLE_TIMEOUT: Duration = 10.minutes
     }
 }

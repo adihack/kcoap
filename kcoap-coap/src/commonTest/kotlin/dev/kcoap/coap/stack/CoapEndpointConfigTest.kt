@@ -41,6 +41,7 @@ class CoapEndpointConfigTest {
         reliable = this@CoapEndpointConfigTest.reliable
         maxDeduplicationEntries = 10
         maxConcurrentRequests = 2
+        maxConcurrentRequestsPerConnection = 8
         maxExchangesPerPeer = 3
         maxDeduplicationEntriesPerPeer = 4
         maxExchanges = 5
@@ -60,6 +61,7 @@ class CoapEndpointConfigTest {
         assertSame(reliable, config.reliable)
         assertEquals(10, config.maxDeduplicationEntries)
         assertEquals(2, config.maxConcurrentRequests)
+        assertEquals(8, config.maxConcurrentRequestsPerConnection)
         assertEquals(3, config.maxExchangesPerPeer)
         assertEquals(4, config.maxDeduplicationEntriesPerPeer)
         assertEquals(5, config.maxExchanges)

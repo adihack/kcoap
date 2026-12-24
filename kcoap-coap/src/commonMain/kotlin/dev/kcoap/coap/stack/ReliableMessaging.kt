@@ -35,15 +35,21 @@ internal class PeerSettings(val maxMessageSize: Long, val blockWiseTransfer: Boo
 }
 
 /** A Ping on its way, answered by the Pong with the same token (RFC 8323 §5.4). */
-internal class PendingPing(val token: ByteArray, val custody: Boolean, val sentAt: Duration)
+internal class PendingPing(val token: ByteArray, val custody: Boolean, sentAt: Duration) {
+    /** When it went out, from which on the peer can answer; null while it waits behind other messages. */
+    var writtenAt: Duration? = sentAt
+}
 
 /**
  * What [ReliableMessaging] asks its driver to do. [Write] effects must reach the connection in the order
  * they were produced.
  */
 internal sealed interface ConnectionEffect {
-    /** Write one encoded message to the connection. */
-    class Write(val bytes: ByteArray) : ConnectionEffect
+    /**
+     * Write one encoded message to the connection; [isPong] says that a Ping of the peer caused it. Once the Ping
+     * [ping] is written, call [ReliableMessaging.pingWritten].
+     */
+    class Write(val bytes: ByteArray, val isPong: Boolean = false, val ping: PendingPing? = null) : ConnectionEffect
 
     /** A request arrived; once it is answered (or deliberately not), call [ReliableMessaging.answered] with [sequence]. */
     class DeliverRequest(val message: CoapMessage, val sequence: Long) : ConnectionEffect
@@ -90,7 +96,8 @@ internal sealed interface ConnectionEffect {
  *   critical signaling option (§5.2), with Bad-CSM-Option for an invalid CSM; received, it closes;
  * - Empty messages are ignored (§3.4); unassigned signaling codes and reserved code classes too, since
  *   reliable transports have no Reset to reject them with;
- * - keep-alive pings when [ReliableTransportConfig.keepAliveInterval] is set (§3.4).
+ * - keep-alive pings when [ReliableTransportConfig.keepAliveInterval] is set (§3.4), and on an accepted
+ *   connection after [ReliableTransportConfig.acceptedIdleTimeout] without a message from the peer.
  *
  * Tokens are scoped to the connection, so one instance serves exactly one. Not thread safe: the driver
  * serializes all calls.
@@ -102,6 +109,8 @@ internal class ReliableMessaging(
     private val config: ReliableTransportConfig,
     private val interceptors: List<MessageInterceptor> = emptyList(),
     loggerFactory: LoggerFactory = LoggerFactory.Global,
+    /** Whether the driver calls [pingWritten]; if not, a Ping counts as written at once. */
+    private val reportsWrites: Boolean = false,
 ) {
     private val log = loggerFactory.logger(LogTags.COAP_MESSAGE).with("peer" to peer)
     private val effects = ArrayList<ConnectionEffect>()
@@ -130,6 +139,10 @@ internal class ReliableMessaging(
     private val pings = ArrayDeque<PendingPing>()
     private var nextPingToken = 1L
     private var keepAlivePing: PendingPing? = null
+
+    /** After how long a silence a Ping asks whether the peer is still there; null for never. */
+    private val probeInterval: Duration? =
+        listOfNotNull(config.keepAliveInterval, config.acceptedIdleTimeout.takeIf { !isInitiator }).minOrNull()
 
     /** Requests delivered and not answered yet, by sequence number, ascending. */
     private val unanswered = LinkedHashSet<Long>()
@@ -280,6 +293,17 @@ internal class ReliableMessaging(
         }
     }
 
+    /**
+     * Aborts a peer that is owed more than [MAX_PENDING_PONGS] Pongs: [unwritten] ones that it has not read, and those
+     * with Custody that wait for a request. §5.4 forbids leaving a Ping unanswered, and §5.6 allows an Abort at any
+     * time, so this is what bounds the Pongs that a peer which pings and does not read makes this side keep.
+     */
+    fun limitPongs(unwritten: Int) {
+        if (phase == Phase.CLOSED || unwritten + custodyPongs.size <= MAX_PENDING_PONGS) return
+        effects += ConnectionEffect.Event(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.PENDING_PONGS))
+        abort("More than $MAX_PENDING_PONGS Pings unanswered")
+    }
+
     private fun onPong(token: ByteArray, pong: Signal.Pong) {
         // Some peers (libcoap 4.3.5) answer with an empty token; Pongs come in order, so the oldest Ping matches.
         val ping = pings.firstOrNull { it.token.contentEquals(token) } ?: pings.firstOrNull()?.takeIf { token.isEmpty() }
@@ -377,9 +401,15 @@ internal class ReliableMessaging(
         check(phase != Phase.NEW) { "Not started" }
         if (phase == Phase.CLOSED) throw CoapException("The connection to $peer is closed", CoapException.Reason.CONNECTION_CLOSED)
         val ping = PendingPing(minimalUnsignedBytes(nextPingToken++), custody, now)
+        if (reportsWrites) ping.writtenAt = null
         pings.addLast(ping)
-        sendSignal(Signal.Ping(custody), ping.token)
+        sendSignal(Signal.Ping(custody), ping.token, ping)
         return ping
+    }
+
+    /** [ping] went out at [now]. A keep-alive Ping is given its time from here, not while a large message goes first. */
+    fun pingWritten(now: Duration, ping: PendingPing) {
+        ping.writtenAt = now
     }
 
     /** Forgets [ping], whose sender stopped waiting. */
@@ -448,12 +478,12 @@ internal class ReliableMessaging(
             return
         }
         idleDeadline()?.let { if (now >= it) release(now, "idle") }
-        val keepAlive = keepAlivePing
-        if (keepAlive != null && now >= keepAlive.sentAt + config.pingTimeout) {
+        if (now < (keepAliveDeadline() ?: return)) return
+        if (keepAlivePing == null) {
+            keepAlivePing = ping(now)
+        } else {
             abort("Nothing received within ${config.pingTimeout} after a keep-alive Ping")
-            return
         }
-        keepAliveDeadline()?.let { if (keepAlive == null && now >= it) keepAlivePing = ping(now) }
     }
 
     /** §3: a connection this side opened is released once nothing used it for the idle timeout. */
@@ -465,9 +495,11 @@ internal class ReliableMessaging(
     }
 
     private fun keepAliveDeadline(): Duration? {
-        val interval = config.keepAliveInterval ?: return null
+        val interval = probeInterval ?: return null
         if (phase != Phase.ESTABLISHED) return null
-        return keepAlivePing?.let { it.sentAt + config.pingTimeout } ?: (lastReceivedAt + interval)
+        val ping = keepAlivePing ?: return lastReceivedAt + interval
+        // Not written yet: the write-stall timeout watches over the messages before it.
+        return ping.writtenAt?.plus(config.pingTimeout)
     }
 
     // ---------------------------------------------------------------- internals
@@ -495,14 +527,19 @@ internal class ReliableMessaging(
         effects += ConnectionEffect.Event(EndpointEvent.ConnectionClosed(peer, reason))
     }
 
-    private fun sendSignal(signal: Signal, token: ByteArray = ByteArray(0)) {
+    private fun sendSignal(signal: Signal, token: ByteArray = ByteArray(0), ping: PendingPing? = null) {
         val message = interceptors.intercept(signal.toMessage(token), log) { interceptor, current -> interceptor.onSend(peer, current) }
             ?: return
-        write(message, framing.codec.encode(message))
+        write(message, framing.codec.encode(message), isPong = signal is Signal.Pong, ping)
     }
 
-    private fun write(message: CoapMessage, bytes: ByteArray) {
+    private fun write(message: CoapMessage, bytes: ByteArray, isPong: Boolean = false, ping: PendingPing? = null) {
         if (log.isEnabled(LogLevel.TRACE)) log.trace { "Sending $message: ${log.payload(bytes)}" }
-        effects += ConnectionEffect.Write(bytes)
+        effects += ConnectionEffect.Write(bytes, isPong, ping)
+    }
+
+    internal companion object {
+        /** More Pings than any peer sends before it reads a Pong; see [limitPongs]. */
+        const val MAX_PENDING_PONGS = 1024
     }
 }

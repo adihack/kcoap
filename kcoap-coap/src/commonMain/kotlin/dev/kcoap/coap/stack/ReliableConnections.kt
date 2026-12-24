@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -47,7 +48,13 @@ internal class ReliableConnections(
     private val lock = Mutex()
     private val drivers = HashMap<Endpoint, ConnectionDriver>()
 
-    /** The size of [drivers], written under [lock] and read without it by [CoapEndpoint.stats]. */
+    /**
+     * Drivers whose connection is over while their transport is still open, for a peer that has to take what is queued.
+     * Their peer may have a new connection already, but they still count towards the bound.
+     */
+    private val closing = HashSet<ConnectionDriver>()
+
+    /** The size of [drivers] and [closing], written under [lock] and read without it by [CoapEndpoint.stats]. */
     @Volatile
     var connectionCount: Int = 0
         private set
@@ -294,8 +301,9 @@ internal class ReliableConnections(
         val refusal = registerAndStart(driver) {
             when {
                 peer in drivers -> Refusal.DUPLICATE
-                // RFC 7252 §11.3 for connections: established ones cannot pile up either.
-                drivers.size >= config.reliable.maxConnections -> Refusal.FULL
+                // RFC 7252 §11.3 for connections: established ones cannot pile up either, nor those that are over
+                // but whose peer keeps them open by not reading.
+                drivers.size + closing.size >= config.reliable.maxConnections -> Refusal.FULL
                 else -> null
             }
         }
@@ -330,7 +338,7 @@ internal class ReliableConnections(
             val reason = if (isClosed) Refusal.CLOSED else refusal()
             if (reason == null) {
                 drivers[driver.peer] = driver
-                connectionCount = drivers.size
+                countConnections()
                 driver.start()
             }
             reason
@@ -361,24 +369,41 @@ internal class ReliableConnections(
         }
     }
 
-    /** Releases every connection and closes listeners and connectors. */
+    /** Called under [lock], after [drivers] or [closing] changed. */
+    private fun countConnections() {
+        connectionCount = drivers.size + closing.size
+    }
+
+    /**
+     * Releases every connection, then closes listeners and connectors: some transports end the connections with
+     * them, so what is queued and the Releases go out first. The connections close all at once, each within
+     * [SHUTDOWN_FLUSH_TIMEOUT] for what is queued, so many stalled peers take no longer than one. A connection
+     * accepted meanwhile is refused.
+     */
     suspend fun close() {
         val (open, attempts) = lock.withLock {
             isClosed = true
-            drivers.values.toList() to connecting.values.toList()
+            drivers.values + closing to connecting.values.toList()
         }
         val closed = endpoint.closedError()
         attempts.forEach { it.result.completeExceptionally(closed) }
-        for (listener in listeners) runCatching { listener.close() }
-        for (driver in open) {
-            try {
-                driver.shutdown("endpoint closed", SHUTDOWN_FLUSH_TIMEOUT)
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
-                // One connection's cleanup failing must not keep the others open.
-                log.error(e) { "Closing the connection to ${driver.peer} failed" }
+        coroutineScope {
+            for (driver in open) launch {
+                try {
+                    driver.shutdown("endpoint closed", SHUTDOWN_FLUSH_TIMEOUT)
+                } catch (e: Exception) {
+                    rethrowOwnCancellation(e)
+                    // One connection's cleanup failing must not keep the others open.
+                    log.error(e) { "Closing the connection to ${driver.peer} failed" }
+                }
             }
         }
+        // Written or cancelled, their transports are closed: nothing counts any more, whether or not its own cleanup ran.
+        lock.withLock {
+            closing.clear()
+            countConnections()
+        }
+        for (listener in listeners) runCatching { listener.close() }
         for (connector in connectors) runCatching { connector.close() }
     }
 
@@ -417,10 +442,18 @@ internal class ReliableConnections(
             withContext(NonCancellable) {
                 lock.withLock {
                     if (drivers[driver.peer] === driver) drivers.remove(driver.peer)
-                    connectionCount = drivers.size
+                    closing += driver
+                    countConnections()
                 }
             }
             driver.retired.complete(Unit)
+        }
+    }
+
+    override suspend fun onGone(driver: ConnectionDriver) {
+        lock.withLock {
+            closing -= driver
+            countConnections()
         }
     }
 

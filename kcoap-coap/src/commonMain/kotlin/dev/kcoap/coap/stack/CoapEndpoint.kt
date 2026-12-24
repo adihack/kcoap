@@ -695,11 +695,20 @@ public class CoapEndpoint private constructor(
 
     /**
      * Runs [handler] on [request] in a coroutine of its own, while fewer than
-     * [CoapEndpointConfig.maxConcurrentRequests] run; otherwise the request is refused at once, so neither
-     * the receive loop nor the reader of a connection ever waits for a handler.
+     * [CoapEndpointConfig.maxConcurrentRequests] run, and fewer than
+     * [CoapEndpointConfig.maxConcurrentRequestsPerConnection] for its connection; otherwise the request is refused
+     * at once, so neither the receive loop nor the reader of a connection ever waits for a handler. A reader does
+     * wait to send the refusal to a peer that reads nothing, which so gets no more requests in.
      */
     private suspend fun launchHandler(handler: RequestHandler, request: InboundRequest) {
-        if (!handlerPermits.tryAcquire()) return refuseOverloaded(request)
+        if (!handlerPermits.tryAcquire()) {
+            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS)
+        }
+        val linkPermits = request.link.handlerPermits
+        if (linkPermits?.tryAcquire() == false) {
+            handlerPermits.release()
+            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS_PER_CONNECTION)
+        }
         var ran = false
         val job = scope.launch(handler.context + CoroutineName("coap-request")) {
             ran = true
@@ -715,6 +724,7 @@ public class CoapEndpoint private constructor(
         // Also when the coroutine never ran, cancelled with its server before it started.
         job.invokeOnCompletion {
             handlerPermits.release()
+            linkPermits?.release()
             if (!ran) launchGuarded("answer a request whose handler never ran") { answerAbandoned(request) }
         }
     }
@@ -743,9 +753,9 @@ public class CoapEndpoint private constructor(
      * 2 even for the smallest request (§11.3), and a duplicate of the request gets the same answer from the
      * deduplication cache. A Non-confirmable request is dropped.
      */
-    private suspend fun refuseOverloaded(request: InboundRequest) {
-        emit(EndpointEvent.LimitReached(request.peer, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS))
-        log.debug { "Refused a request from ${request.peer}: ${config.maxConcurrentRequests} handlers are running" }
+    private suspend fun refuseOverloaded(request: InboundRequest, limit: EndpointEvent.LimitReached.Limit) {
+        emit(EndpointEvent.LimitReached(request.peer, limit))
+        log.debug { "Refused a request from ${request.peer}: too many handlers are running ($limit)" }
         // No handler ran, so a duplicate may be processed again (RFC 7252 §4.5).
         request.isRepeatable = true
         if (!request.isConfirmable) return request.leaveUnanswered()

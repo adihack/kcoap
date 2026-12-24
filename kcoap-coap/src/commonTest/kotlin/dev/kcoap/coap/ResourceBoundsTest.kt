@@ -19,6 +19,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -347,14 +349,23 @@ class ResourceBoundsTest {
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxObserversPerPeer = 0) }
         assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(maxPendingConnections = 0) }
         assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(maxConnections = 0) }
+        assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(writeStallTimeout = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(acceptedIdleTimeout = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxConcurrentRequestsPerConnection = 0 } }
         val defaults = CoapEndpointConfig.Default
         assertEquals(50_000, defaults.maxDeduplicationEntries)
         assertEquals(256, defaults.maxConcurrentRequests)
+        assertEquals(128, defaults.maxConcurrentRequestsPerConnection)
+        assertEquals(1, CoapEndpointConfig { maxConcurrentRequests = 1 }.maxConcurrentRequestsPerConnection)
+        val changed = defaults.toBuilder().apply { maxConcurrentRequests = 10 }.build()
+        assertEquals(5, changed.maxConcurrentRequestsPerConnection, "the default share follows the bound")
         assertEquals(256, defaults.maxExchangesPerPeer)
         assertEquals(10_000, CoapServerConfig().maxObservers)
         assertEquals(1_000, CoapServerConfig().maxObserversPerResource)
         assertEquals(32, CoapServerConfig().maxObserversPerPeer)
         assertEquals(128, ReliableTransportConfig().maxPendingConnections)
         assertEquals(1024, ReliableTransportConfig().maxConnections)
+        assertEquals(1.minutes, ReliableTransportConfig().writeStallTimeout)
+        assertEquals(10.minutes, ReliableTransportConfig().acceptedIdleTimeout)
     }
 }

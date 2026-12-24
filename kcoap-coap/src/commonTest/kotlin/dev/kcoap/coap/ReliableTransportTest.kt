@@ -627,7 +627,7 @@ class ReliableTransportTest {
         nothing.close()
     }
 
-    /** Closing the endpoint releases its connections (RFC 8323 §5.5) and fails what is open. */
+    /** Closing the endpoint releases its connections (RFC 8323 §5.5), after what it still owes (§3.3). */
     @Test
     fun closingTheEndpointReleasesItsConnections() = runTest {
         val fixture = ReliableFixture(this)
@@ -638,7 +638,7 @@ class ReliableTransportTest {
         server.close()
         runCurrent()
         assertEquals("endpoint closed", fixture.sent(CoapCode.RELEASE, byServer = true).single().payloadAsText())
-        assertEquals(CoapException.Reason.CONNECTION_CLOSED, (pending.await().exceptionOrNull() as CoapException).reason)
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, pending.await().getOrThrow().code, "the answer the cancelled handler owes goes out first")
         assertFailsWith<CoapException> { client.get(fixture.uri("/never")) }
 
         client.endpoint.close()

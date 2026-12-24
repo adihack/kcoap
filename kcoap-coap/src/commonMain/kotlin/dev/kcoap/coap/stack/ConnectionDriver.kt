@@ -10,6 +10,7 @@ import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.PeerIdentity
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -47,8 +48,11 @@ internal interface ConnectionOwner {
     /** The peer released the connection (RFC 8323 §5.5). */
     suspend fun onReleased(driver: ConnectionDriver, holdOff: Duration?)
 
-    /** [driver]'s connection is over; called once. */
+    /** [driver]'s connection is over; called once. Its transport closes later, once what is queued went out. */
     suspend fun onClosed(driver: ConnectionDriver, reason: String)
+
+    /** The transport of [driver] is closed and its coroutines ended; called once, after [onClosed]. */
+    suspend fun onGone(driver: ConnectionDriver)
 
     fun onEvent(event: EndpointEvent)
 }
@@ -59,8 +63,14 @@ internal interface ConnectionOwner {
  * All state is behind one lock that is never held across a suspension; writes are queued under it, so
  * the order on the wire is the state machine's order however many coroutines send at once.
  *
- * Sending requests and responses waits while too much is queued for a peer that reads slowly, so a
- * busy server holds back instead of buffering without bound; signaling messages are never held back.
+ * What a peer that does not read can make this side keep is bounded. Requests and responses wait while
+ * [HIGH_WATER_MARK] is queued. Signaling does not wait, since a Pong is owed whatever else is queued
+ * (RFC 8323 §5.4), but a peer that leaves too many Pongs unread is aborted ([ReliableMessaging.limitPongs]).
+ * Reading does not stop for what is queued: two peers that send each other large bodies would both stop, and wait
+ * for each other. A peer that takes nothing for [ReliableTransportConfig.writeStallTimeout] is dropped.
+ *
+ * Once the connection is over, what is queued, a last Release or Abort included, still goes out while the peer
+ * takes it; then the writer ends, by force if need be, and the transport closes ([finish]).
  */
 internal class ConnectionDriver(
     val connection: Connection,
@@ -80,9 +90,22 @@ internal class ConnectionDriver(
         is ByteStreamConnection -> Framing.BYTE_STREAM
         is MessageConnection -> Framing.MESSAGE_STREAM
     }
-    private val messaging = ReliableMessaging(peer, framing, isInitiator, reliableConfig, config.interceptors, config.loggerFactory)
-    private val outbound = Channel<ByteArray>(Channel.UNLIMITED)
+    private val messaging =
+        ReliableMessaging(peer, framing, isInitiator, reliableConfig, config.interceptors, config.loggerFactory, reportsWrites = true)
+    private val outbound = Channel<ConnectionEffect.Write>(Channel.UNLIMITED)
+
+    /** What [outbound] holds, with [MESSAGE_OVERHEAD] for each message; raised under [lock] only. */
     private val queuedBytes = MutableStateFlow(0L)
+
+    /** How many of the messages in [outbound] are Pongs. */
+    private val queuedPongs = MutableStateFlow(0)
+
+    /** How often the transport took a piece of what was written: the progress [finish] looks for. */
+    @Volatile
+    private var writes = 0L
+
+    /** The largest message written so far on a transport that takes messages whole; used by the writer only. */
+    private var largestMessage = 0
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
     private val pings = HashMap<PendingPing, CompletableDeferred<Boolean>>()
     private var writer: Job? = null
@@ -123,6 +146,7 @@ internal class ConnectionDriver(
      * reach the driver, so its lock is free; starting only queues the CSM, which [absorb] does.
      */
     fun start() {
+        if (connection is MessageConnection) connection.limitMessageSize(reliableConfig.maxMessageSize)
         check(lock.tryLock()) { "$this is in use before it started" }
         try {
             messaging.start(owner.now())
@@ -168,8 +192,12 @@ internal class ConnectionDriver(
      *   [CoapException.Reason.MESSAGE_TOO_LARGE].
      */
     suspend fun send(message: CoapMessage) {
-        queuedBytes.first { it < HIGH_WATER_MARK || closed.isCompleted }
-        withMessaging { now -> send(now, message) }
+        while (true) {
+            queuedBytes.first { it < HIGH_WATER_MARK }
+            // Looked at again under the lock, or all that waited would go at once. The close empties the count.
+            val sent = withMessaging { now -> (queuedBytes.value < HIGH_WATER_MARK).also { if (it) send(now, message) } }
+            if (sent) return
+        }
     }
 
     /**
@@ -252,10 +280,18 @@ internal class ConnectionDriver(
         withMessaging { abort(diagnostic) }
     }
 
-    /** Releases and closes at once, then waits up to [flushTimeout] for what is queued to be written. */
+    /**
+     * Releases and closes at once, unless that happened before, then waits up to [flushTimeout] for what is queued to
+     * be written and the transport to close. A peer that has not taken it by then loses it: the writer is cancelled,
+     * and the transport gets as long again to close.
+     */
     suspend fun shutdown(diagnostic: String, flushTimeout: Duration) {
         withMessaging { now -> shutdown(now, diagnostic) }
-        withTimeoutOrNull(flushTimeout) { writer?.join() }
+        val writer = writer ?: return
+        if (withTimeoutOrNull(flushTimeout) { writer.join() } != null) return
+        log.debug { "$peer did not take what was queued within $flushTimeout" }
+        writer.cancel()
+        withTimeoutOrNull(flushTimeout) { writer.join() }
     }
 
     // ---------------------------------------------------------------- driving the state machine
@@ -269,6 +305,12 @@ internal class ConnectionDriver(
                 } finally {
                     effects = messaging.takeEffects()
                     absorb(effects)
+                    messaging.limitPongs(queuedPongs.value)
+                    val more = messaging.takeEffects()
+                    if (more.isNotEmpty()) {
+                        absorb(more)
+                        effects = effects + more
+                    }
                 }
             }
         } finally {
@@ -285,8 +327,9 @@ internal class ConnectionDriver(
         for (effect in effects) {
             when (effect) {
                 is ConnectionEffect.Write -> {
-                    queuedBytes.update { it + effect.bytes.size }
-                    outbound.trySend(effect.bytes)
+                    queuedBytes.update { it + effect.queuedSize }
+                    if (effect.isPong) queuedPongs.update { it + 1 }
+                    outbound.trySend(effect)
                 }
                 is ConnectionEffect.Established -> settings = effect.settings
                 is ConnectionEffect.PingAnswered -> pings.remove(effect.ping)?.complete(true)
@@ -328,7 +371,13 @@ internal class ConnectionDriver(
                 established.completeExceptionally(
                     CoapException("The connection to $peer closed: ${effect.reason}", CoapException.Reason.CONNECTION_CLOSED),
                 )
-                if (closed.complete(effect.reason)) owner.onClosed(this, effect.reason)
+                if (closed.complete(effect.reason)) {
+                    try {
+                        owner.onClosed(this, effect.reason)
+                    } finally {
+                        scope.launch(CoroutineName("coap-connection-close")) { finish() }
+                    }
+                }
             }
             is ConnectionEffect.Event -> owner.onEvent(effect.event)
             is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> Unit
@@ -384,28 +433,86 @@ internal class ConnectionDriver(
         withMessaging { onTransportClosed(reason) }
     }
 
+    /** Writes what is queued until the connection is over and the queue empty, then closes the transport. */
     private suspend fun writeLoop() {
         try {
-            for (bytes in outbound) {
-                when (connection) {
-                    is ByteStreamConnection -> connection.write(bytes)
-                    is MessageConnection -> connection.send(bytes)
+            for (message in outbound) {
+                if (!write(message.bytes)) {
+                    log.debug { "$peer takes no data; dropping the connection" }
+                    withMessaging { onTransportClosed("the peer took no data for ${reliableConfig.writeStallTimeout}") }
+                    break
                 }
-                queuedBytes.update { it - bytes.size }
+                queuedBytes.update { it - message.queuedSize }
+                if (message.isPong) queuedPongs.update { it - 1 }
+                message.ping?.let { ping -> withMessaging { now -> pingWritten(now, ping) } }
             }
         } catch (e: Exception) {
             rethrowOwnCancellation(e)
             log.debug { "Writing failed: ${e.message}" }
             withMessaging { onTransportClosed("writing failed: ${e.message}") }
         } finally {
-            withContext(NonCancellable) {
-                try {
-                    connection.close()
-                } catch (e: Exception) {
-                    log.debug { "Closing failed: ${e.message}" }
+            closeTransport()
+        }
+    }
+
+    /**
+     * Writes one message; false when the peer took nothing for the write-stall timeout. A byte stream takes a message
+     * in pieces of [WRITE_CHUNK], each with the whole timeout, so a large message on a slow link is no stall. A
+     * transport that takes messages whole shows no progress within one, so it gets the timeout for every such piece
+     * of the largest message so far, which it may still be sending.
+     */
+    private suspend fun write(bytes: ByteArray): Boolean {
+        when (connection) {
+            is ByteStreamConnection -> {
+                if (bytes.size <= WRITE_CHUNK) return progresses(1) { connection.write(bytes) }
+                for (offset in bytes.indices step WRITE_CHUNK) {
+                    val piece = bytes.copyOfRange(offset, minOf(offset + WRITE_CHUNK, bytes.size))
+                    if (!progresses(1) { connection.write(piece) }) return false
                 }
+                return true
+            }
+            is MessageConnection -> {
+                largestMessage = maxOf(largestMessage, bytes.size)
+                return progresses(1 + largestMessage / WRITE_CHUNK) { connection.send(bytes) }
             }
         }
+    }
+
+    /** Runs [write] for at most [pieces] times the write-stall timeout; false when that passed. */
+    private suspend fun progresses(pieces: Int, write: suspend () -> Unit): Boolean {
+        val timeout = reliableConfig.writeStallTimeout
+        if (timeout == null) write() else withTimeoutOrNull(timeout * pieces) { write() } ?: return false
+        writes++
+        return true
+    }
+
+    /** Closes the transport, which must not wait for its peer without a limit; cancels a close that does. */
+    private suspend fun closeTransport(): Unit = withContext(NonCancellable) {
+        try {
+            withTimeoutOrNull(CLOSE_TIMEOUT) { connection.close() } ?: log.debug { "$peer: closing took more than $CLOSE_TIMEOUT" }
+        } catch (e: Exception) {
+            log.debug { "Closing failed: ${e.message}" }
+        }
+    }
+
+    /**
+     * Ends what the connection holds once it is over: the writer when its queue is empty, or when the peer took nothing
+     * more for [CLOSE_TIMEOUT], and with it the transport and the reader. Only then is the connection reported as gone,
+     * so a peer that does not read cannot make this side drop connections it still holds and accept others in their
+     * place.
+     */
+    private suspend fun finish() {
+        val writer = writer
+        if (writer != null) {
+            do {
+                val before = writes
+                val ended = withTimeoutOrNull(CLOSE_TIMEOUT) { writer.join() } != null
+            } while (!ended && writes != before)
+            writer.cancel()
+            writer.join()
+        }
+        reader?.cancel()
+        owner.onGone(this)
     }
 
     private suspend fun timerLoop() {
@@ -435,5 +542,16 @@ internal class ConnectionDriver(
 
         /** Requests and responses wait while this much is queued; one larger message still passes. */
         const val HIGH_WATER_MARK = 256L * 1024
+
+        /** What a queued message costs on the heap beside its bytes, about: many small ones are bounded too. */
+        const val MESSAGE_OVERHEAD = 64
+
+        /** What a byte stream must take within the write-stall timeout. */
+        const val WRITE_CHUNK = 16 * 1024
+
+        /** How long a peer may take nothing once the connection is over, and how long the transport may take to close. */
+        val CLOSE_TIMEOUT = 10.seconds
+
+        val ConnectionEffect.Write.queuedSize: Int get() = bytes.size + MESSAGE_OVERHEAD
     }
 }

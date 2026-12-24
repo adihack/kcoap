@@ -71,7 +71,12 @@ public sealed interface Connection {
     /** The peer as authenticated by TLS, or [PeerIdentity.None] without TLS. */
     public val peerIdentity: PeerIdentity
 
-    /** Closes the connection; afterwards reading reports its end. Idempotent. */
+    /**
+     * Closes the connection; afterwards reading reports its end. Idempotent. What was written before still goes out
+     * while the peer takes it, but a peer that takes nothing must not hold this up: an implementation gives up on it
+     * after a moment and frees the socket. It is also called while a write is suspended, or after one was cancelled,
+     * and then nothing needs to go out any more.
+     */
     public suspend fun close()
 }
 
@@ -85,10 +90,19 @@ public interface ByteStreamConnection : Connection {
     /** The peer as authenticated by TLS, or [PeerIdentity.None] on plain TCP. */
     override val peerIdentity: PeerIdentity
 
-    /** Reads up to [length] bytes into [into] at [offset]. Returns the count, or -1 at end of stream. */
+    /**
+     * Reads up to [length] bytes into [into] at [offset]. Returns the count, or -1 at end of stream.
+     *
+     * @throws Exception of the transport's own kind when the connection failed; its message becomes the reason that
+     *   callers see.
+     */
     public suspend fun read(into: ByteArray, offset: Int, length: Int): Int
 
-    /** Writes all of [bytes]; the bytes belong to the connection afterwards. */
+    /**
+     * Writes all of [bytes]; the bytes belong to the connection afterwards. Suspends while the peer takes no more, so
+     * that what is written and not sent yet stays bounded. It must end when it is cancelled: that is how a peer that
+     * does not read is dropped, and the connection is then only closed.
+     */
     public suspend fun write(bytes: ByteArray)
 
     override suspend fun close()
@@ -104,11 +118,27 @@ public interface MessageConnection : Connection {
     /** The peer as authenticated by TLS, or [PeerIdentity.None] on plain WebSocket. */
     override val peerIdentity: PeerIdentity
 
-    /** Sends [message] as one binary frame; the bytes belong to the connection afterwards. */
+    /**
+     * Sends [message] as one binary frame; the bytes belong to the connection afterwards. Suspends while the peer
+     * takes no more and ends when it is cancelled, as [ByteStreamConnection.write] does.
+     */
     public suspend fun send(message: ByteArray)
 
-    /** The next message (a whole binary frame, reassembled if fragmented), or null once the connection has closed. */
+    /**
+     * The next message (a whole binary frame, reassembled if fragmented), or null once the connection has closed.
+     *
+     * @throws Exception of the transport's own kind when the connection failed or the peer closed it with an error;
+     *   its message becomes the reason that callers see.
+     */
     public suspend fun receive(): ByteArray?
+
+    /**
+     * Says that no message above [maxMessageSize] bytes is wanted, the Max-Message-Size that the endpoint announces
+     * (RFC 8323 §5.3.1), so that the transport can refuse a larger one before it takes memory for it. The endpoint
+     * calls it once, when it takes the connection over, and still checks every message itself; an implementation may
+     * let somewhat larger ones pass, or do nothing, as this one does.
+     */
+    public fun limitMessageSize(maxMessageSize: Long) {}
 
     override suspend fun close()
 }
@@ -149,7 +179,12 @@ public interface ConnectionListener {
     /** The scheme of the accepted connections; `coaps+tcp` or `coaps+ws` only when they run TLS (RFC 8323 §9). */
     public val scheme: CoapScheme
 
-    /** The next connection, or null once the listener is closed. */
+    /**
+     * The next connection, or null once the listener is closed, and only then.
+     *
+     * @throws Exception of the transport's own kind when this attempt failed, for example because the process may open
+     *   no more descriptors. The listener goes on: the endpoint calls again after a pause.
+     */
     public suspend fun accept(): Connection?
 
     /** Stops accepting. Connections already accepted stay open. Idempotent. */

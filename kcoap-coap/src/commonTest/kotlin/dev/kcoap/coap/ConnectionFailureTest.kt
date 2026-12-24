@@ -1,0 +1,286 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.codec.ReliableMessageCodec
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.InboundRequest
+import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.coap.stack.RequestHandler
+import dev.kcoap.coap.stack.Signal
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
+import dev.kcoap.testkit.InMemoryByteStream
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Connection
+import dev.kcoap.transport.ConnectionListener
+import dev.kcoap.transport.Connector
+import dev.kcoap.transport.Endpoint
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+
+/** What goes wrong on connections (RFC 8323) and around them: a listener that fails, late messages, ends in between. */
+class ConnectionFailureTest {
+    private val records = mutableListOf<LogRecord>()
+    private val loggers = LoggerFactory(LogConfig.build { level = LogLevel.INFO; sink = LogSink { records += it } })
+    private val server = Endpoint.Tcp("127.0.0.1", 5683)
+
+    private class TooManyOpenFiles : Exception("Too many open files")
+
+    /** Fails to accept [failures] times before each connection, as a socket does while the process has no descriptors. */
+    private class Failing(private val inner: ConnectionListener, var failures: Int) : ConnectionListener by inner {
+        var calls = 0
+
+        override suspend fun accept(): Connection? {
+            calls++
+            if (failures > 0) {
+                failures--
+                throw TooManyOpenFiles()
+            }
+            return inner.accept()
+        }
+    }
+
+    private fun TestScope.serveOn(fixture: ReliableFixture, listener: ConnectionListener): CoapEndpoint {
+        val config = fixture.endpointConfig().toBuilder().apply { loggerFactory = loggers }.build()
+        val endpoint = CoapEndpoint(backgroundScope, config, listeners = listOf(listener))
+        CoapServer(endpoint) { resource("r") { get { CoapResponse.content("ok") } } }
+        return endpoint
+    }
+
+    private fun warnings() = records.filter { it.level == LogLevel.WARN }.map { it.message }
+
+    // ---------------------------------------------------------------- accepting
+
+    @Test
+    fun aFailedAcceptIsTriedAgain() = runTest {
+        val fixture = ReliableFixture(this)
+        serveOn(fixture, Failing(fixture.listen(), failures = 1))
+        assertEquals("ok", fixture.client().get(fixture.uri("/r")).payloadAsText())
+        assertEquals(listOf("Accepting coap+tcp connections failed (1 in a row); trying again"), warnings())
+        assertIs<TooManyOpenFiles>(records.single { it.level == LogLevel.WARN }.error)
+        assertTrue(records.any { it.message == "Accepting coap+tcp connections again, after 1 failures" })
+    }
+
+    /** The pause grows to five seconds, so a listener that cannot work costs next to nothing, and it says so rarely. */
+    @Test
+    fun aListenerThatKeepsFailingIsTriedAtAPauseThatGrows() = runTest {
+        val fixture = ReliableFixture(this)
+        val listener = Failing(fixture.listen(), failures = Int.MAX_VALUE)
+        val endpoint = serveOn(fixture, listener)
+        delay(1.seconds)
+        assertTrue(listener.calls in 4..6, "${listener.calls} attempts in the first second")
+        delay(60.minutes)
+        assertTrue(listener.calls in 700..740, "${listener.calls} attempts in an hour")
+        assertEquals(7, warnings().size, "${warnings()}")
+        assertEquals("Accepting coap+tcp connections failed (121 in a row); trying again", warnings()[1])
+
+        listener.failures = 0
+        delay(6.seconds)
+        assertEquals("ok", fixture.client().get(fixture.uri("/r")).payloadAsText())
+        listener.failures = 1
+        val before = listener.calls
+        assertEquals("ok", fixture.client().get(fixture.uri("/r")).payloadAsText(), "accepted already")
+        delay(1.seconds)
+        assertEquals(before + 2, listener.calls, "after a success the pause is short again")
+
+        listener.failures = Int.MAX_VALUE
+        withTimeout(5.seconds) { endpoint.close() }
+        withTimeout(5.seconds) { endpoint.awaitClosed() }
+        val atTheEnd = listener.calls
+        delay(1.minutes)
+        assertEquals(atTheEnd, listener.calls, "closing the endpoint ends it, also during a pause")
+    }
+
+    @Test
+    fun aClosedListenerEndsTheLoopQuietly() = runTest {
+        val fixture = ReliableFixture(this)
+        val listener = Failing(fixture.listen(), failures = 0)
+        serveOn(fixture, listener)
+        runCurrent()
+        listener.close()
+        delay(1.minutes)
+        assertEquals(1, listener.calls)
+        assertEquals(emptyList(), warnings())
+    }
+
+    // ---------------------------------------------------------------- opening
+
+    @Test
+    fun aConnectionToAnotherPeerThanAskedForIsClosed() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server { resource("r") { get { CoapResponse.content("ok") } } }
+        val opened = mutableListOf<InMemoryByteStream>()
+        val connector = object : Connector by fixture.connections.connector {
+            override suspend fun connect(peer: Endpoint): Connection {
+                val stream = fixture.connections.connector.connect(peer) as InMemoryByteStream
+                opened += stream
+                return object : ByteStreamConnection by stream {
+                    override val remote: Endpoint = Endpoint.Tcp("192.0.2.1", 5683)
+                }
+            }
+        }
+        val client = CoapClient(CoapEndpoint(backgroundScope, fixture.endpointConfig(), connectors = listOf(connector)))
+        val error = assertFailsWith<CoapException> { client.get(fixture.uri("/r")) }
+        assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
+        assertTrue("192.0.2.1" in error.message.orEmpty(), error.message)
+        assertTrue(opened.single().isClosed)
+    }
+
+    /** RFC 8323 §3.3: the connect timeout covers the wait for the peer's CSM; what was opened is aborted. */
+    @Test
+    fun rfc8323Section3_3AConnectTimeoutBeforeTheCsmAborts() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.listen()
+        val config = fixture.endpointConfig(ReliableTransportConfig(connectTimeout = 1.seconds))
+        val error = assertFailsWith<CoapException> { fixture.client(endpointConfig = config).get(fixture.uri("/r")) }
+        assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
+        assertEquals(1.seconds, fixture.now)
+        assertTrue(fixture.sent(CoapCode.ABORT).single().payloadAsText().startsWith("Connection setup failed"))
+        runCurrent()
+        assertTrue(fixture.connections.connections().first().isClosed)
+    }
+
+    /** RFC 8323 §3.3: a request to a peer that connected and has not sent its CSM waits for it. */
+    @Test
+    fun rfc8323Section3_3ARequestWaitsForTheCsmOfAnAcceptedConnection() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val endpoint = serveOn(fixture, fixture.listen())
+        val first = fixture.connections.connector.connect(server) as InMemoryByteStream
+        runCurrent()
+        val reverse = CoapClient(endpoint, CoapClientConfig { requestTimeout = 5.seconds })
+        val pending = async { runCatching { reverse.get("coap+tcp://127.0.0.1:40000/r") } }
+        delay(1.seconds)
+        assertEquals(0, fixture.sent(CoapCode.GET).size)
+        first.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, false).toMessage()))
+        delay(1.seconds)
+        assertEquals(1, fixture.sent(CoapCode.GET).size)
+        pending.await()
+
+        fixture.connections.connector.connect(server) as InMemoryByteStream
+        runCurrent()
+        val other = async { runCatching { reverse.get("coap+tcp://127.0.0.1:40001/r") } }
+        delay(1.minutes)
+        val error = assertIs<CoapException>(other.await().exceptionOrNull())
+        assertEquals(CoapException.Reason.TRANSPORT_UNAVAILABLE, error.reason, "gone without a CSM, and nothing opens another")
+    }
+
+    // ---------------------------------------------------------------- messages that come late
+
+    /** RFC 8323 §3.1: nothing rejects a response, so a late one is dropped and the connection goes on. */
+    @Test
+    fun rfc8323Section3_1ALateResponseIsDroppedAndReported() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server {
+            resource("slow") { get { delay(10.seconds); CoapResponse.content("late") } }
+            resource("r") { get { CoapResponse.content("ok") } }
+        }
+        val client = fixture.client(CoapClientConfig { requestTimeout = 5.seconds })
+        val timeout = assertFailsWith<CoapException> { client.get(fixture.uri("/slow")) }
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, timeout.reason)
+        val cancelled = launch { client.get(fixture.uri("/slow")) }
+        delay(1.seconds)
+        cancelled.cancel()
+        delay(20.seconds)
+
+        val rejected = fixture.events.filterIsInstance<EndpointEvent.MessageRejected>()
+        assertEquals(List(2) { EndpointEvent.MessageRejected.Reason.UNKNOWN_TOKEN }, rejected.map { it.reason })
+        assertEquals(List(2) { server }, rejected.map { it.peer })
+        assertEquals("ok", client.get(fixture.uri("/r")).payloadAsText())
+        assertEquals(1, fixture.events.count { it is EndpointEvent.ConnectionOpened && it.isInitiator }, "on the same connection")
+    }
+
+    /** RFC 8323 §5.5: a request that was dropped counts as answered, so a Release does not wait for it. */
+    @Test
+    fun rfc8323Section5_5ARejectedRequestDoesNotHoldUpARelease() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val endpoint = CoapEndpoint(backgroundScope, fixture.endpointConfig(), listeners = listOf(fixture.listen()))
+        endpoint.requestHandler = object : RequestHandler {
+            override val context: CoroutineContext = EmptyCoroutineContext
+
+            override suspend fun handle(request: InboundRequest) =
+                request.reject(EndpointEvent.MessageRejected.Reason.UNRECOGNIZED_CRITICAL_OPTION, "options 9")
+
+            override suspend fun onEndpointClosed() = Unit
+        }
+        endpoint.attach()
+        val raw = fixture.connections.connector.connect(server) as InMemoryByteStream
+        raw.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, false).toMessage()))
+        raw.write(ReliableMessageCodec.Tcp.encode(CoapMessage.request(CoapCode.GET) { token = byteArrayOf(1) }))
+        runCurrent()
+        raw.write(ReliableMessageCodec.Tcp.encode(Signal.Release(emptyList(), null, "bye").toMessage()))
+        runCurrent()
+        assertEquals(listOf("released by the peer"), fixture.events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.reason })
+        assertTrue(raw.isClosed)
+        assertEquals(emptyList(), fixture.sent(byServer = true).filter { !it.isSignaling }, "RFC 8323 has no Reset")
+    }
+
+    /** RFC 8323 §7.4: a notification that cannot be written any more ends its observation. */
+    @Test
+    fun rfc8323Section7_4ANotificationOnAConnectionThatFailsRemovesTheObserver() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val resource = object : ObservableResource("counter") {
+            var reads = 0
+
+            override suspend fun handleGet(context: RequestContext): CoapResponse {
+                reads++
+                return CoapResponse.content("$reads")
+            }
+        }
+        var fails = false
+        val listener = fixture.listen()
+        val failing = object : ConnectionListener by listener {
+            override suspend fun accept(): Connection? = listener.accept()?.let { accepted ->
+                val stream = accepted as InMemoryByteStream
+                object : ByteStreamConnection by stream {
+                    override suspend fun write(bytes: ByteArray) {
+                        check(!fails) { "Broken pipe" }
+                        stream.write(bytes)
+                    }
+
+                    override suspend fun close() {
+                        stream.close()
+                        check(!fails) { "Already closed" }
+                    }
+                }
+            }
+        }
+        val coap = CoapServer(CoapEndpoint(backgroundScope, fixture.endpointConfig(), listeners = listOf(failing))) { add(resource) }
+        val observing = async { runCatching { fixture.client().observe(fixture.uri("/counter")).collect { } } }
+        delay(1.seconds)
+        assertEquals(1, coap.observations.count(Endpoint.Tcp("127.0.0.1", 40000)))
+        fails = true
+        resource.notifyObservers()
+        resource.notifyObservers()
+        delay(1.seconds)
+        assertEquals(0, coap.observations.count(Endpoint.Tcp("127.0.0.1", 40000)))
+        assertEquals(CoapException.Reason.CONNECTION_CLOSED, assertIs<CoapException>(observing.await().exceptionOrNull()).reason)
+        assertEquals(0, coap.endpoint.stats().connections, "also when the transport fails to close")
+        val reads = resource.reads
+        resource.notifyObservers()
+        delay(1.seconds)
+        assertEquals(reads, resource.reads)
+    }
+}

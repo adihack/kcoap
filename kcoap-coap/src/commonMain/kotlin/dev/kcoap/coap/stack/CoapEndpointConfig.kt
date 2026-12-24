@@ -29,6 +29,7 @@ import kotlin.time.TimeSource
  * | [maxReservedMessageIds], [maxReservedMessageIdsPerPeer] | 262 144, 65 536 | refuses the message that needs a new Message ID (§4.4 forbids reuse), a response to a Non-confirmable request already at three quarters |
  * | [maxExchanges], [maxExchangesPerPeer] | 16 384, 256 | forgets the oldest Non-confirmable message kept for a Reset, else gives up the oldest Confirmable one unacknowledged after a retransmission, else refuses |
  * | [maxConcurrentRequests] | 256 | 5.03 with Max-Age to a Confirmable request, drops a Non-confirmable one |
+ * | [maxConcurrentRequestsPerConnection] | half of [maxConcurrentRequests] | 5.03 with Max-Age |
  *
  * The server's observer bounds are in `CoapServerConfig`, the bounds on connections in [ReliableTransportConfig].
  */
@@ -144,6 +145,20 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
     public val maxConcurrentRequests: Int = builder.maxConcurrentRequests
 
     /**
+     * The most request handlers running at once for one connection (RFC 8323), out of [maxConcurrentRequests], so
+     * that one client cannot take every handler from the others: a handler whose response waits for a peer that does
+     * not read still runs. A request beyond it is answered with 5.03 Service Unavailable and a Max-Age of 2 seconds,
+     * as for [maxConcurrentRequests], and reported with `CONCURRENT_REQUESTS_PER_CONNECTION`. By default half of
+     * [maxConcurrentRequests], at least one; raise it for a server behind a proxy that brings every client on one
+     * connection. Requests over datagrams have no such share, since anyone can forge their source (RFC 7252 §11.4).
+     */
+    public val maxConcurrentRequestsPerConnection: Int =
+        builder.maxConcurrentRequestsPerConnection ?: (maxConcurrentRequests / 2).coerceAtLeast(1)
+
+    /** What the builder said, so that [toBuilder] keeps a share that follows [maxConcurrentRequests]. */
+    private val requestedRequestsPerConnection: Int? = builder.maxConcurrentRequestsPerConnection
+
+    /**
      * The most exchanges in progress with one peer: requests of this endpoint awaiting their response and its
      * observations, and over datagrams also every Confirmable message awaiting its ACK or queued behind NSTART
      * (RFC 7252 §4.7), separate responses and notifications included, and every Non-confirmable Q-Block body
@@ -174,6 +189,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
         }
         require(maxDeduplicationEntries > 0) { "At least one deduplication entry must be allowed: $maxDeduplicationEntries" }
         require(maxConcurrentRequests > 0) { "At least one request handler must be allowed: $maxConcurrentRequests" }
+        require(maxConcurrentRequestsPerConnection > 0) {
+            "At least one request handler per connection must be allowed: $maxConcurrentRequestsPerConnection"
+        }
         require(maxExchangesPerPeer > 0) { "At least one exchange per peer must be allowed: $maxExchangesPerPeer" }
         require(maxDeduplicationEntriesPerPeer > 0) {
             "At least one deduplication entry per peer must be allowed: $maxDeduplicationEntriesPerPeer"
@@ -226,6 +244,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
         /** See [CoapEndpointConfig.maxConcurrentRequests]. Default: [DEFAULT_MAX_CONCURRENT_REQUESTS]. */
         public var maxConcurrentRequests: Int = DEFAULT_MAX_CONCURRENT_REQUESTS
 
+        /** See [CoapEndpointConfig.maxConcurrentRequestsPerConnection]. Default: null, half of [maxConcurrentRequests]. */
+        public var maxConcurrentRequestsPerConnection: Int? = null
+
         /** See [CoapEndpointConfig.maxExchangesPerPeer]. Default: [DEFAULT_MAX_EXCHANGES_PER_PEER]. */
         public var maxExchangesPerPeer: Int = DEFAULT_MAX_EXCHANGES_PER_PEER
 
@@ -259,6 +280,7 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
             reliable = config.reliable
             maxDeduplicationEntries = config.maxDeduplicationEntries
             maxConcurrentRequests = config.maxConcurrentRequests
+            maxConcurrentRequestsPerConnection = config.requestedRequestsPerConnection
             maxExchangesPerPeer = config.maxExchangesPerPeer
             maxDeduplicationEntriesPerPeer = config.maxDeduplicationEntriesPerPeer
             maxExchanges = config.maxExchanges
