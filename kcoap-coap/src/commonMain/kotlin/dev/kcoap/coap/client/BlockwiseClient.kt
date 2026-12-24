@@ -149,8 +149,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * upload (§2.7).
      *
      * A representation that is gone midway, since a block has another ETag or the server refuses it, as it does one
-     * beyond the end of a body that got shorter, makes a GET or FETCH start over, [MAX_RESTARTS] times at most. What the
-     * resource answers then is the response, an error included. Not a FETCH whose body was uploaded in blocks:
+     * beyond the end of a body that got shorter, makes a GET or FETCH start over, [MAX_RESTARTS] times at most. Any
+     * other error to a later block of theirs is what the resource answers now, and so the response. Not a FETCH whose body was uploaded in blocks:
      * without it, it would ask for something else (RFC 8132 §2).
      *
      * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
@@ -207,7 +207,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             Blockwise.checkNumbered(body.size + 1L, last.size)
             val next = BlockOption(body.size.toLong() / last.size, false, last.sizeExponent)
             val response = client.exchange(peer, followUp(request, next), confirmable)
-            if (!response.code.isSuccess) return Body.Gone("Block2 transfer failed with ${response.code}")
+            // An error too large for one message comes in blocks as well, each with its code.
+            if (!response.code.isSuccess && response.code != head.code) return refused(request, response)
             val block = response.options.block2 ?: throw failed("A follow-up response lacks Block2")
             if (response.options.etags.firstOrNull()?.toHex() != etag) return Body.Gone("The representation changed during a Block2 transfer")
             if (block.offset != body.size.toLong()) throw failed("Block ${block.number} does not continue at ${body.size}")
@@ -217,6 +218,19 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (!block.more) return Body.Whole(withoutBlockOptions(head, body.toByteArray()))
             last = block
         }
+    }
+
+    /**
+     * What [response], an error to a [request] for a later block, makes of the body. 4.00, 4.02 and 4.08 are about that
+     * block, which the representation no longer has, so the next one may do. Any other is what a GET or FETCH gets from
+     * the resource now, and is not asked for again at once: with a 4.29 or 5.03, Max-Age says when (RFC 8516, RFC 7252
+     * §5.9.3.4). For another method it is not the answer to what the request did.
+     */
+    private fun refused(request: CoapMessage, response: CoapMessage): Body {
+        val isAnswer = request.code == CoapCode.GET || request.code == CoapCode.FETCH
+        val isWhole = response.options.block2?.more != true
+        if (isAnswer && isWhole && response.code !in ABOUT_THE_BLOCK) return Body.Whole(withoutBlockOptions(response, response.payload))
+        return Body.Gone("Block2 transfer failed with ${response.code}")
     }
 
     /** Whether [request] asks for a block after the first. A Block2 option too long to be read is the server's to refuse. */
@@ -282,6 +296,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
     private companion object {
         const val MAX_RESTARTS = 2
         const val ABSENT = "absent"
+
+        /** How servers refuse a block beyond the end of a body, or of a body they no longer have. */
+        val ABOUT_THE_BLOCK = setOf(CoapCode.BAD_REQUEST, CoapCode.BAD_OPTION, CoapCode.REQUEST_ENTITY_INCOMPLETE)
 
         /** The bit of No-Response that asks for no 2.xx response (RFC 7967 §2.1). */
         const val NO_SUCCESS = 0x02

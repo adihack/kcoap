@@ -178,7 +178,7 @@ class ObservationContinuityTest {
     fun rfc7641Section3_2AnErrorToARequestForABlockIsNoNotification() = runTest {
         val fixture = StackFixture(this)
         val transport = fixture.transport()
-        var refusals = 4
+        var refusals = 3
         fixture.scripted(transport) { request ->
             val number = request.options.block2?.number ?: 0
             if (request.options.observe == null && refusals-- > 0) return@scripted CoapMessage.build { code = CoapCode.SERVICE_UNAVAILABLE }
@@ -197,7 +197,7 @@ class ObservationContinuityTest {
         delay(1.minutes)
 
         assertEquals(listOf(CoapCode.CONTENT to 128), received.map { it.code to it.payloadSize }, "only what the server notified of")
-        assertEquals(2, fixture.dropped().size)
+        assertEquals(3, fixture.dropped().size, "and each attempt asks once, not at once again")
         assertTrue(job.isActive)
         job.cancel()
     }

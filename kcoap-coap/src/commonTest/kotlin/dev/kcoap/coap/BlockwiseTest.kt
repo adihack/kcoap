@@ -376,7 +376,7 @@ class BlockwiseTest {
             val error = assertFailsWith<CoapException> { client.get(transport.uri()) }
             assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason, "mode $broken")
         }
-        // An error is no broken block: the download starts over, and its first block gets that error here too.
+        // An error is no broken block, but what the resource answers now.
         mode = 0
         assertEquals(CoapCode.NOT_FOUND, client.get(transport.uri()).code)
     }

@@ -265,41 +265,67 @@ class BlockwiseConformanceTest {
     }
 
     @Test
-    fun rfc7959Section2_4ARepresentationThatIsGoneDuringItsDownloadShowsWhatTheResourceAnswersNow() = runTest {
+    fun rfc8516AnErrorToALaterBlockIsTheResponseAndIsNotAskedForAgain() = runTest {
+        for (error in listOf(CoapCode.TOO_MANY_REQUESTS, CoapCode.SERVICE_UNAVAILABLE)) {
+            val fixture = StackFixture(this)
+            val transport = fixture.transport()
+            fixture.scripted(transport) { request ->
+                if (request.options.block2 == null) {
+                    block(0, true, ByteArray(64))
+                } else {
+                    CoapMessage.build {
+                        code = error
+                        options { maxAge(7) }
+                        payload = "later".encodeToByteArray()
+                    }
+                }
+            }
+
+            val response = fixture.client().get(transport.uri())
+            assertEquals(error to 7L, response.code to response.options.maxAge)
+            assertEquals("later", response.payloadAsText())
+            assertEquals(2, fixture.requests().size, "Max-Age says when to ask again")
+        }
+    }
+
+    @Test
+    fun rfc7959Section2_4AnErrorInBlocksComesWhole() = runTest {
         val fixture = StackFixture(this)
         val transport = fixture.transport()
+        fun gone(number: Long) = block(number, number == 0L, numbered(128).copyOfRange(64 * number.toInt(), 64 * number.toInt() + 64), etag = 2)
+            .toBuilder().apply { code = CoapCode.NOT_FOUND }.build()
         var isGone = false
         fixture.scripted(transport) { request ->
-            if (request.options.block2 != null) isGone = true
-            if (isGone) {
-                CoapMessage.build {
-                    code = CoapCode.SERVICE_UNAVAILABLE
-                    options { maxAge(7) }
-                }
-            } else {
-                block(0, true, ByteArray(64))
-            }
+            val number = request.options.block2?.number ?: 0
+            // The first request for block 1 finds the resource gone, and gets the start of the error.
+            if (number > 0 && !isGone) gone(0).also { isGone = true } else if (isGone) gone(number) else block(0, true, ByteArray(64))
         }
 
         val response = fixture.client().get(transport.uri())
-        assertEquals(CoapCode.SERVICE_UNAVAILABLE to 7L, response.code to response.options.maxAge)
-        assertEquals(3, fixture.requests().size)
+        assertEquals(CoapCode.NOT_FOUND, response.code)
+        assertContentEquals(numbered(128), response.payload, "not only its first block")
+        assertNull(response.options.block2)
     }
 
     @Test
     fun aLaterBlockThatIsAlwaysRefusedFailsTheDownloadAndSaysWhy() = runTest {
-        for ((method, count) in listOf(CoapCode.GET to 6, CoapCode.POST to 2)) {
+        val cases = listOf(
+            Triple(CoapCode.GET, CoapCode.BAD_OPTION, 6),
+            Triple(CoapCode.POST, CoapCode.BAD_OPTION, 2),
+            Triple(CoapCode.POST, CoapCode.SERVICE_UNAVAILABLE, 2),
+        )
+        for ((method, refusal, count) in cases) {
             val fixture = StackFixture(this)
             val transport = fixture.transport()
             fixture.scripted(transport) { request ->
-                if ((request.options.block2?.number ?: 0) == 0L) block(0, true, ByteArray(64)) else CoapMessage.build { code = CoapCode.BAD_OPTION }
+                if ((request.options.block2?.number ?: 0) == 0L) block(0, true, ByteArray(64)) else CoapMessage.build { code = refusal }
             }
 
             val error = assertFailsWith<CoapException> {
                 fixture.client().request(CoapRequest.Builder(method, CoapUri.parse(transport.uri())).build())
             }
             assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
-            assertTrue("4.02" in error.message.orEmpty(), "${error.message}")
+            assertTrue("$refusal" in error.message.orEmpty(), "${error.message}")
             assertEquals(count, fixture.requests().size, "$method: only a safe method starts over, and not for ever")
         }
     }
