@@ -12,6 +12,7 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.server.ResourceAttributes
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -272,6 +273,19 @@ class GuideExamplesTest {
         println(server.stats())
     }
 
+    class Door {
+        var isLocked = true
+    }
+
+    fun ResourceBuilder.lock(door: Door) = resource("lock") {
+        freshness = RequestFreshness(within = 30.seconds)
+        get { CoapResponse.content(if (door.isLocked) "locked" else "open") }
+        put {
+            door.isLocked = payloadAsText() == "locked"
+            CoapResponse.changed()
+        }
+    }
+
     // ---------------------------------------------------------------- running them
 
     @Test
@@ -316,6 +330,21 @@ class GuideExamplesTest {
         // The second request gets 4.29 with Max-Age 30; the third, 30 seconds later, is served.
         assertEquals("21.5", readPolitely(client, uri).payloadAsText())
         assertTrue(testScheduler.currentTime - start >= 30_000)
+    }
+
+    @Test
+    fun theFreshnessExampleWorks() = runTest {
+        val fixture = StackFixture(this)
+        val door = Door()
+        val server = fixture.server(CoapServerConfig(security = ServerSide())) { lock(door) }
+        val client = fixture.client(CoapClientConfig { security = ClientSide() })
+
+        client.put(fixture.uri(server, "/lock"), "open".encodeToByteArray())
+
+        assertEquals(false, door.isLocked)
+        assertEquals(2, fixture.sentBy(client.endpoint).count { it.isRequest }, "one round trip more")
+        assertEquals("open", client.get(fixture.uri(server, "/lock")).payloadAsText())
+        assertEquals(3, fixture.sentBy(client.endpoint).count { it.isRequest }, "but none for a GET")
     }
 
     @Test

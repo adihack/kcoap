@@ -112,8 +112,8 @@ suspend fun useServer(scope: CoroutineScope) {
 ```
 
 - Every call suspends until the whole response arrived: separate responses are awaited, Block1 and
-  Block2 are done for you, a 4.01 with Echo is repeated with that Echo (under message security, only a
-  verified one).
+  Block2 are done for you, a request answered by a 4.01 with Echo is repeated with that Echo, at most twice (under
+  message security, only a verified one).
 - Error codes come back as responses (`response.isSuccess`); everything else that goes wrong throws
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)
@@ -259,7 +259,8 @@ fun report(server: CoapServer) {
   `CONCURRENT_REQUESTS` counts.
 - `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected,
   RFC 8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613
-  Appendix B.1.2).
+  Appendix B.1.2). `REQUEST_NOT_FRESH` is the answer of a resource that asks for [fresh requests](#fresh-requests); the
+  first request of every client gets it, so do not alarm on it.
 - `ResponseRejected` comes on the client for a response it did not act on: `VERIFICATION_FAILED`, dropped as RFC
   8613 §8.4 asks, and `UNVERIFIED`, an error without OSCORE. It is the only sign of a bad notification, which
   does not end an observation.
@@ -565,6 +566,47 @@ Configuring it fails closed ([ADR 0008](adr/0008-fail-closed-message-security.md
   layer will not send yet is skipped for that request, so EDHOC works on a client with `QBlockMode.PROBE`.
   After the handshake, `security.install(client, serverUri, protection)` installs the protection for the
   endpoint the client's own resolver finds for that URI, the one its requests go to.
+
+### Fresh requests
+
+OSCORE keeps a command from being read, changed or processed twice, but not from being late: someone on the path can hold
+back "unlock" and deliver it an hour later. A resource that moves something in the real world asks for requests that were
+made recently (RFC 9175 §2.3):
+
+```kotlin
+class Door {
+    var isLocked = true
+}
+
+fun ResourceBuilder.lock(door: Door) = resource("lock") {
+    freshness = RequestFreshness(within = 30.seconds)
+    get { CoapResponse.content(if (door.isLocked) "locked" else "open") }
+    put {
+        door.isLocked = payloadAsText() == "locked"
+        CoapResponse.changed()
+    }
+}
+```
+
+The server answers the first PUT with 4.01 and an Echo value before the handler runs, and `CoapClient` repeats the request
+with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call that takes one round trip more.
+[ADR 0021](adr/0021-fresh-requests.md) has the reasons for what follows.
+
+- **What it covers.** Every method but GET and FETCH, or those you name:
+  `RequestFreshness(30.seconds, setOf(CoapCode.POST))`. It holds for the resources below as well, until one sets its own
+  or `RequestFreshness.NotRequired`. In a class, override `CoapResource.freshness`.
+- **It takes OSCORE, DTLS or TLS.** A request that nothing protects gets a 4.01 without Echo and never reaches the
+  handler, since anyone on the path could add the value. So does every request behind a proxy that ends TLS.
+- **How long.** A client has at least three quarters of `within` to come back. A lost message is sent again after up to
+  3 seconds, then after up to 6 more: 10 seconds allow for one loss, 30 for two.
+- **Since an event.** `resource.expireEchoValues()` refuses every value given out so far. With
+  `within = Duration.INFINITE` a request then has to be newer than the last call, for example the last change of a
+  configuration. Call it too when a device wakes up whose clock stood still while it slept.
+- **It is not replay protection.** A value serves any number of requests while it lasts; OSCORE's replay window keeps one
+  from running twice.
+- **Large bodies.** Every block of an upload must be fresh, which costs `CoapClient` one round trip per upload, and
+  Q-Block counts as off for these requests. libcoap 4.3.5b can send such a resource only what fits one message: asked to
+  repeat a later block it sends the first one's payload, which kcoap refuses with 4.08.
 
 ## CBOR payloads
 

@@ -125,6 +125,10 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   identity; `Public` (the EDHOC resource, `/.well-known/core`) takes anyone. An Observe registration is
   one entry per endpoint and token, which only its own identity replaces or cancels; another identity's
   registration on them is answered as a plain GET.
+- **Policy, freshness, state.** Where a resource asks for fresh requests (`CoapResource.freshness`, RFC 9175 §2.3,
+  [ADR 0021](adr/0021-fresh-requests.md)), one without a fresh Echo value is answered with 4.01 and a value after the
+  policy permitted it and before anything is kept for it or acts on it. Every Block1 block is checked. Only requests that
+  message security, DTLS or TLS protects can be fresh.
 - **The identity belongs to the security context.** `SecurityContext.identity` is what OSCORE reports for
   every request it verifies: the `OscoreIdentity` by default, the `EdhocIdentity` with the authenticated
   peer credential for a context EDHOC established, or a name a provisioned context was given. A Recipient
@@ -342,6 +346,11 @@ every separate response to an unverified address Non-confirmable, since retransm
 it, and keeps the response of each POST or PATCH for the repeat of that request so it does not run
 twice), or nothing (`OFF`).
 
+**Echo values** answer several questions, each with a store of its own, which takes no value of another: whether a client
+receives at its address (above, one value per address), whether a request was made recently (`EchoValues`, at most four per
+resource with the time each was made, shared by all clients), and in kcoap-oscore whether a context that lost its replay
+window is talking to a live client (RFC 8613 Appendix B.1.2, one per context).
+
 **Sans-IO where it pays off.** `UdpMessaging` is the part with the subtle timing rules (back-off,
 deduplication lifetimes, NSTART, superseding), so it takes datagrams and time and returns effects, and
 its tests need neither a transport nor a clock; `ReliableMessaging` (RFC 8323) and the four Q-Block state machines
@@ -363,7 +372,8 @@ endpoint unless the configuration names one.
 ([ADR 0015](adr/0015-randomness-by-layer.md)):
 
 - The CoAP stack draws its secrets, the default tokens (RFC 7252 §5.3.1) and the Echo values of address
-  verification (RFC 9175 §2.4), from the internal `PlatformCsprng` in kcoap-coap: a synchronous
+  verification and of resources that ask for fresh requests (RFC 9175 §2.3, §2.4), from the internal
+  `PlatformCsprng` in kcoap-coap: a synchronous
   `kotlin.random.Random` built on `kotlin.uuid.Uuid.random()`, which the standard library backs by the
   platform's CSPRNG on every target (`SecureRandom` on the JVM and Android, `crypto.getRandomValues` in
   browsers and Node.js, the system CSPRNG on Apple and Linux), so plain CoAP needs no crypto module.
@@ -401,7 +411,7 @@ own, emitted outside the locks:
 |---|---|
 | Messaging | `Retransmitted`, `TransmissionTimedOut`, `ResetReceived`, `DuplicateReceived`, `MalformedMessage`, `MessageRejected`, `SessionEnded`, `LimitReached`; on connections `ConnectionOpened`, `CsmReceived`, `ReleaseReceived`, `AbortReceived`, `AbortSent`, `ConnectionClosed` |
 | Client exchanges | `ResponseRejected` (a response that failed verification, or an unverified error), `QBlockFallback`; `QBlockRecovery` and `PartialBodyDropped`, also on a server |
-| Server | `RequestCompleted` (one per request the server processes: inner method and code, the resource's path in the tree, No-Response, the security identity, the duration), `SecurityRejected`, `ObserverAdded`, `ObserverRemoved` |
+| Server | `RequestCompleted` (one per request the server processes: inner method and code, the resource's path in the tree, No-Response, the security identity, the duration), `SecurityRejected` (by message security, or for want of freshness), `ObserverAdded`, `ObserverRemoved` |
 
 Every reason a metric would count by is a bounded enum, with an optional free-text `detail` for a log:
 `MalformedMessage.Reason`, `MessageRejected.Reason`, `ResponseRejected.Reason`, `SecurityRejected.Reason`,

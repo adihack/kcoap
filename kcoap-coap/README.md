@@ -103,9 +103,12 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   block sizes from the link's limits: the transport's `maxDatagramSize` over datagrams, the peer's
   Max-Message-Size on a connection. RFC 9175 Request-Tags for concurrent Block1 operations, and server state
   keyed by them.
-- **RFC 9175 Echo**: a 4.01 with Echo is answered once with the Echo value, under message security only a
-  verified one; the security layer can answer with a challenge instead of the resource (RFC 8613 Appendix
-  B.1.2).
+- **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
+  value it just had, under message security only after a verified one; the blocks of an upload go on with it. The security
+  layer can answer with a challenge instead of the resource (RFC 8613 Appendix B.1.2).
+- **Fresh requests** (RFC 9175 §2.3, [ADR 0021](../docs/adr/0021-fresh-requests.md)): a resource with a
+  `RequestFreshness` answers a protected request, or block, without a recent Echo value with 4.01 and one, so that a
+  command an attacker held back does nothing when it arrives late. An unprotected request gets a bare 4.01.
 - **Verified responses**: the client acts only on responses its security layer verified
   (`ResponseVerification`), and drops one that comes while a request is still being protected, which a peer that
   knows the token can send; an unverified error to a protected request fails it with
@@ -213,7 +216,7 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 DTLS (`coaps`, last on the roadmap; the endpoint already follows the rules in `docs/architecture.md`),
 a TLS listener and a `coaps+tcp` client off the JVM (docs/platforms.md; `coaps+ws` works on the ktor engine's TLS where it
 authenticates the server), multicast, proxying and caching, Hop-Limit, client
-re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), server-side Echo freshness checks
+re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), an Echo value kept for the client's next request
 (RFC 9175 §2.3), a per-client rate limiter that answers 4.29 by itself (RFC 8516 §3 leaves it to the
 application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
 (§8–9), which wait for multicast and proxying.
@@ -250,8 +253,8 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
 - Observability: every reason of `MessageRejected` and `MalformedMessage` in the messaging tests
   (`UdpMessagingTest`, `ReliableMessagingTest`, `RequestResponseTest`), `RequestCompleted` per request with its
   bounded fields (`RequestCompletedTest`), `SecurityRejected` for a failed verification and a freshness challenge
-  (`MessageSecurityTest`), the stats of an endpoint and a server as state comes and goes (`StatsTest`,
-  `QBlockReliableTest`), listeners combined with `+` (`EndpointEventListenerTest`) and called outside the locks
+  (`MessageSecurityTest`) and for a request that is not fresh (`RequestFreshnessTest`), the stats
+  of an endpoint and a server as state comes and goes (`StatsTest`, `QBlockReliableTest`), listeners combined with `+` (`EndpointEventListenerTest`) and called outside the locks
   (`ReliableTransportTest`), and `CoapResponseException` for a request and a notification
   (`CoapResponseExceptionTest`). Rejected input logged once at DEBUG without a stack trace, and nothing at WARN:
   malformed datagrams, invalid ACKs and Resets, datagrams from UDP source port 0 (`PeerInputLoggingTest`), responses

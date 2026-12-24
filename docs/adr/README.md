@@ -24,6 +24,7 @@ implemented. New records take the next number.
 | [0016](0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them | Accepted |
 | [0017](0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads | Accepted |
 | [0018](0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor | Accepted |
+| [0021](0021-fresh-requests.md) | Resources may ask for fresh requests: shared random Echo values, for protected requests only, checked on every block | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
