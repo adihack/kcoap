@@ -394,7 +394,8 @@ class EdgeCaseTest {
         val resolver = EndpointResolver.Default
         assertEquals(Endpoint.Udp("::1", 5683), resolver.resolve(CoapUri.parse("coap://[0:0:0:0:0:0:0:1]")))
         assertEquals(Endpoint.Udp("127.0.0.1", 1234), resolver.resolve(CoapUri.parse("coap://localhost:1234")))
-        assertFailsWith<IllegalArgumentException> { resolver.resolve(CoapUri.parse("coap://example.com")) }
+        val refused = assertFailsWith<IllegalArgumentException> { resolver.resolve(CoapUri.parse("coap://example.com")) }
+        assertTrue("DnsEndpointResolver" in refused.message.orEmpty(), "says what does resolve names: ${refused.message}")
         // RFC 3986 §3.2.2 and §7.4: a leading zero makes a name, which a resolver may read as octal.
         assertFailsWith<IllegalArgumentException> { resolver.resolve(CoapUri.parse("coap://010.0.0.1")) }
     }

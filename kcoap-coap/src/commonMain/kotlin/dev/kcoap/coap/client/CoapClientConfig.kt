@@ -221,8 +221,9 @@ public fun interface EndpointResolver {
          * request, so host names stay names, which the connector resolves and TLS checks the certificate
          * against: `coap+tcp` and `coaps+tcp` become an [Endpoint.Tcp], `coap+ws` and `coaps+ws` the
          * [Endpoint.WebSocket] at `/.well-known/coap` of the URI's authority. Datagram host names other than
-         * `localhost` need a resolver the application supplies, one that knows DNS, since a response over
-         * datagrams matches its request by the address it comes from.
+         * `localhost` need a resolver that knows DNS, `DnsEndpointResolver` of kcoap-transport-ktor or one of the
+         * application's own, set as [CoapClientConfig.resolver], since a response over datagrams matches its request by
+         * the address it comes from. Without one, [resolve] throws an [IllegalArgumentException] that says so.
          */
         public val Default: EndpointResolver = EndpointResolver { uri ->
             val usesTls = uri.scheme.security == ChannelSecurityKind.TLS
@@ -231,7 +232,10 @@ public fun interface EndpointResolver {
                     val host = when {
                         uri.host == "localhost" -> "127.0.0.1"
                         else -> IpLiteral.canonical(uri.host)
-                            ?: throw IllegalArgumentException("Cannot resolve '${uri.host}': configure an EndpointResolver")
+                            ?: throw IllegalArgumentException(
+                                "Cannot resolve '${uri.host}': the default resolver takes IP literals and localhost only. Set " +
+                                    "CoapClientConfig.resolver, for example to a DnsEndpointResolver of kcoap-transport-ktor",
+                            )
                     }
                     Endpoint.Udp(host, uri.port)
                 }
