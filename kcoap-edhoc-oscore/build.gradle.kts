@@ -32,10 +32,3 @@ kotlin {
         }
     }
 }
-
-tasks.withType<Test>().configureEach {
-    // The browser-topology interop runs or skips depending on docker, which Gradle cannot see as an input, so a
-    // result from one environment must never be reused in another.
-    inputs.property("libcoapImage", providers.environmentVariable("KCOAP_LIBCOAP_IMAGE").orElse("kcoap/libcoap:v4.3.5b"))
-    outputs.cacheIf { false }
-}

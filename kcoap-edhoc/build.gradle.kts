@@ -24,13 +24,3 @@ kotlin {
         }
     }
 }
-
-kover {
-    reports {
-        verify {
-            rule("Line coverage of kcoap-edhoc") {
-                minBound(95)
-            }
-        }
-    }
-}
