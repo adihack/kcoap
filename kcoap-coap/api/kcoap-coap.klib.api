@@ -192,6 +192,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
         final enum class Limit : kotlin/Enum<dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit> { // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit|null[0]
             enum entry ADDRESS_CHALLENGES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.ADDRESS_CHALLENGES|null[0]
             enum entry AMPLIFICATION_FACTOR // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.AMPLIFICATION_FACTOR|null[0]
+            enum entry BLOCKWISE_TRANSFERS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS|null[0]
             enum entry BODIES_PER_PEER // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.BODIES_PER_PEER|null[0]
             enum entry CACHED_BODIES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CACHED_BODIES|null[0]
             enum entry CONCURRENT_REQUESTS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS|null[0]

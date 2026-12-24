@@ -126,7 +126,9 @@ public class CoapServer private constructor(
     internal val log = endpoint.config.loggerFactory.logger(LogTags.COAP_SERVER)
     private val rootResource = DslResource("")
     internal val observations = ObservationRegistry(this)
-    private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime)
+    private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime) { peer ->
+        endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
+    }
     internal val addressVerification = AddressVerification(config, endpoint.parameters.exchangeLifetime, endpoint::report)
     private val reserve = if (config.security != null) config.securityReserve else 0
 

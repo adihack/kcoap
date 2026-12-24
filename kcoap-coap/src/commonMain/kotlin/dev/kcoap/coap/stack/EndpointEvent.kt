@@ -347,6 +347,13 @@ public sealed interface EndpointEvent {
              * blocks runs a GET or FETCH again and gets 4.08 for other methods (RFC 9177 §4.4).
              */
             CACHED_BODIES,
+
+            /**
+             * `CoapServerConfig.maxConcurrentTransfers`: a Block1 upload from [peer], whose next block gets 4.08, or
+             * the representation kept for the later Block2 blocks of a response to [peer], for which the handler then
+             * runs again, was dropped for a new one (RFC 7959 §2.4, §2.5).
+             */
+            BLOCKWISE_TRANSFERS,
         }
 
         override fun toString(): String = "LimitReached(peer=$peer, limit=$limit)"

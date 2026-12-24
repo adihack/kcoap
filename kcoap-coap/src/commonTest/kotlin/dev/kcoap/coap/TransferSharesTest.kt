@@ -1,0 +1,99 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
+import dev.kcoap.transport.Endpoint
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+/** Who loses a Block1 upload or a cached Block2 representation when `maxConcurrentTransfers` is reached. */
+class TransferSharesTest {
+    private companion object {
+        const val CAPACITY = 8
+    }
+
+    private suspend fun StackFixture.transferServer(): CoapServer = server(CoapServerConfig(maxConcurrentTransfers = CAPACITY)) {
+        for (path in listOf("r") + List(100) { "r$it" }) {
+            resource(path) {
+                put { CoapResponse.changed() }
+                get { CoapResponse.content(ByteArray(300)) }
+            }
+        }
+    }
+
+    private suspend fun RawClient.block(path: String, number: Long, more: Boolean = true): CoapCode =
+        ask(CoapCode.PUT, path, ByteArray(64)) { block1(BlockOption(number, more, 2)) }.code
+
+    private suspend fun RawClient.part(path: String, number: Long): CoapMessage =
+        ask(CoapCode.GET, path) { block2(BlockOption(number, false, 2)) }
+
+    private fun StackFixture.evicted(): List<Endpoint> =
+        events.filterIsInstance<EndpointEvent.LimitReached>().filter { it.limit == Limit.BLOCKWISE_TRANSFERS }.map { it.peer }
+
+    @Test
+    fun aPeerThatOpensManyUploadsPushesOutItsOwn() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val victim = RawClient.of(fixture, server)
+        val hog = RawClient.of(fixture, server)
+        assertEquals(CoapCode.CONTINUE, victim.block("r", 0))
+        repeat(3 * CAPACITY) { assertEquals(CoapCode.CONTINUE, hog.block("r$it", 0)) }
+
+        assertEquals(CoapCode.CONTINUE, victim.block("r", 1))
+        assertEquals(CoapCode.CHANGED, victim.block("r", 2, more = false))
+        assertEquals(2 * CAPACITY + 1, fixture.evicted().size, "every eviction is reported")
+        assertEquals(setOf(hog.endpoint), fixture.evicted().toSet(), "with the peer that lost the transfer")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, hog.block("r0", 1), "its oldest went first")
+        assertEquals(CoapCode.CONTINUE, hog.block("r${3 * CAPACITY - 1}", 1))
+    }
+
+    @Test
+    fun manyPeersThatOnlyStartUploadsPushOutNoneUnderWay() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val victim = RawClient.of(fixture, server)
+        // More than a share, all of them past their first block.
+        for (path in listOf("r", "r1", "r2")) {
+            assertEquals(CoapCode.CONTINUE, victim.block(path, 0))
+            assertEquals(CoapCode.CONTINUE, victim.block(path, 1))
+        }
+        val spoofed = List(3 * CAPACITY) { RawClient.of(fixture, server) }
+        spoofed.forEach { assertEquals(CoapCode.CONTINUE, it.block("r", 0)) }
+
+        for (path in listOf("r", "r1", "r2")) assertEquals(CoapCode.CHANGED, victim.block(path, 2, more = false), path)
+        assertTrue(victim.endpoint !in fixture.evicted())
+    }
+
+    @Test
+    fun aPeerKeepsAShareWhenAnotherFillsTheRest() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val hog = RawClient.of(fixture, server)
+        repeat(CAPACITY) {
+            assertEquals(CoapCode.CONTINUE, hog.block("r$it", 0))
+            assertEquals(CoapCode.CONTINUE, hog.block("r$it", 1))
+        }
+        val others = List(3) { RawClient.of(fixture, server) }
+        others.forEach { assertEquals(CoapCode.CONTINUE, it.block("r", 0)) }
+        others.forEach { assertEquals(CoapCode.CHANGED, it.block("r", 1, more = false)) }
+        assertTrue(fixture.evicted().isNotEmpty() && fixture.evicted().all { it == hog.endpoint }, "${fixture.evicted()}")
+    }
+
+    @Test
+    fun rfc7959Section2_4ARepresentationBeingReadIsKeptFromOtherPeers() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val reader = RawClient.of(fixture, server)
+        assertEquals(BlockOption(1, true, 2), run { reader.part("r", 0); reader.part("r", 1) }.options.block2)
+        val hog = RawClient.of(fixture, server)
+        repeat(3 * CAPACITY) { hog.part("r$it", 0) }
+        assertEquals(setOf(hog.endpoint), fixture.evicted().toSet())
+        val runs = fixture.events.count { it is EndpointEvent.LimitReached }
+        assertEquals(CoapCode.CONTENT, reader.part("r", 2).code)
+        assertEquals(runs, fixture.events.count { it is EndpointEvent.LimitReached }, "served from the cache, not made again")
+    }
+}

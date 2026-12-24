@@ -563,6 +563,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached : dev/kcoap/c
 public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/lang/Enum {
 	public static final field ADDRESS_CHALLENGES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field AMPLIFICATION_FACTOR Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field BLOCKWISE_TRANSFERS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field BODIES_PER_PEER Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CACHED_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CONCURRENT_REQUESTS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;

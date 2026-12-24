@@ -17,7 +17,11 @@ import kotlin.time.Duration.Companion.seconds
  * @property maxRequestBodySize the largest request body the server assembles from Block1 transfers; larger
  *   ones get 4.13 Request Entity Too Large with Size1 (RFC 7959 §2.9.3).
  * @property maxConcurrentTransfers how many partial Block1 uploads and cached Block2 representations
- *   the server keeps; the least recently used is dropped first (RFC 9175 §3.3).
+ *   the server keeps, of each kind, for all clients together. When one more would exceed it, a client that has a
+ *   quarter of them loses one of its own, as does one that has half of them when another client starts one, and a
+ *   transfer that never went past its first block goes before one under way. So neither one client nor a flood from
+ *   spoofed addresses ends the transfers of the others (RFC 7959 §7.1). Each one dropped is reported as
+ *   [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `BLOCKWISE_TRANSFERS`.
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as

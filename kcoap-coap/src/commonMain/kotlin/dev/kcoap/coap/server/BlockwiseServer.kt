@@ -7,7 +7,6 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.BlockSizing
 import dev.kcoap.coap.stack.Blockwise
-import dev.kcoap.coap.stack.ExpiringCache
 import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.common.ByteArrayBuilder
@@ -20,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 /**
  * The server side of RFC 7959: assembling Block1 request bodies atomically, and serving large responses
  * in Block2 blocks from a cached representation. State is dropped EXCHANGE_LIFETIME after its last use
- * (RFC 7959 §2.4, §2.5) or when [CoapServerConfig.maxConcurrentTransfers] is exceeded.
+ * (RFC 7959 §2.4, §2.5) or, as [TransferCache] says, when [CoapServerConfig.maxConcurrentTransfers] is exceeded.
  *
  * Block sizes follow the [MessageLimits] of each peer: its datagram size, or on a connection its
  * Max-Message-Size, with BERT blocks for peers that indicated BERT (RFC 8323 §6).
@@ -28,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 internal class BlockwiseServer(
     private val config: CoapServerConfig,
     lifetime: Duration,
+    /** Told of each transfer dropped for a new one, with the peer that lost it; called without the lock. */
+    private val onEvicted: (Endpoint) -> Unit,
 ) {
     private val lock = Mutex()
 
@@ -52,12 +53,21 @@ internal class BlockwiseServer(
     @Volatile
     var representationCount: Int = 0
         private set
-    private val uploads = ExpiringCache<OperationKey, Upload>(config.maxConcurrentTransfers, lifetime)
-    private val representations = ExpiringCache<OperationKey, CoapResponse>(config.maxConcurrentTransfers, lifetime)
+    private val uploads = TransferCache<Upload>(config.maxConcurrentTransfers, lifetime) { it.isUnderWay }
+    private val representations = TransferCache<Representation>(config.maxConcurrentTransfers, lifetime) { it.isUnderWay }
 
     /** @property hasIfNoneMatch whether block 0 had If-None-Match, which holds for the whole body (RFC 7959 §2.10). */
     private class Upload(val hasIfNoneMatch: Boolean) {
         val body = ByteArrayBuilder()
+
+        /** Whether a block after the first came. */
+        var isUnderWay = false
+    }
+
+    /** The whole [response] whose blocks a client fetches. */
+    private class Representation(val response: CoapResponse) {
+        /** Whether the client asked for a block after the first. */
+        var isUnderWay = false
     }
 
     sealed interface Block1Result {
@@ -79,8 +89,9 @@ internal class BlockwiseServer(
         block: BlockOption,
         now: Duration,
         limits: MessageLimits,
-    ): Block1Result =
-        locked {
+    ): Block1Result {
+        var evicted: Endpoint? = null
+        val result = locked {
             val payload = request.payload
             val options = request.options
             if (!Blockwise.fills(block, payload.size)) {
@@ -93,9 +104,10 @@ internal class BlockwiseServer(
             // Request-Tag included, so a block with another Content-Format finds no earlier blocks and
             // is never assembled with them (RFC 7959 §2.3).
             val upload = if (block.number == 0L) {
-                Upload(options.ifNoneMatch).also { uploads.put(key, it, now) }
+                Upload(options.ifNoneMatch).also { evicted = uploads.put(key, it, now) }
             } else {
                 uploads.get(key, now)
+                    ?.also { it.isUnderWay = true }
                     ?: return@locked reject(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No earlier blocks of this body")
             }
             val offset = block.offset
@@ -133,6 +145,9 @@ internal class BlockwiseServer(
             }.build()
             Block1Result.Assembled(assembled, control)
         }
+        evicted?.let(onEvicted)
+        return result
+    }
 
     private fun preferredExponent(): Int = BlockOption.sizeExponentFor(config.maxBlockSize)
 
@@ -161,9 +176,9 @@ internal class BlockwiseServer(
         val cached = locked {
             representations.prune(now)
             val continued = if (key.method == CoapCode.FETCH.value) representations.keys.filter { key.mayContinue(it) }.singleOrNull() else null
-            representations.get(key, now) ?: continued?.let { representations.get(it, now) }
+            (representations.get(key, now) ?: continued?.let { representations.get(it, now) })?.also { it.isUnderWay = true }
         } ?: return null
-        return cut(token, requested, cached, reserve, limits).block
+        return cut(token, requested, cached.response, reserve, limits).block
     }
 
     /**
@@ -195,7 +210,7 @@ internal class BlockwiseServer(
             BlockOption(0, false, requested.sizeExponent).takeIf { response.payload.size > it.size }
         }
         val cut = cut(token, from, response, reserve, limits)
-        cut.representation?.let { whole -> locked { representations.put(key, whole, now) } }
+        cut.representation?.let { whole -> locked { representations.put(key, Representation(whole), now) }?.let(onEvicted) }
         return cut.block
     }
 
@@ -235,8 +250,8 @@ internal class BlockwiseServer(
     /** Drops every transfer of [peer], whose endpoint is gone. */
     suspend fun forget(peer: Endpoint) {
         locked {
-            uploads.removeAll { it.peer == peer }
-            representations.removeAll { it.peer == peer }
+            uploads.forget(peer)
+            representations.forget(peer)
         }
     }
 }

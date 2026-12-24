@@ -1,0 +1,66 @@
+package dev.kcoap.coap.server
+
+import dev.kcoap.coap.stack.ExpiringCache
+import dev.kcoap.coap.stack.OperationKey
+import dev.kcoap.transport.Endpoint
+import kotlin.time.Duration
+
+/**
+ * The block-wise transfers of one kind that a server keeps for all its clients (RFC 7959 §2.4, §2.5): [capacity] at
+ * most, each for [lifetime] after its last use. When it is full, a new transfer takes the place of another, chosen so
+ * that no client can end the transfers of the rest (RFC 7959 §7.1):
+ * - a peer that holds a quarter of the capacity or more and starts another gives up one of its own;
+ * - otherwise a peer that holds half of the capacity or more gives up one, whoever starts another;
+ * - otherwise it is anyone's.
+ *
+ * Among those, one that never went past its first block goes before one under way: a flood from spoofed addresses, each
+ * a peer of its own, leaves only such, while a client that gets its answers goes on. Then the one used longest ago
+ * goes. Choosing takes time in proportion to [capacity], and only when full. Not thread safe.
+ *
+ * @param isUnderWay whether a transfer went past its first block.
+ */
+internal class TransferCache<V : Any>(
+    private val capacity: Int,
+    lifetime: Duration,
+    private val isUnderWay: (V) -> Boolean,
+) {
+    private val entries = ExpiringCache<OperationKey, V>(capacity, lifetime)
+
+    val size: Int get() = entries.size
+
+    /** The keys of all transfers, expired or not, the one used longest ago first. */
+    val keys: List<OperationKey> get() = entries.keys
+
+    /** The transfer with [key], whose lifetime starts again, or null. */
+    fun get(key: OperationKey, now: Duration): V? = entries.get(key, now)
+
+    /** Keeps [value] in place of an earlier one with [key]; returns the peer that lost a transfer to make room, or null. */
+    fun put(key: OperationKey, value: V, now: Duration): Endpoint? {
+        entries.remove(key)
+        entries.prune(now)
+        val victim = if (entries.size >= capacity) victimFor(key.peer) else null
+        victim?.let { entries.remove(it) }
+        entries.put(key, value, now)
+        return victim?.peer
+    }
+
+    fun remove(key: OperationKey): V? = entries.remove(key)
+
+    /** Drops every transfer of [peer]. */
+    fun forget(peer: Endpoint) {
+        entries.removeAll { it.peer == peer }
+    }
+
+    /** Drops the expired transfers. */
+    fun prune(now: Duration) {
+        entries.prune(now)
+    }
+
+    private fun victimFor(newcomer: Endpoint): OperationKey {
+        val all = entries.entryList
+        val held = all.groupingBy { it.first.peer }.eachCount()
+        val payer = if ((held[newcomer] ?: 0) * 4 >= capacity) newcomer else held.keys.find { held.getValue(it) * 2 >= capacity }
+        val candidates = if (payer == null) all else all.filter { it.first.peer == payer }
+        return (candidates.find { !isUnderWay(it.second) } ?: candidates.first()).first
+    }
+}
