@@ -44,9 +44,10 @@ mode. V2-C fixes both and records the decision in ADR 0017.
 ## Work packages
 
 The *Findings* column names what the review found, by area and number: TR transports, CR encodings and cryptography,
-CO CoAP semantics, ST the CoAP stack, SEC message security, TC tests and CI, and M1 and M2 what the verifiers found on
-top. "ST-1, 6, 7" means ST-1, ST-6 and ST-7. The review itself is not in the repository, and its SEC numbers are not
-those of the earlier review that the checklist cites.
+CO CoAP semantics, ST the CoAP stack, SEC message security, TC tests and CI, M1 and M2 what the verifiers found on
+top, and XR and XS what the reviews of the merged packages found. "ST-1, 6, 7" means ST-1, ST-6 and ST-7. The reviews
+themselves are not in the repository, and the SEC numbers are not those of the earlier review that the checklist
+cites.
 
 | Package | Content | Findings | Checklist rows |
 |---|---|---|---|
@@ -57,16 +58,20 @@ those of the earlier review that the checklist cites.
 | **V2-E** Connections against stalling, flooding and vanishing peers (merged) | Bounded signaling, a write-stall limit, forced close, accept retry, orderly shutdown, a share of handlers per connection, eviction of idle connections, WebSocket limits | TR-2 to 6, 9, 10, 11; ST-2, 3, 4, 9, 15; TC-2, 10, 13; M1-1, M2-1 | coap-core-20 |
 | **V2-F** Block-wise and Observe on the client, Block-wise on the server (merged) | No endless or corrupted downloads, FETCH bodies in the keys, If-None-Match, No-Response, observations that survive one failed download and always deregister. Left out: a request that waits for no response (CO-11) | CO-3 to 6, 8, 11, 13, 15; ST-5, 8, 10, 11, 12; TC-11; M2-2 | coap-core-12, 14, 15 |
 | **V2-G** Honest cryptography (merged) | OSCORE at every message size, capability answers proven by use, causes kept, key import checked, Wycheproof subsets | CR-1, 2, 4, 5, 6, 12, 13, 15; SEC-3 | foundations-4, foundations-x6 |
-| **V2-H** URIs (merged with V2-G) | Dot segments, strict decoding, `CoapUri.resolve`, encoded links in `/.well-known/core`. Open: `CoapClient` does not tell `toOptions` where a resolver sent the request (CO-12) | CO-12, 14 | coap-core-5 |
+| **V2-H** URIs (merged with V2-G) | Dot segments, strict decoding, `CoapUri.resolve`, encoded links in `/.well-known/core`. CO-12, that a request names its URI's authority when a resolver sends it elsewhere, came with V2-O, but not yet for WebSockets | CO-12, 14 | coap-core-5 |
 | **V2-I** EDHOC and OSCORE sessions that end cleanly (merged) | A combined request that always completes, EDHOC errors from the Initiator, C_R = C_I, keys wiped on every path, an address check under load, exhausted contexts | SEC-1, 4, 5, 6, 8, 11, 12, 13 | edhoc-6, edhoc-oscore-2, 4, 5, 6, x2, x4; oscore-4 |
 | **V2-J** TLS from the platform (JSSE) (merged) | `KtorTlsConnector` on `SSLEngine`: TLS 1.2 and 1.3, ALPN `coap`, client certificates; a `coaps+tcp` listener; ktor-network-tls goes; TCP connections that close for good; ADR 0018 | TR-10; the transport's half of TR-4 and TR-5 | coap-core-x9, testing-cicd-3 |
 | **V2-K** Revocation | Observations end when their context or permission does, notifications follow Accept, a bounded context repository, no protected paths in logs | CO-7, 9, 10; SEC-2, 7, 9 | coap-core-11, architecture-3, edhoc-oscore-x5 |
 | **V2-L** Response cache and ETag validation | `CoapClientConfig` with a `ResponseCache` (RFC 7252 §5.6), 2.03 from the server | — | coap-core-6, coap-core-x2 |
 | **V2-M** Freshness | Resources that ask for a fresh Echo before they act (RFC 9175 §2.3) | — | coap-core-16 |
 | **V2-N** Fuzzing a running client and server, then higher floors | Mutated messages against whole endpoints on virtual time; the floors raised to what the release reaches | — | testing-cicd-1, testing-cicd-2 |
+| **V2-O** What the reviews of the merged packages found (merged) | Errors of JavaScript itself held at the failure boundaries, the authority of a URI that a resolver maps elsewhere, unusable credentials answered as untrusted ones, the spelling of link-local peers, waits on native sockets | XR-1, 2, 3, 5, 11; the rest of CO-12 | coap-core-5, 20; oscore-1; edhoc-3; kmp-7, 9; architecture-3 |
+| **V2-P** TLS on Android's provider, WebSocket clients per engine (in progress) | `coaps+tcp` on Conscrypt, the limits each ktor client engine takes, a connector whose client is closed | XS-7 to 11 | coap-core-x9, coap-core-20 |
+| **V2-Q** Links that end or stall at the wrong moment (in progress) | Observers, idle Pings, refusals and closing on a connection that ends or stalls meanwhile | XS-1 to 4 | coap-core-11, coap-core-20 |
+| **V2-R** EDHOC's combined request with a short request timeout (in progress) | message_3 and the requests that wait for it get the time they need, and the examples destroy their session | XS-5, 6, 12, 13, 14 | edhoc-oscore-4, edhoc-oscore-x4 |
 
-Order: A to D, then E to H, then I to K, then L to N. Two packages in one wave never own the same files, and each is
-reviewed by someone who did not write it.
+Order: A to D, then E to H, then I to K, then L to N. V2-O to V2-R were opened when the merged second wave had been
+reviewed. Two packages in one wave never own the same files, and each is reviewed by someone who did not write it.
 
 ## Not in 0.2.0
 

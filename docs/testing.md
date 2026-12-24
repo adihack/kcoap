@@ -311,6 +311,8 @@ page. It measures with `-Pkcoap.tests=unit`, so raise the floors from such a run
   `@Timeout`, as the two soaks do. A cross-test gives every `docker` command a limit of its own and removes the
   container when that is up (`Libcoap.client`, `Docker` in `kcoap-oscore`'s jvmTest): killing `docker run` alone leaves
   the container running, and a `coap-client` in it goes on sending into the next test.
+- A test of what happens when a callback or a transport throws also throws an error of JavaScript itself, which is no
+  `Exception` on `js` and `wasmJs` (`throwNativeError()` in `kcoap-coap`'s commonTest).
 - Choose algorithms by capability, never by target, and keep regexes valid in JavaScript's Unicode
   mode (escape a literal `]`, `{` or `}`).
 - Keep fixed keys and randomness explicit, so a failure reproduces exactly.
