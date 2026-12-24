@@ -23,7 +23,8 @@ responder.processMessage1(initiator.createMessage1())
 initiator.processMessage2(responder.createMessage2())
 val (message3, session) = initiator.createMessage3()
 val responderSession = responder.processMessage3(message3)
-initiator.processMessage4(responder.createMessage4())     // only if the application profile uses message_4
+initiator.processMessage4(responder.createMessage4())     // only if the application profile uses message_4,
+// initiator.complete(); responder.complete()             // otherwise this, which wipes the key of message_4
 
 val masterSecret = session.oscoreMasterSecret()            // EDHOC_Exporter(0, h'', key length)
 ```
@@ -127,11 +128,14 @@ both in the configuration and when a Responder receives such a message_1.
   check. An x-only P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1`
   before the backend sees it, which checks that x is on the curve in common code: the same share fails the
   same way on every platform, and before an ephemeral key is generated for it.
-- Intermediate secrets (G_XY, G_RX, G_IY, PRKs, K_3/IV_3, K_4/IV_4) are wiped after use and the
+- Intermediate secrets (G_XY, G_RX, G_IY, PRKs, salts, K_3/IV_3, K_4/IV_4) are wiped at the end of the step that
+  computed them, also when it fails or is cancelled, and the
   ephemeral keys destroyed with `PrivateKey.destroy()`, whatever backend holds them (§9.8), also a key pair
   the `EphemeralKeySource` returned in a shape EDHOC cannot use. A key-store handle whose `destroy()`
   throws, which it must not, is logged at WARN; the secrets are wiped all the same, and the handshake
-  completes or aborts with an `EdhocException` as it would have. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
+  completes or aborts with an `EdhocException` as it would have. What remains after message_3 is PRK_4e3m, for
+  message_4: a profile without message_4 calls `complete()`, which wipes it. PRK_out and PRK_exporter live in the
+  `EdhocSession`, whose owner calls `destroy()`. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
   `IllegalStateException` instead of handing out the wiped bytes. Logging: DEBUG for protocol steps,
   TRACE for message bytes through `Logger.payload`; keys, PRKs and plaintexts are never logged.
 
@@ -183,6 +187,7 @@ applications, and §7 deduplication (left to the transport). Both roles refuse a
 | RFC 9529 §3 (trace 2) | Method 3, suite 2, CCS by `kid`: the rejected first message_1 and the error `02 02`, renegotiation to SUITES_I = [6, 2], then the same values as trace 1 plus SALT_3e2m, G_RX, SALT_4e3m, G_IY |
 | RFC 9529 §4 | All 15 invalid messages are rejected: encoding errors, wrong key lengths, x ≥ p, points off the curve (before Y is generated), the low-order X25519 point (Y destroyed), a short MAC, non-deterministic CBOR |
 | Round trips | Every method × suites 0–6 and 24 (every suite the backend supports: on WebCrypto not 4 and 5); both identifier encodings; message_4 on and off; EAD and padding; credentials by value; non-unique kids |
+| Secrets (RFC 9528 §9.8) | `SecretWipingTest`: every PRK, salt, AEAD key, nonce and shared secret, seen as the array the backend gets, is zero and every ephemeral key destroyed after a handshake that succeeds, meets a tampered message or fails at any one backend call, on both sides |
 | Suite negotiation | `SuiteNegotiationTest`: for every suite and method on every target, `isSupportedBy` is true exactly when a loopback handshake succeeds (the default backend, one without ChaCha20/Poly1305 and ES256, the PQ test double); SUITES_R holds only runnable suites; a selected suite the Responder cannot run gets error code 2 and the retry succeeds; SUITES_I and retries draw only on runnable suites; missing curves, KEMs and algorithms are named; `supportedBy` in both roles |
 | Post-quantum | Suite -24 and an ML-KEM-1024 / ML-DSA-87 / SHA-384 private suite, with a test double that has the FIPS 203 / 204 sizes (`FakePostQuantumBackend`): G_X 800, G_Y 768, signatures 2420 bytes, KMAC256 derivation; on the JVM with real ML-KEM and ML-DSA from `kcoap-crypto-bc` (`PostQuantumBouncyCastleTest`), with CCS (AKP COSE_Key) and ML-DSA X.509 credentials |
 | libedhoc (live, JVM) | `LibedhocInteropTest`: sessions with fresh ephemeral keys against libedhoc 0363bd3 in a container, kcoap as Initiator and as Responder, for suites 0, 2, 4, 24 × methods 0–3 and suite -24 (liboqs) × method 0; kid/CCS and x5chain; integer and byte-string identifiers; message_4; negotiation (error code 2) both ways; tampering; EAD. Both sides must agree on OSCORE secret/salt, Sender/Recipient IDs, EDHOC_Exporter and PRK_out, before and after key update |

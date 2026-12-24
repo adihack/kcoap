@@ -642,6 +642,39 @@ class EdhocOscoreTest {
         assertEquals(16, session.edhoc.oscoreMasterSecret().size)
     }
 
+    /**
+     * RFC 9528 §9.8 after a success: PRK_4e3m is wiped on both sides, and nobody but the listener or the caller holds the
+     * session, whose keys would give the OSCORE keys again. The contexts go on working without it.
+     */
+    @Test
+    fun aCompletedHandshakeLeavesTheSessionToItsOwnerOnly() = runTest {
+        for (sendMessage4 in listOf(false, true)) {
+            val peers = Peers.create(crypto)
+            var kept: EdhocSession? = null
+            val handedOut = mutableListOf<EdhocSession>()
+            for (listener in listOf(null, EdhocSessionListener { session, _ -> kept = session })) {
+                val contexts = InMemoryContextRepository()
+                val edhoc = if (listener == null) {
+                    EdhocServer(peers.responderConfig(), crypto, contexts, sendMessage4)
+                } else {
+                    EdhocServer(peers.responderConfig(), crypto, contexts, sendMessage4, listener = listener)
+                }
+                edhoc.onSession = { handedOut += it }
+                lateinit var initiator: EdhocInitiator
+                val client = EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer) }
+                client.onInitiator = { initiator = it }
+                val session = client.run(expectMessage4 = sendMessage4)
+                assertFailsWith<IllegalStateException>("PRK_4e3m is gone") { initiator.processMessage4(ByteArray(9)) }
+
+                session.edhoc.destroy()
+                val request = OscoreClient(session.oscore).protectRequest(request("x"), peer)!!
+                assertEquals(listOf("x"), OscoreServer(contexts).unprotectRequest(request.message, peer)!!.message.options.uriPath)
+            }
+            assertFailsWith<IllegalStateException>("without a listener the server destroys it") { handedOut.first().prkOut() }
+            assertEquals(32, kept!!.prkOut().size, "a listener keeps it")
+        }
+    }
+
     @Test
     fun requestFraming() {
         val first = EdhocOverCoap.message1Request(resource, "0102".hexToBytes())

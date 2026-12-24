@@ -154,6 +154,11 @@ in `@Throws`, so Swift catches them as an `NSError`. A run that fails or is canc
 wipes what it holds (RFC 9528 §9.8): the ephemeral key X while it waits for message_2, PRK_4e3m and the
 session's PRK_out and PRK_exporter after message_3.
 
+After a success PRK_4e3m is wiped too, and PRK_out and PRK_exporter stay in the `EdhocSession`, whose owner calls
+`destroy()` once no more keys are to come from it; the OSCORE context has its own and keeps working. On the client the
+owner is the caller of `run` or `runCombined`, on the server the `EdhocSessionListener`; a server without a listener
+destroys the session itself.
+
 `PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go
 to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. A request to a
 server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
@@ -175,7 +180,8 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   responses that are not EDHOC as `EdhocTransferException` (`EdhocOscoreTest`). A client run that fails while
   waiting for message_2 (the exchange throws, a 4.04, cancellation) or after message_3 (rejected, a sequence
   number store failing) aborts its Initiator, wipes X and destroys its session
-  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`).
+  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds leaves the session to its
+  owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
 - The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
   virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that

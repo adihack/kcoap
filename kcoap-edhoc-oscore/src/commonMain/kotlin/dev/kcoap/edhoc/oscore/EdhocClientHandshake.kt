@@ -56,7 +56,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * `EdhocException` of error code 1 whose cause is that exception. Whatever [exchange] throws, such as
  * kcoap-coap's `CoapException` for a request that got no response, passes through as it is. A run that fails or
  * is cancelled at any step wipes what it holds (RFC 9528 §9.8): the Initiator's ephemeral key X while it waits
- * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out.
+ * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out. A run that succeeds leaves
+ * only the last two, in the [EdhocOscoreSession.edhoc] it returns, which the caller destroys.
  *
  * When this side is what fails after message_2 arrived, because message_2 or message_4 does not verify or the context
  * cannot be derived before message_3 is out, the server gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3), so it
@@ -113,6 +114,7 @@ public class EdhocClientHandshake(
             // The server rejected message_3 with an EDHOC error message (RFC 9528 Appendix A.2.3).
             throw EdhocPeerErrorException(EdhocError.decode(response.payload))
         }
+        initiator.complete()
         EdhocOscoreSession(session, deriveContext(session, isMessage2Answered = true))
     }
 
@@ -126,6 +128,7 @@ public class EdhocClientHandshake(
     public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator ->
         exchangeMessages1And2(initiator)
         val (message3, session) = initiator.createMessage3()
+        initiator.complete()
         val context = deriveContext(session, isMessage2Answered = false)
         val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory) {
             exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))

@@ -105,7 +105,8 @@ import kotlin.time.TimeSource
  *   [oscoreParameters] describes. A name is unique only among the contexts in [contexts], so do not share
  *   a durable store with contexts kept anywhere else.
  * @param timeSource the clock of [pendingSessionLifetime] and [pendingSessionGracePeriod].
- * @param listener told of every session that completes, with its context.
+ * @param listener told of every session that completes, with its context. It owns the session from then on and calls
+ *   [EdhocSession.destroy] when it needs no more keys from it; without a listener the server does that itself.
  * @param eventListener receives the [EdhocServerEvent]s.
  * @param maxRequestBodySize the longest request body [handle] reads, and the longest message_3 of a combined
  *   request: by default 32 KiB, which has room for a message_3 with a chain of three ML-DSA-87 certificates, the
@@ -130,7 +131,7 @@ public class EdhocServer(
     private val pendingSessionGracePeriod: Duration = 10.seconds,
     private val sequenceStore: SequenceNumberStore? = null,
     timeSource: TimeSource = TimeSource.Monotonic,
-    private val listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
+    private val listener: EdhocSessionListener = NobodyListens,
     eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
     // Neither of these two last: on the JVM a last Int would clash with the default mask of the 0.1.0 constructor below.
     private val maxRequestBodySize: Int = DEFAULT_MAX_REQUEST_BODY_SIZE,
@@ -150,7 +151,7 @@ public class EdhocServer(
         pendingSessionGracePeriod: Duration = 10.seconds,
         sequenceStore: SequenceNumberStore? = null,
         timeSource: TimeSource = TimeSource.Monotonic,
-        listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
+        listener: EdhocSessionListener = NobodyListens,
         eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
         loggerFactory: LoggerFactory = LoggerFactory.Global,
     ) : this(
@@ -180,6 +181,9 @@ public class EdhocServer(
         log,
     )
     private val addressCheck = AddressCheck(crypto, timeSource)
+
+    /** Test hook: sees every session that completes, whoever listens. */
+    internal var onSession: (EdhocSession) -> Unit = {}
 
     /** Sessions waiting for message_3, after dropping the expired ones. */
     public suspend fun pendingSessions(): Int = pending.waitingCount()
@@ -353,7 +357,8 @@ public class EdhocServer(
      * set, and tells [listener]: all or nothing. message_4 comes first, so that once the context is in place only
      * the listener is left to fail. On any failure or cancellation the context is removed again if it may have
      * been added, [responder] is aborted (wiping PRK_4e3m), [session] is destroyed (PRK_out, PRK_exporter), and
-     * a failure that is not EDHOC's becomes an [EdhocServerFailure], answered with a 5.00.
+     * a failure that is not EDHOC's becomes an [EdhocServerFailure], answered with a 5.00. On success PRK_4e3m is wiped
+     * as well, and the session's keys unless [listener] took the session (RFC 9528 §9.8).
      */
     private suspend fun establish(responder: EdhocResponder, session: EdhocSession): Pair<SecurityContext, ByteArray?> {
         // The context that may be in the repository: set before addIfAbsent, which may throw or be cancelled
@@ -371,7 +376,11 @@ public class EdhocServer(
                 throw EdhocException(EdhocError.unspecified(IDENTIFIER_IN_USE))
             }
             log.info { "EDHOC session established: $context, suite ${session.cipherSuite.value}" }
+            responder.complete()
+            onSession(session)
             listener.onEstablished(session, context)
+            // RFC 9528 §9.8: nobody else has the session, and the context has its own keys.
+            if (listener === NobodyListens) session.destroy()
             return context to message4
         } catch (e: Throwable) {
             mayBeAdded?.let { withContext(NonCancellable) { removeAfterFailure(it) } }
@@ -432,6 +441,9 @@ public class EdhocServer(
         const val MESSAGE_4_REQUIRED = "This EDHOC profile requires message_4"
         const val IDENTIFIER_IN_USE = "Connection identifier in use"
         const val NOT_ESTABLISHED = "The OSCORE context was not established"
+
+        /** The default listener: a named one, so that the server knows that no one keeps the session. */
+        val NobodyListens = EdhocSessionListener { _, _ -> }
 
         /** Also the answer to a continuation from a peer other than the session's (RFC 9528 §9.7). */
         val UNKNOWN_SESSION = EdhocError.unspecified("No EDHOC session for C_R")

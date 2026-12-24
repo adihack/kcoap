@@ -294,6 +294,7 @@ final class dev.kcoap.edhoc/EdhocInitiator { // dev.kcoap.edhoc/EdhocInitiator|n
         final fun <get-peerConnectionIdentifier>(): dev.kcoap.edhoc/ConnectionIdentifier? // dev.kcoap.edhoc/EdhocInitiator.peerConnectionIdentifier.<get-peerConnectionIdentifier>|<get-peerConnectionIdentifier>(){}[0]
 
     final fun abort(kotlin/String): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocInitiator.abort|abort(kotlin.String){}[0]
+    final fun complete() // dev.kcoap.edhoc/EdhocInitiator.complete|complete(){}[0]
     final suspend fun createMessage1(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocInitiator.createMessage1|createMessage1(){}[0]
     final suspend fun createMessage3(): dev.kcoap.edhoc/Message3 // dev.kcoap.edhoc/EdhocInitiator.createMessage3|createMessage3(){}[0]
     final suspend fun processMessage2(kotlin/ByteArray) // dev.kcoap.edhoc/EdhocInitiator.processMessage2|processMessage2(kotlin.ByteArray){}[0]
@@ -349,6 +350,7 @@ final class dev.kcoap.edhoc/EdhocResponder { // dev.kcoap.edhoc/EdhocResponder|n
         final fun <get-session>(): dev.kcoap.edhoc/EdhocSession? // dev.kcoap.edhoc/EdhocResponder.session.<get-session>|<get-session>(){}[0]
 
     final fun abort(kotlin/String): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocResponder.abort|abort(kotlin.String){}[0]
+    final fun complete() // dev.kcoap.edhoc/EdhocResponder.complete|complete(){}[0]
     final suspend fun createMessage2(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocResponder.createMessage2|createMessage2(){}[0]
     final suspend fun createMessage4(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocResponder.createMessage4|createMessage4(){}[0]
     final suspend fun processMessage1(kotlin/ByteArray) // dev.kcoap.edhoc/EdhocResponder.processMessage1|processMessage1(kotlin.ByteArray){}[0]
