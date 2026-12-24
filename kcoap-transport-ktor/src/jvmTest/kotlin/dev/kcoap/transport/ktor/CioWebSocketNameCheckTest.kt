@@ -59,7 +59,7 @@ class CioWebSocketNameCheckTest {
     }
 
     private fun webSocketServerFor(issued: TestCertificates.Issued) =
-        TlsEchoServer(listOf(issued.certificate), issued.keys.private, conversation = ::acceptWebSocket)
+        TlsEchoServer(listOf(issued.certificate), issued.keys.private, conversation = { acceptWebSocket(it.inputStream, it.outputStream) })
 
     /** A connector on a CIO client that trusts the test authority, as an application would pass it. */
     private suspend fun withCioConnector(block: suspend (KtorWebSocketConnector) -> Unit) {

@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -15,26 +16,44 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Throwaway X.509 certificates for the TLS tests, written in DER here (RFC 5280 §4.1) and signed with
- * ECDSA P-256 and SHA-256, so the tests need no openssl and no key files.
+ * Throwaway X.509 certificates for the TLS tests, written in DER here (RFC 5280 §4.1) and signed with ECDSA P-256 or
+ * RSA, and SHA-256, so the tests need no openssl and no key files.
  */
 object TestCertificates {
     /** A key pair and the certificate for it. */
     class Issued(val keys: KeyPair, val certificate: X509Certificate) {
         override fun toString(): String = certificate.subjectX500Principal.toString()
+
+        /** This certificate, the [intermediates] above it and the key, as a TLS peer of kcoap shows them. */
+        fun identity(vararg intermediates: X509Certificate): TlsIdentity {
+            val password = "test".toCharArray()
+            return TlsIdentity(keyStore(password, *intermediates), password)
+        }
+
+        fun keyStore(password: CharArray, vararg intermediates: X509Certificate): KeyStore = KeyStore.getInstance("PKCS12").apply {
+            load(null, null)
+            setKeyEntry("key", keys.private, password, arrayOf(certificate, *intermediates))
+        }
     }
 
     private val serials = AtomicLong(1)
 
-    fun keyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    fun keyPair(isRsa: Boolean = false): KeyPair = if (isRsa) {
+        KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    } else {
+        KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    }
 
     /** A self-signed certificate authority. */
-    fun authority(name: String): Issued {
-        val keys = keyPair()
+    fun authority(name: String, isRsa: Boolean = false): Issued {
+        val keys = keyPair(isRsa)
         return Issued(keys, certificate(name, keys, name, keys, isAuthority = true))
     }
 
-    /** A certificate issued by [issuer]: an intermediate authority, or a TLS server with these names. */
+    /**
+     * A certificate issued by [issuer]: an intermediate authority, a TLS client, or a TLS server with these names. It has
+     * been valid for five minutes, or was until a minute ago with [validDays] 0.
+     */
     fun issue(
         issuer: Issued,
         name: String,
@@ -42,10 +61,12 @@ object TestCertificates {
         ipAddresses: List<String> = emptyList(),
         isAuthority: Boolean = false,
         validDays: Long = 1,
+        isRsa: Boolean = false,
+        isClient: Boolean = false,
     ): Issued {
-        val keys = keyPair()
+        val keys = keyPair(isRsa)
         val issuerName = issuer.certificate.subjectX500Principal.name.removePrefix("CN=")
-        return Issued(keys, certificate(name, keys, issuerName, issuer.keys, isAuthority, dnsNames, ipAddresses, validDays))
+        return Issued(keys, certificate(name, keys, issuerName, issuer.keys, isAuthority, dnsNames, ipAddresses, validDays, isClient))
     }
 
     /** A server certificate signed by its own key. */
@@ -63,14 +84,17 @@ object TestCertificates {
         dnsNames: List<String> = emptyList(),
         ipAddresses: List<String> = emptyList(),
         validDays: Long = 1,
+        isClient: Boolean = false,
     ): X509Certificate {
-        val ecdsaWithSha256 = sequence(oid("1.2.840.10045.4.3.2"))
+        val isSignedWithRsa = issuerKeys.private.algorithm == "RSA"
+        // sha256WithRSAEncryption has a NULL for parameters (RFC 4055 §5), ecdsa-with-SHA256 none (RFC 5758 §3.2).
+        val algorithm = if (isSignedWithRsa) sequence(oid("1.2.840.113549.1.1.11"), tlv(0x05, ByteArray(0))) else sequence(oid("1.2.840.10045.4.3.2"))
         val now = ZonedDateTime.now(ZoneOffset.UTC)
         val extensions = buildList {
             add(extension("2.5.29.19", critical = true, if (isAuthority) sequence(boolean(true)) else sequence()))
-            // keyUsage: keyCertSign and cRLSign for an authority, digitalSignature for an ECDHE_ECDSA server.
+            // keyUsage: keyCertSign and cRLSign for an authority, digitalSignature for one side of a TLS connection.
             add(extension("2.5.29.15", critical = true, if (isAuthority) bitString(byteArrayOf(0x06), unused = 1) else bitString(byteArrayOf(0x80.toByte()), unused = 7)))
-            if (!isAuthority) add(extension("2.5.29.37", critical = false, sequence(oid("1.3.6.1.5.5.7.3.1"))))
+            if (!isAuthority) add(extension("2.5.29.37", critical = false, sequence(oid(if (isClient) "1.3.6.1.5.5.7.3.2" else "1.3.6.1.5.5.7.3.1"))))
             val names = dnsNames.map { tlv(0x82, it.encodeToByteArray()) } +
                 ipAddresses.map { tlv(0x87, java.net.InetAddress.getByName(it).address) }
             if (names.isNotEmpty()) add(extension("2.5.29.17", critical = false, sequence(*names.toTypedArray())))
@@ -78,19 +102,19 @@ object TestCertificates {
         val tbs = sequence(
             tlv(0xA0, integer(BigInteger.TWO)),
             integer(BigInteger.valueOf(serials.getAndIncrement())),
-            ecdsaWithSha256,
+            algorithm,
             name(issuer),
-            sequence(time(now.minusMinutes(5)), time(now.plusDays(validDays))),
+            sequence(time(now.minusMinutes(5)), time(if (validDays > 0) now.plusDays(validDays) else now.minusMinutes(1))),
             name(subject),
             subjectKeys.public.encoded,
             tlv(0xA3, sequence(*extensions.toTypedArray())),
         )
-        val signature = Signature.getInstance("SHA256withECDSA").run {
+        val signature = Signature.getInstance(if (isSignedWithRsa) "SHA256withRSA" else "SHA256withECDSA").run {
             initSign(issuerKeys.private)
             update(tbs)
             sign()
         }
-        val der = sequence(tbs, ecdsaWithSha256, bitString(signature))
+        val der = sequence(tbs, algorithm, bitString(signature))
         return CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(der)) as X509Certificate
     }
 

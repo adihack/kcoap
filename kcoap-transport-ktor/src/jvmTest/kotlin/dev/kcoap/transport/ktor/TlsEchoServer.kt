@@ -17,8 +17,9 @@ import kotlin.concurrent.thread
 
 /**
  * A TLS server on the JDK's own TLS stack (JSSE) at 127.0.0.1 and [atPort] (0 for a free one), which sends [chain]
- * and then runs [conversation] over each connection, by default echoing every byte it receives: an implementation
- * independent of the ktor-network-tls client under test.
+ * and then runs [conversation] over each connection, by default echoing every byte it receives. It selects one of
+ * [applicationProtocols] when a client offers it (ALPN), and refuses clients that offer others only; with none it does
+ * not negotiate a protocol. With [clientAnchor] a client must have a certificate from there.
  *
  * @throws java.net.BindException when [atPort] is taken.
  */
@@ -27,7 +28,9 @@ class TlsEchoServer(
     key: PrivateKey,
     protocols: Array<String> = arrayOf("TLSv1.2", "TLSv1.3"),
     atPort: Int = 0,
-    private val conversation: (InputStream, OutputStream) -> Unit = ::echo,
+    applicationProtocols: List<String> = listOf("coap"),
+    clientAnchor: X509Certificate? = null,
+    private val conversation: (SSLSocket) -> Unit = { echo(it.inputStream, it.outputStream) },
 ) : AutoCloseable {
     private val server: SSLServerSocket
 
@@ -36,6 +39,15 @@ class TlsEchoServer(
 
     /** The cipher suite of each completed handshake. */
     val cipherSuites: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** The version of each completed handshake. */
+    val versions: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** The application protocol of each completed handshake (ALPN, RFC 7301), empty for none. */
+    val negotiated: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** Why connections ended, when not by the client's close_notify. */
+    val failures: MutableList<Exception> = Collections.synchronizedList(mutableListOf())
 
     /** How many connections were accepted, whether their handshake succeeded or not. */
     @Volatile
@@ -49,9 +61,11 @@ class TlsEchoServer(
             setKeyEntry("server", key, password, chain.toTypedArray())
         }
         val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, password) }.keyManagers
-        val context = SSLContext.getInstance("TLS").apply { init(keyManagers, null, null) }
+        val context = SSLContext.getInstance("TLS").apply { init(keyManagers, clientAnchor?.let { arrayOf(TlsTrust.Anchors(listOf(it)).trustManager()) }, null) }
         server = context.serverSocketFactory.createServerSocket(atPort, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
         server.enabledProtocols = protocols
+        server.needClientAuth = clientAnchor != null
+        server.sslParameters = server.sslParameters.apply { this.applicationProtocols = applicationProtocols.toTypedArray() }
         thread(isDaemon = true, name = "tls-echo-accept") {
             while (!server.isClosed) {
                 val socket = try {
@@ -74,9 +88,12 @@ class TlsEchoServer(
                 val names = (socket.session as ExtendedSSLSession).requestedServerNames
                 serverNames += names.filterIsInstance<SNIHostName>().firstOrNull()?.asciiName
                 cipherSuites += socket.session.cipherSuite
-                conversation(socket.inputStream, socket.outputStream)
+                versions += socket.session.protocol
+                negotiated += socket.applicationProtocol
+                conversation(socket)
             } catch (e: Exception) {
-                // A refused handshake or a client that went away: the test looks at the client's side.
+                // A refused handshake or a client that went away: most tests look at the client's side.
+                failures += e
             }
         }
     }

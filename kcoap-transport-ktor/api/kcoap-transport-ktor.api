@@ -49,6 +49,21 @@ public final class dev/kcoap/transport/ktor/KtorTlsConnector : dev/kcoap/transpo
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kcoap/transport/ktor/KtorTlsListener : dev/kcoap/transport/ConnectionListener {
+	public static final field Companion Ldev/kcoap/transport/ktor/KtorTlsListener$Companion;
+	public fun accept (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getConfig ()Ldev/kcoap/transport/ktor/TlsServerConfig;
+	public final fun getLocalEndpoint ()Ldev/kcoap/transport/Endpoint$Tcp;
+	public fun getScheme ()Ldev/kcoap/transport/CoapScheme;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/transport/ktor/KtorTlsListener$Companion {
+	public final fun bind (Ldev/kcoap/transport/ktor/TlsServerConfig;Ljava/lang/String;ILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun bind$default (Ldev/kcoap/transport/ktor/KtorTlsListener$Companion;Ldev/kcoap/transport/ktor/TlsServerConfig;Ljava/lang/String;ILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
 public final class dev/kcoap/transport/ktor/KtorUdpTransport : dev/kcoap/transport/DatagramTransport {
 	public static final field Companion Ldev/kcoap/transport/ktor/KtorUdpTransport$Companion;
 	public static final field DEFAULT_MAX_DATAGRAM_SIZE I
@@ -65,12 +80,38 @@ public final class dev/kcoap/transport/ktor/KtorUdpTransport$Companion {
 	public static synthetic fun bind$default (Ldev/kcoap/transport/ktor/KtorUdpTransport$Companion;Ljava/lang/String;IILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
+public abstract interface class dev/kcoap/transport/ktor/TlsClientCertificates {
+}
+
+public final class dev/kcoap/transport/ktor/TlsClientCertificates$NotRequested : dev/kcoap/transport/ktor/TlsClientCertificates {
+	public static final field INSTANCE Ldev/kcoap/transport/ktor/TlsClientCertificates$NotRequested;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/transport/ktor/TlsClientCertificates$Optional : dev/kcoap/transport/ktor/TlsClientCertificates {
+	public fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;)V
+	public final fun getTrust ()Ldev/kcoap/transport/ktor/TlsTrust;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/transport/ktor/TlsClientCertificates$Required : dev/kcoap/transport/ktor/TlsClientCertificates {
+	public fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;)V
+	public final fun getTrust ()Ldev/kcoap/transport/ktor/TlsTrust;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kcoap/transport/ktor/TlsClientConfig {
 	public static final field Companion Ldev/kcoap/transport/ktor/TlsClientConfig$Companion;
 	public fun <init> ()V
-	public fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;Ldev/kcoap/transport/ktor/CertificatePinner;Z)V
+	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;Ldev/kcoap/transport/ktor/CertificatePinner;Z)V
 	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;Ldev/kcoap/transport/ktor/CertificatePinner;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;Ldev/kcoap/transport/ktor/CertificatePinner;ZLdev/kcoap/transport/ktor/TlsIdentity;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsTrust;Ldev/kcoap/transport/ktor/CertificatePinner;ZLdev/kcoap/transport/ktor/TlsIdentity;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAllowsAnyPortWithoutAlpn ()Z
+	public final fun getHandshakeTimeout-UwyO8pc ()J
+	public final fun getIdentity ()Ldev/kcoap/transport/ktor/TlsIdentity;
 	public final fun getPinner ()Ldev/kcoap/transport/ktor/CertificatePinner;
 	public final fun getTrust ()Ldev/kcoap/transport/ktor/TlsTrust;
 	public fun toString ()Ljava/lang/String;
@@ -78,6 +119,24 @@ public final class dev/kcoap/transport/ktor/TlsClientConfig {
 
 public final class dev/kcoap/transport/ktor/TlsClientConfig$Companion {
 	public final fun getDefault ()Ldev/kcoap/transport/ktor/TlsClientConfig;
+}
+
+public final class dev/kcoap/transport/ktor/TlsIdentity {
+	public fun <init> (Ljava/security/KeyStore;[C)V
+	public fun <init> (Ljavax/net/ssl/X509ExtendedKeyManager;)V
+	public final fun getKeyManager ()Ljavax/net/ssl/X509ExtendedKeyManager;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/transport/ktor/TlsServerConfig {
+	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsIdentity;Ldev/kcoap/transport/ktor/TlsClientCertificates;ZIJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/transport/ktor/TlsIdentity;Ldev/kcoap/transport/ktor/TlsClientCertificates;ZIJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAllowsAnyPortWithoutAlpn ()Z
+	public final fun getClientCertificates ()Ldev/kcoap/transport/ktor/TlsClientCertificates;
+	public final fun getHandshakeTimeout-UwyO8pc ()J
+	public final fun getIdentity ()Ldev/kcoap/transport/ktor/TlsIdentity;
+	public final fun getMaxPendingHandshakes ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class dev/kcoap/transport/ktor/TlsTrust {

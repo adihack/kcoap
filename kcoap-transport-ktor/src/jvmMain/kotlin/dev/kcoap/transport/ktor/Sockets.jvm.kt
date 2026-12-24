@@ -28,17 +28,13 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,12 +56,13 @@ internal actual suspend fun connectTcp(
     peer: Endpoint.Tcp,
     selector: SelectorManager,
     onReleased: () -> Unit,
-): ByteStreamConnection = KtorTcpConnection(openTcpSocket(address, selector), peer, PeerIdentity.None, selector, onReleased)
-
-/** A ktor socket connected to [address], which TLS runs on too. */
-internal suspend fun openTcpSocket(address: SocketAddress, selector: SelectorManager): Socket =
+): ByteStreamConnection = KtorTcpConnection(
     // Small messages, often a request at a time: Nagle's algorithm would only add latency.
-    asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } }
+    asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } },
+    peer,
+    selector,
+    onReleased,
+)
 
 /** With the interface by its index, which the JDK takes as it is; it would look a name up among the interfaces. */
 private fun SocketAddress.toKtor() = InetSocketAddress(if (ip.scopeId == 0) ip.literal else "${ip.literal}%${ip.scopeId}", port)
@@ -97,7 +94,7 @@ private class KtorTcpServerSocket(private val socket: ServerSocket, private val 
 
     override suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp, onReleased: () -> Unit): ByteStreamConnection {
         val accepted = asFailure { socket.accept() }
-        return KtorTcpConnection(accepted, peer(socketAddressOf(accepted.remoteAddress)), PeerIdentity.None, selector, onReleased)
+        return KtorTcpConnection(accepted, peer(socketAddressOf(accepted.remoteAddress)), selector, onReleased)
     }
 
     override suspend fun close() {
@@ -121,15 +118,14 @@ private suspend fun awaitReleaseOf(socket: Any): Unit = withContext(NonCancellab
 }
 
 /**
- * A ktor TCP socket, or its TLS over one, as a [ByteStreamConnection]: writes and flushes every message. [onReleased]
- * is called once the socket is closed and needs its selector no more.
+ * A ktor TCP socket as a [ByteStreamConnection]: writes and flushes every message. [onReleased] is called once the
+ * socket is closed and needs [selector] no more.
  */
-internal class KtorTcpConnection(
+private class KtorTcpConnection(
     private val socket: Socket,
     override val remote: Endpoint,
-    override val peerIdentity: PeerIdentity,
     private val selector: SelectorManager,
-    private val onReleased: () -> Unit = {},
+    private val onReleased: () -> Unit,
 ) : ByteStreamConnection {
     private val input = socket.openReadChannel()
     private val output = socket.openWriteChannel(autoFlush = false)
@@ -138,14 +134,13 @@ internal class KtorTcpConnection(
     @Volatile
     private var isClosed = false
 
-    /** Begins with the first [close], and goes on when its caller leaves. */
-    private val closing: Job by lazy {
-        CLOSES.launch {
-            try {
-                if (withTimeoutOrNull(LINGER_TIMEOUT) { flushAndClose() } == null) reset()
-            } finally {
-                onReleased()
-            }
+    override val peerIdentity: PeerIdentity get() = PeerIdentity.None
+
+    private val closing = Closing {
+        try {
+            if (withTimeoutOrNull(LINGER_TIMEOUT) { flushAndClose() } == null) reset()
+        } finally {
+            onReleased()
         }
     }
 
@@ -171,11 +166,7 @@ internal class KtorTcpConnection(
      */
     override suspend fun close() {
         isClosed = true
-        try {
-            closing.join()
-        } catch (e: CancellationException) {
-            // The rest of the caller's clean-up has to run. It meets its cancellation where it next waits.
-        }
+        closing.await()
     }
 
     private suspend fun flushAndClose() {
@@ -210,8 +201,6 @@ internal class KtorTcpConnection(
     override fun toString(): String = "KtorTcpConnection($remote)"
 
     private companion object {
-        /** Outlives the endpoint that closes the connection. */
-        val CLOSES = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val LINGER_TIMEOUT = 5.seconds
     }
 }
