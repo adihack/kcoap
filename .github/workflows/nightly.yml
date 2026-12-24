@@ -1,0 +1,47 @@
+# The Q-Block (RFC 9177) cross-tests with their two soaks at full length: 20 runs each with 10 % loss on both sides of
+# the wire, against libcoap (docs/testing.md, "Nightly soak"). Pull requests run them too, but only until one body each
+# way has recovered from loss; at this length they can ask for a share of the bodies, and take most of an hour.
+#
+# A workflow of its own: ci.yml cancels a run when the next push to the same branch starts one, and a schedule there
+# would run every job each night. Nothing requires this workflow, so look at a failure: GitHub mails whoever last
+# changed the schedule, and the run keeps the logs. GitHub also turns a schedule off after 60 days without a commit in
+# the repository; it is turned on again under Actions, Nightly.
+name: Nightly
+
+on:
+  schedule:
+    # Away from the full hour, when GitHub delays or drops scheduled runs.
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Q-Block soaks against libcoap
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: scripts/test interop --tests '*QBlock*' -Pkcoap.soak=true
+      # Also after a green run: the test output says how many bodies completed, and which runs libcoap gave up.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: soak-logs
+          path: |
+            **/build/interop-logs/
+            **/build/reports/tests/
+            **/build/test-results/jvmTest/

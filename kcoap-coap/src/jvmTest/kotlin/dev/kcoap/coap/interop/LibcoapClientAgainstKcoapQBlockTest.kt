@@ -660,21 +660,25 @@ class LibcoapClientAgainstKcoapQBlockTest {
         assertEquals((11L..19L).toList(), blocksSent().filter { it.hasToken(elevenOn.token) }.map { it.options.qBlock2!!.number })
     }
 
-    /** Whether [written] is one block of 64 bytes of `/big`, what libcoap writes for the body in the deviation above. */
+    /**
+     * Whether [written] is one of the 47 blocks of `/big`, which is what libcoap writes for the body in the deviation
+     * above: 64 bytes, or the 56 of the last block.
+     */
     private fun isOneBlock(written: ByteArray): Boolean =
-        written.size == 64 && (0 until 46).any { big.copyOfRange(it * 64, it * 64 + 64).contentEquals(written) }
+        big.toList().chunked(64).any { it.toByteArray().contentEquals(written) }
 
     // ---------------------------------------------------------------- L9: soak
 
     /**
-     * L9: L4 and L2 with 10 % loss on both sides (`-l 10%` on libcoap's, a [DroppingTransport] on kcoap's), in
-     * [Soak.runs] runs each: 3 here, 20 in the nightly soak. Every upload stores the whole body or nothing, since
+     * L9: L4 and L2 with 10 % loss on both sides (`-l 10%` on libcoap's, a [DroppingTransport] on kcoap's), in as
+     * many runs as [Soak] says. Every upload stores the whole body or nothing, since
      * kcoap hands only whole bodies to its handler. Every download gives libcoap the whole body, ends with libcoap
      * giving up (an error or nothing written), or ends with one block written for the body; never does libcoap
      * write bytes that are not the body's. Only a run in which that last happened although every block reached
      * libcoap and kcoap served one body correctly ([servedBodyViolations]) is the deviation pinned in
-     * [upstreamLibcoapWritesOneBlockForABodyWhoseGapsSpanTwoSetsL3] and counts as reaching the end; any other is a
-     * failure. In the nightly soak most runs reach the end. Afterwards kcoap holds no partial body.
+     * [upstreamLibcoapWritesOneBlockForABodyWhoseGapsSpanTwoSetsL3] and counts as recovered, since kcoap did
+     * its part; any other is a failure. At least one upload and one download lose blocks and complete all the same, in
+     * the nightly soak eight of each. Afterwards kcoap holds no partial body.
      */
     @Test
     @Timeout(Soak.LIMIT_MINUTES, unit = TimeUnit.MINUTES)
@@ -685,18 +689,23 @@ class LibcoapClientAgainstKcoapQBlockTest {
         var downloads = 0
         var libcoapLostTheBody = 0
         val failures = mutableListOf<String>()
-        repeat(Soak.runs) { run ->
+        val runs = Soak.repeat(isEnough = { uploads > 0 && downloads + libcoapLostTheBody > 0 }) { run ->
             stored = ByteArray(0)
+            events.clear()
             val upload = client(
                 "-L", "7", "-N", "-b", "64", "-v", "6", "-B", "90", "-l", "10%", "-m", "put", "-f", "/data/big3000.txt", "$uri/store",
                 timeoutSeconds = 150,
             )
             assertTrue(stored.isEmpty() || stored.contentEquals(big), "run $run: a partial upload reached the handler")
-            if (upload.exitCode == 0 && stored.contentEquals(big)) uploads++ else failures += "run $run upload: exit ${upload.exitCode}"
+            when {
+                upload.exitCode != 0 || !stored.contentEquals(big) -> failures += "run $run upload: exit ${upload.exitCode}"
+                Soak.recovered(events, byPeer = false) -> uploads++
+            }
 
             File(directory, "out.bin").delete()
             sent.clear()
             received.clear()
+            events.clear()
             val download = client(
                 "-L", "7", "-N", "-b", "64", "-v", "7", "-B", "90", "-l", "10%", "-o", "/data/out.bin", "$uri/big",
                 timeoutSeconds = 150,
@@ -704,7 +713,7 @@ class LibcoapClientAgainstKcoapQBlockTest {
             val file = File(directory, "out.bin")
             val got = if (file.exists()) file.readBytes() else ByteArray(0)
             when {
-                download.exitCode == 0 && got.contentEquals(big) -> downloads++
+                download.exitCode == 0 && got.contentEquals(big) -> if (Soak.recovered(events, byPeer = true)) downloads++
                 download.exitCode != 0 || got.isEmpty() -> {
                     val requests = download.wire.filter { it.isSent && it.code == "GET" }.map { it.option("Q-Block2") }
                     val missing = (0L..46L) - blocksArrived(download)
@@ -724,13 +733,12 @@ class LibcoapClientAgainstKcoapQBlockTest {
                 }
             }
         }
-        println("L9, ${Soak.runs} runs: $uploads uploads and $downloads bodies complete; $failures")
+        val result = "L9, $runs runs: $uploads uploads and $downloads downloads recovered from loss, " +
+            "$libcoapLostTheBody more recovered but lost by libcoap; $failures"
+        println(result)
         assertTrue(loss.dropped.isNotEmpty(), "kcoap lost datagrams")
-        if (Soak.isNightly) {
-            // Over 20 runs (14 uploads and 18 downloads reached the end at the first nightly run); 3 runs say too little.
-            val reached = downloads + libcoapLostTheBody
-            assertTrue(uploads * 2 >= Soak.runs && reached * 2 >= Soak.runs, "most runs complete: $uploads uploads, $downloads bodies, $failures")
-        }
+        val recovered = downloads + libcoapLostTheBody
+        assertTrue(uploads >= Soak.least(nightly = 8) && recovered >= Soak.least(nightly = 8), "too few bodies recover. $result")
         // An upload libcoap gave up is discarded at the end of the 4.08 ladder (124 s, RFC 9177 §7.2).
         val drained = runBlocking {
             withTimeoutOrNull(140.seconds) {

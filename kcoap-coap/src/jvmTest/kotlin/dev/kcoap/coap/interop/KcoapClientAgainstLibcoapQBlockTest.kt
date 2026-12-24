@@ -766,13 +766,17 @@ class KcoapClientAgainstLibcoapQBlockTest {
     // ---------------------------------------------------------------- K soak
 
     /**
-     * The K soak, L9's counterpart: [Soak.runs] runs (3 here, 20 in the nightly soak) of a Non-confirmable PUT of
-     * 3000 bytes and a GET of what libcoap then holds, with 10 % loss on both sides (`-l 10%` on libcoap's,
-     * [LossyTransport] on kcoap's). Every run ends with the right body, a clean [CoapException], or libcoap's
+     * The K soak, L9's counterpart: runs, as many as [Soak] says, of a Non-confirmable PUT of 1500 bytes and a GET
+     * of what libcoap then holds, with 10 % loss on both sides (`-l 10%` on libcoap's, [LossyTransport] on kcoap's).
+     * Every run ends with the right body, a clean [CoapException], or libcoap's
      * plain 4.08 for an upload with three gaps or more (its limit, pinned in
      * [upstreamLibcoapGivesUpAnUploadWithThreeGapsAndItsPlain408IsReturnedK4]); libcoap holds one of the bodies it
      * may have stored, whole, never a mix; no exchange is left after a run, and no message mixes Block and
-     * Q-Block. In the nightly soak a quarter of the uploads and half the downloads complete at least.
+     * Q-Block. At least one upload and one download lose blocks and complete all the same, in the nightly soak a
+     * quarter of the uploads and half the downloads.
+     *
+     * The body has 24 blocks because of libcoap's limit: with 3000 bytes, 47 blocks, libcoap gave up four uploads in
+     * five, which says nothing about kcoap.
      *
      * Which bodies libcoap may hold follows from what the client saw: an upload answered 2.04 or 2.01 is the one
      * it holds, and a body the client downloaded is the one it holds. Any other upload may have been stored all the
@@ -795,9 +799,9 @@ class KcoapClientAgainstLibcoapQBlockTest {
         var uploads = 0
         var downloads = 0
         val outcomes = mutableListOf<String>()
-        repeat(Soak.runs) { run ->
+        val runs = Soak.repeat(isEnough = { uploads > 0 && downloads > 0 }) { run ->
             withClient(dropOut = { lose() }, dropIn = { lose() }, timeout = 10.minutes) { client ->
-                val upload = body(3000, 100 + run)
+                val upload = body(1500, 100 + run)
                 uploaded += upload
                 val put = runCatching { client.put("${server.uri}/example_data", upload, ContentFormat.TEXT_PLAIN) { nonConfirmable() } }
                 put.exceptionOrNull()?.let { assertCleanFailure(it, "run $run PUT") }
@@ -805,7 +809,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
                 outcomes += "PUT ${code ?: put.exceptionOrNull()?.let { (it as CoapException).reason }}"
                 when (code) {
                     CoapCode.CHANGED, CoapCode.CREATED -> {
-                        uploads++
+                        if (Soak.recovered(events, byPeer = true)) uploads++
                         mayHold = mapOf("run $run" to upload)
                     }
                     null, CoapCode.REQUEST_ENTITY_INCOMPLETE -> mayHold = mayHold + ("run $run" to upload)
@@ -822,16 +826,14 @@ class KcoapClientAgainstLibcoapQBlockTest {
                     if (code == CoapCode.CHANGED || code == CoapCode.CREATED) assertEquals("run $run", held, "run $run: the stored body is the upload")
                     assertTrue(held in mayHold, "run $run: libcoap holds one of ${mayHold.keys}, but the body is $held; $outcomes")
                     mayHold = mapOf(held to got.payload)
-                    downloads++
+                    if (Soak.recovered(events, byPeer = false)) downloads++
                 }
                 assertNoMessageMixesBlockAndQBlock()
             }
         }
-        println("K soak, ${Soak.runs} runs: $outcomes")
-        if (Soak.isNightly) {
-            // libcoap gives up uploads with three gaps, so fewer uploads than downloads complete.
-            assertTrue(uploads * 4 >= Soak.runs && downloads * 2 >= Soak.runs, "runs complete: $uploads uploads, $downloads bodies; $outcomes")
-        }
+        val result = "K soak, $runs runs: $uploads uploads and $downloads downloads recovered from loss; $outcomes"
+        println(result)
+        assertTrue(uploads >= Soak.least(nightly = 5) && downloads >= Soak.least(nightly = 10), "too few bodies recover. $result")
     }
 
     /** A run of the soak may fail only the ways a lossy path explains. */

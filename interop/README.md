@@ -55,10 +55,11 @@ block 2 lost that never holds more than about four sets of tokens; `coap-server`
 observation of `/example_data` with `-N` whose notification bodies (1500 and 3000 bytes, the second from
 libcoap's own PUT) arrive whole, once each, and that deregisters on its token (K6); Confirmable bodies; a FETCH
 answered in Q-Block2 on the last Q-Block1 token; 20 KiB (320 blocks) over TCP and WebSockets (`-X 1152`) back
-to back; and a lost probe answer. The **K soak** (`kSoakBodiesBothWaysAt10PercentLoss`) puts 3000 bytes and
-gets them back with 10 % loss on both sides (`-l 10%` and a lossy transport on kcoap's side), 3 runs here and
-20 with `-Pkcoap.soak=true` (not yet scheduled in CI; [docs/testing.md](../docs/testing.md#nightly-soak)): every
-run ends with the right body, a clean `CoapException` or libcoap's plain 4.08 below, and leaves no exchange.
+to back; and a lost probe answer. The **K soak** (`kSoakBodiesBothWaysAt10PercentLoss`) puts 1500 bytes and
+gets them back with 10 % loss on both sides (`-l 10%` and a lossy transport on kcoap's side), at least 3 runs here
+and 20 every night ([docs/testing.md](../docs/testing.md#nightly-soak)): every run ends with the right body, a clean
+`CoapException` or libcoap's plain 4.08 below, and leaves no exchange, and at least one body each way completes after
+blocks of it were lost.
 Deviations of libcoap 4.3.5b's server, each pinned by the `upstreamLibcoap…` test named:
 
 - three separate gaps in an upload get a plain 4.08 ("Too many missing blocks"), and the body is given up
@@ -125,7 +126,7 @@ bytes each time, since libcoap's client can exit 0 with a truncated body:
 | L6 + Echo | L6 against a server with the default `AmplificationPolicy.Q_BLOCK_BURSTS` | the registration gets a Non-confirmable 4.01 with Echo whatever the size of its first response (its bodies are bursts no request asks for); libcoap repeats the registration with the Echo value and Q-Block2, and every notification body then arrives whole |
 | L7 | L2 and L4 without `-N` | an Empty ACK per Q-Block1 block and the final response piggybacked, no 2.31; block 0 piggybacked, then Confirmable blocks one per ACK |
 | L8 | raw datagrams | a descending Q-Block2 list and Q-Block1 without Request-Tag or Size1 get 4.00, Block mixed with Q-Block 4.02 |
-| L9 | L4 and L2 with `-l 10%`, and 10 % loss on kcoap's side; 3 runs here, 20 with `-Pkcoap.soak=true` (not yet scheduled in CI) | every upload stores the whole body or nothing; every download ends with the body, with libcoap giving up (an error, or exit 0 with nothing written), or with one block written for it, which counts as the client deviation below only when every block reached libcoap and kcoap served one body (one ETag and Size2 on every block, each block on the token of a request that asked for it); kcoap holds no partial body afterwards; at 20 runs most runs reach the end (the first: 14 of 20 uploads, 10 of 20 downloads, 8 meeting the deviation) |
+| L9 | L4 and L2 with `-l 10%`, and 10 % loss on kcoap's side; at least 3 runs here, 20 every night | every upload stores the whole body or nothing; every download ends with the body, with libcoap giving up (an error, or exit 0 with nothing written), or with one block written for it, which counts as the client deviation below only when every block reached libcoap and kcoap served one body (one ETag and Size2 on every block, each block on the token of a request that asked for it); kcoap holds no partial body afterwards; at least one body each way completes after blocks of it were lost, at 20 runs eight ([docs/testing.md](../docs/testing.md#nightly-soak)) |
 | L10 | `-L 7 -b 64` over `coap+tcp` and `coap+ws` | blocks back to back, only the final response, no Continue |
 | L12 | L2 against a server with the default `AmplificationPolicy.Q_BLOCK_BURSTS` | the first burst request gets a Non-confirmable 4.01 with Echo; libcoap repeats it with the Echo value and gets the body |
 

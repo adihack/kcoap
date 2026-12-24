@@ -111,34 +111,46 @@ build run` ([samples/jvm-consumer](../samples/jvm-consumer/README.md)),
 ## Nightly soak
 
 The Q-Block (RFC 9177) cross-tests include two soaks with 10 % loss on both sides of the wire, libcoap's
-(`-l 10%`) and kcoap's (a lossy transport), that run 3 times in `scripts/test interop` and 20 times when the
-Gradle property `kcoap.soak` is `true`, which `kcoap-coap`'s build passes to the test JVM as a system property:
+(`-l 10%`) and kcoap's (a lossy transport):
 
 | Soak | Test | Each run |
 |---|---|---|
 | L9 | `LibcoapClientAgainstKcoapQBlockTest.l9UploadsAndBodiesAt10PercentLossBothWays` | `coap-client -L 7 -N -b 64` PUTs 3000 bytes to a kcoap server and GETs 3000 bytes from it: the upload is stored whole or not at all; the download is whole, given up by libcoap, or ends with one block written, which counts as its pinned deviation only when every block reached libcoap and kcoap served one body (one ETag, every block on a token that asked for it), and as a failure otherwise; never bytes that are not the body's; afterwards the server holds no partial body |
-| K soak | `KcoapClientAgainstLibcoapQBlockTest.kSoakBodiesBothWaysAt10PercentLoss` | kcoap's client PUTs 3000 bytes to `coap-server -L 7` and GETs them back: the right body, a clean `CoapException`, or libcoap's plain 4.08 for three gaps; no exchange left |
+| K soak | `KcoapClientAgainstLibcoapQBlockTest.kSoakBodiesBothWaysAt10PercentLoss` | kcoap's client PUTs 1500 bytes to `coap-server -L 7` and GETs them back: the right body, a clean `CoapException`, or libcoap's plain 4.08 for three gaps; no exchange left |
+
+A single run may fail cleanly: at 10 % loss either side may give up, and libcoap gives up bodies that kcoap handled
+correctly. So both soaks also count the bodies that **recovered**, those that completed after blocks of them were lost
+and asked for again. A body that lost nothing does not count, since it completes without any recovery.
+
+| | Runs | Must recover | Where |
+|---|---|---|---|
+| ordinary | 3, then on until a body each way has recovered, at most 10 | one upload and one download | `scripts/test interop`, so every pull request and release |
+| nightly | 20 | L9: eight uploads and eight downloads; K soak: five uploads and ten downloads | `nightly.yml`, or `-Pkcoap.soak=true` |
+
+Measured on 2026-12-24 with these rules and libcoap 4.3.5b: in three K soaks of 20 runs, 12, 12 and 15 uploads and
+19 or 20 downloads recovered (17 to 26 minutes each); in two of L9, 15 and 17 uploads and 19 and 18 downloads, of
+which libcoap lost 12 and 13 afterwards (17 minutes each). At such rates the ordinary soaks miss a direction in ten
+runs, and the nightly ones their number, less than once in a thousand times. With a client that ignores the server's
+lists of missing blocks, or a server that sends empty ones, no upload recovers and the soak fails after its last
+run. The K soak sends 1500 bytes because libcoap gives up an upload with three gaps: of 3000 bytes, it stored 12
+bodies of 60.
 
 ```bash
-scripts/test interop --tests '*QBlock*' -Pkcoap.soak=true                  # the Q-Block cross-tests, soaks 20 times
+scripts/test interop --tests '*QBlock*' -Pkcoap.soak=true                  # what runs at night: the Q-Block cross-tests
 ./gradlew :kcoap-coap:jvmTest -Pkcoap.tests=interop -Pkcoap.soak=true \
     --tests '*LibcoapClientAgainstKcoapQBlockTest.l9*' --tests '*kSoak*'    # the two soaks only
 ```
 
-At 20 runs L9 takes about a quarter of an hour and the K soak about half an hour, mostly libcoap's timers
-(3 runs: about 2½ and 4 minutes). The first 20-run L9 completed 14 of 20 uploads and 10 of 20 downloads;
-8 downloads met libcoap's pinned deviation and 2 were given up by libcoap. Only at 20 runs do the soaks
-also assert how many complete (L9: half the uploads and half the downloads reach their end; K soak: a
-quarter of the uploads, since libcoap gives up those with three gaps, and half the downloads); 3 runs say
-too little for that. The
-kcoap-to-kcoap soaks run in every unit run on virtual time instead: `QBlockTest` (20 seeds at 10 % and 30 %
+[`.github/workflows/nightly.yml`](../.github/workflows/nightly.yml) runs them every night and on request (Actions →
+Nightly → *Run workflow*). It is a workflow of its own because `ci.yml` cancels a run in progress when another starts on
+the same ref, and a `schedule` there would run every job. No pull request waits for it, so a failure needs somebody to
+look: GitHub mails whoever last changed the schedule, and the run keeps the tests' output and libcoap's logs as the
+artifact `soak-logs`. GitHub turns a schedule off after 60 days without a commit; Actions → Nightly turns it on
+again.
+
+The kcoap-to-kcoap soaks run in every unit run on virtual time instead: `QBlockTest` (20 seeds at 10 % and 30 %
 loss, 3000 bytes and 20 KiB, both ways), `QBlockClientSoakTest`, and under OSCORE `OscoreQBlockEndToEndTest`
 (also protected notification bodies at 10 % loss with 20 to 50 ms of latency).
-
-The soak is not scheduled in CI yet: `ci.yml` cancels a run in progress when another starts on the same ref
-(`concurrency`), so a nightly run on `main` would be cut short by a merge, and a `schedule` trigger there would
-run every job nightly. It belongs in a workflow of its own (`schedule` plus `workflow_dispatch`, one job that
-runs the second command above), to be added by the next owner of the CI files (target-architecture.md §4.1).
 
 ## Build checks
 
@@ -196,10 +208,12 @@ Both Android checks write everything they find to `<module>/build/reports/androi
 | Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1) |
 | JVM consumer | Linux | `publishToMavenLocal`, then [samples/jvm-consumer](../samples/jvm-consumer/README.md), a build of its own through `kcoap-bom` alone: `build run`, where `verifyKcoapFromBom` fails when a kcoap module on the runtime classpath has a version the BOM does not set, and `run` executes getting started's tour (a CoAP GET, an OSCORE GET, EDHOC then OSCORE over UDP on loopback) compiled to Java 17 bytecode; then the same program from the POMs alone, as Maven reads them (`pom-only`), where a POM dependency that is missing, has the wrong scope or names a multiplatform root artifact fails it (WP-P1) |
 
-Test reports are uploaded as artifacts, and the interop logs when an interop test fails; the Android job
+Every job has a time limit well above its slowest run, and a token that can only read. Test reports are uploaded as
+artifacts, and the interop logs when an interop test fails; the Android job
 uploads its lint and test reports, APKs and R8 mappings, the browser consumer its reports, bundle and the browser's
 log, and the JVM consumer its reports when it fails. A release runs the same workflow first
-([releasing](releasing.md)).
+([releasing](releasing.md)). Two more run beside it: the soaks every night ([above](#nightly-soak)), and the
+sign-off check on every pull request (`dco.yml`).
 
 PL-1 added the Android job, written where no Android SDK is installed. What was checked here: the sample
 configures and resolves kcoap from `~/.m2`, its tour and unit tests compile for the JVM against the

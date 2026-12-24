@@ -349,7 +349,7 @@ public class QBlockServerConfig(
   - undefined behaviour for a descending missing-block list (not pinned: `add_block_send` sends a block number from uninitialized memory, so no outcome is stable, and the container may crash);
   - only block 0 of a 2.01/2.04 body is sent (pinned, K9);
   - timings of 264 s and 8 s.
-- **Timing.** The interop tests run in real time, from about 4 s up to the 124 s ladder. Ladder tests stay unit tests; the long soak runs 20 times with `-Pkcoap.soak=true` (not yet scheduled in CI).
+- **Timing.** The interop tests run in real time, from about 4 s up to the 124 s ladder. Ladder tests stay unit tests; the long soak runs 20 times with `-Pkcoap.soak=true`, every night in CI (`nightly.yml`, since 0.2.0).
 - **B1 (PeerLink)** has to move the new endpoint seams. `ExchangeConformanceTest` must cover Q-Block, or regressions slip through.
 - **Mobile.** Carrier-grade NAT can expire bindings (sometimes about 30 s) before the server's 28 s and 60 s 4.08s. Q-Block2 is safe because the client drives it; Q-Block1 relies on resending the last block, which is done for idempotent methods only.
 - **ETag replacement** removes 2.03 validation by application ETag on Q-Block2 responses.
@@ -785,7 +785,8 @@ public class QBlockServerConfig(
   (`kSoakBodiesBothWaysAt10PercentLoss`) at 10 % loss on both sides, 3 runs in `scripts/test interop` and 20
   with `-Pkcoap.soak=true` (`Soak`, [testing.md](testing.md#nightly-soak)); not scheduled in CI, since
   `ci.yml` cancels a run in progress on the same ref and a `schedule` there would run every job, so it needs a
-  workflow of its own (left to the next owner of the CI files). L6 runs under the default
+  workflow of its own (left to the next owner of the CI files; `nightly.yml` since 0.2.0, whose soaks also
+  assert completed bodies at 3 runs). L6 runs under the default
   `AmplificationPolicy.Q_BLOCK_BURSTS` too: libcoap 4.3.5b repeats its registration with Echo. L9 found a
   client deviation, pinned as `upstreamLibcoapWritesOneBlockForABodyWhoseGapsSpanTwoSetsL3`, and the K5 and K6
   deviations got `upstream…` tests of their own. `QBlockStressTest` (3) runs Q-Block bodies with `Stress` on
@@ -804,7 +805,7 @@ public class QBlockServerConfig(
   only when every block reached libcoap and kcoap served one body on the right tokens
   (`servedBodyViolations`, which the L3 pin asserts too). `QBlockStressTest`'s notification case checks that
   the bodies went in Q-Block2 and that it ran on at least one notification. No document says the soak runs
-  nightly: it runs 20 times with `-Pkcoap.soak=true`, not yet scheduled in CI.
+  nightly: it runs 20 times with `-Pkcoap.soak=true`, not yet scheduled in CI (it is since 0.2.0).
 
 **Amendment to B1.**
 - Move `ResponseMode`, the inbox and `BodyLease` behind `PeerLink`: `DatagramLink` owns the lease; on `ConnectionLink` it does nothing.

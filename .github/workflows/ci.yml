@@ -59,7 +59,9 @@ jobs:
   interop:
     name: Interop with libcoap and libedhoc (Docker)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Three times a normal run: where loss recovery is broken, the Q-Block soaks go on to their tenth run, and should
+    # get to say so (docs/testing.md, "Nightly soak").
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
