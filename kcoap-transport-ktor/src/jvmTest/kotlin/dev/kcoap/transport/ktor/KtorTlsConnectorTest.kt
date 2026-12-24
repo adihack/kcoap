@@ -468,6 +468,11 @@ class KtorTlsConnectorTest {
         assertTrue(EXTENDED_MASTER_SECRET in hello.extensions, "RFC 7627, RFC 9325 §3.5: ${hello.extensions}")
         assertTrue(ALPN in hello.extensions, "RFC 8323 §8.2: ${hello.extensions}")
         assertFalse(SERVER_NAME in hello.extensions, "RFC 6066 §3: no address as server name, ${hello.extensions}")
+        // Not left to the platform, which may still have older ones and only happens to disable them.
+        val context = tlsContext(authority.identity(), trust = null)
+        for (engine in listOf(context.clientEngine("127.0.0.1", Alpn.Platform), context.serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform))) {
+            assertEquals(listOf("TLSv1.3", "TLSv1.2"), engine.enabledProtocols.toList())
+        }
     }
 
     /** RFC 6066 §3: a name goes out as SNI, and an address does not. Nor does a name that JSSE refuses, which is no failure. */

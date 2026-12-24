@@ -83,7 +83,9 @@ public class KtorTlsListener private constructor(
             places.acquire()
             val raw = try {
                 acceptor.accept(::tlsEndpointOf) ?: return
-            } catch (e: IOException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 places.release()
                 // Whoever accepts decides when to try again.
                 accepted.send(Result.failure(e))
