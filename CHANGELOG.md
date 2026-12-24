@@ -6,12 +6,81 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
-So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers: UDP and TCP on Linux native and
-Apple, the decoding of CBOR, COSE and CoAP options, and failures in callbacks and transports. What may need a change
-in your code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to
-come.
+So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers and on lossy links: the sockets on
+Linux native and Apple, block-wise transfers and observations, EDHOC and OSCORE sessions, the cryptography, and the
+decoding of URIs, CBOR, COSE and CoAP options. On the JVM and Android, `coaps+tcp` now runs on the platform's own TLS,
+and kcoap can serve it too. What may need a change in your code or setup is marked *Migration*, in every section.
+[The plan](docs/plan-0.2.0.md) says what is still to come.
+
+**Before you upgrade:**
+
+- **Update servers before clients.** A 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with
+  If-None-Match. Clients of 0.1.0 work with a 0.2.0 server, apart from the next two points.
+- **`coaps+tcp` on a port other than 5684:** a 0.1.0 client offers no ALPN, so the new `KtorTlsListener` refuses it
+  there unless `TlsServerConfig.allowsAnyPortWithoutAlpn` is set.
+- **EDHOC credentials whose key has `key_ops`:** 0.1.0 ignored and dropped the field, 0.2.0 respects and keeps it.
+  Give both sides the same encoded credential first, or the handshake fails.
+- **Your own classes that wrap `ClientMessageSecurity` or `ProtectedRequest`** must pass on the new
+  `protectRequest(request, peer, maxMessageSize)` and `onExchangeEnded()`. Without them, a `CombinedRequestSecurity`
+  inside cannot send a first request that is too large for one datagram, and a first request that fails holds up the
+  others for up to 93 seconds.
 
 ### Security
+
+CoAP client and server:
+
+- **Servers, every target: one client, or a flood of first blocks from forged addresses, could end the block-wise
+  transfers of everybody else** (RFC 7959 §7.1). `maxConcurrentTransfers` still bounds all of them together, but a
+  client that has many now loses its own first, and a transfer past its first block outlasts one that is not.
+  `EndpointEvent.LimitReached` reports each one dropped, with the new limit `BLOCKWISE_TRANSFERS`.
+- **Servers, every target: a request with an 8-byte No-Response option got no answer and wrote a stack trace to the
+  log**, one for each datagram. The option is ignored now, as RFC 7252 §5.4.3 says for elective options.
+- **Clients, every target: a server could keep a download going for ever** with empty Block2 blocks that announce
+  more.
+- **Clients with OSCORE or EDHOC over `coaps+tcp` or `coaps+ws`: a proxy that terminates TLS could forge an answer.**
+  A plaintext response that came while its request was still being protected was returned as verified. It is dropped
+  now and reported as `EndpointEvent.ResponseRejected`. On any transport, a forged response could also complete a
+  protected deregistration.
+- **Every target: `.` and `..` in a URI went to the server as they were** (RFC 7252 §5.10.1), which may map a path
+  onto files. `CoapUri` resolves them now, and `OptionSet.Builder` refuses them in Uri-Path and Location-Path.
+
+OSCORE, EDHOC and cryptography:
+
+- **EDHOC servers over UDP, every target: a few forged message_1 a second locked every new client out**, and each cost
+  the server a key generation and a signature. Once half of `maxPendingSessions` is in use, `EdhocServer` asks a
+  client over UDP to prove its address with an Echo option first (RFC 9528 §9.7). Clients of kcoap 0.1.0 do that by
+  themselves.
+  *Migration:* other clients without Echo, and a message_1 sent in blocks, fail while the server is that busy; an
+  `addressVerificationThreshold` above `maxPendingSessions` turns the check off. A resource of your own in place of
+  `EdhocResource` calls `handle(payload, peer, echo)`, since `handle(payload, peer)` never asks.
+- **EDHOC servers, every target: a request could allocate 160 times its size before the client was authenticated**, up
+  to an `OutOfMemoryError`. `CborReader` now checks its input before it builds values, an EDHOC message has at most
+  1024 data items, and `EdhocServer` answers a body of more than `maxRequestBodySize`, 32 KiB by default, with 4.13.
+  *Migration:* raise `maxRequestBodySize` if your clients send longer certificate chains. Lower it, to 1 KiB for
+  example, if credentials go by `kid` or `x5t` and without post-quantum algorithms.
+- **EDHOC and COSE, every target: ambiguous keys were accepted.** `CoseKey.fromCbor` cut a 64-bit `alg` to 32 bits and
+  dropped one given as text, and a map in an EDHOC message or credential could have the same label twice (RFC 9052
+  §9). All of these are refused.
+- **OSCORE and EDHOC, every target: keys stayed in memory after their last use.** HKDF and both EDHOC roles now wipe
+  what they derive, after a failure too (RFC 9528 §9.8).
+  *Migration:* whoever takes an `EdhocSession`, from an `EdhocSessionListener`, `run()` or `runCombined()`, calls its
+  `destroy()` when it needs no more keys from it. An `EdhocServer` without a listener does that itself. The OSCORE
+  context has its own keys.
+- **OSCORE, every target: a context that had used up its sequence numbers went on answering requests**; only
+  notifications failed. It stops for good now (RFC 8613 §7.2.1): the server answers 4.01, as for an unknown context,
+  so the client learns that a new one is due.
+- **OSCORE, every target: the OSCORE option of a message that had one already was dropped, and the rest protected**,
+  so the receiver took the ciphertext of another layer for a verified payload. Such a message is refused with
+  `OscoreError.ALREADY_PROTECTED` (RFC 8613 §4.1.3.7).
+  *Migration:* a handler that copies the options of an upstream response leaves the OSCORE option out.
+- **JVM and Android: a missing algorithm looked like a forgery.** On a platform without ChaCha20-Poly1305 or Ed25519,
+  such as an old Android version, `DefaultCryptoBackend.supports` could say yes, and valid messages and signatures
+  were then refused as forged. It now tries an algorithm before it answers.
+- **Code that calls `CryptoBackend.keyAgreement` itself, every target: X25519 and X448 keys of low order were
+  accepted**, which give a shared secret of zeros (RFC 7748 §6). They are refused, as are P-256 and P-384 points off
+  the curve. EDHOC had a check of its own.
+
+Sockets and TLS (kcoap-transport-ktor):
 
 - **UDP on Linux native and Apple: one empty datagram, from anybody, ended a CoAP endpoint**, because of a bug in
   ktor-network. `KtorUdpTransport` now takes it like any other datagram, and the CoAP layer drops it.
@@ -20,23 +89,23 @@ come.
   an IPv6 host went to the local one. The WebSocket modules still use ktor's sockets and are **not** fixed: there a
   `KtorWebSocketListener` that `start` binds to `::1` listens on every interface.
   *Migration:* a server that other hosts reached although it was bound to `::1` must bind to `::`.
-- **Clients with OSCORE or EDHOC over `coaps+tcp` or `coaps+ws`: a proxy that terminates TLS could forge an answer.**
-  A plaintext response that came while its request was still being protected was returned as verified. It is dropped
-  now and reported as `EndpointEvent.ResponseRejected`. On any transport, a forged response could also complete a
-  protected deregistration.
-- **CoAP servers, every target: a request with an 8-byte No-Response option got no answer and wrote a stack trace to
-  the log**, one for each datagram. The option is ignored now, as RFC 7252 §5.4.3 says for elective options.
-- **EDHOC servers, every target: a request could allocate 160 times its size before the client was authenticated**,
-  up to an `OutOfMemoryError`. `CborReader` now checks its input before it builds values, an EDHOC message has at most
-  1024 data items, and `EdhocServer` answers a body of more than `maxRequestBodySize`, 32 KiB by default, with 4.13.
-  *Migration:* raise `maxRequestBodySize` if your clients send longer certificate chains. Lower it, to 1 KiB for
-  example, if credentials go by `kid` or `x5t` and without post-quantum algorithms.
-- **EDHOC and COSE, every target: ambiguous keys were accepted.** `CoseKey.fromCbor` cut a 64-bit `alg` to 32 bits and
-  dropped one given as text, and a map in an EDHOC message or credential could have the same label twice (RFC 9052
-  §9). All of these are refused.
 - **UDP, TCP and TLS, every target: hosts such as `010.0.0.1`, `127.1` or `0x7f.1` are refused.** They were read as
   another address than the one they seem to name (RFC 3986 §7.4).
   *Migration:* write IPv4 addresses as four decimal numbers without leading zeros.
+- **`coaps+tcp` clients on the JVM and Android had only TLS 1.2, without the extended master secret and the
+  renegotiation indication** that RFC 9325 §3.5 requires. `KtorTlsConnector` now runs on the platform's TLS (JSSE)
+  instead of ktor's; on the JDK that is TLS 1.3 and 1.2, with both extensions.
+  *Migration:* a server that offers only what your JDK disables (`jdk.tls.disabledAlgorithms`) is refused now.
+- **`coaps+tcp` clients on the JVM and Android: a connection that somebody on the path cut looked like one that the
+  server had ended.** Without the server's close_notify it now fails with an `SSLException` (RFC 8446 §6.1), which is
+  the cause of a request's `CONNECTION_CLOSED`.
+  *Migration:* code that reads the `ByteStreamConnection` itself gets that exception where `read` returned -1.
+- **`coaps+tcp` clients on the JVM and Android with a `CertificatePinner` of their own: a server with a valid
+  certificate could add certificates it had made itself to the chain that the pinner sees**, and that
+  `PeerIdentity.Certificate` reports. The chain now ends at a trust anchor. `CertificatePinner.publicKeySha256`
+  compares keys and was not affected.
+- **TCP and TLS on the JVM and Android: a peer that never reads could keep a connection from closing.** `close()`
+  waits 5 seconds for what was written, over TLS one more, and then resets the connection.
 
 ### Fixed
 
@@ -44,8 +113,27 @@ CoAP client and server:
 
 - **A callback whose own `withTimeout` expires has failed; it no longer counts as cancelled.** When a resource
   handler, an access policy or a security layer gave up on something slow, the client got no answer and the log said
-  nothing. Now the client gets 5.00, an observation ends with 5.00, and the exception is logged at ERROR.
+  nothing. Now the client gets 5.00, an observation ends with 5.00, and the exception is logged at ERROR. The same
+  goes for a credential resolver, an EAD handler and a context repository; on the client, `run()` and `runCombined()`
+  throw an `EdhocException` then.
   *Migration:* to answer something else, catch `TimeoutCancellationException` or use `withTimeoutOrNull`.
+- **Uploads in blocks with If-None-Match or No-Response:** the client sends If-None-Match on the first block only, as
+  RFC 7959 §2.10 wants it, and a server takes later blocks with and without it. No-Response (RFC 7967) no longer
+  suppresses the 2.31 that the client waits for, so the upload arrives whole.
+- **A FETCH never gets the answer to another query** (RFC 8132 §2). Two FETCH requests with different bodies shared an
+  observation and the cached response, and one whose response came in blocks could run again without its body. Now the
+  server answers 4.08 rather than do that, and a client that sent the body in blocks fails with `BLOCKWISE_FAILED`.
+- **A download goes on when its resource changes.** GET and FETCH start over, twice at most, when the server refuses a
+  later block with 4.00, 4.02 or 4.08, as they did for a changed ETag. A resource that got shorter used to fail the
+  request and to end an observation.
+- **An observation outlives a large notification that cannot be downloaded.** It takes the newest one or asks again,
+  after 1, 2, 4 and 8 seconds, and reports `PartialBodyDropped` each time. Only the fifth failure in a row ends it.
+- **A server no longer goes on notifying a client that has left:** over TCP and WebSockets a client deregisters also
+  when it leaves before the first response or its registration times out (RFC 8323 §7.4), and a deregistration that
+  comes while the registration's handler still runs is not lost.
+- An error response that needs several blocks arrives whole, and a Block2 body with a block of the wrong size, or
+  without block 0, is refused with `BLOCKWISE_FAILED`; it was returned shifted or without its start.
+- `preferredBlockSize` goes into the registration of an observation too, as documented.
 - **`CoapClient` calls fail with a `CoapException` whatever a server sends.** A critical option of a bad length, such
   as a 4-byte Block2, is `BAD_RESPONSE` now, and a body of more than 16 MiB in blocks too small to number them all is
   `BLOCKWISE_FAILED`. Other exceptions came out before, which end the process on Apple platforms.
@@ -56,15 +144,44 @@ CoAP client and server:
 - **A failure on one message no longer harms others.** Over TCP, TLS and WebSockets, a security layer that threw on
   one response closed the connection with every request on it, and over UDP one that timed out closed the endpoint.
   That response alone is dropped now, and the exception is the `cause` of the `RESPONSE_TIMEOUT` that follows.
-- **A transport that fails with a `CancellationException`** closes its connection with `CONNECTION_CLOSED`, or its
-  UDP endpoint with `TRANSPORT_FAILED`. ktor does that when a shared `SelectorManager` is closed. The connection
-  stayed registered before, and requests on it ran into their timeouts.
+- **A transport that fails with a `CancellationException`** closes its connection with `CONNECTION_CLOSED`, or its UDP
+  endpoint with `TRANSPORT_FAILED`. ktor does that when a shared `SelectorManager` is closed. The connection stayed
+  registered before, and requests on it ran into their timeouts.
 - A Reset, forged or stray, for a message that was still waiting to be sent failed its request and then held up every
   later message to that peer, for up to MAX_TRANSMIT_WAIT. It is ignored now.
+- **`CoapUri.parse` reads what is written.** An emoji next to a percent-encoding became `??`,
+  `coap://user:secret@host/` was read as the host `user`, and `coap://h:80x/` as port 80 with the path `x/`.
+- **`/.well-known/core` percent-encodes resource names.** One resource called `a>b` made the document unreadable, and
+  links to `50%` or `why?` led elsewhere. The `href` filter takes both forms.
 - With several log sinks (`sink1 + sink2`), one that throws no longer keeps the record from the others. They get one
   ERROR about it under the new tag `log` (`LogTags.LOG`).
 
-UDP and TCP sockets (kcoap-transport-ktor):
+OSCORE, EDHOC and cryptography:
+
+- **The EDHOC + OSCORE request (RFC 9668) no longer loses the handshake with the first request.** When that one was
+  lost, cancelled, overtaken by a second one or too large for a datagram, as every one with suite -24 is, all later
+  requests got 4.01. Now message_3 is kept until a response verifies, and goes alone first where it has to.
+  *Migration:* make the first request a short, Confirmable one, not an observation or a slow resource, since the
+  client's other requests to that server wait for its answer. `isMessage3Pending()` stays true until then, and a
+  client made only for the handshake must stay open as long.
+- **OSCORE works at every message size.** With a Max-Message-Size above 64 KiB, as in the guide's example, a body of
+  64 KiB or more failed with an `IllegalArgumentException`, since AES-CCM ends there. Messages under message security
+  now stay below that. Each side cuts what it sends, so uploads need the new client and downloads the new server.
+- **The client tells the server when message_2 or message_4 fails** (RFC 9528 §5.3.3, §5.5.3). The server used to keep
+  the session for 93 seconds, and after eight failures refused the client.
+  *Migration:* such a handshake sends one more POST and may take up to 5 seconds longer to fail.
+- An EDHOC client refuses a C_R equal to its C_I at once (RFC 9668 §4.1.3), before the server keeps a context for it.
+- One failure of the platform is no longer remembered as a missing algorithm, nor taken for a wrong signature.
+- `CoseKey.fromCbor` refuses a key whose curve, coordinates or ML-DSA public key do not fit its type (RFC 9053 §7),
+  with a `CborException`. Most of these keys failed later, in the crypto backend.
+- `EdhocOverCoap.parseRequest` takes a connection identifier only in the encoding RFC 9528 §3.3.2 gives it. For any
+  other the client now hears "Malformed EDHOC request", not that its session is unknown.
+- `CborMap.sortedDeterministically()` also sorts the maps inside the map, in keys, values, arrays and tags (RFC 8949
+  §4.2.1).
+  *Migration:* a map with unsorted maps inside it encodes to other bytes than in 0.1.0, so make hashes, signatures and
+  credentials of such a map again, on both sides.
+
+Sockets and TLS (kcoap-transport-ktor):
 
 - **Linux native and Apple:** `KtorTcpListener` can bind its port again right after a restart, small TCP messages are
   sent at once, and a client that resets its connection before it is accepted no longer fails `accept`. A socket whose
@@ -77,29 +194,38 @@ UDP and TCP sockets (kcoap-transport-ktor):
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0` (RFC 4007 §11);
   without it a request to one got no answer.
   *Migration:* code that compares or stores such an `Endpoint.Udp` or `Endpoint.Tcp` now sees the zone.
-- **Closing:** `KtorTcpConnector.close()` leaves its open connections open, so a client that closes no longer loses
-  its last messages (`KtorTlsConnector.close()` still ends them). `close()` of `KtorUdpTransport` and
-  `KtorTcpListener` returns when the port is free. A closed UDP transport or connection fails with an `IOException`,
-  never with a `CancellationException`.
+- **Closing a `KtorTcpConnector`, `KtorTlsConnector` or `KtorTcpListener` leaves its connections open**, so a client
+  that closes no longer loses its last messages. `close()` of `KtorUdpTransport` and `KtorTcpListener` returns when
+  the port is free. A closed UDP transport or connection fails with an `IOException`, never with a
+  `CancellationException`.
+  *Migration:* where the listener's `close()` was to end its connections, close them or the endpoint too.
 - **Linux native:** a transport bound to `::` serves IPv4 peers too where `net.ipv6.bindv6only` is set.
   *Migration:* leave out a second socket on `0.0.0.0` and the same port, which now fails to bind.
-
-EDHOC, COSE and CBOR:
-
-- `CoseKey.fromCbor` refuses a key whose curve, coordinates or ML-DSA public key do not fit its type (RFC 9053 §7),
-  with a `CborException`. Most of these keys failed later, in the crypto backend.
-- `EdhocOverCoap.parseRequest` takes a connection identifier only in the encoding RFC 9528 §3.3.2 gives it. For any
-  other the client now hears "Malformed EDHOC request", not that its session is unknown.
-- `CborMap.sortedDeterministically()` also sorts the maps inside the map, in keys, values, arrays and tags (RFC 8949
-  §4.2.1).
-  *Migration:* a map with unsorted maps inside it encodes to other bytes than in 0.1.0, so make hashes, signatures and
-  credentials of such a map again, on both sides.
+- **JVM and Android:** a TLS handshake that stalls fails after 10 seconds (`TlsClientConfig.handshakeTimeout`), also
+  when a `KtorTlsConnector` is used without a `CoapEndpoint`.
 
 ### Added
 
+- **A `coaps+tcp` server on the JVM and Android:** `KtorTlsListener` with `TlsServerConfig` and `TlsIdentity`, and
+  client certificates, optional or required (`TlsClientCertificates`), which access policies and handlers see as
+  `peerIdentity`. Nothing of kcoap has run on an Android device yet.
+  [Platforms](docs/platforms.md#tls-support-per-runtime) lists the limits: certificates only, no pre-shared or raw
+  public keys, and `coaps+ws` still as a client only.
+- **ALPN `coap`** (RFC 8323 §8.2) on both sides of `coaps+tcp`, so a client reaches a server that selects it on any
+  port without `allowsAnyPortWithoutAlpn`, and **client certificates** with `TlsClientConfig.identity`. Android has
+  ALPN from API level 29 on; before that, a client reaches port 5684 only unless that option is set, as all clients of
+  0.1.0 did.
 - **`DnsEndpointResolver`** (kcoap-transport-ktor) looks up the host names of `coap://` URIs:
   `CoapClientConfig { resolver = DnsEndpointResolver() }`. `EndpointResolver.Default` still refuses them, so nothing
   asks DNS unless you choose to. It also reads an IPv6 zone in a URI, `coap://[fe80::1%25eth0]/`.
+- **`CoapUri.resolve` and `resolveOrNull`** turn a relative reference, such as a link target, into a URI (RFC 3986
+  §5.2). `toOptions(destinationHost, destinationPort)` gives the options for a request that goes to another endpoint.
+- **For EDHOC profiles without message_4:** `complete()` on `EdhocInitiator` and `EdhocResponder` wipes what only
+  message_4 needs. `EdhocInitiator.peerConnectionIdentifier` is C_R, also after a failure.
+- **For authors of a `CryptoBackend`:** `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
+  [Project Wycheproof](https://github.com/C2SP/wycheproof), `AeadAlgorithm.maxPlaintextLength` and
+  `Sec1.uncompressed`, which checks a point. `AeadAuthenticationException` and `UnsupportedAlgorithmException` can
+  have a cause. The KDoc of `CryptoBackend` says who may wipe which array.
 - **Strict CBOR decoding:** `CborStrictness` (`LENIENT`, the default, `STRICT` and `DETERMINISTIC`) and `maxItems` for
   `CborReader`, `Cbor.decode` and `Cbor.decodeSequence`, and `CborMap.hasDuplicateKeys()`.
 - **`CwtClaimsSet` has the claims** `issuer`, `audience`, `expirationTime`, `notBefore` and `issuedAt`. kcoap does
@@ -120,14 +246,46 @@ EDHOC, COSE and CBOR:
 
 ### Changed (breaking)
 
+CoAP client and server:
+
+- **`CoapUri` refuses what no request can carry:** user information, percent-encodings that are not UTF-8, `.` or `..`
+  hidden as `%2E`, and a host, path segment or query parameter of more than 255 bytes. `parse` resolves dot segments,
+  so `/a/../b` is `/b`.
+  *Migration:* check names that come from users for `.`, `..` and their length before you make a URI of them. The
+  functions ending in `OrNull` return null for a refused one, and `OptionSet.Builder` throws for a segment `.` or
+  `..`.
+- **A host such as `999.1.1.1` or `010.0.0.1` is a name for `CoapUri`,** not an address: `isIpLiteral` is false, and
+  Uri-Host is sent for it.
+- **`/.well-known/core` has percent-encoded targets**, and leaves out a resource called `.` or `..` or with a segment
+  of more than 255 bytes, which no request reaches.
+  *Migration:* a client that compares the text of a target resolves it with `CoapUri.resolve` instead.
+- **An error in answer to a later block of a GET or FETCH is the response**, for example the 4.04 of a resource that
+  went away meanwhile, and a server no longer turns such an error into 4.02.
+  *Migration:* check `response.code` where you caught `BLOCKWISE_FAILED`.
+- **A request whose own Block2 option names a later block gets that block alone**, with its Block2 and Size2 options
+  (RFC 7959 §2.4). It was the body from there to its end.
+  *Migration:* ask for the blocks after it too, or leave the option out to get the whole body.
+- **`requestTimeout` also bounds the opening of a connection and the sending of a request**, each with
+  `RESPONSE_TIMEOUT`; a server that stopped reading made a request hang.
+  *Migration:* sending includes the wait for earlier requests to the same peer (NSTART, 1 by default), so raise a
+  short timeout if you start many requests to one peer at once.
+
+Sockets and TLS (kcoap-transport-ktor):
+
 - **An unknown host fails a `coap+tcp` or `coaps+tcp` request with `CoapException.Reason.UNRESOLVED_HOST`**, and the
-  message names the host. It was `CONNECTION_CLOSED`.
-  `KtorUdpTransport.bind` and `KtorTcpListener.bind` throw it for an unknown host too.
+  message names the host. It was `CONNECTION_CLOSED`. `KtorUdpTransport.bind` and `KtorTcpListener.bind` throw it for
+  an unknown host too.
   *Migration:* handle `UNRESOLVED_HOST` where you handled an unknown host as `CONNECTION_CLOSED`, and catch
   `CoapException` next to `IOException` around `bind`.
 - **`KtorUdpTransport.send` refuses a host name, and an IPv6 address when it is bound to an IPv4 one**, with an
   `IllegalArgumentException`. It asked DNS on the caller's thread, or lost the datagram.
   *Migration:* use `DnsEndpointResolver` in a client, or look names up first; bind to `::` to reach IPv6 peers.
+- **kcoap-transport-ktor no longer brings ktor-network-tls**, and a failed TLS handshake throws no `TLSException` of
+  ktor's any more, but another `SSLException`.
+  *Migration:* declare that dependency yourself if you use it, and catch `SSLException`.
+
+EDHOC credentials and cryptography:
+
 - **EDHOC credentials that are CWT Claims Sets are read strictly.** `CwtClaimsSet.decode` refuses lengths in a longer
   form than needed, a repeated label, a `cnf` with two keys, an empty `aud` array, and an `iss`, `aud`, `exp`, `nbf`
   or `iat` of the wrong type; times must be whole seconds. Map keys may come in any order.
@@ -140,13 +298,35 @@ EDHOC, COSE and CBOR:
   such a key therefore has other bytes, which fails the handshake with a peer that built its copy with 0.1.0.
   *Migration:* exchange and keep the credential's own bytes, which `CwtClaimsSet.decode` preserves, or build the key
   without `keyOperations`. Compare the curve and the coordinates to pin a public key.
-- **`EdhocServer` has `maxRequestBodySize` before `loggerFactory`.** Compiled code is not affected.
+- **`CryptoBackend.importKeyPair` checks the keys**, and throws an `IllegalArgumentException` for a wrong length, a
+  private key out of range, a point off the curve and, in `DefaultCryptoBackend` and `BouncyCastleCryptoBackend`, two
+  halves that do not belong together. A key type the platform lacks fails here, not at first use.
+  *Migration:* cut a private key that has an extra leading zero, as `BigInteger.toByteArray()` may write it; one
+  without its leading zeros is still taken.
+- **`CryptoBackend.verify` throws for a P-256 or P-384 key that is no point of its curve**, where the JVM returned
+  false.
+  *Migration:* check keys where they come in, or catch the exception.
+
+Constructors and enums:
+
+- **`EdhocServer` has `maxRequestBodySize` and `addressVerificationThreshold` before `loggerFactory`.** Compiled code
+  is not affected.
   *Migration:* name the argument if you pass `loggerFactory` by position.
-- **Java and Swift code that calls the constructors of `CoseKey` or `CborReader`, and Swift code that calls that of
-  `EdhocServer`, must pass their new arguments**, since neither language sees Kotlin's defaults. Compiled code is not
-  affected.
-  *Migration:* `keyOperations = null` for `CoseKey`, and `CborStrictness.LENIENT` and `Int.MAX_VALUE` as `maxItems` for
-  `CborReader` do what 0.1.0 did; `EdhocServer` needs a `maxRequestBodySize`.
+- **Java and Swift code that calls the constructors of `CoseKey` or `CborReader`, Swift code that calls that of
+  `EdhocServer`, and Java code that calls that of `TlsClientConfig` with arguments** must change, since neither
+  language sees Kotlin's defaults. Compiled code is not affected.
+  *Migration:* `keyOperations = null` for `CoseKey`, and `CborStrictness.LENIENT` and `Int.MAX_VALUE` as `maxItems`
+  for `CborReader` do what 0.1.0 did; `EdhocServer` needs a `maxRequestBodySize` and an
+  `addressVerificationThreshold`. Make a `TlsClientConfig`, and a `TlsServerConfig`, in Kotlin, since their timeouts
+  are Kotlin's `Duration`.
+- **Swift classes that implement `ClientMessageSecurity` or `ProtectedRequest`** need the two new members, since
+  Kotlin's defaults do not reach Swift.
+  *Migration:* a class that wraps another passes both on; in any other,
+  `protectRequest(request, peer, maxMessageSize)` calls the form without the size, and `onExchangeEnded()` does
+  nothing.
+- **New enum constants:** `EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS`, `OscoreError.ALREADY_PROTECTED` and
+  `OscoreError.MESSAGE_TOO_LARGE`.
+  *Migration:* a `when` over one of these that is used as an expression needs new branches or an `else`.
 
 ### Building kcoap
 
