@@ -751,8 +751,8 @@ internal class QBlockClient(private val client: CoapClient) {
             isEchoRetry: Boolean = false,
         ): ClientExchange {
             val lease = lease
-            val exchange = endpoint.openExchange(
-                peer, message, confirmable, client.config.security, ResponseMode.Inbox(inbox),
+            val exchange = client.openExchange(
+                peer, message, confirmable, ResponseMode.Inbox(inbox),
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
                 recognizedOptions = RECOGNIZED_OPTIONS,
             )

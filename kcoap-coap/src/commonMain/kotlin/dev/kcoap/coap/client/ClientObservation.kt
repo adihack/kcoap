@@ -282,10 +282,7 @@ internal class ClientObservation(
         var request = registration
         var echoed = false
         while (true) {
-            val current = client.endpoint.openExchange(
-                peer, request, confirmable, client.config.security, ResponseMode.Stream,
-                recognizedOptions = client.recognizedOptions,
-            )
+            val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream)
             exchange = current
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
             val echo = first.options.echo
@@ -362,10 +359,7 @@ internal class ClientObservation(
     private suspend fun deregister(token: ByteArray) {
         val deregistration = registration.toBuilder().options { observe(1) }.build()
         try {
-            val exchange = client.endpoint.openExchange(
-                peer, deregistration, confirmable, client.config.security, ResponseMode.Single,
-                token = token, recognizedOptions = client.recognizedOptions,
-            )
+            val exchange = client.openExchange(peer, deregistration, confirmable, ResponseMode.Single, token = token)
             client.endpoint.awaitResponse(exchange, client.requestTimeout)
         } catch (e: Exception) {
             log.debug { "Deregistration got no response: ${e.message}" }

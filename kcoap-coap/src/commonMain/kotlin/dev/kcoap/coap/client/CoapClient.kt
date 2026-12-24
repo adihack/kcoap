@@ -13,6 +13,7 @@ import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.OperationKey
+import dev.kcoap.coap.stack.Pacing
 import dev.kcoap.coap.stack.ResponseMode
 import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A CoAP client on a [CoapEndpoint].
@@ -485,9 +487,7 @@ public class CoapClient private constructor(
         var current = request
         var echoed = false
         while (true) {
-            val exchange = endpoint.openExchange(
-                peer, current, confirmable, config.security, ResponseMode.Single, recognizedOptions = recognized,
-            )
+            val exchange = openExchange(peer, current, confirmable, ResponseMode.Single, recognizedOptions = recognized)
             val response = endpoint.awaitResponse(exchange, requestTimeout)
             val echo = response.options.echo
             if (response.code == CoapCode.UNAUTHORIZED && echo != null && config.echoRetry && !echoed) {
@@ -498,6 +498,38 @@ public class CoapClient private constructor(
             }
             return response
         }
+    }
+
+    /**
+     * Sends [request] within [requestTimeout] and returns its exchange; the wait for the response is not part of it. A
+     * request may have to wait before it goes out: for the connection to open, for one whose server stopped reading, or
+     * for the NSTART slot of other requests to [peer] (RFC 7252 §4.7), and none of these ends by itself in time.
+     *
+     * @throws CoapException with [CoapException.Reason.RESPONSE_TIMEOUT] when it did not go out; nothing is left of it.
+     */
+    internal suspend fun openExchange(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        mode: ResponseMode,
+        token: ByteArray? = null,
+        pacing: Pacing = Pacing.PerMessage,
+        recognizedOptions: Set<Int> = this.recognizedOptions,
+    ): ClientExchange {
+        // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
+        var opened: ClientExchange? = null
+        try {
+            withTimeoutOrNull(requestTimeout) {
+                opened = endpoint.openExchange(peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions)
+            }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { opened?.cancel() }
+            throw e
+        }
+        return opened ?: throw CoapException(
+            "The request to $peer could not be sent within $requestTimeout",
+            CoapException.Reason.RESPONSE_TIMEOUT,
+        )
     }
 
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
