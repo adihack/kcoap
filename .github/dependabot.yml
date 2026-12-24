@@ -1,0 +1,35 @@
+# Dependabot opens a pull request when an action or a library kcoap builds with has a newer version. The workflows pin
+# actions by commit SHA, which no longer moves by itself: this is what keeps those pins current, with the version in
+# the comment next to them.
+#
+# The DCO check fails on these pull requests: Dependabot signs its commits off, but with another address than the one
+# it commits with, and the check compares the two (scripts/check-dco). A maintainer who has read the update takes the
+# commit over and answers for it:
+#
+#   gh pr checkout <number> && git commit --amend --reset-author -s --no-edit && git push --force-with-lease
+#
+# A library update can also need checkAndroidApiDependencies' baseline, the yarn locks (./gradlew
+# kotlinUpgradeYarnLock) or the ABI dumps changed: CI names what is missing (docs/testing.md, "Build checks").
+#
+# Not covered: the yarn locks in kotlin-js-store, which the Kotlin plugin writes for npm packages it chooses, and the
+# commits of libcoap and libedhoc in interop/, which stay fixed until the cross-tests are moved to newer ones.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A week lets a compromised release be found and withdrawn before it is proposed here.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+
+  # gradle/libs.versions.toml, which build-logic and the samples read too, and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
