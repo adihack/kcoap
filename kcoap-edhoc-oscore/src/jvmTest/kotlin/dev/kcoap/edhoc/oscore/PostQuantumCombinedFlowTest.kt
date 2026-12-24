@@ -27,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Suite -24 through [EdhocClientHandshake.runCombined]: its message_3 holds an ML-DSA-44 signature of 2420 bytes and
@@ -66,6 +67,27 @@ class PostQuantumCombinedFlowTest {
         assertEquals(1, stack.contexts.added)
         assertEquals(false, protection.isMessage3Pending())
         assertTrue(stack.sent.none { it.options.edhoc })
+        stack.close()
+    }
+
+    /** A round trip of 1.8 s, of which message_3 takes three: longer than the timeout of the request it goes ahead of. */
+    @Test
+    fun suiteMinus24CompletesOverASlowLinkWithAShortRequestTimeout() = runTest {
+        val client = credential("client", 0x0c)
+        val server = credential("server", 0x05)
+        val network = InMemoryNetwork(backgroundScope, Random(5))
+        network.conditions = LinkConditions(latency = 900.milliseconds)
+        val peers = Peers.of(client, server, crypto)
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), peers, requestTimeout = 5.seconds) { _, contexts ->
+            EdhocServer(responder(crypto, server, client), crypto, contexts, timeSource = testScheduler.timeSource)
+        }
+        val protection = stack.startCombined(initiator(crypto, client, server))
+
+        assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+
+        assertEquals(false, protection.isMessage3Pending())
+        assertEquals(1, stack.continuations().count { it.payloadSize > 0 }, "message_3 was sent once; the others ask for blocks of message_2")
+        assertEquals(1, stack.contexts.added)
         stack.close()
     }
 

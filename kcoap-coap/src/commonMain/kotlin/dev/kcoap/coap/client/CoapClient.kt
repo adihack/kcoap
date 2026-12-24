@@ -187,7 +187,9 @@ public class CoapClient private constructor(
      * blocks as well: with 8 in the option's value, a server that takes every block but refuses the whole says nothing.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun request(request: CoapRequest): CoapResponse {
+    public suspend fun request(request: CoapRequest): CoapResponse = outsideSendLimit { resolveAndSend(request) }
+
+    private suspend fun resolveAndSend(request: CoapRequest): CoapResponse {
         val peer = resolve(request.uri)
         log.debug { "$request to $peer" }
         val message = message(request, peer)
@@ -562,7 +564,8 @@ public class CoapClient private constructor(
     /**
      * Sends [request] within [requestTimeout] and returns its exchange; the wait for the response is not part of it. A
      * request may have to wait before it goes out: for the connection to open, for one whose server stopped reading, or
-     * for the NSTART slot of other requests to [peer] (RFC 7252 §4.7), and none of these ends by itself in time.
+     * for message security, whose own requests and waits are not counted ([SendLimit]). None of these ends by itself in
+     * time. On a datagram link it does not wait for its NSTART slot (RFC 7252 §4.7) here, but with its response.
      *
      * @throws CoapException with [CoapException.Reason.RESPONSE_TIMEOUT] when it did not go out; nothing is left of it.
      */
@@ -577,10 +580,11 @@ public class CoapClient private constructor(
     ): ClientExchange {
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
+        val open = suspend {
+            opened = endpoint.openExchange(peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions)
+        }
         try {
-            withTimeoutOrNull(requestTimeout) {
-                opened = endpoint.openExchange(peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions)
-            }
+            if (config.security == null) withTimeoutOrNull(requestTimeout) { open() } else SendLimit(requestTimeout).run(open)
         } catch (e: Throwable) {
             withContext(NonCancellable) { opened?.cancel() }
             throw e

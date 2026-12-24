@@ -28,15 +28,18 @@ import dev.kcoap.edhoc.EdhocMessage
 import dev.kcoap.edhoc.EdhocPeerErrorException
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
 import dev.kcoap.log.LoggerFactory
+import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.OscoreOptionValue
 import dev.kcoap.oscore.OscoreServer
+import dev.kcoap.oscore.SequenceNumberStore
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -301,6 +304,111 @@ class CombinedFlowTest {
 
         assertFalse(security.protectRequest(request(), peer, 1152)!!.message.options.edhoc, "alone again, although it fits")
         assertFalse(security.isMessage3Pending())
+    }
+
+    // ---------------------------------------------------------------- with a short request timeout
+
+    /** Each block of message_3 has the request timeout, not all of them together with the request they go ahead of. */
+    @Test
+    fun aMessage3OfSeveralBlocksCompletesOverASlowLinkWithAShortTimeout() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), requestTimeout = 5.seconds)
+        val protection = stack.startCombined(stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400)))
+        network.conditions = LinkConditions(latency = 900.milliseconds)
+
+        val answers = List(2) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }.map { it.await() }
+
+        assertEquals(List(2) { "on" }, answers)
+        assertEquals(1, stack.continuations().size, "message_3 was sent once, for both of them")
+        assertTrue(stack.sent.any { it.options.block1?.number == 2L }, "in three blocks")
+        assertFalse(protection.isMessage3Pending())
+        assertEquals(1, stack.contexts.added)
+        stack.close()
+    }
+
+    /** [EdhocClientHandshake] takes any function that carries its messages, with time limits of its own. */
+    @Test
+    fun aCarrierOfItsOwnMayTakeLongerThanTheTimeout() = runTest {
+        val stack = edhocStack(crypto, requestTimeout = 5.seconds)
+        val config = stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400))
+        val (_, protection) = EdhocClientHandshake(config, crypto, stack.base) {
+            delay(20.seconds)
+            stack.edhoc.handle(it.payload, peer)
+        }.runCombined()
+        stack.security.install(stack.client, stack.base, protection)
+
+        assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+        assertFalse(protection.isMessage3Pending())
+        stack.close()
+    }
+
+    /** The requests beside a first one that takes too long have their whole time once it has ended. */
+    @Test
+    fun aFirstRequestWithoutAnAnswerInTimeLetsTheOthersGoOn() = runTest {
+        val stack = edhocStack(crypto, requestTimeout = 5.seconds)
+        val protection = stack.startCombined()
+        val first = async { runCatching { stack.client.get(stack.uri("/slow")) } }
+        val others = List(3) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }
+
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(first.await().exceptionOrNull()).reason)
+        assertEquals(List(3) { "on" }, others.map { it.await() })
+        assertFalse(protection.isMessage3Pending())
+        assertEquals(1, stack.contexts.added)
+        stack.close()
+    }
+
+    /** A server that says nothing at all: the first request runs out of time, and those that waited share what followed. */
+    @Test
+    fun aSilentServerEndsEveryRequestWithItsReason() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), requestTimeout = 5.seconds)
+        val protection = stack.startCombined()
+        network.conditions = LinkConditions(lossRate = 1.0)
+        val started = testScheduler.timeSource.markNow()
+
+        val failures = List(4) { async { runCatching { stack.client.get(stack.uri("/lights")) }.exceptionOrNull() } }
+            .map { assertIs<CoapException>(it.await()) }
+
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, failures.first().reason)
+        for (failure in failures.drop(1)) {
+            assertEquals(CoapException.Reason.SECURITY, failure.reason)
+            val causes = generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<CoapException>()
+            assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, causes.last().reason)
+        }
+        assertEquals(10.seconds, started.elapsedNow(), "one timeout for the request, one for message_3 on its own")
+        assertTrue(protection.isMessage3Pending(), "the next request tries again")
+        assertEquals(0, stack.client.endpoint.stats().exchanges)
+        stack.close()
+    }
+
+    /** What has no limit of its own stays within the timeout, also for a request that waited for another one. */
+    @Test
+    fun aSequenceNumberStoreThatHangsEndsTheRequestInTime() = runTest {
+        var isHanging = false
+        val store = object : SequenceNumberStore {
+            private val delegate = EphemeralSequenceNumberStore()
+            override suspend fun load(contextName: String): Long? = delegate.load(contextName)
+            override suspend fun store(contextName: String, limit: Long) {
+                if (isHanging) awaitCancellation()
+                delegate.store(contextName, limit)
+            }
+        }
+        val stack = edhocStack(crypto, requestTimeout = 5.seconds)
+        val (_, protection) = EdhocClientHandshake
+            .over(stack.client, stack.base, stack.peers.initiatorConfig(), crypto, sequenceStore = store).runCombined()
+        stack.security.install(stack.client, stack.base, protection)
+        isHanging = true
+        val started = testScheduler.timeSource.markNow()
+
+        val failures = List(2) { async { runCatching { stack.client.get(stack.uri("/lights")) }.exceptionOrNull() } }
+            .map { assertIs<CoapException>(it.await()).reason }
+
+        assertEquals(List(2) { CoapException.Reason.RESPONSE_TIMEOUT }, failures)
+        assertEquals(10.seconds, started.elapsedNow())
+        isHanging = false
+        assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+        assertFalse(protection.isMessage3Pending())
+        stack.close()
     }
 
     // ---------------------------------------------------------------- the layer on its own

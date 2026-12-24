@@ -28,12 +28,18 @@ public class CoapClientConfig private constructor(builder: Builder) {
 
     /**
      * How long to wait for the response to one request (one block), measured from sending; null waits
-     * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT.
+     * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT. Over UDP and DTLS a
+     * request also waits, within this time, for earlier ones to the same peer, of which only NSTART (RFC 7252 §4.7) are
+     * under way at a time.
      *
      * A request that cannot be sent at once has as long again before that, once for its connection to open and once to go
-     * out: it may wait for a server that does not read, for message security to protect it, or for earlier requests to the
-     * same peer, of which only NSTART (RFC 7252 §4.7) are under way at a time. Each wait ends in
-     * [CoapException.Reason.RESPONSE_TIMEOUT].
+     * out: a server may not read, and message security may hang before it has protected the request, in its sequence
+     * number store for example. Each wait ends in [CoapException.Reason.RESPONSE_TIMEOUT].
+     *
+     * Not counted is what message security sends itself, or waits for, while it protects the request. With EDHOC + OSCORE
+     * (RFC 9668) the first request after the handshake may let EDHOC message_3 go ahead, each block of which has this
+     * timeout, and the requests beside it wait until it has ended. So these calls take longer; put one that must end by a
+     * certain time into a `withTimeout`.
      */
     public val requestTimeout: Duration? = builder.requestTimeout
 

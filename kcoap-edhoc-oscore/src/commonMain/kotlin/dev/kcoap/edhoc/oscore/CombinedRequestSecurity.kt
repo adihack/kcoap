@@ -6,6 +6,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.client.outsideSendLimit
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.CacheScope
@@ -156,9 +157,12 @@ public class CombinedRequestSecurity internal constructor(
                 attempt ?: return Attempt(message3, isRepeat = mayHaveArrived).also { attempt = it }
             }
             if (!mayWait) throw MessageSecurityException("Another request is under way with EDHOC message_3")
-            val isOver = withTimeoutOrNull(MAX_HOLD) {
-                current.ended.await()?.let { throw it }
-                true
+            // The request under way has its own time limits; the caller's time to go out starts when that one is over.
+            val isOver = outsideSendLimit {
+                withTimeoutOrNull(MAX_HOLD) {
+                    current.ended.await()?.let { throw it }
+                    true
+                }
             }
             if (isOver == null) end(current)
         }
@@ -190,7 +194,7 @@ public class CombinedRequestSecurity internal constructor(
     private suspend fun sendAlone(attempt: Attempt, send: suspend (ByteArray) -> CoapResponse) {
         markSent()
         try {
-            checkAnswer(attempt, send(attempt.message3))
+            checkAnswer(attempt, outsideSendLimit { send(attempt.message3) })
         } catch (thrown: Throwable) {
             if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
             val e = thrown.asException()

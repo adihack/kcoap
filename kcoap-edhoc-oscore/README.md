@@ -123,11 +123,13 @@ The server has no context before it processed message_3, so the protection keeps
 verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
 
 - **One request at a time.** While the first request waits for its answer, the others wait too (RFC 9668
-  §3.2.1), in `protectRequest`, so their own `requestTimeout` runs only once they are sent. Make the first request a
+  §3.2.1), in `protectRequest`. That does not count towards their own `requestTimeout`, which starts when the first
+  one was answered or has failed, so such a call may take longer than the timeout. Make the first request a
   short one: an observation or a slow resource holds the others until its first response.
 - **A request that does not fit** one message of the link together with message_3 (a 1024-byte Block1 with an
   `x5t` credential, any request of a post-quantum suite) is sent after message_3, which goes alone to the EDHOC
-  resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved. The same
+  resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved, or one for
+  each block of a message_3 that goes block-wise; the `requestTimeout` holds for each block, not for all of them. The same
   goes for a Non-confirmable request, whose loss would go unnoticed until the server has dropped the session. Only a
   Non-confirmable Q-Block body (RFC 9177 §7.2) cannot wait for message_3: it carries it, or fails when it does not
   fit, so send a Confirmable request before it.
@@ -138,7 +140,8 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
 
 When message_3 on its own gets no answer, or an EDHOC error, the request that sent it and those that waited for it
 fail with `CoapException.Reason.SECURITY`, whose cause says what happened: a `CoapException` with its own reason, such
-as `TRANSMISSION_TIMEOUT`, after which the next request tries again, or an `EdhocPeerErrorException`.
+as `TRANSMISSION_TIMEOUT` (`RESPONSE_TIMEOUT` under a `requestTimeout` of less than 93 s), after which the next request
+tries again, or an `EdhocPeerErrorException`.
 
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
 `ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
@@ -205,7 +208,9 @@ the first request after it probes.
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
   is cancelled or lost, a Non-confirmable one, concurrent first requests, a message_3 the server rejects, Q-Block
   bodies and probes, a client that protects the EDHOC resource's path as well; the size limit to the byte in
-  each framing; and on the server a repeated combined request, processed as plain OSCORE.
+  each framing; and on the server a repeated combined request, processed as plain OSCORE. With a `requestTimeout` of 5 s:
+  a message_3 of three blocks over a slow link (with ML-DSA-44 too), requests beside a first one that takes too long, a
+  silent server, and a sequence number store that hangs.
 - The address check (`AddressCheckTest`): of 1000 message_1 from spoofed addresses 32 cost a key generation, and an
   honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of
   another server or sent to another address is refused; nothing is asked over connections and DTLS; the check works

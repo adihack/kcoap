@@ -28,6 +28,7 @@ import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlin.random.Random
+import kotlin.time.Duration
 
 /**
  * A CoAP server with the EDHOC resource and protected resources, and a client that runs EDHOC with it and sends its
@@ -93,6 +94,7 @@ internal class EdhocStack private constructor(
             qBlock: QBlockClientConfig = QBlockClientConfig(),
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             responseCache: ResponseCacheConfig? = null,
+            requestTimeout: Duration? = null,
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
             },
@@ -152,6 +154,7 @@ internal class EdhocStack private constructor(
                     this.security = security
                     this.qBlock = qBlock
                     this.responseCache = responseCache
+                    this.requestTimeout = requestTimeout
                     resolver = EndpointResolver { uri ->
                         val resolved = EndpointResolver.Default.resolve(uri)
                         clientSide?.peer(resolved) ?: resolved
