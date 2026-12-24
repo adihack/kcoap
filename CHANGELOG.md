@@ -72,7 +72,8 @@ OSCORE, EDHOC and cryptography:
   dropped one given as text, and a map in an EDHOC message or credential could have the same label twice (RFC 9052
   §9). All of these are refused.
 - **OSCORE and EDHOC, every target: keys stayed in memory after their last use.** HKDF and both EDHOC roles now wipe
-  what they derive, after a failure too (RFC 9528 §9.8).
+  what they derive, after a failure too (RFC 9528 §9.8), on `js` and `wasmJs` also after an error that JavaScript
+  threw in a credential resolver or a key source.
   *Migration:* whoever takes an `EdhocSession`, from an `EdhocSessionListener`, `run()` or `runCombined()`, calls its
   `destroy()` when it needs no more keys from it. An `EdhocServer` without a listener does that itself. The OSCORE
   context has its own keys.
@@ -98,8 +99,9 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   ktor's CIO engine, with the header of one frame that announced up to 2 GiB. `KtorWebSocketConnector()` and
   `KtorWebSocketListener.start` now queue eight frames each way and refuse a frame above the limit in the table under
   *Changed*. On `js` and `wasmJs` the browser or Node.js still queues without a limit.
-  *Migration:* an `HttpClient` or a ktor server of your own keeps its settings, so set `maxFrameSize` and short
-  `channels { }` in its `WebSockets` plugin. `coapOverWebSockets` logs a warning where they are missing.
+  *Migration:* a ktor server of your own, or an `HttpClient` of your own on the CIO engine, keeps its settings, so set
+  `maxFrameSize` and short `channels { }` in its `WebSockets` plugin. `coapOverWebSockets` logs a warning where they
+  are missing.
 - **WebSocket servers on ktor's CIO engine are still open to clients that never read.** kcoap drops such a client, but
   CIO keeps its socket until the client reads or goes away, or the server stops, and `maxConnections` does not count
   it.
@@ -111,7 +113,7 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   which still runs on ktor's sockets, refuses an IPv6 address other than `::` with an `IllegalArgumentException` and
   takes `localhost` as 127.0.0.1. **Not fixed:** a ktor server of your own that binds to an IPv6 address listens on
   every interface, `start` may do so for a host name that has one, and `KtorWebSocketConnector` on Linux native
-  connects to the local host instead of an IPv6 one.
+  reaches no IPv6 host: an address fails, and a name that has only an IPv6 address may lead to the local host.
   *Migration:* a server that other hosts reached although it was bound to `::1` must bind to `::`. For WebSockets,
   bind to an IPv4 address or `::`, and connect from Linux native to IPv4 hosts.
 - **UDP, TCP and TLS, every target: hosts such as `010.0.0.1`, `127.1` or `0x7f.1` are refused.** They were read as
@@ -140,6 +142,13 @@ CoAP client and server:
   goes for a credential resolver, an EAD handler and a context repository; on the client, `run()` and `runCombined()`
   throw an `EdhocException` then.
   *Migration:* to answer something else, catch `TimeoutCancellationException` or use `withTimeoutOrNull`.
+- **On `js` and `wasmJs`, an error of JavaScript itself, such as a `TypeError` or a `DOMException`, is a failure like
+  any other.** Kotlin does not count it as an `Exception`, so it got past kcoap: a resource handler that threw one
+  sent no 5.00, one from a `SequenceNumberStore` reached the caller as it was, one from an event listener could leave
+  a connection that nobody read, and one from the first of several log sinks kept the record from the others.
+  *Migration:* catch `CoapException` or `EdhocException` where you caught such an error around a call. It is the
+  `cause` of the exception's `cause`. On `js`, a thrown value that is no `Error`, as in `throw "text"`, still gets
+  past.
 - **Uploads in blocks with If-None-Match or No-Response:** the client sends If-None-Match on the first block only, as
   RFC 7959 §2.10 wants it, and a server takes later blocks with and without it. No-Response (RFC 7967) no longer
   suppresses the 2.31 that the client waits for, so the upload arrives whole.
@@ -179,8 +188,13 @@ CoAP client and server:
   `pingTimeout`, 30 seconds by default.
   *Migration:* clients that sleep for longer and cannot answer lose their connection and their observations; for them,
   raise `ReliableTransportConfig.acceptedIdleTimeout`, or set it to null.
+- **A request names the address and the port of its URI when an `EndpointResolver` sends it to others** (RFC 7252
+  §6.4), in Uri-Host and Uri-Port, over UDP and TCP. Only a host name was sent before. A resolver that maps a
+  `coap+ws` URI to another authority still gets neither.
+  *Migration:* a server that looks at Uri-Host or Uri-Port sees them in such requests now.
 - **A server that closes sends what is due first:** the queued responses, then the Release (RFC 8323 §5.5), and its
   listeners close last. All connections share one second for that; each that stalled took one of its own.
+- A connection whose `connectTimeout` ended just as it was established is closed. It stayed open for good before.
 - A connection that the peer released and closed before every request was answered says so, instead of "closed by the
   peer", and a keep-alive Ping that waits behind a large message has the whole `pingTimeout` once it is sent.
 - A Reset, forged or stray, for a message that was still waiting to be sent failed its request and then held up every
@@ -206,6 +220,10 @@ OSCORE, EDHOC and cryptography:
 - **The client tells the server when message_2 or message_4 fails** (RFC 9528 §5.3.3, §5.5.3). The server used to keep
   the session for 93 seconds, and after eight failures refused the client.
   *Migration:* such a handshake sends one more POST and may take up to 5 seconds longer to fail.
+- **A credential by value that kcoap cannot use**, such as an RSA certificate, is answered with "Authentication
+  failed", like one that is not trusted, and the reason is in the `EdhocException`. The peer read "Processing
+  message_3 failed", and the log had a stack trace. Of several credentials with one `kid` (RFC 9528 §3.5.3), one whose
+  key is off its curve is passed over; it could end the session.
 - An EDHOC client refuses a C_R equal to its C_I at once (RFC 9668 §4.1.3), before the server keeps a context for it.
 - One failure of the platform is no longer remembered as a missing algorithm, nor taken for a wrong signature.
 - `CoseKey.fromCbor` refuses a key whose curve, coordinates or ML-DSA public key do not fit its type (RFC 9053 §7),
@@ -227,8 +245,8 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 - **Name lookups no longer block the caller's thread**, or Android's main thread. `KtorTcpConnector` and
   `KtorTlsConnector` can be timed out and cancelled while they wait for DNS. On the JVM they now try every address of
   a host, and one that does not answer gives way to the next after 5 seconds.
-- **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0` (RFC 4007 §11);
-  without it a request to one got no answer.
+- **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0` (RFC 4007 §11), or
+  as you last sent to them, for example with its index; without it a request to one got no answer.
   *Migration:* code that compares or stores such an `Endpoint.Udp` or `Endpoint.Tcp` now sees the zone.
 - **A WebSocket that ends says why:** the peer's close code and text, a lost connection, or a frame that is too large.
   It was always "closed by the peer".
@@ -368,6 +386,14 @@ EDHOC credentials and cryptography:
   halves that do not belong together. A key type the platform lacks fails here, not at first use.
   *Migration:* cut a private key that has an extra leading zero, as `BigInteger.toByteArray()` may write it; one
   without its leading zeros is still taken.
+- **`TrustedCredentials.resolve` throws an `EdhocException` for a certificate it cannot use**, with the
+  `CertificateFormatException` as its cause.
+  *Migration:* a resolver of your own that calls it and caught `CertificateFormatException` catches `EdhocException`.
+- **`SecurityContext.derive` throws an `UnsupportedAlgorithmException` for an AEAD the platform lacks**, for example
+  ChaCha20-Poly1305 on Android 8, before it reads the `SequenceNumberStore`. Such a context could be made before and
+  failed at every message.
+  *Migration:* catch it where you derive a context, or ask `CryptoBackend.supports` first. A backend of your own is
+  asked for each context, so let it remember the answer.
 - **`CryptoBackend.verify` throws for a P-256 or P-384 key that is no point of its curve**, where the JVM returned
   false.
   *Migration:* check keys where they come in, or catch the exception.
