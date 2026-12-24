@@ -42,8 +42,14 @@ internal class AddressCheck(private val crypto: CryptoBackend, timeSource: TimeS
     }
 
     private suspend fun mac(time: ByteArray, peer: Endpoint): ByteArray {
-        val key = lock.withLock { key ?: crypto.randomBytes(KEY_LENGTH).also { key = it } }
-        return crypto.hmac(HashAlgorithm.SHA_256, key, time + address(peer).encodeToByteArray()).copyOf(MAC_LENGTH)
+        return crypto.hmac(HashAlgorithm.SHA_256, key(), time + address(peer).encodeToByteArray()).copyOf(MAC_LENGTH)
+    }
+
+    /** The one key of this object: of two first challenges at the same time, one makes it and both use it. */
+    private suspend fun key(): ByteArray {
+        lock.withLock { key }?.let { return it }
+        val fresh = crypto.randomBytes(KEY_LENGTH)
+        return lock.withLock { key ?: fresh.also { key = it } }
     }
 
     private fun now(): Long = start.elapsedNow().inWholeMilliseconds

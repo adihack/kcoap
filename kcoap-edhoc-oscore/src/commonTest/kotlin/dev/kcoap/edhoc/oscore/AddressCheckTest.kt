@@ -29,7 +29,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 
 /**
  * A busy EDHOC server asks for a verified address before it computes message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4),
@@ -142,6 +144,20 @@ class AddressCheckTest {
         assertEquals(CoapCode.CHANGED, server.handle(message1, alice, echo).code, "93 s old")
         time += 1.seconds
         assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, alice, echo).code, "94 s old")
+    }
+
+    /** Two clients that are the first to be asked, at the same time, get values under the same key. */
+    @Test
+    fun theFirstChallengesShareOneKey() = runTest {
+        val peers = Peers.create(crypto)
+        val slow = object : CryptoBackend by crypto {
+            override suspend fun randomBytes(size: Int): ByteArray = crypto.randomBytes(size).also { yield() }
+        }
+        val server = server(peers, threshold = 0, backend = slow)
+        val message1 = message1(peers)
+        val bob = Endpoint.Udp("192.0.2.8", 5683)
+        val echoes = listOf(alice, bob).map { it to async { assertChallenge(server.handle(message1, it, null)) } }
+        for ((peer, echo) in echoes) assertEquals(CoapCode.CHANGED, server.handle(message1, peer, echo.await()).code, "$peer")
     }
 
     /** Only an address that can be spoofed needs the check; and a resource that passes no Echo gets no challenge. */
