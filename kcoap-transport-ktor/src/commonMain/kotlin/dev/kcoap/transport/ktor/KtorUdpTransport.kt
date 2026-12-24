@@ -16,10 +16,11 @@ import kotlinx.io.IOException
  *
  * Peers are reported as [Endpoint.Udp] with the address in [dev.kcoap.transport.IpLiteral] canonical form, never by host
  * name, so responses match requests by endpoint equality. An IPv6 link-local peer has the name of the interface it
- * is reached through as its zone, `fe80::1%eth0` (RFC 4007 §11), or the zone the application sent to, which may also
- * be the interface's index. [maxDatagramSize] is what the CoAP layer may send; RFC 7252
- * §4.6 recommends 1152 bytes when the path MTU is unknown, which the default follows. Received datagrams
- * may be larger.
+ * is reached through as its zone, `fe80::1%eth0` (RFC 4007 §11), or is written as the application last sent to it: with
+ * the interface's index as its zone, or with none where the system picks the interface.
+ *
+ * [maxDatagramSize] is what the CoAP layer may send; RFC 7252 §4.6 recommends 1152 bytes when the path MTU is
+ * unknown, which the default follows. Received datagrams may be larger.
  *
  * ```
  * val transport = KtorUdpTransport.bind(port = 5683)
