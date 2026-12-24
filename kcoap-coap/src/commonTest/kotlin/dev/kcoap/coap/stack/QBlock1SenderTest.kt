@@ -331,12 +331,41 @@ class QBlock1SenderTest {
         val second = sender.onAcknowledged(2.seconds, 1)
         val third = sender.onAcknowledged(3.seconds, 2)
 
-        assertEquals(listOf(0), first.released(), "block 0 cannot complete the body while 1 to 3 are unsent")
+        assertEquals(emptyList(), first.released(), "a 4.02 may still follow the first Empty ACK")
         assertEquals(listOf("1/1@1"), first.sent())
-        assertEquals(listOf(1), second.released())
+        assertEquals(listOf(1), second.released(), "block 1 cannot complete the body while 2 and 3 are unsent")
         assertEquals(listOf(2), third.released())
         assertEquals(listOf("3/0@3"), third.sent())
         assertEquals(emptyList(), sender.onAcknowledged(4.seconds, 3).released(), "the last block may carry the final response")
+        assertEquals(listOf(0), sender.onResponse(5.seconds, 3, response(CoapCode.CHANGED)).released())
+    }
+
+    /** RFC 7252 §5.2.2: the 4.02 of a server without Q-Block may follow an Empty ACK, also to a block sent again with Echo. */
+    @Test
+    fun rfc9177Section4_1TheBlockAcknowledgedFirstKeepsItsTokenAlsoAfterAnEchoChallenge() {
+        val sender = sender(size = 4 * 64, mode = BodyMode.CON)
+        sender.start(Duration.ZERO)
+        assertEquals(emptyList(), sender.onAcknowledged(1.seconds, 0).released())
+        val challenge = response(CoapCode.UNAUTHORIZED) { echo(byteArrayOf(1, 2)) }
+        assertEquals(listOf("0/1@2"), sender.onResponse(2.seconds, 0, challenge).sent())
+
+        assertEquals(emptyList(), sender.onAcknowledged(3.seconds, 2).released(), "the copy of block 0 was acknowledged first")
+
+        assertTrue(sender.hasUnsent)
+        assertEquals(listOf(1), sender.onAcknowledged(3.seconds, 1).released())
+        assertFalse(sender.hasUnsent, "that sent the last block")
+    }
+
+    @Test
+    fun rfc9177Section4_3TheBlockAcknowledgedFirstGivesItsTokenUpForWantOfRoom() {
+        val sender = sender(size = 3 * 64, mode = BodyMode.CON)
+        sender.start(Duration.ZERO)
+        assertNull(sender.releaseFirstAcknowledged(), "nothing was acknowledged")
+        assertEquals(emptyList(), sender.onAcknowledged(1.seconds, 0).released())
+
+        assertEquals(0, sender.releaseFirstAcknowledged())
+        assertNull(sender.releaseFirstAcknowledged())
+        assertEquals(listOf(1), sender.onAcknowledged(2.seconds, 1).released())
     }
 
     @Test
@@ -344,7 +373,7 @@ class QBlock1SenderTest {
         val sender = sender(size = 3 * 64, mode = BodyMode.CON, parameters = TransmissionParameters(nstart = 2))
         sender.start(Duration.ZERO)
 
-        assertEquals(listOf(0), sender.onAcknowledged(1.seconds, 0).released())
+        assertEquals(emptyList(), sender.onAcknowledged(1.seconds, 0).released(), "a 4.02 may still follow the first Empty ACK")
         assertEquals(emptyList(), sender.onAcknowledged(2.seconds, 1).released(), "block 1 may arrive after block 2")
     }
 

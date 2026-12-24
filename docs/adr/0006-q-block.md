@@ -37,9 +37,12 @@ in [../plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), section 1
   answer per peer and protection for all its clients, so a client registers nothing with it. Only a 2.xx
   answer with Q-Block counts as support: libcoap without Q-Block answers 4.02 and repeats the Q-Block2
   option it rejects. A 4.02 or a Reset before any other answer to a body sends the request again with RFC
-  7959, since the server did not process it. An Empty ACK, a 2.31, a 4.08 or a block counts as an answer:
-  a 4.02 after one rejected another option (RFC 7252 §5.4.1), is returned, and leaves the capability as
-  it is. A 4.01 with Echo does not count. The server answers with Q-Block2 only
+  7959, since the server did not process it. A 2.31, a 4.08 or a block counts as an answer: a 4.02 after
+  one rejected another option (RFC 7252 §5.4.1), is returned, and leaves the capability as it is. A 4.01
+  with Echo does not count, nor does an Empty ACK by itself, which a server that answers separately sends
+  to each block before its 4.02 (§5.2.2). After Empty ACKs alone, a 4.02 to the request acknowledged first,
+  or to any while blocks are unsent, rejects Q-Block; one to a later block of a body that went out whole is
+  the handler's. The server answers with Q-Block2 only
   when the request carries Q-Block1 or Q-Block2, never because the peer used Q-Block before (libcoap's
   per-session stickiness is not copied).
 - **ETag counter.** Every Q-Block2 body gets its own 4-byte ETag from a counter with a random start, which
@@ -52,8 +55,10 @@ in [../plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), section 1
   complete a set, and its 2.31 releases the highest block's token. Once a later set has arrived the server
   sends no 2.31 for a set it completes late, so the client also releases, on a 4.08, the tokens of the
   blocks up to its request that it does not list, and, for a Confirmable body, the token of a block
-  acknowledged while later blocks are unsent: neither can carry the final response. Without that a long
-  body over a lossy path held a token per block and ran into `maxExchangesPerPeer` (found by the soak).
+  acknowledged while later blocks are unsent: neither can carry the final response. The block acknowledged
+  first keeps its token all the same, since a 4.02 to it may follow, unless `maxExchangesPerPeer` or
+  `maxExchanges` leaves no room for the next block. Without that release a long body over
+  a lossy path held a token per block and ran into `maxExchangesPerPeer` (found by the soak).
   A server that sends no 2.31 while set 0 has a gap (libcoap) releases nothing until its first 4.08, so a
   NON upload also holds at most four sets of tokens (40 by default) and lets the next set wait for that
   4.08 beyond them. On a connection only block 0 (an early error) and the last block (the final response)

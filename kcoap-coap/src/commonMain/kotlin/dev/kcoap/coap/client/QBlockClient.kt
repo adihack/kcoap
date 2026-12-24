@@ -72,9 +72,11 @@ import kotlinx.coroutines.withContext
  * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not
  * take Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with
  * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. Anything else counts first: a 2.31, a
- * 4.08, a block, or an Empty ACK to another request of the body shows that the server took Q-Block, so a later
- * 4.02 rejected some other option and is the answer. An Empty ACK to the rejected request itself does not count: a
- * server that answers separately sends one first (RFC 7252 §5.2.2). Nor does a 4.01 with Echo (RFC 9175 §2.3).
+ * 4.08 or a block shows that the server took Q-Block, so a later 4.02 rejected some other option and is the
+ * answer. A 4.01 with Echo (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers
+ * separately sends before its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers
+ * the request acknowledged first, or comes while blocks are still unsent; one to a later block once all are sent is
+ * the answer, since a server that rejects Q-Block had said so to the first.
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
  * has that request sent again once with the Echo value, which every later message of the body carries too.
@@ -290,7 +292,7 @@ internal class QBlockClient(private val client: CoapClient) {
          */
         private var answered = false
 
-        /** The request whose Empty ACK is all that [answered] stands for: its own 4.02 may still follow. */
+        /** The request acknowledged first, while Empty ACKs are all that [answered] stands for ([isRejection]). */
         private var acknowledged: String? = null
         private var lastActivity = endpoint.now()
 
@@ -439,7 +441,14 @@ internal class QBlockClient(private val client: CoapClient) {
                     echo?.let { echo(it) }
                 }
             }.build()
-            val exchange = open(block, sequence)
+            val exchange = try {
+                open(block, sequence)
+            } catch (e: CoapException) {
+                if (e.reason != CoapException.Reason.IDENTIFIERS_EXHAUSTED) throw e
+                val spare = sender.releaseFirstAcknowledged()?.let { sequences.remove(it) } ?: throw e
+                release(spare)
+                open(block, sequence)
+            }
             sequences[sequence] = exchange.key.token
         }
 
@@ -787,12 +796,15 @@ internal class QBlockClient(private val client: CoapClient) {
 
         /**
          * Whether [message] is a 4.02 that rejects Q-Block (§4.1): one before the server answered anything of
-         * the body but an Empty ACK to this very request, so the request falls back to RFC 7959. Once the server
-         * took part of the body, a 4.02 rejected another option (RFC 7252 §5.4.1) and is the answer; the peer's
-         * capability stays.
+         * the body, so the request falls back to RFC 7959. Once the server took part of the body, a 4.02 rejected
+         * another option (RFC 7252 §5.4.1) and is the answer; the peer's capability stays. Empty ACKs do not show that
+         * it did: then a 4.02 to the request acknowledged first is a rejection, and so is any before the whole body
+         * went out, which no handler can have seen.
          */
         private fun isRejection(message: CoapMessage): Boolean {
-            if (message.code != CoapCode.BAD_OPTION || (answered && acknowledged != message.tokenHex)) return false
+            if (message.code != CoapCode.BAD_OPTION) return false
+            val first = acknowledged
+            if (answered && (first == null || first != message.tokenHex && sender?.hasUnsent != true)) return false
             outcome = Outcome.Fallback("A Q-Block request was answered with 4.02")
             return true
         }

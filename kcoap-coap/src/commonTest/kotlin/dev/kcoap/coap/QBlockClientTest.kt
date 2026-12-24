@@ -53,12 +53,15 @@ class QBlockClientTest {
         blockSize: Int? = 64,
         parameters: TransmissionParameters = TransmissionParameters(),
         seed: Int = 1,
+        maxExchangesPerPeer: Int? = null,
     ): Setup {
         val fixture = StackFixture(this, seed)
         val server = QBlockTestServer(fixture.transport(), backgroundScope, { fixture.now }, parameters)
         val client = fixture.client(
             CoapClientConfig { preferredBlockSize = blockSize; this.qBlock = qBlock },
-            fixture.endpointConfig(parameters = parameters),
+            fixture.endpointConfig(parameters = parameters).toBuilder().apply {
+                maxExchangesPerPeer?.let { this.maxExchangesPerPeer = it }
+            }.build(),
         )
         return Setup(fixture, server, client)
     }
@@ -236,6 +239,19 @@ class QBlockClientTest {
         val acks = setup.fixture.sentBy(setup.client.endpoint).filter { it.type == CoapMessageType.ACK }
         assertEquals(blocks.drop(1).map { it.messageId }, acks.map { it.messageId }, "every Confirmable block acknowledged")
         assertEquals(1, setup.requests().count { it.options.path == "/big" }, "no Continue for Confirmable blocks")
+        setup.assertNothingLeft()
+    }
+
+    /** A Confirmable upload waits for each ACK, so one request at a time is enough for it, whatever its size. */
+    @Test
+    fun rfc9177Section4_3AConfirmableUploadNeedsNoMoreThanOnePlace() = runTest {
+        val setup = setup(maxExchangesPerPeer = 1)
+
+        val response = setup.client.put(setup.server.uri("/store"), body(1500))
+
+        assertEquals(CoapCode.CHANGED, response.code)
+        assertContentEquals(body(1500), setup.server.resources["/store"])
+        assertTrue(setup.requests().any { it.options.qBlock1 != null })
         setup.assertNothingLeft()
     }
 

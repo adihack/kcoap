@@ -26,12 +26,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -200,6 +202,68 @@ class QBlockSupportTest {
         assertEquals(1, setup.requests().count { it.hasQBlock() })
         assertEquals(1, setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
         setup.assertNothingLeft()
+    }
+
+    /** An upload goes on with each Empty ACK: here the 4.02s come once every block was acknowledged. */
+    @Test
+    fun rfc9177Section4_1ASeparate402RejectsAnUploadOfWhichEveryBlockWasAcknowledged() = runTest {
+        val upload = refusedUpload(refusal = 200.milliseconds)
+
+        assertEquals(CoapCode.CHANGED, upload.response.code)
+        assertContentEquals(body(600), upload.received)
+        assertEquals(10, upload.setup.requests().count { it.options.qBlock1 != null }, "every block went out before the first 4.02")
+        assertEquals(1, upload.setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
+        upload.setup.assertNothingLeft()
+    }
+
+    /** No handler sees part of a body, so a 4.02 that comes while blocks are unsent answers no request, whichever block it is to. */
+    @Test
+    fun rfc9177Section4_1A402BeforeTheWholeBodyWentOutRejectsQBlockThoughTheFirstOneWasLost() = runTest {
+        val upload = refusedUpload(refusal = 5.milliseconds, losesTheFirst = true)
+
+        assertEquals(CoapCode.CHANGED, upload.response.code)
+        assertContentEquals(body(600), upload.received)
+        assertTrue(upload.setup.requests().none { it.options.qBlock1?.more == false }, "the last block never went out")
+        assertEquals(1, upload.setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
+        upload.setup.assertNothingLeft()
+    }
+
+    private class Upload(val setup: QBlockClientTest.Setup, val response: CoapResponse, val received: ByteArray)
+
+    /**
+     * PUTs 600 bytes to a server without Q-Block that acknowledges each block after 10 ms and sends a separate 4.02 to it
+     * [refusal] after it came (RFC 7252 §5.2.2), of which the first is lost if [losesTheFirst].
+     */
+    private suspend fun TestScope.refusedUpload(refusal: Duration, losesTheFirst: Boolean = false): Upload {
+        val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        var received = ByteArray(0)
+        setup.server.script = { from, request ->
+            val qBlock = request.options.qBlock1
+            val block = request.options.block1
+            if (qBlock != null) {
+                backgroundScope.launch {
+                    delay(10.milliseconds)
+                    send(from, CoapMessage.empty(CoapMessageType.ACK, request.messageId))
+                }
+                backgroundScope.launch {
+                    delay(refusal)
+                    if (losesTheFirst && qBlock.number == 0L) return@launch
+                    send(from, CoapMessage.response(request, CoapCode.BAD_OPTION) {
+                        type = CoapMessageType.CON
+                        messageId = request.messageId xor 0x8000
+                    })
+                }
+            } else if (block != null) {
+                received += request.payload
+                send(from, CoapMessage.response(request, if (block.more) CoapCode.CONTINUE else CoapCode.CHANGED) {
+                    type = CoapMessageType.ACK
+                    messageId = request.messageId
+                    options { block1(block) }
+                })
+            }
+            qBlock != null || block != null
+        }
+        return Upload(setup, setup.client.put(setup.server.uri("/store"), body(600)), received)
     }
 
     // ---------------------------------------------------------------- the probe
