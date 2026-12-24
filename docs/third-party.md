@@ -165,6 +165,8 @@ None of these ship in kcoap's artifacts.
 | Gradle plugins: Kotlin, Kover, Dokka, vanniktech maven-publish | downloaded at build time | Apache-2.0 (POMs) |
 | animal-sniffer 1.28 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
 | Android API 26 signature (`net.sf.androidscents.signature:android-api-level-26`) | downloaded at build time | **unconfirmed** (its POM declares none) |
+| Conscrypt 2.5.2 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
+| `ktor-client-okhttp`, with OkHttp and Okio | jvmTest of `kcoap-transport-ktor-websocket`, downloaded at build time | Apache-2.0 (POMs) |
 | Node.js, Yarn, mocha and other npm test tools | downloaded at build time; `kotlin-js-store/yarn.lock` pins the npm packages | their own licenses |
 | GitHub Actions in `.github/workflows/` | run by GitHub | their own licenses |
 
