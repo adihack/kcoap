@@ -1,8 +1,11 @@
 package dev.kcoap.cose
 
+import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborException
+import dev.kcoap.cbor.CborInt
 import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborValue
+import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
@@ -12,6 +15,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class CoseTest {
     /** RFC 8613 Appendix C.4: the AAD is the Enc_structure over the aad_array. */
@@ -41,7 +46,7 @@ class CoseTest {
         assertContentEquals(byteArrayOf(0x32), decoded.kid)
         assertEquals("CoseKey(EC2, P_256, kid=32)", key.toString())
         // Map order kty, kid, crv, x, y as in RFC 9529.
-        assertEquals(listOf(1L, 2L, -1L, -2L, -3L), key.toCbor().entries.map { (it.first as dev.kcoap.cbor.CborInt).value })
+        assertEquals(listOf(1L, 2L, -1L, -2L, -3L), key.toCbor().entries.map { (it.first as CborInt).value })
     }
 
     @Test
@@ -54,7 +59,7 @@ class CoseTest {
         assertEquals(akp, CoseKey.fromCbor(akp.toCbor()))
         assertEquals(-48, CoseKey.fromCbor(akp.toCbor()).algorithm)
         // draft-ietf-cose-dilithium: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
-        assertEquals(listOf(1L, 3L, -1L), akp.toCbor().entries.map { (it.first as dev.kcoap.cbor.CborInt).value })
+        assertEquals(listOf(1L, 3L, -1L), akp.toCbor().entries.map { (it.first as CborInt).value })
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), 3.toCbor() to (-48).toCbor())) }
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), (-1).toCbor() to ByteArray(4).toCbor())) }
         assertNotEquals(okp, akp)
@@ -130,6 +135,199 @@ class CoseTest {
         assertFailsWith<CborException> { key(1, "00".repeat(31), true.toCbor()) }
         assertFailsWith<CborException> { key(4, x, true.toCbor()) }
         assertFailsWith<CborException> { key(4, x, true.toCbor(), kty = 1) }
+    }
+
+    /**
+     * RFC 9053 §7: a key whose curve does not belong to its type, or whose coordinates do not have the curve's length,
+     * is refused. Octets moved between x and y would otherwise give another point of the right total length.
+     */
+    @Test
+    fun rfc9053Section7KeysAreCheckedAgainstTheirCurve() {
+        fun key(kty: Int, crv: Int, x: Int, y: Int?) = CborMap(
+            listOfNotNull(
+                1.toCbor() to kty.toCbor(),
+                (-1).toCbor() to crv.toCbor(),
+                (-2).toCbor() to ByteArray(x).toCbor(),
+                y?.let { (-3).toCbor() to ByteArray(it).toCbor() },
+            ),
+        )
+        val ec2 = listOf(key(2, 1, 32, 32), key(2, 2, 48, 48))
+        val okp = listOf(key(1, 4, 32, null), key(1, 5, 56, null), key(1, 6, 32, null))
+        for (map in ec2 + okp) {
+            val key = CoseKey.fromCbor(map)
+            assertEquals(key.curve!!.keyType.publicKeyLength, key.rawPublicKey().size)
+        }
+        val invalid = mapOf(
+            key(2, 4, 32, 32) to "EC2 COSE_Key with curve X25519",
+            key(2, 6, 32, 32) to "EC2 COSE_Key with curve ED25519",
+            key(1, 1, 32, null) to "OKP COSE_Key with curve P_256",
+            key(1, 2, 48, null) to "OKP COSE_Key with curve P_384",
+            key(2, 1, 31, 33) to "COSE_Key x has 31 bytes, P_256 needs 32",
+            key(2, 1, 33, 31) to "COSE_Key x has 33 bytes, P_256 needs 32",
+            key(2, 1, 32, 31) to "COSE_Key y has 31 bytes, P_256 needs 32",
+            key(2, 2, 32, 32) to "COSE_Key x has 32 bytes, P_384 needs 48",
+            key(1, 6, 7, null) to "COSE_Key x has 7 bytes, ED25519 needs 32",
+            key(1, 5, 32, null) to "COSE_Key x has 32 bytes, X448 needs 56",
+            key(1, 4, 0, null) to "COSE_Key x has 0 bytes, X25519 needs 32",
+        )
+        for ((map, diagnostic) in invalid) {
+            assertEquals(diagnostic, assertFailsWith<CborException>(diagnostic) { CoseKey.fromCbor(map) }.message)
+        }
+    }
+
+    /** RFC 9052 §7.1: alg restricts a key to one algorithm; misread or dropped, it would restrict nothing. */
+    @Test
+    fun algIsNeverTruncatedOrDropped() {
+        val crv = (-1).toCbor() to 6.toCbor()
+        val x = (-2).toCbor() to ByteArray(32).toCbor()
+        fun okp(alg: CborValue) = CborMap(1.toCbor() to 1.toCbor(), 3.toCbor() to alg, crv, x)
+        fun akp(alg: CborValue, pub: Int) =
+            CborMap(1.toCbor() to 7.toCbor(), 3.toCbor() to alg, (-1).toCbor() to ByteArray(pub).toCbor())
+        assertEquals(-8, CoseKey.fromCbor(okp((-8).toCbor())).algorithm)
+        assertEquals(Int.MIN_VALUE, CoseKey.fromCbor(okp(Int.MIN_VALUE.toCbor())).algorithm)
+        // 2^32 - 48 has the low 32 bits of -48, ML-DSA-44.
+        val truncated = ((1L shl 32) - 48).toCbor()
+        val text = "ML-DSA-44".toCbor()
+        for (map in listOf(okp(truncated), akp(truncated, 1312), okp("EdDSA".toCbor()), akp(text, 1312))) {
+            assertFailsWith<CborException>(map.toString().take(40)) { CoseKey.fromCbor(map) }
+        }
+        // draft-ietf-cose-dilithium: alg fixes the length of pub.
+        for ((alg, length) in listOf(-48 to 1312, -49 to 1952, -50 to 2592)) {
+            assertEquals(length, CoseKey.fromCbor(akp(alg.toCbor(), length)).x.size)
+            val failure = assertFailsWith<CborException> { CoseKey.fromCbor(akp(alg.toCbor(), length - 1)) }
+            assertEquals("AKP COSE_Key pub has ${length - 1} bytes, alg $alg needs $length", failure.message)
+        }
+        // An algorithm kcoap does not know has no length to check.
+        assertEquals(-999, CoseKey.fromCbor(akp((-999).toCbor(), 5)).algorithm)
+    }
+
+    /** RFC 9052 §9: no map with the same label twice is processed, whichever label and however the map was parsed. */
+    @Test
+    fun rfc9052Section9RepeatedLabelsAreRefused() {
+        val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, ByteArray(32) { 7 })
+        for (extra in listOf((-2).toCbor() to ByteArray(32).toCbor(), 1.toCbor() to 1.toCbor())) {
+            val failure = assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(key.toCbor().entries + extra)) }
+            assertEquals("COSE_Key with the same label twice", failure.message)
+        }
+        val unknown = (-70_000).toCbor() to 0.toCbor()
+        assertEquals(key, CoseKey.fromCbor(CborMap(key.toCbor().entries + unknown)), "unknown parameters are ignored")
+        assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(key.toCbor().entries + unknown + unknown)) }
+
+        // The same key as the confirmation key of a CCS, and a CCS with two cnf claims or two subjects.
+        val x = "2158200707070707070707070707070707070707070707070707070707070707070707"
+        assertEquals(key, CwtClaimsSet.decode("a108a101a301012006$x".hexToBytes()).confirmationKey)
+        for (ccs in listOf(
+            "a108a101a4010120062158200808080808080808080808080808080808080808080808080808080808080808$x",
+            "a208a101a301012006${x}08a101a301012006$x",
+            "a30261610261" + "6208a101a301012006$x",
+            "a108a201a301012006${x}01a301012006$x",
+        )) {
+            assertFailsWith<CborException>(ccs) { CwtClaimsSet.decode(ccs.hexToBytes()) }
+        }
+    }
+
+    /** RFC 9052 §7.1 key_ops, which RFC 9053 §2.1, §2.2 and §6.3.1 have a user of the key check. */
+    @Test
+    fun keyOperationsSayWhatAKeyIsFor() {
+        fun key(ops: CborValue?) = CoseKey.fromCbor(
+            CborMap(
+                listOfNotNull(
+                    1.toCbor() to 1.toCbor(),
+                    ops?.let { 4.toCbor() to it },
+                    (-1).toCbor() to 6.toCbor(),
+                    (-2).toCbor() to ByteArray(32).toCbor(),
+                ),
+            ),
+        )
+        fun ops(vararg values: Int) = CborArray(values.map { it.toCbor() })
+        val cases = listOf(
+            Triple(null, true, true),
+            Triple(ops(), false, true),
+            Triple(ops(2), true, false),
+            Triple(ops(1, 2), true, false),
+            Triple(ops(7), false, true),
+            Triple(ops(8), false, true),
+            Triple(ops(2, 7, 2), true, true),
+            Triple(ops(1), false, false),
+        )
+        for ((ops, verification, agreement) in cases) {
+            val key = key(ops)
+            assertEquals(verification to agreement, key.permitsVerification to key.permitsKeyAgreement, "$ops")
+            assertEquals(ops?.items?.map { it.asInt() }?.toSet(), key.keyOperations)
+            assertEquals(key, CoseKey.fromCbor(key.toCbor()), "key_ops survive encoding")
+        }
+        assertEquals(listOf(1L, 4L, -1L, -2L), key(ops(2)).toCbor().entries.map { (it.first as CborInt).value })
+        assertNotEquals(key(null), key(ops(2)))
+        val text = "verify".toCbor()
+        for (malformed in listOf(2.toCbor(), text, CborArray(text), CborArray((1L shl 40).toCbor()))) {
+            assertFailsWith<CborException>("$malformed") { key(malformed) }
+        }
+    }
+
+    /**
+     * RFC 8392 §3.1: the registered claims are there to read, and not enforced: `exp` 1 is January 1970. A claim of
+     * the wrong type makes the claims set malformed rather than going missing.
+     */
+    @Test
+    fun rfc8392Section3_1ClaimsAreExposed() {
+        val cnf = "08a101a301012006" + "2158200707070707070707070707070707070707070707070707070707070707070707"
+        val claims = "0163697373" + "0263737562" + "0363617564" + "0401" + "051a514b67b0" + "0620"
+        val encoded = ("a7" + claims + cnf).hexToBytes()
+        val all = CwtClaimsSet.decode(encoded)
+        assertContentEquals(encoded, all.encoded)
+        assertEquals("iss", all.issuer)
+        assertEquals("sub", all.subject)
+        assertEquals(listOf("aud"), all.audience)
+        assertEquals(Instant.parse("1970-01-01T00:00:01Z"), all.expirationTime)
+        assertEquals(Instant.parse("2013-03-21T20:04:00Z"), all.notBefore)
+        assertEquals(Instant.parse("1969-12-31T23:59:59Z"), all.issuedAt)
+
+        val several = CwtClaimsSet.decode(("a2" + "0382616161" + "62" + cnf).hexToBytes())
+        assertEquals(listOf("a", "b"), several.audience)
+        assertNull(several.subject)
+
+        val none = CwtClaimsSet.decode(("a1$cnf").hexToBytes())
+        for (set in listOf(none, CwtClaimsSet(null, none.confirmationKey))) {
+            assertEquals(emptyList(), set.audience)
+            assertNull(set.issuer)
+            assertEquals(listOf(null, null, null), listOf(set.expirationTime, set.notBefore, set.issuedAt))
+        }
+
+        val malformed = listOf(
+            "0101", // iss as an integer
+            "0304", // aud as an integer
+            "038101", // aud as an array of integers
+            "046131", // exp as text
+            "04c101", // exp with tag 1, which RFC 8392 §2 has left out
+            "05f5", // nbf as a boolean
+            "064101", // iat as a byte string
+        )
+        for (claim in malformed) {
+            assertFailsWith<CborException>(claim) { CwtClaimsSet.decode(("a2$claim$cnf").hexToBytes()) }
+        }
+        val fraction = assertFailsWith<CborException> { CwtClaimsSet.decode(("a204f93e00$cnf").hexToBytes()) }
+        assertEquals("Floating-point values are not supported (at byte 2)", fraction.message)
+    }
+
+    /** RFC 9528 §9.8 wants one encoding of everything, RFC 9052 §9 forbids repeated labels, RFC 8747 §3.1 two keys. */
+    @Test
+    fun claimsSetsAreReadStrictly() {
+        val key = "a301012006" + "2158200707070707070707070707070707070707070707070707070707070707070707"
+        CwtClaimsSet.decode("a108a101$key".hexToBytes())
+        val twoKeys = assertFailsWith<CborException> { CwtClaimsSet.decode("a108a201${key}0240".hexToBytes()) }
+        assertEquals("cnf claim with more than one key", twoKeys.message)
+        for (longer in listOf("b80108a101$key", "a11808a101$key", "a108a1190001$key")) {
+            val failure = assertFailsWith<CborException>(longer) { CwtClaimsSet.decode(longer.hexToBytes()) }
+            assertTrue(failure.message!!.startsWith("Not the shortest encoding"), failure.message)
+        }
+        // Keys in another order than RFC 8949 §4.2.1 are fine: RFC 9529's own credentials have kid after kty.
+        assertEquals("x", CwtClaimsSet.decode("a208a101${key}026178".hexToBytes()).subject)
+        // A credential has a handful of items; one of thousands is refused before it is built.
+        val array = CborMap(99.toCbor() to CborArray(List(2000) { 0.toCbor() })).encode()
+        assertTrue("More than" in assertFailsWith<CborException> { CwtClaimsSet.decode(array) }.message!!)
+        for (notAMap in listOf("01", "a108a1", "a10801", "a108a10101")) {
+            assertFailsWith<CborException>(notAMap) { CwtClaimsSet.decode(notAMap.hexToBytes()) }
+        }
     }
 
     /** RFC 9529 §3: CRED_R of trace 2, a CCS for the subject "example.edu" with a P-256 key. */

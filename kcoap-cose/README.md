@@ -9,6 +9,12 @@ messages, so this module provides the structures they authenticate and the key f
 - `CoseKey`: public OKP, EC2 and AKP (ML-DSA) keys, convertible to the raw form the crypto backend
   takes. An EC2 key on P-256 or P-384 may give y as a sign bit (RFC 9053 §7.1.1); kcoap-crypto's `Sec1`
   computes the coordinate.
-- `CwtClaimsSet`: the CCS credential of EDHOC, keeping the exact received bytes.
+  `CoseKey.fromCbor` refuses a key whose curve does not belong to its type, whose coordinates do not have the
+  curve's length, or that names a parameter twice. `permitsVerification` and `permitsKeyAgreement` say what
+  `key_ops` restricts it to.
+- `CwtClaimsSet`: the CCS credential of EDHOC, keeping the exact received bytes. It is decoded with
+  `CborStrictness.STRICT`. `issuer`, `audience`, `expirationTime`, `notBefore` and `issuedAt` are there to
+  read; kcoap has no wall clock and **does not enforce them**. An application whose credentials expire checks
+  `expirationTime` in its EDHOC `CredentialResolver`; the KDoc of `CwtClaimsSet` shows how.
 
 Vectors: RFC 8613 Appendix C (AAD), RFC 9529 (credentials; its PK_R for the sign bit).
