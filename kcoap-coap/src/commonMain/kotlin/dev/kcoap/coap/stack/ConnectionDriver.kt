@@ -303,24 +303,50 @@ internal class ConnectionDriver(
         isUsable = messaging.isEstablished && !messaging.isReleasing
     }
 
+    /**
+     * Executes [effects] in order, each behind its own boundary: they belong to different exchanges, and the state
+     * machine reports the close only once, so a [ConnectionEffect.Closed] skipped because of an effect before it
+     * would leave the connection registered for good. A CancellationException is a failure like any other here, since
+     * under [NonCancellable] it is never the calling coroutine's.
+     */
     private suspend fun execute(effects: List<ConnectionEffect>) {
         for (effect in effects) {
-            when (effect) {
-                is ConnectionEffect.DeliverRequest -> owner.onRequest(this, effect.message, effect.sequence)
-                is ConnectionEffect.DeliverResponse -> owner.onResponse(this, effect.message)
-                is ConnectionEffect.Established -> established.complete(Unit)
-                is ConnectionEffect.PeerReleased -> owner.onReleased(this, effect.holdOff)
-                is ConnectionEffect.Closed -> {
-                    established.completeExceptionally(
-                        CoapException("The connection to $peer closed: ${effect.reason}", CoapException.Reason.CONNECTION_CLOSED),
-                    )
-                    if (closed.complete(effect.reason)) owner.onClosed(this, effect.reason)
-                }
-                is ConnectionEffect.Event -> owner.onEvent(effect.event)
-                is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> Unit
+            try {
+                execute(effect)
+            } catch (e: Exception) {
+                log.error(e) { "Failed to ${effect.purpose}" }
             }
         }
     }
+
+    private suspend fun execute(effect: ConnectionEffect) {
+        when (effect) {
+            is ConnectionEffect.DeliverRequest -> owner.onRequest(this, effect.message, effect.sequence)
+            is ConnectionEffect.DeliverResponse -> owner.onResponse(this, effect.message)
+            is ConnectionEffect.Established -> established.complete(Unit)
+            is ConnectionEffect.PeerReleased -> owner.onReleased(this, effect.holdOff)
+            is ConnectionEffect.Closed -> {
+                established.completeExceptionally(
+                    CoapException("The connection to $peer closed: ${effect.reason}", CoapException.Reason.CONNECTION_CLOSED),
+                )
+                if (closed.complete(effect.reason)) owner.onClosed(this, effect.reason)
+            }
+            is ConnectionEffect.Event -> owner.onEvent(effect.event)
+            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> Unit
+        }
+    }
+
+    /** What an effect does, for the log line about one that failed. */
+    private val ConnectionEffect.purpose: String
+        get() = when (this) {
+            is ConnectionEffect.DeliverRequest -> "deliver a request from $peer"
+            is ConnectionEffect.DeliverResponse -> "deliver a response from $peer"
+            is ConnectionEffect.Established -> "report the connection to $peer as established"
+            is ConnectionEffect.PeerReleased -> "note that $peer released its connection"
+            is ConnectionEffect.Closed -> "end the exchanges of the connection to $peer"
+            is ConnectionEffect.Event -> "report ${event::class.simpleName}"
+            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> "update the connection to $peer"
+        }
 
     /**
      * Reads until the connection ends. After each read it yields, so the handlers of the requests it delivered
@@ -397,9 +423,8 @@ internal class ConnectionDriver(
             }
             try {
                 withMessaging(signal = false) { now -> onTimer(now) }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Timer processing failed" }
             }
         }

@@ -75,7 +75,8 @@ public interface ProtectedRequest {
      * `OscoreClient` does both.
      *
      * @throws MessageSecurityException when the response is to be dropped: a protected response that does not
-     *   verify, a replay, or an unprotected response that is not an error (RFC 8613 §8.4).
+     *   verify, a replay, or an unprotected response that is not an error (RFC 8613 §8.4). Any other exception
+     *   drops it as well, an expired `withTimeout` of this layer included, but is logged as a fault on this side.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun unprotectResponse(response: CoapMessage): ResponseVerification

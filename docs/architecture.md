@@ -261,16 +261,18 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
 2. Read-mostly registries are copy-on-write `AtomicReference`s: the resource tree, and the observers of
    each resource, which the registry replaces under its lock. `@Volatile` is only for values read outside
    any lock where a stale read is harmless.
-3. Effects and events run after the lock is released; an event listener that throws is isolated.
+3. Effects and events run after the lock is released, each behind a boundary of its own: the effects of one
+   datagram, read or timer tick belong to different exchanges and peers, and the state machine does not
+   repeat one that was skipped, such as the close of a connection.
 4. Cleanup in `catch` or `finally` that suspends (a lock, settling a transmission, deregistering, freeing
    a Request-Tag) runs in `withContext(NonCancellable)`, since cancellation is the normal way an
    application stops work and must leak nothing. Lock-guarded sections stay non-suspending.
 5. Every coroutine the endpoint launches is a failure boundary. A `CancellationException` passes one only
    when the coroutine itself was cancelled (`rethrowOwnCancellation`): thrown while it is active, by a
    callback's expired `withTimeout` or a transport, it is a failure of what was called, handled and logged
-   like any other. As a last resort the endpoint's scope gets a logging `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches
-   the platform's handler, which ends the process on Android and Kotlin/Native; one the application
-   installed is kept.
+   like any other. As a last resort the endpoint's scope gets a logging `CoroutineExceptionHandler` when the
+   application's scope has none, so nothing reaches the platform's handler, which ends the process on Android
+   and Kotlin/Native; one the application installed is kept.
 
 **Lifecycle.** An endpoint ends in one terminal transition, whichever way it ends: `close()`, the
 cancellation of its scope, or a datagram transport whose `receive` fails (a socket the system closed, a
@@ -410,6 +412,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 |---|---|
 | A peer that does not acknowledge, answer or accept (RFC 7252 §4.2) | `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT`, `RESET` |
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
+| Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
 | `SessionEndedException`, a closed connection | `SESSION_ENDED`, `CONNECTION_CLOSED` |
 | Any exception from `ClientMessageSecurity.protectRequest`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |

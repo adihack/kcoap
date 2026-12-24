@@ -145,6 +145,7 @@ host name given to `EndpointResolver.Default`.
 |---|---|---|
 | `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT`, `RESET` | The peer did not acknowledge, did not answer in time, or refused | Retry later; check the address |
 | `RESPONSE_TIMEOUT` with a `MessageSecurityException` as `cause` | Responses came, but none verified, and RFC 8613 §8.4 drops those; the message says how many | Re-establish the context (run EDHOC), as for `UNVERIFIED_RESPONSE` |
+| `RESPONSE_TIMEOUT` with another `cause` | The security layer itself failed on the response, which is logged at ERROR | A fault on this side: fix what the cause names, such as a key store |
 | `SESSION_ENDED`, `CONNECTION_CLOSED` | The DTLS session or the connection ended | The next request opens a new one |
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |

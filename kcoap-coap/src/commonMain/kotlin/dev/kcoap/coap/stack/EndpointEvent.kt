@@ -156,9 +156,10 @@ public sealed interface EndpointEvent {
             /**
              * It failed verification and was dropped (RFC 8613 §8.4): a protected response that did not verify, a
              * replay, an unprotected response that is not an error, or one that came before the request was protected.
-             * Its exchange goes on: a request waits for a response that verifies, and fails with
-             * [CoapException.Reason.RESPONSE_TIMEOUT] when none comes, with the last such failure as cause and their
-             * count in its message; an observation keeps its collectors.
+             * One that the security layer failed on with another exception, which is a fault on this side and logged
+             * at ERROR, counts as unverified too. Its exchange goes on: a request waits for a response that verifies,
+             * and fails with [CoapException.Reason.RESPONSE_TIMEOUT] when none comes, with the last such failure as
+             * cause and their count in its message; an observation keeps its collectors.
              */
             VERIFICATION_FAILED,
 

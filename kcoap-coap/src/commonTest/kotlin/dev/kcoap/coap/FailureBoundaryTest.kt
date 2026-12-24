@@ -293,9 +293,10 @@ class FailureBoundaryTest {
         endpoint.limits(peer)
 
         // Idle, the connection is released after 1 s; the peer never closes it, so after releaseTimeout the
-        // connection's timers close it, and the failure surfaces in their processing.
+        // connection's timers close it, and the failure surfaces in what they started.
         delay(5.seconds)
-        assertTrue(records.any { "Timer processing failed" in it.message && it.error?.message == "a bug while dropping the peer's state" })
+        val dropping = "Failed to end the exchanges of the connection to $peer"
+        assertEquals(listOf(dropping to "a bug while dropping the peer's state"), records.map { it.message to it.error?.message })
         endpoint.limits(peer)
         assertEquals(2, fixture.events.count { it is EndpointEvent.ConnectionOpened }, "the old connection's slot was freed")
 
@@ -304,7 +305,7 @@ class FailureBoundaryTest {
         assertEquals(CoapException.Reason.CLOSED, endpoint.awaitClosed().reason)
         assertTrue(fixture.connections.connections().all { it.isClosed })
         assertTrue(records.any { "Failed to stop the server while closing" in it.message })
-        assertTrue(records.any { "Closing the connection to $peer failed" in it.message })
+        assertEquals(2, records.count { it.message == dropping })
     }
 
     @Test

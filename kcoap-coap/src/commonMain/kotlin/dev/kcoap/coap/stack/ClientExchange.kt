@@ -112,7 +112,7 @@ internal class ClientExchange(
     @Volatile
     private var lastDropped: Dropped? = null
 
-    private class Dropped(val error: MessageSecurityException, val at: Duration)
+    private class Dropped(val error: Exception, val at: Duration)
 
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
@@ -163,9 +163,9 @@ internal class ClientExchange(
         class Unverified(val response: CoapMessage, val reason: String) : Inspection
 
         /**
-         * It failed verification (RFC 8613 §8.4) and is dropped, and the exchange goes on. It is still
-         * acknowledged: the ACK says only that the message arrived, and a Reset would cancel an observation,
-         * which RFC 8613 §8.4.2 says an error in one notification does not do.
+         * It failed verification (RFC 8613 §8.4), or the security layer failed on it: it is dropped, and the
+         * exchange goes on. It is still acknowledged: the ACK says only that the message arrived, and a Reset
+         * would cancel an observation, which RFC 8613 §8.4.2 says an error in one notification does not do.
          */
         data object Dropped : Inspection
     }
@@ -185,6 +185,10 @@ internal class ClientExchange(
             val verification = try {
                 security.unprotectResponse(outer)
             } catch (e: MessageSecurityException) {
+                return drop(e)
+            } catch (e: Exception) {
+                rethrowOwnCancellation(e)
+                log.error(e) { "The security layer failed on a response, which counts as unverified" }
                 return drop(e)
             }
             when (verification) {
@@ -206,12 +210,15 @@ internal class ClientExchange(
         return Inspection.Accepted(inner)
     }
 
-    /** Counts and reports a response that could not be verified, for [error]. */
-    private fun drop(error: MessageSecurityException): Inspection {
+    /**
+     * Counts and reports a response that could not be verified, for [error]: a [MessageSecurityException], or what the
+     * security layer threw instead of one, which says no more about the response, so the exchange goes on as well.
+     */
+    private fun drop(error: Exception): Inspection {
         droppedResponses.incrementAndFetch()
         lastDropped = Dropped(error, endpoint.now())
         // A peer's input, expected in RFC 8613 §8.4: logged once, at DEBUG and without a stack trace.
-        log.debug { "Dropped a response that failed verification: ${error.message}" }
+        if (error is MessageSecurityException) log.debug { "Dropped a response that failed verification: ${error.message}" }
         val reason = EndpointEvent.ResponseRejected.Reason.VERIFICATION_FAILED
         endpoint.report(EndpointEvent.ResponseRejected(peer, reason, error.message))
         return Inspection.Dropped

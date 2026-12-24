@@ -299,27 +299,43 @@ internal class DatagramLink(
         return result
     }
 
+    /**
+     * Executes [effects] in order, each behind its own boundary: they belong to different exchanges and even
+     * different peers, and the state machine does not repeat one that was skipped. A CancellationException is a
+     * failure like any other here, since under [NonCancellable] it is never the calling coroutine's.
+     */
     private suspend fun execute(effects: List<MessagingEffect>) {
         for (effect in effects) {
-            when (effect) {
-                is MessagingEffect.Transmit -> transmit(effect)
-                is MessagingEffect.DeliverRequest -> endpoint.onRequest(to(effect.from), effect.message)
-                is MessagingEffect.DeliverResponse -> endpoint.onResponse(to(effect.from), effect.message)
-                is MessagingEffect.Completed -> effect.transmission.owner?.let { owner ->
-                    try {
-                        owner.onOutcome(effect.transmission, effect.outcome)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        log.error(e) { "Transmission owner failed on ${effect.outcome}" }
-                    }
-                }
-                is MessagingEffect.Event -> endpoint.report(effect.event)
-                is MessagingEffect.LeaseGranted -> effect.lease.granted.complete(Unit)
-                is MessagingEffect.LeaseFailed -> effect.lease.granted.completeExceptionally(endpoint.closedError(effect.cause))
+            try {
+                execute(effect)
+            } catch (e: Exception) {
+                log.error(e) { "Failed to ${effect.purpose}" }
             }
         }
     }
+
+    private suspend fun execute(effect: MessagingEffect) {
+        when (effect) {
+            is MessagingEffect.Transmit -> transmit(effect)
+            is MessagingEffect.DeliverRequest -> endpoint.onRequest(to(effect.from), effect.message)
+            is MessagingEffect.DeliverResponse -> endpoint.onResponse(to(effect.from), effect.message)
+            is MessagingEffect.Completed -> effect.transmission.owner?.onOutcome(effect.transmission, effect.outcome)
+            is MessagingEffect.Event -> endpoint.report(effect.event)
+            is MessagingEffect.LeaseGranted -> effect.lease.granted.complete(Unit)
+            is MessagingEffect.LeaseFailed -> effect.lease.granted.completeExceptionally(endpoint.closedError(effect.cause))
+        }
+    }
+
+    /** What an effect does, for the log line about one that failed. */
+    private val MessagingEffect.purpose: String
+        get() = when (this) {
+            is MessagingEffect.Transmit -> "send a datagram to $to"
+            is MessagingEffect.DeliverRequest -> "deliver a request from $from"
+            is MessagingEffect.DeliverResponse -> "deliver a response from $from"
+            is MessagingEffect.Completed -> "report the outcome $outcome to its transmission's owner"
+            is MessagingEffect.Event -> "report ${event::class.simpleName}"
+            is MessagingEffect.LeaseGranted, is MessagingEffect.LeaseFailed -> "settle a body lease"
+        }
 
     /**
      * Sends one datagram. A [SessionEndedException] ends the peer's DTLS session. An
@@ -375,9 +391,8 @@ internal class DatagramLink(
                     is DatagramEvent.Received -> withMessaging { now -> onDatagram(now, event.from, event.datagram) }
                     is DatagramEvent.SessionEnded -> onSessionEnded(event.endpoint)
                 }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Failed to process a datagram" }
             }
         }
@@ -404,9 +419,8 @@ internal class DatagramLink(
             }
             try {
                 withMessaging(signal = false) { now -> onTimer(now) }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Timer processing failed" }
             }
         }

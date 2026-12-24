@@ -138,48 +138,61 @@ class CallbackFailureTest {
         val completed: List<EndpointEvent.RequestCompleted> get() = events.filterIsInstance<EndpointEvent.RequestCompleted>()
     }
 
-    /** What the caller of the failing request gets. */
+    /**
+     * What the caller of the failing request gets, and the code the server reports for the request as [completed]: null
+     * when it never saw the request, or reports nothing.
+     */
     private sealed interface Outcome {
-        class Answer(val code: CoapCode, val check: (CoapResponse) -> Unit = {}) : Outcome
+        val completed: CoapCode?
 
-        class Failed(val reason: CoapException.Reason) : Outcome
+        class Answer(
+            val code: CoapCode,
+            override val completed: CoapCode? = code,
+            val check: (CoapResponse) -> Unit = {},
+        ) : Outcome
+
+        /** [isCause] says that the exception of the callback is the cause of the one the caller gets. */
+        class Failed(
+            val reason: CoapException.Reason,
+            override val completed: CoapCode? = null,
+            val isCause: Boolean = true,
+        ) : Outcome
     }
 
     /**
      * One kind of callback: [arrange] starts the stack with a callback that runs the fault, [path] is what the client
-     * asks for, [outcome] what it gets, [log] the start of the one ERROR record that has the callback's exception (null
-     * when the caller gets it instead), and [completed] the code the server reports for the request, if it saw it.
+     * asks for, [outcome] what it gets, and [log] the start of the one ERROR record that has the callback's exception,
+     * null when only the caller gets it.
      */
     private class Case(
         val name: String,
         val outcome: (Transport) -> Outcome,
         val log: String?,
-        val completed: CoapCode? = CoapCode.CONTENT,
         val path: String = "/r",
         val arrange: suspend Stack.() -> Unit,
     )
 
     private val cases: List<Case> = listOf(
-        Case("resource handler", answers5_00, "Handler of /r failed on 0.01 GET", CoapCode.INTERNAL_SERVER_ERROR) {
+        Case("resource handler", answers5_00, "Handler of /r failed on 0.01 GET") {
             start { resource("r") { get { fault.strike(); CoapResponse.content("ok") } } }
         },
-        Case("access policy", answers5_00, "Failed to answer 0.01 GET /r", CoapCode.INTERNAL_SERVER_ERROR) {
+        Case("access policy", answers5_00, "Failed to answer 0.01 GET /r") {
             start(server = CoapServerConfig(defaultAccess = policy { fault.strike(); true }))
         },
         Case("access policy asked by discovery", { Outcome.Answer(CoapCode.CONTENT) { assertEquals("", it.payloadAsText()) } },
             "The access policy of /r failed; /.well-known/core leaves it out", path = "/.well-known/core") {
             start { resource("r") { access = policy { fault.strike(); true }; get { CoapResponse.content("ok") } } }
         },
-        Case("verification of a request", answers5_00, "The security layer failed on a request", CoapCode.INTERNAL_SERVER_ERROR) {
+        Case("verification of a request", answers5_00, "The security layer failed on a request") {
             start(server = CoapServerConfig(security = ServerSecurity(onRequest = { fault.strike() })))
         },
-        Case("protection of a response", answers5_00, "Could not send 2.05 Content for 0.01 GET /r", CoapCode.INTERNAL_SERVER_ERROR) {
+        Case("protection of a response", answers5_00, "Could not send 2.05 Content for 0.01 GET /r") {
             start(server = CoapServerConfig(security = ServerSecurity(onResponse = { fault.strike() })))
         },
-        Case("protection of a challenge", answers5_00, "Could not send the security challenge", CoapCode.INTERNAL_SERVER_ERROR) {
+        Case("protection of a challenge", answers5_00, "Could not send the security challenge") {
             start(server = CoapServerConfig(security = ServerSecurity(challenges = { fault.isOn }, onResponse = { fault.strike() })))
         },
-        Case("event listener", { Outcome.Answer(CoapCode.CONTENT) }, "Event listener failed on RequestCompleted", completed = null) {
+        Case("event listener", { Outcome.Answer(CoapCode.CONTENT, completed = null) }, "Event listener failed on RequestCompleted") {
             fault.prepare()
             start(serverEndpoint = endpointConfig {
                 eventListener = EndpointEventListener { if (it is EndpointEvent.RequestCompleted) fault.strikeNow() }
@@ -189,13 +202,27 @@ class CallbackFailureTest {
             fault.prepare()
             start(serverEndpoint = endpointConfig(LogSink { fault.strikeNow() } + LogSink { records += it }))
         },
-        Case("host lookup of the client", { Outcome.Failed(CoapException.Reason.UNRESOLVED_HOST) }, log = null, completed = null) {
+        Case("interceptor", ::answeredOnceRetransmitted, "Interceptor ") {
+            fault.prepare()
+            val once = object : MessageInterceptor {
+                override fun onReceive(from: Endpoint, message: CoapMessage): CoapMessage? {
+                    if (message.isRequest && fault.strikes == 0) fault.strikeNow()
+                    return message
+                }
+            }
+            start(serverEndpoint = endpointConfig { interceptors = listOf(once) })
+        },
+        Case("host lookup of the client", { Outcome.Failed(CoapException.Reason.UNRESOLVED_HOST) }, log = null) {
             start(client = clientConfig {
                 resolver = EndpointResolver { fault.strike(); EndpointResolver.Default.resolve(it) }
             })
         },
-        Case("protection of a request", { Outcome.Failed(CoapException.Reason.SECURITY) }, log = null, completed = null) {
+        Case("protection of a request", { Outcome.Failed(CoapException.Reason.SECURITY) }, log = null) {
             start(client = clientConfig { security = ClientSecurity(onRequest = { fault.strike() }) })
+        },
+        Case("verification of a response", { Outcome.Failed(CoapException.Reason.RESPONSE_TIMEOUT, completed = CoapCode.CONTENT) },
+            "The security layer failed on a response") {
+            start(client = clientConfig { security = ClientSecurity(onResponse = { fault.strike() }) })
         },
     )
 
@@ -206,8 +233,9 @@ class CallbackFailureTest {
             val stack = Stack(this, transport, Fault(failure))
             case.arrange(stack)
 
+            val expected = case.outcome(transport)
             val result = runCatching { stack.client.get(stack.uri(case.path)) }
-            when (val expected = case.outcome(transport)) {
+            when (expected) {
                 is Outcome.Answer -> {
                     val response = result.getOrElse { throw AssertionError("$what: no answer", it) }
                     assertEquals(expected.code, response.code, what)
@@ -216,7 +244,7 @@ class CallbackFailureTest {
                 is Outcome.Failed -> {
                     val error = assertIs<CoapException>(result.exceptionOrNull(), what)
                     assertEquals(expected.reason, error.reason, what)
-                    assertTrue(stack.fault.caused(error.cause), "$what: the cause is ${error.cause}")
+                    assertEquals(expected.isCause, stack.fault.caused(error.cause), "$what: the cause is ${error.cause}")
                 }
             }
             assertTrue(stack.fault.strikes > 0, "$what: the callback ran")
@@ -227,11 +255,11 @@ class CallbackFailureTest {
                 assertTrue(record.message.startsWith(case.log), "$what: ${record.message}")
                 assertTrue(stack.fault.caused(record.error), "$what: ${record.error}")
             }
-            assertEquals(listOfNotNull(case.completed), stack.completed.map { it.responseCode }, "$what: RequestCompleted")
+            assertEquals(listOfNotNull(expected.completed), stack.completed.map { it.responseCode }, "$what: RequestCompleted")
 
             stack.fault.isOn = false
             assertEquals("ok", stack.client.get(stack.uri("/r")).payloadAsText(), "$what: the next request")
-            stack.client.close()
+            stack.client.endpoint.close()
         }
     }
 
@@ -240,7 +268,7 @@ class CallbackFailureTest {
         for (transport in Transport.entries) for (failure in Failure.entries) {
             val stack = Stack(this, transport, Fault(failure).apply { isOn = false })
             stack.block("$failure over $transport")
-            stack.client.close()
+            stack.client.endpoint.close()
         }
     }
 
@@ -320,7 +348,7 @@ class CallbackFailureTest {
             }
             assertEquals(emptyList(), stack.errors.map { it.message }, "$transport")
             assertEquals(emptyList(), stack.completed, "$transport: nothing was completed")
-            stack.client.close()
+            stack.client.endpoint.close()
         }
     }
 
@@ -368,6 +396,12 @@ class CallbackFailureTest {
         val REQUEST_TIMEOUT = 5.minutes
 
         val answers5_00: (Transport) -> Outcome = { Outcome.Answer(CoapCode.INTERNAL_SERVER_ERROR) }
+
+        /** A message that an interceptor fails on is lost: UDP sends it again, a connection has nothing for that. */
+        fun answeredOnceRetransmitted(transport: Transport): Outcome = when (transport) {
+            Transport.UDP -> Outcome.Answer(CoapCode.CONTENT)
+            Transport.CONNECTION -> Outcome.Failed(CoapException.Reason.RESPONSE_TIMEOUT, isCause = false)
+        }
 
         fun clientConfig(configure: CoapClientConfig.Builder.() -> Unit) = CoapClientConfig {
             requestTimeout = REQUEST_TIMEOUT
