@@ -140,6 +140,10 @@ public class EdhocClientHandshake(
      * Runs [block] with a new Initiator. When it fails or is cancelled at any step, the Initiator is aborted,
      * which wipes X or PRK_4e3m, whichever it holds, its session is destroyed (RFC 9528 §9.8), and the server is
      * told if the failure answers a message of its ([reportFailure]).
+     *
+     * A cancellation while the caller is still active came out of something of the application, such as a credential
+     * resolver whose own `withTimeout` expired. It becomes an [EdhocClientFailure], since a `CancellationException`
+     * would end a coroutine launched for the handshake without a word.
      */
     private suspend inline fun <T> wipingOnFailure(block: (EdhocInitiator) -> T): T {
         val initiator = EdhocInitiator(config, crypto, loggerFactory).also(onInitiator)
@@ -150,9 +154,14 @@ public class EdhocClientHandshake(
             initiator.abort(HANDSHAKE_FAILED)
             session?.destroy()
             val responderId = initiator.peerConnectionIdentifier
-            val errorMessage = (e as? EdhocException)?.errorMessage
+            val failure = if (e is CancellationException && currentCoroutineContext().isActive) {
+                EdhocClientFailure("${EdhocClientFailure.CANCELLED}: ${e.message}", e, isReply = responderId != null, EdhocClientFailure.CANCELLED)
+            } else {
+                e
+            }
+            val errorMessage = (failure as? EdhocException)?.errorMessage
             if (responderId != null && errorMessage != null) reportFailure(responderId, errorMessage)
-            throw e
+            throw failure
         }
     }
 

@@ -23,6 +23,8 @@ import dev.kcoap.oscore.SequenceNumberStore
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -47,8 +49,9 @@ import kotlin.time.TimeSource
  * A session is established all or nothing: when deriving its context, adding it to [contexts] or telling
  * [listener] fails or is cancelled, the context is taken out of [contexts] again, the session's secrets are
  * wiped (RFC 9528 §9.8), and the client gets an EDHOC error, so neither side keeps a context of a handshake
- * that failed. A failure of this side, such as a repository that throws, is answered with "EDHOC failed" in a
- * 5.00 response (RFC 9528 Appendix A.2.3), its cause logged.
+ * that failed. A failure of this side, such as a repository that throws, or a repository, credential resolver or
+ * EAD handler whose own `withTimeout` expires, is answered with "EDHOC failed" in a 5.00 response (RFC 9528 Appendix
+ * A.2.3), its cause logged.
  *
  * C_R is chosen as RFC 9668 §4.1.2 requires: unused by other sessions, different from C_I, and not the
  * Recipient ID of a context in [contexts]. It is reserved in the same locked step that checks it, before
@@ -283,7 +286,7 @@ public class EdhocServer(
                 taken.responder.abort(MESSAGE_4_REQUIRED)
                 throw EdhocException(EdhocError.unspecified(MESSAGE_4_REQUIRED))
             }
-            return establish(taken.responder, taken.responder.processMessage3(message3)).first
+            return establish(taken.responder, processMessage3(taken.responder, message3)).first
         } finally {
             withContext(NonCancellable) { pending.release(taken.session) }
         }
@@ -310,8 +313,10 @@ public class EdhocServer(
         )
         var isWaiting = false
         try {
-            responder.processMessage1(message1)
-            val message2 = responder.createMessage2()
+            val message2 = step("message_1") {
+                responder.processMessage1(message1)
+                responder.createMessage2()
+            }
             pending.await(session, responder)
             isWaiting = true
             log.debug { "Sent message_2 for C_R ${chosen?.bytes?.toHex()} to $peer" }
@@ -342,7 +347,7 @@ public class EdhocServer(
                 log.info { "The client $peer aborted session ${responderId.bytes.toHex()}" }
                 return EdhocOverCoap.completedResponse()
             }
-            val (_, message4) = establish(taken.responder, taken.responder.processMessage3(message))
+            val (_, message4) = establish(taken.responder, processMessage3(taken.responder, message))
             return message4?.let(EdhocOverCoap::messageResponse) ?: EdhocOverCoap.completedResponse()
         } catch (e: EdhocException) {
             log.warn { "Rejected message_3 from $peer: ${e.message}" }
@@ -350,6 +355,22 @@ public class EdhocServer(
         } finally {
             withContext(NonCancellable) { pending.release(taken.session) }
         }
+    }
+
+    private suspend fun processMessage3(responder: EdhocResponder, message3: ByteArray): EdhocSession =
+        step("message_3") { responder.processMessage3(message3) }
+
+    /**
+     * Runs steps of a responder, which abort it when they fail. A cancellation that is not this handler's came out of
+     * something of the application, such as a credential resolver whose own `withTimeout` expired: a failure of this
+     * server, which is answered, while a cancellation would end the handler without a word.
+     */
+    private suspend inline fun <T> step(what: String, block: () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        if (!currentCoroutineContext().isActive) throw e
+        log.warn(e) { "Processing $what failed: something it called was cancelled" }
+        throw EdhocServerFailure("Processing $what failed: ${e.message}", e)
     }
 
     /**
@@ -386,9 +407,9 @@ public class EdhocServer(
             mayBeAdded?.let { withContext(NonCancellable) { removeAfterFailure(it) } }
             responder.abort(NOT_ESTABLISHED)
             session.destroy()
-            throw when (e) {
-                is EdhocException, is CancellationException -> e
-                is Exception -> {
+            throw when {
+                e is EdhocException || (e is CancellationException && !currentCoroutineContext().isActive) -> e
+                e is Exception -> {
                     log.warn(e) { "Session ${session.responderConnectionIdentifier} failed after message_3" }
                     EdhocServerFailure("$NOT_ESTABLISHED: ${e.message}", e)
                 }

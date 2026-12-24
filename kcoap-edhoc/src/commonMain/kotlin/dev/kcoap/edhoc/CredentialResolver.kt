@@ -26,6 +26,10 @@ import dev.kcoap.crypto.CryptoBackend
  * - Response timing can still tell a trusted credential from an untrusted one, because only a trusted
  *   one gets its signature or MAC checked.
  *
+ * A resolver that looks further away bounds its time itself. The [EdhocInitiator] and [EdhocResponder] pass every
+ * `CancellationException` on, one from an expired `withTimeout` in the resolver included, so whoever drives them
+ * tells it from the caller's own; kcoap-edhoc-oscore does, and answers it as a failure of its side.
+ *
  * The lifetime of a CCS is the resolver's to check: kcoap has no wall clock and does not enforce the `exp` and
  * `nbf` claims. [dev.kcoap.cose.CwtClaimsSet] shows how.
  */
