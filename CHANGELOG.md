@@ -7,10 +7,10 @@ API; every breaking change is listed here with a migration note.
 ## Unreleased
 
 So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers and on lossy links: the sockets on
-Linux native and Apple, block-wise transfers and observations, EDHOC and OSCORE sessions, the cryptography, and the
-decoding of URIs, CBOR, COSE and CoAP options. On the JVM and Android, `coaps+tcp` now runs on the platform's own TLS,
-and kcoap can serve it too. What may need a change in your code or setup is marked *Migration*, in every section.
-[The plan](docs/plan-0.2.0.md) says what is still to come.
+Linux native and Apple, connections whose peer stalls, floods or vanishes, block-wise transfers and observations,
+EDHOC and OSCORE sessions, the cryptography, and the decoding of URIs, CBOR, COSE and CoAP options. On the JVM and
+Android, `coaps+tcp` now runs on the platform's own TLS, and kcoap can serve it too. What may need a change in your
+code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to come.
 
 **Before you upgrade:**
 
@@ -20,6 +20,10 @@ and kcoap can serve it too. What may need a change in your code or setup is mark
   there unless `TlsServerConfig.allowsAnyPortWithoutAlpn` is set.
 - **EDHOC credentials whose key has `key_ops`:** 0.1.0 ignored and dropped the field, 0.2.0 respects and keeps it.
   Give both sides the same encoded credential first, or the handshake fails.
+- **A proxy that sends the requests of many clients over one TCP, TLS or WebSocket connection:** the server now runs
+  at most 128 requests of one connection at a time, half of all, and answers the others with 5.03. Set
+  `CoapEndpointConfig.maxConcurrentRequestsPerConnection` to the value of `maxConcurrentRequests`, 256 by default, if
+  only your proxy connects. The table under *Changed* lists the other new limits.
 - **Your own classes that wrap `ClientMessageSecurity` or `ProtectedRequest`** must pass on the new
   `protectRequest(request, peer, maxMessageSize)` and `onExchangeEnded()`. Without them, a `CombinedRequestSecurity`
   inside cannot send a first request that is too large for one datagram, and a first request that fails holds up the
@@ -29,6 +33,12 @@ and kcoap can serve it too. What may need a change in your code or setup is mark
 
 CoAP client and server:
 
+- **Servers over TCP, TLS or WebSockets, every target: one client that did not read its responses could stop the
+  server for everybody**, for clients of the same endpoint over UDP too. Its requests kept every request handler busy,
+  the Pongs for its Pings filled the memory, and its connections never closed, until `maxConnections` was reached. One
+  connection now uses half of the handlers at most, and a client that takes no data for a minute, or leaves 1024 Pongs
+  unread, is dropped. The table under *Changed* has the limits. They count per connection, not per client: two
+  connections that do not read can still keep all handlers busy until they are dropped.
 - **Servers, every target: one client, or a flood of first blocks from forged addresses, could end the block-wise
   transfers of everybody else** (RFC 7959 §7.1). `maxConcurrentTransfers` still bounds all of them together, but a
   client that has many now loses its own first, and a transfer past its first block outlasts one that is not.
@@ -80,15 +90,30 @@ OSCORE, EDHOC and cryptography:
   accepted**, which give a shared secret of zeros (RFC 7748 §6). They are refused, as are P-256 and P-384 points off
   the curve. EDHOC had a check of its own.
 
-Sockets and TLS (kcoap-transport-ktor):
+Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
 - **UDP on Linux native and Apple: one empty datagram, from anybody, ended a CoAP endpoint**, because of a bug in
   ktor-network. `KtorUdpTransport` now takes it like any other datagram, and the CoAP layer drops it.
-- **UDP and TCP on Linux native and Apple: IPv6 addresses were ignored**, another bug of ktor-network. A
-  `KtorUdpTransport` or `KtorTcpListener` bound to `::1` listened on every interface, and datagrams and connections to
-  an IPv6 host went to the local one. The WebSocket modules still use ktor's sockets and are **not** fixed: there a
-  `KtorWebSocketListener` that `start` binds to `::1` listens on every interface.
-  *Migration:* a server that other hosts reached although it was bound to `::1` must bind to `::`.
+- **WebSockets, every target: a peer could fill the memory** with frames that ktor queued without a limit or, on
+  ktor's CIO engine, with the header of one frame that announced up to 2 GiB. `KtorWebSocketConnector()` and
+  `KtorWebSocketListener.start` now queue eight frames each way and refuse a frame above the limit in the table under
+  *Changed*. On `js` and `wasmJs` the browser or Node.js still queues without a limit.
+  *Migration:* an `HttpClient` or a ktor server of your own keeps its settings, so set `maxFrameSize` and short
+  `channels { }` in its `WebSockets` plugin. `coapOverWebSockets` logs a warning where they are missing.
+- **WebSocket servers on ktor's CIO engine are still open to clients that never read.** kcoap drops such a client, but
+  CIO keeps its socket until the client reads or goes away, or the server stops, and `maxConnections` does not count
+  it.
+  *Migration:* run a `coap+ws` server that untrusted clients can reach behind a reverse proxy with a send timeout
+  ([WebSockets by platform](docs/platforms.md#udp-and-tcp-sockets-per-target) also says what remains for clients).
+- **Linux native and Apple: IPv6 addresses were ignored**, another bug of ktor-network. A `KtorUdpTransport`,
+  `KtorTcpListener` or `KtorWebSocketListener` bound to `::1` listened on every interface, and datagrams and
+  connections to an IPv6 host went to the local one. UDP and TCP use the address now. `KtorWebSocketListener.start`,
+  which still runs on ktor's sockets, refuses an IPv6 address other than `::` with an `IllegalArgumentException` and
+  takes `localhost` as 127.0.0.1. **Not fixed:** a ktor server of your own that binds to an IPv6 address listens on
+  every interface, `start` may do so for a host name that has one, and `KtorWebSocketConnector` on Linux native
+  connects to the local host instead of an IPv6 one.
+  *Migration:* a server that other hosts reached although it was bound to `::1` must bind to `::`. For WebSockets,
+  bind to an IPv4 address or `::`, and connect from Linux native to IPv4 hosts.
 - **UDP, TCP and TLS, every target: hosts such as `010.0.0.1`, `127.1` or `0x7f.1` are refused.** They were read as
   another address than the one they seem to name (RFC 3986 §7.4).
   *Migration:* write IPv4 addresses as four decimal numbers without leading zeros.
@@ -104,8 +129,6 @@ Sockets and TLS (kcoap-transport-ktor):
   certificate could add certificates it had made itself to the chain that the pinner sees**, and that
   `PeerIdentity.Certificate` reports. The chain now ends at a trust anchor. `CertificatePinner.publicKeySha256`
   compares keys and was not affected.
-- **TCP and TLS on the JVM and Android: a peer that never reads could keep a connection from closing.** `close()`
-  waits 5 seconds for what was written, over TLS one more, and then resets the connection.
 
 ### Fixed
 
@@ -147,6 +170,19 @@ CoAP client and server:
 - **A transport that fails with a `CancellationException`** closes its connection with `CONNECTION_CLOSED`, or its UDP
   endpoint with `TRANSPORT_FAILED`. ktor does that when a shared `SelectorManager` is closed. The connection stayed
   registered before, and requests on it ran into their timeouts.
+- **A failed `accept` no longer stops a TCP or TLS listener for good**, for example when the process had no file
+  descriptor left. The endpoint tries again, after 50 ms at first and up to 5 seconds later on.
+  *Migration:* where an alert matches the ERROR "Accepting coap+tcp connections failed; the listener stops", match the
+  WARN "Accepting coap+tcp connections failed (1 in a row); trying again".
+- **Clients that vanish no longer keep their connections for ever**, which ended with `maxConnections` refusing
+  everybody. A client that was silent for ten minutes gets a Ping, and is dropped when nothing comes back within
+  `pingTimeout`, 30 seconds by default.
+  *Migration:* clients that sleep for longer and cannot answer lose their connection and their observations; for them,
+  raise `ReliableTransportConfig.acceptedIdleTimeout`, or set it to null.
+- **A server that closes sends what is due first:** the queued responses, then the Release (RFC 8323 §5.5), and its
+  listeners close last. All connections share one second for that; each that stalled took one of its own.
+- A connection that the peer released and closed before every request was answered says so, instead of "closed by the
+  peer", and a keep-alive Ping that waits behind a large message has the whole `pingTimeout` once it is sent.
 - A Reset, forged or stray, for a message that was still waiting to be sent failed its request and then held up every
   later message to that peer, for up to MAX_TRANSMIT_WAIT. It is ignored now.
 - **`CoapUri.parse` reads what is written.** An emoji next to a percent-encoding became `??`,
@@ -181,7 +217,7 @@ OSCORE, EDHOC and cryptography:
   *Migration:* a map with unsorted maps inside it encodes to other bytes than in 0.1.0, so make hashes, signatures and
   credentials of such a map again, on both sides.
 
-Sockets and TLS (kcoap-transport-ktor):
+Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
 - **Linux native and Apple:** `KtorTcpListener` can bind its port again right after a restart, small TCP messages are
   sent at once, and a client that resets its connection before it is accepted no longer fails `accept`. A socket whose
@@ -194,10 +230,17 @@ Sockets and TLS (kcoap-transport-ktor):
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0` (RFC 4007 §11);
   without it a request to one got no answer.
   *Migration:* code that compares or stores such an `Endpoint.Udp` or `Endpoint.Tcp` now sees the zone.
-- **Closing a `KtorTcpConnector`, `KtorTlsConnector` or `KtorTcpListener` leaves its connections open**, so a client
-  that closes no longer loses its last messages. `close()` of `KtorUdpTransport` and `KtorTcpListener` returns when
-  the port is free. A closed UDP transport or connection fails with an `IOException`, never with a
-  `CancellationException`.
+- **A WebSocket that ends says why:** the peer's close code and text, a lost connection, or a frame that is too large.
+  It was always "closed by the peer".
+  *Migration:* `KtorWebSocketConnection.receive()` throws ktor's `WebSocketException` then, and returns null only for
+  close code 1000 or after `close()`. Catch it if you use that class without a `CoapEndpoint`.
+- **WebSocket clients on the JVM and Android no longer lose what they send right before they close**, such as the
+  Release. A `KtorWebSocketConnector.connect` that is cancelled or times out ends its TCP connection.
+- **Closing a `KtorTcpConnector`, `KtorTlsConnector`, `KtorTcpListener` or `KtorWebSocketListener` leaves its
+  connections open**, so a client that closes no longer loses its last messages. The server that
+  `KtorWebSocketListener.start` started stops with the last of them. `close()` of `KtorUdpTransport` and
+  `KtorTcpListener` returns when the port is free. A closed UDP transport or connection fails with an `IOException`,
+  never with a `CancellationException`.
   *Migration:* where the listener's `close()` was to end its connections, close them or the endpoint too.
 - **Linux native:** a transport bound to `::` serves IPv4 peers too where `net.ipv6.bindv6only` is set.
   *Migration:* leave out a second socket on `0.0.0.0` and the same port, which now fails to bind.
@@ -215,6 +258,8 @@ Sockets and TLS (kcoap-transport-ktor):
   port without `allowsAnyPortWithoutAlpn`, and **client certificates** with `TlsClientConfig.identity`. Android has
   ALPN from API level 29 on; before that, a client reaches port 5684 only unless that option is set, as all clients of
   0.1.0 did.
+- **Settings for the new limits on connections:** `CoapEndpointConfig.maxConcurrentRequestsPerConnection`, and
+  `writeStallTimeout` and `acceptedIdleTimeout` in `ReliableTransportConfig`.
 - **`DnsEndpointResolver`** (kcoap-transport-ktor) looks up the host names of `coap://` URIs:
   `CoapClientConfig { resolver = DnsEndpointResolver() }`. `EndpointResolver.Default` still refuses them, so nothing
   asks DNS unless you choose to. It also reads an IPv6 zone in a URI, `coap://[fe80::1%25eth0]/`.
@@ -236,6 +281,26 @@ Sockets and TLS (kcoap-transport-ktor):
 
 ### Changed
 
+- **Connections over TCP, TLS and WebSockets have new limits.** At the first and the third, the endpoint also reports
+  `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in `CoapEndpointConfig`.
+
+  | Limit | Default | Setting |
+  |---|---|---|
+  | Requests of one connection at work; more get 5.03 | half of all: 128 | `maxConcurrentRequestsPerConnection` |
+  | Time in which the peer takes no data, then dropped | 1 minute per 16 KiB | `writeStallTimeout`, null for none |
+  | Pongs that the peer has not read, then dropped | 1024 | none |
+  | Silence of an accepted peer until it gets a Ping | 10 minutes | `acceptedIdleTimeout`, null for never |
+  | WebSocket frame, larger ones closed with 1009 | 64 KiB | `maxMessageSize`, where it is larger |
+  | WebSockets waiting to be accepted, the next closed with 1001 | 128 | none |
+
+  Until the endpoint has taken a WebSocket over, its frames can have 1 MiB.
+- **For authors of a `Connection` or `ConnectionListener`:** `close()` must not wait without a limit for a peer that
+  takes nothing, and `write` and `send` must end when they are cancelled. An exception from `read` or `receive` is the
+  reason that callers see. `accept` is called again after an exception. `MessageConnection.limitMessageSize`, which
+  does nothing by default, says which messages are too large to be worth reading.
+  *Migration:* a listener returns null from `accept` once it is closed, and only then.
+- `EndpointStats.connections` and `maxConnections` count a connection until its transport is closed, not only until it
+  ends.
 - `kcoap-transport-ktor` now depends on `kcoap-coap`, for `DnsEndpointResolver` and `CoapException`.
 - An error about malformed input says less to the peer and to the log: EDHOC sends "Malformed message_1" without the
   reason, which `EdhocException.message` has, and a `CborException` never quotes a string from the input.
@@ -270,7 +335,7 @@ CoAP client and server:
   *Migration:* sending includes the wait for earlier requests to the same peer (NSTART, 1 by default), so raise a
   short timeout if you start many requests to one peer at once.
 
-Sockets and TLS (kcoap-transport-ktor):
+Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
 - **An unknown host fails a `coap+tcp` or `coaps+tcp` request with `CoapException.Reason.UNRESOLVED_HOST`**, and the
   message names the host. It was `CONNECTION_CLOSED`. `KtorUdpTransport.bind` and `KtorTcpListener.bind` throw it for
@@ -313,19 +378,20 @@ Constructors and enums:
   is not affected.
   *Migration:* name the argument if you pass `loggerFactory` by position.
 - **Java and Swift code that calls the constructors of `CoseKey` or `CborReader`, Swift code that calls that of
-  `EdhocServer`, and Java code that calls that of `TlsClientConfig` with arguments** must change, since neither
-  language sees Kotlin's defaults. Compiled code is not affected.
+  `EdhocServer` or `ReliableTransportConfig`, and Java code that calls that of `TlsClientConfig` with arguments** must
+  change, since neither language sees Kotlin's defaults. Compiled code is not affected.
   *Migration:* `keyOperations = null` for `CoseKey`, and `CborStrictness.LENIENT` and `Int.MAX_VALUE` as `maxItems`
-  for `CborReader` do what 0.1.0 did; `EdhocServer` needs a `maxRequestBodySize` and an
+  for `CborReader` do what 0.1.0 did, and so does nil for the `writeStallTimeout` and `acceptedIdleTimeout` of
+  `ReliableTransportConfig`, which switches both limits off. `EdhocServer` needs a `maxRequestBodySize` and an
   `addressVerificationThreshold`. Make a `TlsClientConfig`, and a `TlsServerConfig`, in Kotlin, since their timeouts
   are Kotlin's `Duration`.
-- **Swift classes that implement `ClientMessageSecurity` or `ProtectedRequest`** need the two new members, since
-  Kotlin's defaults do not reach Swift.
+- **Swift classes that implement `ClientMessageSecurity`, `ProtectedRequest` or `MessageConnection`** need the new
+  members, since Kotlin's defaults do not reach Swift.
   *Migration:* a class that wraps another passes both on; in any other,
   `protectRequest(request, peer, maxMessageSize)` calls the form without the size, and `onExchangeEnded()` does
-  nothing.
-- **New enum constants:** `EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS`, `OscoreError.ALREADY_PROTECTED` and
-  `OscoreError.MESSAGE_TOO_LARGE`.
+  nothing. `MessageConnection.limitMessageSize` may do nothing too.
+- **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION` and `PENDING_PONGS` in
+  `EndpointEvent.LimitReached.Limit`, `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
   *Migration:* a `when` over one of these that is used as an expression needs new branches or an `else`.
 
 ### Building kcoap
