@@ -62,6 +62,17 @@ public class ResourceBuilder internal constructor(private val resource: DslResou
             resource.dslAccess = value
         }
 
+    /**
+     * Whether requests to the resource, and to those below it that set nothing themselves, must be fresh (RFC 9175
+     * §2.3); null, the default, inherits the parent's. At the top level of the server's routes it is the root's, which
+     * governs every resource that sets none. See [RequestFreshness].
+     */
+    public var freshness: RequestFreshness?
+        get() = resource.dslFreshness
+        set(value) {
+            resource.dslFreshness = value
+        }
+
     /** Makes the resource observable (RFC 7641) with notifications of [type]. */
     public fun observable(type: CoapMessageType = CoapMessageType.CON) {
         require(type == CoapMessageType.CON || type == CoapMessageType.NON) { "Notifications are CON or NON" }
@@ -116,9 +127,11 @@ internal class DslResource(name: String) : ObservableResource(name) {
     var dslNotificationType = CoapMessageType.CON
     var dslRecognized: Set<Int> = emptySet()
     var dslAccess: AccessPolicy? = null
+    var dslFreshness: RequestFreshness? = null
 
     override val attributes: ResourceAttributes get() = dslAttributes
     override val access: AccessPolicy? get() = dslAccess
+    override val freshness: RequestFreshness? get() = dslFreshness
     override val isDiscoverable: Boolean get() = dslDiscoverable && handlers.isNotEmpty()
     override val isObservable: Boolean get() = dslObservable
     override val notificationType: CoapMessageType get() = dslNotificationType

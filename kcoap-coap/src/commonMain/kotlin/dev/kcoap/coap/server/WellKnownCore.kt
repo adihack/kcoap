@@ -16,7 +16,7 @@ import dev.kcoap.transport.CoapScheme
  * else offered in the clear. It lists a resource only when the resource's policy permits a GET by the caller
  * (RFC 6690 §4: which links to include is up to the server), so a caller without message security does not see
  * the protected ones (ADR 0008). The resources only OSCORE reaches ([AccessPolicy.MessageSecurityRequired]) carry
- * the `osc` attribute (RFC 8613 §9).
+ * the `osc` attribute (RFC 8613 §9). For the same reason it asks for no fresh requests, whatever the root does.
  *
  * A link target is a URI reference (RFC 6690 §2), so names are percent-encoded in it: a resource called `living room`
  * is `</living%20room>`. A resource with a name that no Uri-Path can hold, such as `..`, is not listed.
@@ -25,6 +25,8 @@ internal class WellKnownCore(private val owner: CoapServer) : CoapResource(NAME)
     override val isDiscoverable: Boolean get() = false
 
     override val access: AccessPolicy get() = AccessPolicy.Public
+
+    override val freshness: RequestFreshness get() = RequestFreshness.NotRequired
 
     override suspend fun handleGet(context: RequestContext): CoapResponse {
         val links = links(context)

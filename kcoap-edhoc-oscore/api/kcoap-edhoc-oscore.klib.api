@@ -149,6 +149,8 @@ final class dev.kcoap.edhoc.oscore/EdhocResource : dev.kcoap.coap.server/CoapRes
         final fun <get-access>(): dev.kcoap.coap.server/AccessPolicy // dev.kcoap.edhoc.oscore/EdhocResource.access.<get-access>|<get-access>(){}[0]
     final val attributes // dev.kcoap.edhoc.oscore/EdhocResource.attributes|{}attributes[0]
         final fun <get-attributes>(): dev.kcoap.coap.server/ResourceAttributes // dev.kcoap.edhoc.oscore/EdhocResource.attributes.<get-attributes>|<get-attributes>(){}[0]
+    final val freshness // dev.kcoap.edhoc.oscore/EdhocResource.freshness|{}freshness[0]
+        final fun <get-freshness>(): dev.kcoap.coap.server/RequestFreshness // dev.kcoap.edhoc.oscore/EdhocResource.freshness.<get-freshness>|<get-freshness>(){}[0]
 
     final suspend fun handlePost(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.edhoc.oscore/EdhocResource.handlePost|handlePost(dev.kcoap.coap.server.RequestContext){}[0]
 }

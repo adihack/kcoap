@@ -86,13 +86,13 @@ private class DefaultTokenGenerator(private val length: Int, private val random:
     override fun forget(peer: Endpoint) {
         sequences.remove(peer)
     }
-
-    /** Whether [this] peer is reached through DTLS or TLS, whose sessions bind messages to their keys. */
-    private val Endpoint.isOnSecureChannel: Boolean
-        get() = when (this) {
-            is Endpoint.Secure -> true
-            is Endpoint.Tcp -> usesTls
-            is Endpoint.WebSocket -> usesTls
-            is Endpoint.Udp, is Endpoint.Opaque -> false
-        }
 }
+
+/** Whether [this] peer is reached through DTLS or TLS, whose sessions bind messages to their keys. */
+internal val Endpoint.isOnSecureChannel: Boolean
+    get() = when (this) {
+        is Endpoint.Secure -> true
+        is Endpoint.Tcp -> usesTls
+        is Endpoint.WebSocket -> usesTls
+        is Endpoint.Udp, is Endpoint.Opaque -> false
+    }

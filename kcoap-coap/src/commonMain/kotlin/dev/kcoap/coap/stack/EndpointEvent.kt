@@ -447,10 +447,10 @@ public sealed interface EndpointEvent {
     }
 
     /**
-     * Message security on a `CoapServer` did not let a request from [peer] reach a resource, for [reason], and
-     * answered it with [responseCode]. Its [RequestCompleted] follows. [error] is what the security layer threw for a
-     * request that failed verification; with kcoap-oscore its cause is the `OscoreException`, whose `OscoreError`
-     * can be counted.
+     * Message security on a `CoapServer`, or a resource that asks for fresh requests, did not let a request from [peer]
+     * reach a handler, for [reason], and answered it with [responseCode]. Its [RequestCompleted] follows. [error] is what
+     * the security layer threw for a request that failed verification; with kcoap-oscore its cause is the
+     * `OscoreException`, whose `OscoreError` can be counted.
      */
     public class SecurityRejected(
         override val peer: Endpoint,
@@ -458,7 +458,7 @@ public sealed interface EndpointEvent {
         public val responseCode: CoapCode,
         public val error: MessageSecurityException? = null,
     ) : EndpointEvent {
-        /** Why message security stopped a request. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a request was stopped. New reasons may be added before 1.0; use an `else` branch. */
         public enum class Reason {
             /**
              * The request failed verification, such as an unknown context, a replay or a failed decryption, and was
@@ -471,6 +471,13 @@ public sealed interface EndpointEvent {
              * such as OSCORE's protected 4.01 with Echo after a reboot (RFC 8613 Appendix B.1.2).
              */
             FRESHNESS_CHALLENGE,
+
+            /**
+             * The resource asks for fresh requests (`CoapResource.freshness`) and this one had no Echo value, a stale or
+             * unknown one, or no protection; it was answered with 4.01 (RFC 9175 §2.3). The first request of a client
+             * normally is, so do not alarm on it.
+             */
+            REQUEST_NOT_FRESH,
         }
 
         override fun toString(): String =

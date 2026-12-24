@@ -81,6 +81,7 @@ public final class dev/kcoap/edhoc/oscore/EdhocResource : dev/kcoap/coap/server/
 	public synthetic fun <init> (Ldev/kcoap/edhoc/oscore/EdhocServer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public fun getAttributes ()Ldev/kcoap/coap/server/ResourceAttributes;
+	public fun getFreshness ()Ldev/kcoap/coap/server/RequestFreshness;
 	public fun handlePost (Ldev/kcoap/coap/server/RequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

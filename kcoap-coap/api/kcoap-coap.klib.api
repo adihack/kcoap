@@ -457,6 +457,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
 
         final enum class Reason : kotlin/Enum<dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason> { // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason|null[0]
             enum entry FRESHNESS_CHALLENGE // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason.FRESHNESS_CHALLENGE|null[0]
+            enum entry REQUEST_NOT_FRESH // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason.REQUEST_NOT_FRESH|null[0]
             enum entry VERIFICATION_FAILED // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason.VERIFICATION_FAILED|null[0]
 
             final val entries // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason.entries|#static{}entries[0]
@@ -503,6 +504,8 @@ abstract class dev.kcoap.coap.server/CoapResource { // dev.kcoap.coap.server/Coa
         open fun <get-access>(): dev.kcoap.coap.server/AccessPolicy? // dev.kcoap.coap.server/CoapResource.access.<get-access>|<get-access>(){}[0]
     open val attributes // dev.kcoap.coap.server/CoapResource.attributes|{}attributes[0]
         open fun <get-attributes>(): dev.kcoap.coap.server/ResourceAttributes // dev.kcoap.coap.server/CoapResource.attributes.<get-attributes>|<get-attributes>(){}[0]
+    open val freshness // dev.kcoap.coap.server/CoapResource.freshness|{}freshness[0]
+        open fun <get-freshness>(): dev.kcoap.coap.server/RequestFreshness? // dev.kcoap.coap.server/CoapResource.freshness.<get-freshness>|<get-freshness>(){}[0]
     open val isDiscoverable // dev.kcoap.coap.server/CoapResource.isDiscoverable|{}isDiscoverable[0]
         open fun <get-isDiscoverable>(): kotlin/Boolean // dev.kcoap.coap.server/CoapResource.isDiscoverable.<get-isDiscoverable>|<get-isDiscoverable>(){}[0]
     open val isObservable // dev.kcoap.coap.server/CoapResource.isObservable|{}isObservable[0]
@@ -512,6 +515,7 @@ abstract class dev.kcoap.coap.server/CoapResource { // dev.kcoap.coap.server/Coa
 
     final fun add(dev.kcoap.coap.server/CoapResource): dev.kcoap.coap.server/CoapResource // dev.kcoap.coap.server/CoapResource.add|add(dev.kcoap.coap.server.CoapResource){}[0]
     final fun child(kotlin/String): dev.kcoap.coap.server/CoapResource? // dev.kcoap.coap.server/CoapResource.child|child(kotlin.String){}[0]
+    final fun expireEchoValues() // dev.kcoap.coap.server/CoapResource.expireEchoValues|expireEchoValues(){}[0]
     final fun find(kotlin.collections/List<kotlin/String>): dev.kcoap.coap.server/CoapResource? // dev.kcoap.coap.server/CoapResource.find|find(kotlin.collections.List<kotlin.String>){}[0]
     final fun methodNotAllowed(): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.methodNotAllowed|methodNotAllowed(){}[0]
     final fun remove(kotlin/String): dev.kcoap.coap.server/CoapResource? // dev.kcoap.coap.server/CoapResource.remove|remove(kotlin.String){}[0]
@@ -837,6 +841,22 @@ final class dev.kcoap.coap.server/RequestContext { // dev.kcoap.coap.server/Requ
     final suspend fun acknowledge() // dev.kcoap.coap.server/RequestContext.acknowledge|acknowledge(){}[0]
 }
 
+final class dev.kcoap.coap.server/RequestFreshness { // dev.kcoap.coap.server/RequestFreshness|null[0]
+    constructor <init>(kotlin.time/Duration, kotlin.collections/Set<dev.kcoap.coap/CoapCode>? = ...) // dev.kcoap.coap.server/RequestFreshness.<init>|<init>(kotlin.time.Duration;kotlin.collections.Set<dev.kcoap.coap.CoapCode>?){}[0]
+
+    final val methods // dev.kcoap.coap.server/RequestFreshness.methods|{}methods[0]
+        final fun <get-methods>(): kotlin.collections/Set<dev.kcoap.coap/CoapCode>? // dev.kcoap.coap.server/RequestFreshness.methods.<get-methods>|<get-methods>(){}[0]
+    final val within // dev.kcoap.coap.server/RequestFreshness.within|{}within[0]
+        final fun <get-within>(): kotlin.time/Duration // dev.kcoap.coap.server/RequestFreshness.within.<get-within>|<get-within>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/RequestFreshness.toString|toString(){}[0]
+
+    final object Companion { // dev.kcoap.coap.server/RequestFreshness.Companion|null[0]
+        final val NotRequired // dev.kcoap.coap.server/RequestFreshness.Companion.NotRequired|{}NotRequired[0]
+            final fun <get-NotRequired>(): dev.kcoap.coap.server/RequestFreshness // dev.kcoap.coap.server/RequestFreshness.Companion.NotRequired.<get-NotRequired>|<get-NotRequired>(){}[0]
+    }
+}
+
 final class dev.kcoap.coap.server/ResourceAttributes { // dev.kcoap.coap.server/ResourceAttributes|null[0]
     constructor <init>(kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin/Long? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String?>> = ...) // dev.kcoap.coap.server/ResourceAttributes.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.Int>;kotlin.Long?;kotlin.String?;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String?>>){}[0]
 
@@ -872,6 +892,9 @@ final class dev.kcoap.coap.server/ResourceBuilder { // dev.kcoap.coap.server/Res
     final var discoverable // dev.kcoap.coap.server/ResourceBuilder.discoverable|{}discoverable[0]
         final fun <get-discoverable>(): kotlin/Boolean // dev.kcoap.coap.server/ResourceBuilder.discoverable.<get-discoverable>|<get-discoverable>(){}[0]
         final fun <set-discoverable>(kotlin/Boolean) // dev.kcoap.coap.server/ResourceBuilder.discoverable.<set-discoverable>|<set-discoverable>(kotlin.Boolean){}[0]
+    final var freshness // dev.kcoap.coap.server/ResourceBuilder.freshness|{}freshness[0]
+        final fun <get-freshness>(): dev.kcoap.coap.server/RequestFreshness? // dev.kcoap.coap.server/ResourceBuilder.freshness.<get-freshness>|<get-freshness>(){}[0]
+        final fun <set-freshness>(dev.kcoap.coap.server/RequestFreshness?) // dev.kcoap.coap.server/ResourceBuilder.freshness.<set-freshness>|<set-freshness>(dev.kcoap.coap.server.RequestFreshness?){}[0]
 
     final fun add(dev.kcoap.coap.server/CoapResource): dev.kcoap.coap.server/CoapResource // dev.kcoap.coap.server/ResourceBuilder.add|add(dev.kcoap.coap.server.CoapResource){}[0]
     final fun delete(kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.delete|delete(kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]

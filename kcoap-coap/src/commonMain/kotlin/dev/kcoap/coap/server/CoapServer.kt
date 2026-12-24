@@ -22,6 +22,7 @@ import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.RequestHandler
 import dev.kcoap.coap.stack.failureOf
+import dev.kcoap.coap.stack.isOnSecureChannel
 import dev.kcoap.coap.stack.unrecognizedCritical
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.ConnectionListener
@@ -46,14 +47,16 @@ import kotlinx.coroutines.SupervisorJob
  *    not leak; then Proxy-Uri and Proxy-Scheme get 5.05 (RFC 7252 §5.10.2), unknown paths 4.04, and
  *    unrecognized critical options 4.02 with a diagnostic, or a silent rejection for Non-confirmable requests
  *    (RFC 7252 §5.4.1);
- * 3. Block1 bodies are assembled (RFC 7959 §2.5) and Observe registrations recorded (RFC 7641 §4.1), keyed
+ * 3. where [CoapResource.freshness] asks for fresh requests, one without a fresh Echo value is answered with 4.01 and
+ *    such a value (RFC 9175 §2.3) before anything keeps state for it or acts on it, and Q-Block counts as off;
+ * 4. Block1 bodies are assembled (RFC 7959 §2.5) and Observe registrations recorded (RFC 7641 §4.1), keyed
  *    by client endpoint, token and message-security identity, so one identity cannot replace or cancel
  *    another's registration; with
  *    [CoapServerConfig.qBlock] on, requests carrying Q-Block1 or Q-Block2 go to the Q-Block layer instead
  *    (RFC 9177), which assembles uploads from bursts and sends response bodies in them;
- * 4. the resource's handler runs; large responses go out in Block2 blocks (RFC 7959 §2.4), or in Q-Block2
+ * 5. the resource's handler runs; large responses go out in Block2 blocks (RFC 7959 §2.4), or in Q-Block2
  *    blocks when the request carried Q-Block (RFC 9177 §4.4);
- * 5. the response is protected with the request's security context and sent, piggybacked when it is
+ * 6. the response is protected with the request's security context and sent, piggybacked when it is
  *    ready in time, otherwise separately (RFC 7252 §5.2). No-Response (RFC 7967) suppresses it. A
  *    response that [CoapServerConfig.amplification] holds back from a client whose address is not yet
  *    verified is replaced by a 4.01 Unauthorized with an Echo option, piggybacked or Non-confirmable
@@ -355,8 +358,10 @@ public class CoapServer private constructor(
         // ADR 0008: the policy decides before any work for the request, so a refused one buffers no Block1 or
         // Q-Block1 body, touches no observation, gets no held-back response and no burst, and runs no handler.
         refusal(inbound, request, unprotected, target)?.let { return refused(it) }
-        // RFC 9177 §4.1: Q-Block1 and Q-Block2 count as recognized only where the Q-Block layer takes them.
-        val qBlockAccepted = qBlock.accepts(inbound, unprotected)
+        val freshness = target.freshness?.takeIf { it.covers(request.code) }
+        // RFC 9177 §4.1: Q-Block1 and Q-Block2 count as recognized only where the Q-Block layer takes them. It does not
+        // take requests that must be fresh, so that every one of their blocks goes past the check below (ADR 0021).
+        val qBlockAccepted = freshness == null && qBlock.accepts(inbound, unprotected)
         val recognized = OptionCheck.SERVER_RECOGNIZED + (if (qBlockAccepted) OptionCheck.Q_BLOCK_RECOGNIZED else emptySet()) +
             (resource?.recognizedOptions ?: emptySet())
         val unrecognized = options.unrecognizedCritical(recognized)
@@ -406,6 +411,8 @@ public class CoapServer private constructor(
             if (registers && checksAddress && !addressVerification.verify(peer, echo, now)) return challenge(peer, now)
             return qBlock.answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
         }
+
+        if (freshness != null) refuseStale(inbound, request, unprotected, freshness, target.echoValues)?.let { return it }
 
         var effective = request
         var block1Control: BlockOption? = null
@@ -542,10 +549,52 @@ public class CoapServer private constructor(
      * ([unprotected]): verifying recorded it, as OSCORE records the Partial IV in its replay window (RFC 8613
      * §7.4), so a duplicate processed again would end in a replay error instead of the same answer.
      */
-    private fun InboundRequest.refusedWith(response: CoapResponse, unprotected: UnprotectedRequest?): Reply.Single {
+    private fun InboundRequest.refusedWith(
+        response: CoapResponse,
+        unprotected: UnprotectedRequest?,
+        ignoresNoResponse: Boolean = false,
+    ): Reply.Single {
         if (unprotected == null) isRepeatable = true
-        return Reply.Single(response)
+        return Reply.Single(response, ignoresNoResponse = ignoresNoResponse)
     }
+
+    // ---------------------------------------------------------------- freshness (RFC 9175 §2.3, ADR 0021)
+
+    /**
+     * The 4.01 for [request] unless it carries one of [echoValues] made less than [freshness] asks ago, which nothing
+     * then processes further (RFC 9175 §2.3), or null when it does.
+     *
+     * Every block of an upload is asked, not the first and last only: one held back since an earlier upload would
+     * otherwise become part of a later one with the same options, which the handler then runs on.
+     *
+     * The 4.01 has Max-Age 0, as a cache may keep an error (RFC 7252 §5.9.2) and Echo is no part of its key, so the
+     * repeat would get the old value again. It ignores No-Response: without it the client could never be served.
+     */
+    private fun refuseStale(
+        inbound: InboundRequest,
+        request: CoapMessage,
+        unprotected: UnprotectedRequest?,
+        freshness: RequestFreshness,
+        echoValues: EchoValues,
+    ): Reply.Single? {
+        val peer = inbound.peer
+        val echo = request.options.echo
+        val isProtected = isProtected(inbound, unprotected)
+        if (isProtected && echoValues.isFresh(echo, freshness.within)) return null
+        // A peer's request that was refused: logged once, at DEBUG, without the path, which OSCORE encrypted.
+        val problem = if (!isProtected) "nothing protects it" else if (echo == null) "it has no Echo value" else "its Echo value is stale"
+        log.debug { "Asked $peer for a fresh request (RFC 9175 §2.3): $problem" }
+        endpoint.report(SecurityRejected(peer, SecurityRejected.Reason.REQUEST_NOT_FRESH, CoapCode.UNAUTHORIZED))
+        // §2.3: for freshness the value must be integrity protected, so here it would prove nothing.
+        if (!isProtected) return inbound.refusedWith(CoapResponse(CoapCode.UNAUTHORIZED), unprotected)
+        val value = echoValues.current(freshness.within, endpoint.config.timeSource)
+        val response = CoapResponse(CoapCode.UNAUTHORIZED, OptionSet.build { echo(value).maxAge(0) })
+        return inbound.refusedWith(response, unprotected, ignoresNoResponse = true)
+    }
+
+    /** Whether message security verified the request, or DTLS or TLS carried it, so that nobody can have changed its Echo. */
+    private fun isProtected(inbound: InboundRequest, unprotected: UnprotectedRequest?): Boolean =
+        unprotected != null || inbound.peerIdentity != PeerIdentity.None || inbound.peer.isOnSecureChannel
 
     // ---------------------------------------------------------------- access (ADR 0008)
 
@@ -581,23 +630,39 @@ public class CoapServer private constructor(
     internal fun canRunAgain(request: CoapMessage): Boolean =
         request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
 
-    /** The resource a request names, null if none, and the policy that governs it. */
-    private class Target(val resource: CoapResource?, val access: AccessPolicy)
+    /**
+     * The resource a request names, null if none, the policy that governs it, and how fresh its requests must be, null
+     * if nothing asks for that, by the [echoValues] of the resource that says so.
+     */
+    private class Target(
+        val resource: CoapResource?,
+        val access: AccessPolicy,
+        val freshness: RequestFreshness?,
+        val echoValues: EchoValues,
+    )
 
     /**
      * The resource at [segments] and its policy, found in one walk down the tree from the root: the deepest policy
      * set on the way, the resource's own or its nearest ancestor's, else [CoapServerConfig.defaultAccess]. A path
      * that does not exist gets the policy of its nearest existing ancestor. Taken from the walk rather than from
-     * the resource's parent links, a resource removed meanwhile, which has none, keeps the policy it inherited.
+     * the resource's parent links, a resource removed meanwhile, which has none, keeps the policy it inherited. The
+     * freshness it asks for is found the same way.
      */
     private fun lookUp(segments: List<String>): Target {
         var current: CoapResource = rootResource
         var access = current.access
+        var freshness = current.freshness
+        var echoValues = current.echoValues
+        fun target(resource: CoapResource?) = Target(resource, access ?: config.defaultAccess, freshness, echoValues)
         for (segment in segments) {
-            current = current.child(segment) ?: return Target(null, access ?: config.defaultAccess)
+            current = current.child(segment) ?: return target(null)
             current.access?.let { access = it }
+            current.freshness?.let {
+                freshness = it
+                echoValues = current.echoValues
+            }
         }
-        return Target(current, access ?: config.defaultAccess)
+        return target(current)
     }
 
     /**
@@ -684,7 +749,7 @@ public class CoapServer private constructor(
 
     private suspend fun send(inbound: InboundRequest, request: CoapMessage, unprotected: UnprotectedRequest?, reply: Reply.Single): Answer {
         val response = reply.response
-        if (reply.observation == null && isSuppressed(request.options, response.code)) {
+        if (reply.observation == null && !reply.ignoresNoResponse && isSuppressed(request.options, response.code)) {
             // RFC 7967 §2: the client is not interested; a Confirmable request still gets its ACK.
             inbound.finishWithoutResponse()
             return Answer(response.code, isSuppressed = true)

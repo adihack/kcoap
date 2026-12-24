@@ -1,0 +1,556 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.AccessPolicy
+import dev.kcoap.coap.server.CoapResource
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
+import dev.kcoap.coap.server.ResourceBuilder
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
+import dev.kcoap.common.toHex
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
+import dev.kcoap.testkit.InMemoryTransport
+import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.CoapScheme
+import dev.kcoap.transport.DatagramEvent
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+
+/** Resources that ask for fresh requests (RFC 9175 §2.3, ADR 0021), under the message security of [Toy]. */
+class RequestFreshnessTest {
+    private val secured = CoapServerConfig(security = ServerSide(kids = setOf(1, 2)))
+
+    /** Sends what the test gives it, sealed, so that a test can hold a message back. */
+    private class Peer(private val transport: InMemoryTransport, private val server: CoapServer, private val kid: Byte = 1) {
+        private var number = 0
+
+        fun seal(code: CoapCode, path: String, type: CoapMessageType = CoapMessageType.CON, body: ByteArray = ByteArray(0), options: OptionSet.Builder.() -> Unit = {}): CoapMessage {
+            number++
+            val inner = CoapMessage.request(code) {
+                this.type = type
+                messageId = number
+                token = byteArrayOf(number.toByte())
+                options {
+                    uriPath(path)
+                    options()
+                }
+                payload = body
+            }
+            return Toy.seal(inner, CoapCode.POST, byteArrayOf(kid))
+        }
+
+        suspend fun deliver(message: CoapMessage) {
+            transport.send((server.endpoint.transport as InMemoryTransport).localEndpoint, UdpMessageCodec.encode(message))
+        }
+
+        /** The next message that came, as it was on the wire. */
+        suspend fun receive(): CoapMessage = UdpMessageCodec.decode((transport.receive() as DatagramEvent.Received).datagram)
+
+        suspend fun exchange(message: CoapMessage): CoapMessage {
+            deliver(message)
+            return Toy.open(receive())
+        }
+
+        suspend fun send(code: CoapCode, path: String, body: ByteArray = ByteArray(0), options: OptionSet.Builder.() -> Unit = {}): CoapMessage =
+            exchange(seal(code, path, body = body, options = options))
+    }
+
+    private suspend fun StackFixture.peer(server: CoapServer, kid: Byte = 1) = Peer(transport(), server, kid)
+
+    private suspend fun StackFixture.securedClient(
+        kid: Byte = 1,
+        configure: CoapClientConfig.Builder.() -> Unit = {},
+    ): CoapClient = client(CoapClientConfig { security = ClientSide(kid); configure() })
+
+    /** `/lock`, which asks for requests made within 30 s, and counts what reaches its handlers in [handled]. */
+    private var handled = 0
+
+    private fun ResourceBuilder.lock(name: String = "lock", within: Duration = 30.seconds, block: ResourceBuilder.() -> Unit = {}) {
+        resource(name) {
+            freshness = RequestFreshness(within)
+            block()
+            post {
+                handled++
+                CoapResponse.changed()
+            }
+        }
+    }
+
+    private fun OptionSet.Builder.returning(echo: ByteArray?) {
+        echo?.let { echo(it) }
+    }
+
+    // ---------------------------------------------------------------- what is fresh
+
+    @Test
+    fun rfc9175Section2_3ARequestWithoutEchoIsNotProcessed() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val client = fixture.securedClient { echoRetry = false }
+
+        val response = client.post(fixture.uri(server, "/lock"))
+
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertEquals(9, response.options.echo?.size)
+        assertEquals(0L, response.options.maxAge, "RFC 7252 §5.9.2: a cache would answer the repeat with it")
+        assertEquals(0, handled)
+        assertTrue(fixture.traffic.none { it.message?.options?.echo != null }, "RFC 9175 §2.2.1: an Inner option only")
+    }
+
+    @Test
+    fun rfc9175Section2_3TheClientRepeatsAndTheHandlerRunsOnce() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val client = fixture.securedClient()
+
+        assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/lock")).code)
+
+        assertEquals(1, handled)
+        assertEquals(2, fixture.sentBy(client.endpoint).count { it.isRequest })
+    }
+
+    @Test
+    fun rfc9175Section2_3ARequestHeldBackIsRefusedAndAStaleValueGetsANewOne() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock(within = 30.seconds) }
+        val peer = fixture.peer(server)
+        val echo = peer.send(CoapCode.POST, "lock").options.echo
+        val held = List(2) { peer.seal(CoapCode.POST, "lock") { returning(echo) } }
+
+        delay(29.seconds)
+        assertEquals(CoapCode.CHANGED, peer.exchange(held[0]).code)
+        delay(1.seconds)
+        val late = peer.exchange(held[1])
+
+        assertEquals(CoapCode.UNAUTHORIZED, late.code)
+        assertEquals(1, handled)
+        assertFalse(late.options.echo.contentEquals(echo), "RFC 9175 §2.3: a new value")
+        assertEquals(CoapCode.CHANGED, peer.send(CoapCode.POST, "lock") { returning(late.options.echo) }.code)
+    }
+
+    @Test
+    fun rfc9175Section2_3AValueOfAnotherResourceIsRefused() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) {
+            lock("front")
+            lock("back")
+        }
+        val peer = fixture.peer(server)
+        val echo = peer.send(CoapCode.POST, "front").options.echo
+
+        assertEquals(CoapCode.UNAUTHORIZED, peer.send(CoapCode.POST, "back") { returning(echo) }.code)
+        assertEquals(CoapCode.UNAUTHORIZED, peer.send(CoapCode.POST, "back") { returning(ByteArray(9)) }.code, "made up")
+        assertEquals(0, handled)
+        assertEquals(CoapCode.CHANGED, peer.send(CoapCode.POST, "front") { returning(echo) }.code)
+    }
+
+    @Test
+    fun rfc9175Section2_3ClientsMayShareAValue() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val first = fixture.peer(server, kid = 1)
+        val second = fixture.peer(server, kid = 2)
+
+        val echo = first.send(CoapCode.POST, "lock").options.echo
+
+        assertContentEquals(echo, second.send(CoapCode.POST, "lock").options.echo, "one while it is young, for everybody")
+        assertEquals(CoapCode.CHANGED, second.send(CoapCode.POST, "lock") { returning(echo) }.code)
+        assertEquals(CoapCode.CHANGED, first.send(CoapCode.POST, "lock") { returning(echo) }.code)
+        assertEquals(CoapCode.CHANGED, first.send(CoapCode.POST, "lock") { returning(echo) }.code, "§2.4 item 1: and more than once")
+    }
+
+    @Test
+    fun rfc9175Section2_3AnUnprotectedRequestIsNeverFreshAndGetsNoEcho() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock { access = AccessPolicy.Public } }
+        val good = fixture.peer(server).send(CoapCode.POST, "lock").options.echo!!
+        val client = fixture.client()
+
+        for (echo in listOf(null, good)) {
+            val response = client.post(fixture.uri(server, "/lock")) { options { returning(echo) } }
+            assertEquals(CoapCode.UNAUTHORIZED, response.code)
+            assertTrue(response.options.isEmpty(), "${response.options}")
+        }
+
+        assertEquals(0, handled, "anyone on the path can put a value into an unprotected request")
+        assertEquals(3, fixture.events.count { it is SecurityRejected && it.reason == SecurityRejected.Reason.REQUEST_NOT_FRESH })
+    }
+
+    @Test
+    fun rfc9175Section2_3AnUnprotectedRequestOnAConnectionGetsNoEcho() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server { lock() }
+
+        val response = fixture.client().post(fixture.uri("/lock"))
+
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertNull(response.options.echo)
+        assertEquals(0, handled)
+    }
+
+    @Test
+    fun rfc9175Section2_3ATlsConnectionIsProtected() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server(port = 5684, scheme = CoapScheme.COAPS_TCP) { lock() }
+
+        val response = fixture.client().post(fixture.uri("/lock", port = 5684, scheme = CoapScheme.COAPS_TCP))
+
+        assertEquals(CoapCode.CHANGED, response.code, "whether or not the client has a certificate")
+        assertEquals(1, handled)
+        assertEquals(1, fixture.sent(CoapCode.UNAUTHORIZED).count { it.options.echo != null })
+    }
+
+    // ---------------------------------------------------------------- what is covered
+
+    private class Anything(override val freshness: RequestFreshness?) : CoapResource("any") {
+        override suspend fun handle(context: RequestContext): CoapResponse = CoapResponse.changed()
+    }
+
+    @Test
+    fun rfc9175Section2_4GettingIsNotCoveredByDefault() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { add(Anything(RequestFreshness(30.seconds))) }
+        val peer = fixture.peer(server)
+        val custom = CoapCode.of(0, 9)
+        val methods = listOf(
+            CoapCode.GET, CoapCode.FETCH, CoapCode.POST, CoapCode.PUT, CoapCode.DELETE, CoapCode.PATCH, CoapCode.IPATCH, custom,
+        )
+
+        val free = methods.filter { peer.send(it, "any").code == CoapCode.CHANGED }
+
+        assertEquals(listOf(CoapCode.GET, CoapCode.FETCH), free)
+    }
+
+    @Test
+    fun namedMethodsAreCoveredOnly() = runTest {
+        val fixture = StackFixture(this)
+        val named = mutableSetOf(CoapCode.GET)
+        val freshness = RequestFreshness(30.seconds, named)
+        named += CoapCode.POST
+        val server = fixture.server(secured) { add(Anything(freshness)) }
+        val peer = fixture.peer(server)
+
+        assertEquals(CoapCode.UNAUTHORIZED, peer.send(CoapCode.GET, "any").code)
+        assertEquals(CoapCode.CHANGED, peer.send(CoapCode.POST, "any").code)
+    }
+
+    @Test
+    fun childrenInheritAndNotRequiredEndsIt() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) {
+            freshness = RequestFreshness(30.seconds)
+            assertEquals(30.seconds, freshness?.within)
+            resource("inherits") {
+                post { CoapResponse.changed() }
+                resource("own") {
+                    freshness = RequestFreshness(5.seconds)
+                    post { CoapResponse.changed() }
+                }
+                resource("free") {
+                    freshness = RequestFreshness.NotRequired
+                    resource("below") { post { CoapResponse.changed() } }
+                }
+            }
+        }
+        val peer = fixture.peer(server)
+        suspend fun post(echo: ByteArray?, path: String) = peer.send(CoapCode.POST, path) { returning(echo) }
+
+        val inherited = post(null, "inherits").options.echo
+        assertNotNull(inherited)
+        assertEquals(CoapCode.CHANGED, post(inherited, "inherits").code)
+        assertEquals(CoapCode.UNAUTHORIZED, post(inherited, "inherits/own").code, "its own setting has its own values")
+        assertEquals(CoapCode.CHANGED, post(null, "inherits/free/below").code)
+        assertEquals(CoapCode.NOT_FOUND, post(null, "inherits/missing").code, "nothing there needs to be fresh")
+    }
+
+    @Test
+    fun discoveryStaysOpenWhenTheRootCoversGet() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) {
+            freshness = RequestFreshness(30.seconds, setOf(CoapCode.GET))
+            resource("open") {
+                access = AccessPolicy.Public
+                get { CoapResponse.content("x") }
+            }
+        }
+
+        assertEquals(listOf("/open"), fixture.client().discover(fixture.uri(server)).map { it.target })
+    }
+
+    @Test
+    fun aFreshnessThatMakesNoSenseIsRefused() {
+        assertFailsWith<IllegalArgumentException> { RequestFreshness(Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { RequestFreshness((-1).seconds) }
+        assertFailsWith<IllegalArgumentException> { RequestFreshness(1.seconds, setOf(CoapCode.CONTENT)) }
+        assertEquals("RequestFreshness(within=30s, methods=all but GET and FETCH)", RequestFreshness(30.seconds).toString())
+        assertEquals("RequestFreshness(within=30s, methods=[0.03 PUT])", RequestFreshness(30.seconds, setOf(CoapCode.PUT)).toString())
+    }
+
+    @Test
+    fun adr0021ThePolicyDecidesFirst() = runTest {
+        val fixture = StackFixture(this)
+        var isWelcome = false
+        val server = fixture.server(secured) { lock { access = AccessPolicy { isWelcome } } }
+        val peer = fixture.peer(server)
+
+        val refused = peer.send(CoapCode.POST, "lock")
+        assertEquals(CoapCode.FORBIDDEN, refused.code)
+        assertNull(refused.options.echo, "a refused caller learns nothing about what the resource asks for")
+
+        isWelcome = true
+        val echo = assertNotNull(peer.send(CoapCode.POST, "lock").options.echo)
+        isWelcome = false
+        assertEquals(CoapCode.FORBIDDEN, peer.send(CoapCode.POST, "lock") { returning(echo) }.code, "asked again for the repeat")
+        assertEquals(0, handled)
+    }
+
+    @Test
+    fun rfc9175AppendixAExpireEchoValuesRefusesOlderRequests() = runTest {
+        val fixture = StackFixture(this)
+        lateinit var child: CoapResource
+        val server = fixture.server(secured) {
+            lock(within = Duration.INFINITE) { child = resource("bolt") { post { CoapResponse.changed() } } }
+        }
+        val lock = server.root.child("lock")!!
+        val peer = fixture.peer(server)
+
+        for (governedBy in listOf(lock, child)) {
+            val echo = peer.send(CoapCode.POST, "lock").options.echo
+            delay(3600.seconds)
+            assertEquals(CoapCode.CHANGED, peer.send(CoapCode.POST, "lock") { returning(echo) }.code)
+
+            governedBy.expireEchoValues()
+
+            val refused = peer.send(CoapCode.POST, "lock") { returning(echo) }
+            assertEquals(CoapCode.UNAUTHORIZED, refused.code)
+            assertEquals(CoapCode.CHANGED, peer.send(CoapCode.POST, "lock") { returning(refused.options.echo) }.code)
+        }
+        server.root.expireEchoValues()
+        assertEquals(1, lock.echoValues.size, "nothing governs the root, so nothing is expired")
+    }
+
+    // ---------------------------------------------------------------- blocks
+
+    private fun OptionSet.Builder.block(number: Long, more: Boolean, echo: ByteArray?) {
+        block1(BlockOption(number, more, BlockOption.sizeExponentFor(64)))
+        returning(echo)
+    }
+
+    @Test
+    fun rfc9175Section2_3AnUploadOutlivesTheWindow() = runTest {
+        val fixture = StackFixture(this)
+        var received: ByteArray? = null
+        val server = fixture.server(secured) {
+            resource("firmware") {
+                freshness = RequestFreshness(within = 10.seconds)
+                put {
+                    handled++
+                    received = payload
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val body = Random(1).nextBytes(1000)
+        val client = fixture.securedClient { preferredBlockSize = 64 }
+        fixture.network.conditions = LinkConditions(latency = 500.milliseconds)
+
+        assertEquals(CoapCode.CHANGED, client.put(fixture.uri(server, "/firmware"), body).code)
+
+        assertTrue(fixture.now > 15.seconds, "${fixture.now}")
+        assertContentEquals(body, received)
+        assertEquals(1, handled)
+    }
+
+    @Test
+    fun aStaleFirstBlockOpensNoUpload() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val peer = fixture.peer(server)
+
+        val refused = peer.send(CoapCode.POST, "lock", ByteArray(64)) { block(0, true, null) }
+
+        assertEquals(CoapCode.UNAUTHORIZED, refused.code)
+        assertEquals(0, server.stats().block1Transfers)
+        assertEquals(CoapCode.CONTINUE, peer.send(CoapCode.POST, "lock", ByteArray(64)) { block(0, true, refused.options.echo) }.code)
+        assertEquals(1, server.stats().block1Transfers)
+    }
+
+    /**
+     * RFC 9175 §3.5.1 in the time OSCORE's replay window does not know: the attacker holds back block 1 of an upload the
+     * client gave up, and delivers it in the next one with the same options. Unchecked, the server would take it for the
+     * genuine block 1, and run the handler on a body of both.
+     */
+    @Test
+    fun aHeldBackBlockNeverEntersANewerUpload() = runTest {
+        val fixture = StackFixture(this)
+        var received = ""
+        val server = fixture.server(secured) {
+            resource("orders") {
+                freshness = RequestFreshness(within = 30.seconds)
+                post {
+                    received = payload.decodeToString()
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val peer = fixture.peer(server)
+        fun blockOf(letter: Char, number: Long, echo: ByteArray?) =
+            peer.seal(CoapCode.POST, "orders", body = ByteArray(64) { letter.code.toByte() }) { block(number, number < 2, echo) }
+        val old = peer.send(CoapCode.POST, "orders").options.echo
+        val held = listOf(blockOf('A', 1, old), blockOf('A', 1, null))
+        delay(60.seconds)
+
+        val echo = peer.send(CoapCode.POST, "orders").options.echo
+        assertEquals(CoapCode.CONTINUE, peer.exchange(blockOf('B', 0, echo)).code)
+        for (block in held) assertEquals(CoapCode.UNAUTHORIZED, peer.exchange(block).code)
+        assertEquals(CoapCode.CONTINUE, peer.exchange(blockOf('B', 1, echo)).code, "the upload goes on")
+        assertEquals(CoapCode.CHANGED, peer.exchange(blockOf('B', 2, echo)).code)
+
+        assertEquals("B".repeat(192), received)
+    }
+
+    @Test
+    fun rfc9177Section4_1ACoveredUploadFallsBackFromQBlock() = runTest {
+        val fixture = StackFixture(this)
+        var received: ByteArray? = null
+        val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true))) {
+            resource("firmware") {
+                freshness = RequestFreshness(within = 30.seconds)
+                put {
+                    handled++
+                    received = payload
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val body = Random(2).nextBytes(3000)
+        for (mode in listOf(QBlockMode.PROBE, QBlockMode.ASSUME_SUPPORTED)) {
+            for (isConfirmable in listOf(true, false)) {
+                handled = 0
+                received = null
+                fixture.events.clear()
+                val client = fixture.securedClient { qBlock = QBlockClientConfig(mode, withMessageSecurity = true) }
+
+                val response = client.put(fixture.uri(server, "/firmware"), body) { this.isConfirmable = isConfirmable }
+
+                assertEquals(CoapCode.CHANGED, response.code, "$mode, confirmable=$isConfirmable")
+                assertContentEquals(body, received)
+                assertEquals(1, handled)
+                assertEquals(1, fixture.events.count { it is EndpointEvent.QBlockFallback }, "$mode, confirmable=$isConfirmable")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- how it is answered
+
+    @Test
+    fun rfc7252Section4_5ADuplicateGetsTheSameAnswer() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val peer = fixture.peer(server)
+        val request = peer.seal(CoapCode.POST, "lock")
+
+        val first = peer.exchange(request)
+        server.root.child("lock")!!.expireEchoValues()
+        val second = peer.exchange(request)
+
+        assertContentEquals(first.options.echo, second.options.echo, "the copy was not processed again")
+        assertEquals(1, fixture.events.count { it is SecurityRejected })
+    }
+
+    @Test
+    fun aSeparateChallengeIsConfirmable() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured, fixture.endpointConfig(separateResponseDelay = 100.milliseconds)) {
+            lock {
+                access = AccessPolicy {
+                    delay(1.seconds)
+                    true
+                }
+            }
+        }
+        val client = fixture.securedClient()
+
+        assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/lock")).code)
+
+        val challenge = fixture.sentBy(server.endpoint).first { it.isResponse }
+        assertEquals(CoapMessageType.CON, challenge.type, "a lost one is sent again: the peer is not one whose address is in doubt")
+        assertEquals(1, handled)
+    }
+
+    @Test
+    fun rfc7967Section2_1NoResponseDoesNotHideTheChallenge() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { lock() }
+        val peer = fixture.peer(server)
+
+        for (type in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            for (noResponse in listOf(8, 26)) {
+                handled = 0
+                val refused = peer.exchange(peer.seal(CoapCode.POST, "lock", type) { noResponse(noResponse) })
+                assertEquals(CoapCode.UNAUTHORIZED, refused.code, "$type with $noResponse could never be served without it")
+                assertEquals(0, handled)
+
+                fixture.events.clear()
+                peer.deliver(
+                    peer.seal(CoapCode.POST, "lock", type) {
+                        noResponse(noResponse)
+                        returning(refused.options.echo)
+                    },
+                )
+                delay(1.seconds)
+                assertEquals(1, handled)
+                val completed = fixture.events.filterIsInstance<EndpointEvent.RequestCompleted>().single()
+                assertEquals(CoapCode.CHANGED to (noResponse == 26), completed.responseCode to completed.isSuppressed)
+                if (type == CoapMessageType.CON || noResponse == 8) peer.receive()
+            }
+        }
+    }
+
+    @Test
+    fun theEventNamesTheReasonAndNothingSecretIsLogged() = runTest {
+        val fixture = StackFixture(this)
+        val records = mutableListOf<LogRecord>()
+        val logs = LoggerFactory(LogConfig.build { level = LogLevel.DEBUG; sink = LogSink { records += it } })
+        val server = fixture.server(secured, fixture.endpointConfig().toBuilder().apply { loggerFactory = logs }.build()) { lock() }
+        val transport = fixture.transport()
+        val peer = Peer(transport, server)
+
+        val echo = peer.send(CoapCode.POST, "lock").options.echo!!
+        peer.send(CoapCode.POST, "lock") { returning(ByteArray(9) { 7 }) }
+
+        val rejected = fixture.events.filterIsInstance<SecurityRejected>()
+        assertEquals(List(2) { SecurityRejected.Reason.REQUEST_NOT_FRESH }, rejected.map { it.reason })
+        assertTrue(rejected.all { it.peer == transport.localEndpoint && it.responseCode == CoapCode.UNAUTHORIZED && it.error == null })
+        val completed = fixture.events.filterIsInstance<EndpointEvent.RequestCompleted>()
+        assertEquals(List(2) { CoapCode.UNAUTHORIZED to "/lock" }, completed.map { it.responseCode to it.resourcePath })
+        val asked = records.filter { "fresh request" in it.message }
+        assertEquals(listOf("it has no Echo value", "its Echo value is stale"), asked.map { it.message.substringAfter("): ") })
+        assertTrue(asked.all { it.level == LogLevel.DEBUG && it.error == null })
+        assertTrue(asked.none { "lock" in it.message || echo.toHex() in it.message }, "$asked")
+    }
+}

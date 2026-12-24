@@ -3,6 +3,7 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.EchoValues
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -29,6 +30,7 @@ import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -217,6 +219,18 @@ class ConcurrencyStressTest {
             withTimeoutOrNull(5.seconds) {
                 while (!connections.connections().filter { !it.isAccepted }.all { it.isClosed }) delay(5)
             } ?: fail("a connection stayed open after close() raced its setup")
+        }
+    }
+
+    @Test
+    fun requestsAtTheSameTimeGetEchoValuesThatAreAllFresh() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 200) {
+            val values = EchoValues()
+
+            val handedOut = Stress.race(*Array(8) { suspend { values.current(1.minutes, TimeSource.Monotonic) } }).map { it.getOrThrow() }
+
+            assertTrue(handedOut.all { values.isFresh(it, 1.minutes) }, "none is lost to another drawn at the same time")
+            assertEquals(1, values.size)
         }
     }
 }
