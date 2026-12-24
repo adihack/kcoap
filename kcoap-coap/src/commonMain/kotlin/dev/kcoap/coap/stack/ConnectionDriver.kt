@@ -112,6 +112,9 @@ internal class ConnectionDriver(
 
     /** The sizes of the last [MESSAGES_IN_TRANSIT] messages on a transport that takes them whole; used by the writer only. */
     private val recentSizes = ArrayDeque<Int>()
+
+    /** What the transport may still have to send of what it took; used by the writer only. */
+    private val backlog = TransportBacklog(reliableConfig.writeStallTimeout)
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
     private val pings = HashMap<PendingPing, CompletableDeferred<Boolean>>()
     private var writer: Job? = null
@@ -483,7 +486,7 @@ internal class ConnectionDriver(
                 queuedBytes.update { it - message.queuedSize }
                 if (message.isPong) queuedPongs.update { it - 1 }
                 if (message.isRefusal) queuedRefusals.update { it - 1 }
-                message.ping?.let { ping -> withMessaging { now -> pingWritten(now, ping) } }
+                message.ping?.let { ping -> withMessaging { now -> pingWritten(now, ping, backlog.remaining(now)) } }
             }
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
@@ -503,26 +506,27 @@ internal class ConnectionDriver(
     private suspend fun write(bytes: ByteArray): Boolean {
         when (connection) {
             is ByteStreamConnection -> {
-                if (bytes.size <= WRITE_CHUNK) return progresses(1) { connection.write(bytes) }
+                if (bytes.size <= WRITE_CHUNK) return progresses(1, bytes.size) { connection.write(bytes) }
                 for (offset in bytes.indices step WRITE_CHUNK) {
                     val piece = bytes.copyOfRange(offset, minOf(offset + WRITE_CHUNK, bytes.size))
-                    if (!progresses(1) { connection.write(piece) }) return false
+                    if (!progresses(1, piece.size) { connection.write(piece) }) return false
                 }
                 return true
             }
             is MessageConnection -> {
                 recentSizes.addLast(bytes.size)
                 if (recentSizes.size > MESSAGES_IN_TRANSIT) recentSizes.removeFirst()
-                return progresses(1 + recentSizes.max() / WRITE_CHUNK) { connection.send(bytes) }
+                return progresses(1 + recentSizes.max() / WRITE_CHUNK, bytes.size) { connection.send(bytes) }
             }
         }
     }
 
-    /** Runs [write] for at most [pieces] times the write-stall timeout; false when that passed. */
-    private suspend fun progresses(pieces: Int, write: suspend () -> Unit): Boolean {
+    /** Runs [write], of [bytes], for at most [pieces] times the write-stall timeout; false when that passed. */
+    private suspend fun progresses(pieces: Int, bytes: Int, write: suspend () -> Unit): Boolean {
         val timeout = reliableConfig.writeStallTimeout
         if (timeout == null) write() else withTimeoutOrNull(timeout * pieces) { write() } ?: return false
         writes++
+        backlog.written(owner.now(), bytes, inTransit = recentSizes.sumOf { it.toLong() })
         return true
     }
 

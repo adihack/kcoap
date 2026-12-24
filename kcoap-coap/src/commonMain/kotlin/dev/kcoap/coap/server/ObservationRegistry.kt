@@ -203,8 +203,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
     }
 
     /**
-     * RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it. Those
-     * still being registered are not listed yet; [register] finds them.
+     * RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it.
+     * Those still being registered are not listed yet; [register] finds them.
      */
     suspend fun sessionEnded(peer: Endpoint) {
         val bound = lock.withLock { byKey.values.filter { it.peer == peer } }

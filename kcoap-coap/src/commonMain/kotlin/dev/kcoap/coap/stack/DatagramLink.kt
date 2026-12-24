@@ -334,7 +334,7 @@ internal class DatagramLink(
         }
     }
 
-    /** Like [to], for a request from [peer]: all requests of one DTLS session have the same link, which ends with it. */
+    /** Like [to], for a request from [peer]: the requests of one DTLS session share a link, which ends with it. */
     private suspend fun linkOfRequest(peer: Endpoint): PeerLink =
         if (peer is Endpoint.Secure) lock.withLock { sessions.getOrPut(peer) { Peer(peer) } } else to(peer)
 

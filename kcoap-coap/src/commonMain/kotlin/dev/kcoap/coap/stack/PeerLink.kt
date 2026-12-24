@@ -140,8 +140,8 @@ internal interface PeerLink {
     suspend fun respond(request: InboundRequest, response: CoapMessage, owner: DeliveryOwner?, confirmable: Boolean): Delivery?
 
     /**
-     * Answers [request] with [response], a few bytes, in place of handling it. Called by the coroutine that reads, so it
-     * never waits for the peer, as [respond] may on a connection.
+     * Answers [request] with [response], a few bytes, in place of handling it. Called by the coroutine that reads, so
+     * it never waits for the peer, as [respond] may on a connection.
      */
     suspend fun refuse(request: InboundRequest, response: CoapMessage) {
         respond(request, response, owner = null, confirmable = true)

@@ -3,6 +3,7 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.ResponseCacheConfig
+import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.EchoValues
@@ -14,13 +15,16 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.coap.stack.Signal
 import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
 import dev.kcoap.log.LoggerFactory
+import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.InMemoryTransport
 import dev.kcoap.testkit.Stress
+import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -280,6 +284,34 @@ class ConcurrencyStressTest {
 
             assertTrue(handedOut.all { values.isFresh(it, 1.minutes) }, "none is lost to another drawn at the same time")
             assertEquals(1, values.size)
+        }
+    }
+
+    /** A registration and the end of its connection, without a lock between them: one of the two sees the other. */
+    @Test
+    fun aConnectionThatClosesRacingItsRegistrationLeavesNoObserver() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 100) {
+            val connections = InMemoryConnections()
+            val gauge = Gauge()
+            val server = CoapServer(listOf(connections.listen(5683)), background, endpointConfig = quiet) { add(gauge) }
+            val registration = CoapMessage.request(CoapCode.GET) {
+                token = byteArrayOf(1)
+                options {
+                    observe(0)
+                    uriPath("gauge")
+                }
+            }
+            val clients = List(4) { connections.connector.connect(Endpoint.Tcp("127.0.0.1", 5683)) as InMemoryByteStream }
+            for (client in clients) client.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, true).toMessage()))
+
+            clients.map { client ->
+                async {
+                    Stress.race<Any>({ client.write(ReliableMessageCodec.Tcp.encode(registration)) }, { client.close() })
+                }
+            }.awaitAll()
+            withTimeoutOrNull(5.seconds) {
+                while (server.stats().observers > 0 || server.endpoint.stats().let { it.connections + it.runningHandlers } > 0) delay(1)
+            } ?: fail("${server.stats().observers} observers are left of connections that closed")
         }
     }
 }

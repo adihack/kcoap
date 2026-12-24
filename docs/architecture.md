@@ -350,7 +350,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | Pongs a connection owes, those that wait for Custody included | 1 024 | the connection is aborted: a Pong is a MUST (RFC 8323 §5.4), so leaving some out is no choice (`PENDING_PONGS`) |
 | Refused requests of a connection (5.03, or 5.01 without a server) whose answer the peer has not read | 2 048 | the connection is aborted: every request is owed an answer (RFC 8323 §3.3), and the reader does not wait to send one (`PENDING_REFUSALS`) |
 | `ReliableTransportConfig.writeStallTimeout` | 1 minute | a peer that takes no 16 KiB in that time is dropped, with what is queued for it. A WebSocket message is written whole, so there the time grows with the largest of the last 32 messages |
-| `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s) |
+| `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s), and up to four `writeStallTimeout` more after much was sent |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
@@ -569,7 +569,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   so even an event loop that resumes them late never finds it released. Every
   exchange, inbound request and server observation holds the link it came on, so responses and
   notifications go back on that connection and a closed connection fails exactly what was on it
-  (§3.4, §7.4).
+  (§3.4, §7.4). A registration whose connection closed before it was answered adds no observer: the registry
+  stores the observer first and then asks the link (`PeerLink.hasEnded`), which a link answers with yes before the
+  registry looks for what was bound to it. The same holds for a DTLS session.
 - **CSM first.** Each side sends its CSM at once, without waiting for the peer's (§3.3). The peer's CSM
   must be its first message (Empty excepted, §3.4), within `csmTimeout`, or the connection is aborted.
   A client sends its first request after the peer's CSM, so block sizes follow the peer's
@@ -586,11 +588,17 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   large message on a slow link makes progress all the time. ktor's sockets have a buffer of their own, of about 1 MiB,
   so the peer has to take that much a minute to be seen making progress once the buffers are full. The end
   of a connection does not wait for its peer either: what is queued still goes out while the peer takes it, and once it
-  took nothing for ten seconds the writer is cancelled and the transport closed. Closing the endpoint gives all
+  took nothing for ten seconds (on the JVM, with those buffers full, no whole MiB in ten seconds) the writer is cancelled
+  and the transport closed. Closing the endpoint gives all
   connections one second together for their queued responses and the Release, and closes the listeners after that.
 - **A quiet accepted connection is asked, not closed.** RFC 8323 §3.4 lets a server close an idle connection, but a client
   that observes a resource which rarely changes is silent for hours and wants to stay. So a Ping finds out whether the
-  peer is still there. A Ping's time runs from when it was written, not while it waits behind a large message.
+  peer is still there. A Ping's time does not run while it waits behind other messages. In the endpoint's queue that is
+  known. What the transport took is not: a write to a ktor socket on the JVM returns while up to 2 MiB wait there, which
+  a slow link needs minutes for. So the endpoint estimates it (`TransportBacklog`): what was written drains at 1 MiB per
+  `writeStallTimeout`, 17 KB/s by default, and is 4 MiB at most. A peer that reads at least that fast is never dropped
+  for a Pong that is still on its way, one that vanished right after 1 MiB was sent keeps its place a minute longer, and
+  on a connection that sent little nothing changes.
 - **Accepting goes on after a failure.** A process out of file descriptors keeps its connections waiting in the socket's
   queue; the endpoint tries again after 50 ms, then twice as long up to 5 s, and logs a warning for the first failure and
   about every ten minutes. Only a closed listener ends it. A connection beyond a limit is closed beside the loop, 64 at a

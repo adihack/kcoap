@@ -318,8 +318,8 @@ public sealed interface EndpointEvent {
             PENDING_PONGS,
 
             /**
-             * The connection to [peer] was aborted, because it sent more than 2048 requests that were refused, with 5.03
-             * by an endpoint at its limits or with 5.01 by one without a server, and did not read the refusals.
+             * The connection to [peer] was aborted, because it left more than 2048 refusals of its requests unread:
+             * 5.03 of an endpoint at its limits, or 5.01 of one without a server.
              */
             PENDING_REFUSALS,
 

@@ -36,7 +36,7 @@ internal class PeerSettings(val maxMessageSize: Long, val blockWiseTransfer: Boo
 
 /** A Ping on its way, answered by the Pong with the same token (RFC 8323 §5.4). */
 internal class PendingPing(val token: ByteArray, val custody: Boolean, sentAt: Duration) {
-    /** When it went out, from which on the peer can answer; null while it waits behind other messages. */
+    /** When it is on its way at the latest, so that the peer can answer; null while it waits behind other messages. */
     var writtenAt: Duration? = sentAt
 }
 
@@ -311,9 +311,9 @@ internal class ReliableMessaging(
     }
 
     /**
-     * Aborts a peer that has not read more than [MAX_PENDING_REFUSALS] refusals of its requests: [unwritten] ones. Every
-     * request is owed an answer (§3.3), and the reader does not wait to queue one, so this is what bounds them for a peer
-     * that sends requests and does not read. §5.6 allows an Abort at any time.
+     * Aborts a peer that leaves more than [MAX_PENDING_REFUSALS] refusals of its requests unread, [unwritten] ones.
+     * Every request is owed an answer (§3.3), and the reader does not wait to queue one, so this is what bounds them
+     * for a peer that sends requests and does not read. §5.6 allows an Abort at any time.
      */
     fun limitRefusals(unwritten: Int) {
         if (phase == Phase.CLOSED || unwritten <= MAX_PENDING_REFUSALS) return
@@ -423,9 +423,12 @@ internal class ReliableMessaging(
         return ping
     }
 
-    /** [ping] went out at [now]. A keep-alive Ping is given its time from here, not while a large message goes first. */
-    fun pingWritten(now: Duration, ping: PendingPing) {
-        ping.writtenAt = now
+    /**
+     * The transport took [ping] at [now], behind what it may need [backlog] for ([TransportBacklog]). A keep-alive
+     * Ping is given its time from there, not while other messages go first.
+     */
+    fun pingWritten(now: Duration, ping: PendingPing, backlog: Duration = Duration.ZERO) {
+        ping.writtenAt = now + backlog
     }
 
     /** Forgets [ping], whose sender stopped waiting. */
@@ -567,8 +570,8 @@ internal class ReliableMessaging(
         const val MAX_PENDING_PONGS = 1024
 
         /**
-         * As many requests as one read of the driver can bring, since it queues their refusals before the writer gets its
-         * turn: 8 KiB of the shortest ones, whose tokens of two bytes tell them apart; see [limitRefusals].
+         * As many requests as one read of the driver can bring, since it queues their refusals before the writer gets
+         * its turn: 8 KiB of the shortest ones, whose tokens of two bytes tell them apart; see [limitRefusals].
          */
         const val MAX_PENDING_REFUSALS = 2048
     }

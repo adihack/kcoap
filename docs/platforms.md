@@ -167,7 +167,7 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 | | JVM, Android | Linux native | Apple | `js`, `wasmJs` |
 |---|---|---|---|---|
 | A server that sends faster than the client reads | waits | waits | waits | fills the page's memory: the browser's WebSocket delivers messages without asking |
-| A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either |
+| A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either, and a keep-alive Ping waits behind all of it, so `keepAliveInterval` may give up a slow link on which much was sent |
 | A server that sends faster than the client reads, on ktor's OkHttp engine | fills the heap, or ends the connection once the queue is full, as the application sets it: OkHttp delivers messages without asking | — | — | — |
 | Frame limit | ktor's, by the frame's header; on ktor's OkHttp engine none, and the endpoint aborts on a message above its Max-Message-Size once it is read | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
 | `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
@@ -349,7 +349,10 @@ application-driven rebind when a datagram transport fails) are not built yet.
   connections this side opened, and `keepAliveInterval` (off by default) sends a CoAP Ping on a quiet connection and
   aborts it when nothing answers: each Ping wakes the radio, so set it no shorter than the NAT and proxy timeouts
   require. A server does the same to a client that was silent for ten minutes (`acceptedIdleTimeout`), so a phone that was
-  suspended for longer finds its connection closed, and its observations with it.
+  suspended for longer finds its connection closed, and its observations with it. A slow link is no reason: a Ping gets
+  the time that what was sent before it needs, at 1 MiB per `writeStallTimeout` (17 KB/s by default). A server whose
+  clients take data all the time and more slowly than that needs a longer `writeStallTimeout`; on the JVM that timeout
+  itself would drop them, since ktor's sockets show progress in steps of 1 MiB.
 - **An observation over UDP does not notice that the server is gone.** Nothing is sent to it, so its `Flow` stays
   open and silent; the client does not re-register by itself after Max-Age (RFC 7641 §3.3.1). An app that resumes,
   or changes network, cancels the collection and collects again, which registers anew. Over a connection the
