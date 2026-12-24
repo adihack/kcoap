@@ -17,6 +17,9 @@ kotlin {
             implementation(project(":kcoap-cbor"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        // The endpoint fuzzer of kcoap-coap, here with OSCORE in front, and what kcoap-edhoc-oscore needs of it too.
+        commonTest { kotlin.srcDirs("../kcoap-coap/src/commonFuzz/kotlin", "src/commonFuzz/kotlin") }
+        jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }
         commonTest.dependencies {
             // OscoreOverLinksTest, and in jvmTest the Q-Block end-to-end and stack interop tests, run OSCORE through
             // CoapClient and CoapServer.
@@ -34,4 +37,9 @@ kotlin {
             implementation(libs.ktor.server.cio)
         }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    // -Pkcoap.fuzz=<rounds> makes LongFuzzTest run, -Pkcoap.fuzz.seed=<seed> from that seed on (docs/testing.md).
+    listOf("kcoap.fuzz", "kcoap.fuzz.seed").forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty(name, it) } }
 }

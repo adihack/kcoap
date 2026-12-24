@@ -264,6 +264,8 @@ Not yet: Appendix B.2
   or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
 - The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
   above DEBUG (`OscoreLoggingTest`).
+- The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
+  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers.
 - Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2
   challenges both ways, and Q-Block under OSCORE: Inner Block1 and Block2 with the defaults; libcoap's single
   protected response per request, which breaks Q-Block2 bodies once `withMessageSecurity` is on, is pinned

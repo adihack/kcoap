@@ -249,6 +249,8 @@ the first request after it probes.
   backend asked once per configuration by both sides, not per session; through the stack,
   `PeerSecurity.install(client, uri, protection)` resolving the endpoint the client's requests go to, also with
   a resolver of the client's own for a name (`FullStackTest`).
+- Handshakes over a network that loses, replays and changes messages, while an attacker POSTs message_1, true and changed
+  (`EdhocEndpointFuzzTest`, [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)).
 - OSCORE contexts derived on both sides interoperate. The OSCORE values themselves come from the
   EDHOC exporter, checked against RFC 9529 in `kcoap-edhoc`.
 - Pending sessions (`EdhocServerSessionsTest`): C_R collisions with a session composing message_2 and

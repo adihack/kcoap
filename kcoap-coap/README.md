@@ -270,6 +270,9 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   malformed datagrams, invalid ACKs and Resets, datagrams from UDP source port 0 (`PeerInputLoggingTest`), responses
   that failed verification (`VerificationFailureTest`) and requests message security rejected
   (`MessageSecurityTest`).
+- A running client and server under hostile input (`EndpointFuzzTest`, [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)):
+  requests, blocks and notifications lost, repeated, reordered, replayed, changed and sent from elsewhere, over UDP and
+  connections; every answer is the client's own, no state outlives its lifetime, and the next client is served.
 - Requests no client should send (`RequestOptionsTest`): every elective option with every bad length gets the
   ordinary answer with TRACE logging on, over UDP and a connection, and of thousands of mutated requests every
   Confirmable one gets an answer or a Reset and none makes the server log an error.

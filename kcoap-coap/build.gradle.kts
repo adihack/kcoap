@@ -12,9 +12,14 @@ kotlin {
             api(project(":kcoap-transport"))
             api(libs.kotlinx.coroutines.core)
         }
-        commonTest.dependencies {
-            implementation(project(":kcoap-testkit"))
+        commonTest {
+            // The endpoint fuzzer, which kcoap-oscore and kcoap-edhoc-oscore compile into their tests as well.
+            kotlin.srcDir("src/commonFuzz/kotlin")
+            dependencies {
+                implementation(project(":kcoap-testkit"))
+            }
         }
+        jvmTest { kotlin.srcDir("src/jvmFuzz/kotlin") }
         jvmTest.dependencies {
             // The Content-Format 272 codec is checked against kcoap-cbor here only: with kcoap-cbor on the
             // common test classpath, Kotlin/Wasm 2.4.21 emits an invalid module (ConcurrencyStressTest).
@@ -36,4 +41,6 @@ tasks.withType<Test>().configureEach {
     // -Pkcoap.soak=true makes the interop soaks (L9 and the K soak) run 20 times instead of 3: the nightly soak
     // of docs/testing.md.
     systemProperty("kcoap.soak", providers.gradleProperty("kcoap.soak").orElse("false").get())
+    // -Pkcoap.fuzz=<rounds> makes LongFuzzTest run, -Pkcoap.fuzz.seed=<seed> from that seed on (docs/testing.md).
+    listOf("kcoap.fuzz", "kcoap.fuzz.seed").forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty(name, it) } }
 }

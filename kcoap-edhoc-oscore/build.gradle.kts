@@ -18,6 +18,11 @@ kotlin {
             implementation(project(":kcoap-cbor"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        // The endpoint fuzzer of kcoap-coap, here with EDHOC and OSCORE in front.
+        commonTest {
+            kotlin.srcDirs("../kcoap-coap/src/commonFuzz/kotlin", "../kcoap-oscore/src/commonFuzz/kotlin")
+        }
+        jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }
         commonTest.dependencies {
             implementation(project(":kcoap-crypto-default"))
             implementation(project(":kcoap-testkit"))
@@ -31,4 +36,9 @@ kotlin {
             implementation(project(":kcoap-crypto-bc"))
         }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    // -Pkcoap.fuzz=<rounds> makes LongFuzzTest run, -Pkcoap.fuzz.seed=<seed> from that seed on (docs/testing.md).
+    listOf("kcoap.fuzz", "kcoap.fuzz.seed").forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty(name, it) } }
 }

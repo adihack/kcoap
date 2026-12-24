@@ -44,6 +44,51 @@ the OSCORE option and OSCORE verification, and EDHOC message_1 to message_3. Eac
 its own protocol exception, never with an index or state error, and a tampered protected message must
 never verify. These run on every platform, natively included.
 
+### Fuzzing a running client and server
+
+The decoders are only the door. `EndpointFuzzTest` (kcoap-coap), `OscoreEndpointFuzzTest` (kcoap-oscore) and
+`EdhocEndpointFuzzTest` (kcoap-edhoc-oscore) run a real `CoapServer` and real `CoapClient`s on kcoap-testkit's in-memory
+network and connections, in virtual time, while somebody interferes with observations, block-wise and Q-Block transfers
+and separate responses under way. Half of the clients have a response cache, and ask for some things again:
+
+| Target | Who is there |
+|---|---|
+| `datagramServer` | three attackers that write their own messages: requests with every option, uploads with blocks lost, repeated and out of order, follow-ups, lists of missing blocks, Echo values, stray ACKs, Resets and responses, each sometimes changed |
+| `datagramLoss` | two clients and an attacker; the network loses, repeats, delays and replays datagrams and sends them on from other addresses |
+| `datagramChanges` | the same without the attacker, and messages are changed: type, code, token, Message ID, options added, dropped, repeated and resized, block numbers, sizes and M bits, Observe, payloads, bytes |
+| `connections`, `connectionChanges` | the same two over TCP or WebSocket framing (RFC 8323): frames cut and joined, signaling messages put between them, connections refused and reset |
+| `oscore` | `datagramChanges` with OSCORE in front, sometimes with a restarted server, or a client whose context has another key; resources that ask for fresh requests (RFC 9175); replays of any age |
+| `edhoc` | the clients get their OSCORE context from an EDHOC handshake over that network, sequential or combined (RFC 9668), while an attacker POSTs message_1, true and changed; fresh requests as well |
+
+Every body says which request it answers and which part of it each 16 bytes are, so an answer that reaches another
+request is seen. A round fails when
+
+- a client whose messages nobody changes, or that OSCORE protects, gets an answer to another request, a part of one, or
+  an older notification after a newer one (of a body in one message: later blocks are asked for without Observe, and nobody
+  can say which state they are of);
+- anything but a `CoapException` leaves a client, a call does not end, or a coroutine fails;
+- a handler of POST or PATCH runs twice for one Message ID, or for one call that nobody else can make;
+- an upload that nobody changed reaches its handler incomplete;
+- input from a peer alone makes a record at ERROR ([logging.md](logging.md));
+- an observer, exchange, transfer, deduplication entry or session is counted beyond its configured bound, or is left after
+  its lifetime, or a coroutine after `close`;
+- the server does not serve the next client, which does everything a client can do.
+
+A round takes all its choices from one seed, tokens included; only a server's Echo values and the keys EDHOC generates are
+the platform's random numbers. Under OSCORE and EDHOC, AES-CCM runs over a small mixing function in place of AES, which on
+WebCrypto takes a promise per block. The tests run a few fixed seeds on every target; `LongFuzzTest`, on the JVM, runs as
+many as it is told, from the clock's value on, so that every run tries others:
+
+```bash
+./gradlew :kcoap-coap:jvmTest :kcoap-oscore:jvmTest :kcoap-edhoc-oscore:jvmTest --tests '*LongFuzzTest*' -Pkcoap.fuzz=2000
+./gradlew :kcoap-coap:jvmTest --tests '*LongFuzzTest.datagramLoss' -Pkcoap.fuzz=1 -Pkcoap.fuzz.seed=125
+```
+
+A failure names its target and seed, and the second command runs that seed alone; it then writes every log record and
+event of the round to `<module>/build/fuzz/<target>-<seed>.log`. What a seed does changes with the fuzzer and with the
+code it runs, so a defect it finds gets a test of its own beside the fix. `nightly.yml` runs it for about 20 minutes
+every night.
+
 ## 4. Live interop with libcoap and libedhoc
 
 Containers built from `interop/` run the reference implementations, and JVM tests talk to them over real
@@ -151,6 +196,9 @@ look: GitHub mails whoever last changed the schedule, and the run keeps the test
 artifact `soak-logs`. GitHub turns a schedule off after 60 days without a commit; Actions → Nightly turns it on
 again.
 
+Beside the soaks, the job *Endpoint fuzzing* runs [`LongFuzzTest`](#fuzzing-a-running-client-and-server) with seeds of
+its own each night. A failure prints the seed, in the log and in the artifact `fuzz-reports`.
+
 The kcoap-to-kcoap soaks run in every unit run on virtual time instead: `QBlockTest` (20 seeds at 10 % and 30 %
 loss, 3000 bytes and 20 KiB, both ways), `QBlockClientSoakTest`, and under OSCORE `OscoreQBlockEndToEndTest`
 (also protected notification bodies at 10 % loss with 20 to 50 ms of latency).
@@ -215,8 +263,8 @@ Every job has a time limit well above its slowest run, and a token that can only
 artifacts, and the interop logs when an interop test fails; the Android job
 uploads its lint and test reports, APKs and R8 mappings, the browser consumer its reports, bundle and the browser's
 log, and the JVM consumer its reports when it fails. A release runs the same workflow first
-([releasing](releasing.md)). Two more run beside it: the soaks every night ([above](#nightly-soak)), and the
-sign-off check on every pull request (`dco.yml`).
+([releasing](releasing.md)). Two more run beside it: the soaks and the endpoint fuzzer every night
+([above](#nightly-soak)), and the sign-off check on every pull request (`dco.yml`).
 
 PL-1 added the Android job, written where no Android SDK is installed. What was checked here: the sample
 configures and resolves kcoap from `~/.m2`, its tour and unit tests compile for the JVM against the
