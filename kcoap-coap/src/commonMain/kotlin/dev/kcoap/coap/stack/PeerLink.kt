@@ -33,6 +33,13 @@ internal interface PeerLink {
     val peerIdentity: PeerIdentity
 
     /**
+     * Whether the link is over for good: its connection closed (RFC 8323 §7.4), or its DTLS session ended (RFC 7252
+     * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link, so
+     * whoever binds something to a link does that first and asks after it: then one of the two sees the other.
+     */
+    val hasEnded: Boolean
+
+    /**
      * One permit per request handler that may run for this link at once, out of the endpoint's; null where only the
      * endpoint's bound counts, as over datagrams, whose source proves nothing (RFC 7252 §11.4).
      */

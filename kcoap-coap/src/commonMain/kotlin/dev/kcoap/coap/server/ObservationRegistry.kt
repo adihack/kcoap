@@ -64,6 +64,9 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /** The client deregistered while the registration was still being answered ([Pending]). */
         DEREGISTERED,
+
+        /** The connection or DTLS session of the registration ended before it was answered. */
+        LINK_ENDED,
     }
 
     /**
@@ -102,7 +105,9 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * new one now uses. A registration of another identity on that endpoint and token neither replaces the entry
      * nor adds one ([Registration.IDENTITY_CONFLICT]), so a client that message security did not authenticate
      * cannot take over an authenticated one's observation, nor have notifications sent to it on its token
-     * (ADR 0008). Nor is one added that the client took back while it was [answered][pending].
+     * (ADR 0008). Nor is one added that the client took back while it was [answered][pending], nor one whose connection
+     * or DTLS session is over ([Registration.LINK_ENDED]): it would stay until the resource next changes, and each new
+     * connection of a client is a new peer, so clients that come and go would fill the lists.
      */
     suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
@@ -129,6 +134,12 @@ internal class ObservationRegistry(private val server: CoapServer) {
             server.qBlock.stop(it)
         }
         server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.resource.path))
+        // Only now that [sessionEnded] finds the observation: a link is marked as ended before that looks here, so
+        // whichever comes second sees the other, also when the link ended before the handler started.
+        if (observation.link.hasEnded) {
+            remove(observation, ObserverRemoved.Reason.SESSION_ENDED)
+            return Registration.LINK_ENDED
+        }
         return Registration.ADDED
     }
 
@@ -191,7 +202,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
         observersOf(resource).forEach { it.end() }
     }
 
-    /** RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it. */
+    /**
+     * RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it. Those
+     * still being registered are not listed yet; [register] finds them.
+     */
     suspend fun sessionEnded(peer: Endpoint) {
         val bound = lock.withLock { byKey.values.filter { it.peer == peer } }
         bound.forEach { remove(it, ObserverRemoved.Reason.SESSION_ENDED) }

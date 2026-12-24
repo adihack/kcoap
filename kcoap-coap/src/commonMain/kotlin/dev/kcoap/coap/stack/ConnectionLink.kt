@@ -42,6 +42,8 @@ internal class ConnectionLink(
 
     override val peerIdentity: PeerIdentity get() = driver.peerIdentity
 
+    override val hasEnded: Boolean get() = driver.closed.isCompleted
+
     override val handlerPermits: Semaphore = Semaphore(config.maxConcurrentRequestsPerConnection)
 
     // ---------------------------------------------------------------- requests this side sends

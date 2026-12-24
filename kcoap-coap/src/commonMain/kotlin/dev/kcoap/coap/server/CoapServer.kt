@@ -479,7 +479,7 @@ public class CoapServer private constructor(
                 } else {
                     // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
                     // here because it stopped meanwhile, the observer bounds are reached (§7), another identity
-                    // has the endpoint and token (ADR 0008), or the client deregistered meanwhile.
+                    // has the endpoint and token (ADR 0008), or the client deregistered or left meanwhile.
                     observation = null
                     answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
                     limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(peer, it)) }
@@ -713,6 +713,7 @@ public class CoapServer private constructor(
         ObservationRegistry.Registration.CLOSED,
         ObservationRegistry.Registration.IDENTITY_CONFLICT,
         ObservationRegistry.Registration.DEREGISTERED,
+        ObservationRegistry.Registration.LINK_ENDED,
         -> null
     }
 

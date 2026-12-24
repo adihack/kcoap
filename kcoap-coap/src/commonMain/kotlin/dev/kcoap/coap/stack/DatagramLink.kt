@@ -65,6 +65,13 @@ internal class DatagramLink(
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
     /**
+     * The links of the DTLS sessions that sent requests, each until its session ends, so that a request in progress can
+     * tell ([PeerLink.hasEnded]); the endpoint of a session never comes back. The transport reports the end of every
+     * session ([DatagramEvent.SessionEnded]), so these are never more than it holds itself. Under [lock].
+     */
+    private val sessions = HashMap<Endpoint, Peer>()
+
+    /**
      * What [messaging] keeps, for [CoapEndpoint.stats]: written under [lock] after every step of the state machine,
      * and read without it, which may see a value one step old.
      */
@@ -318,7 +325,7 @@ internal class DatagramLink(
     private suspend fun execute(effect: MessagingEffect) {
         when (effect) {
             is MessagingEffect.Transmit -> transmit(effect)
-            is MessagingEffect.DeliverRequest -> endpoint.onRequest(to(effect.from), effect.message)
+            is MessagingEffect.DeliverRequest -> endpoint.onRequest(linkOfRequest(effect.from), effect.message)
             is MessagingEffect.DeliverResponse -> endpoint.onResponse(to(effect.from), effect.message)
             is MessagingEffect.Completed -> effect.transmission.owner?.onOutcome(effect.transmission, effect.outcome)
             is MessagingEffect.Event -> endpoint.report(effect.event)
@@ -326,6 +333,10 @@ internal class DatagramLink(
             is MessagingEffect.LeaseFailed -> effect.lease.granted.completeExceptionally(endpoint.closedError(effect.cause))
         }
     }
+
+    /** Like [to], for a request from [peer]: all requests of one DTLS session have the same link, which ends with it. */
+    private suspend fun linkOfRequest(peer: Endpoint): PeerLink =
+        if (peer is Endpoint.Secure) lock.withLock { sessions.getOrPut(peer) { Peer(peer) } } else to(peer)
 
     /** What an effect does, for the log line about one that failed. */
     private val MessagingEffect.purpose: String
@@ -371,7 +382,10 @@ internal class DatagramLink(
      */
     private suspend fun onSessionEnded(peer: Endpoint) {
         log.info { "Session to $peer ended" }
-        withMessaging { onSessionEnded(peer) }
+        withMessaging {
+            sessions.remove(peer)?.hasEnded = true
+            onSessionEnded(peer)
+        }
         endpoint.onLinkEnded(to(peer), CoapException("DTLS session to $peer ended", CoapException.Reason.SESSION_ENDED))
     }
 
@@ -435,6 +449,9 @@ internal class DatagramLink(
 
         /** What the DTLS session authenticated, for an [Endpoint.Secure] peer. */
         override val peerIdentity: PeerIdentity get() = (peer as? Endpoint.Secure)?.identity ?: PeerIdentity.None
+
+        @Volatile
+        override var hasEnded: Boolean = false
 
         override fun checkPacing(confirmable: Boolean, pacing: Pacing) {
             if (pacing !is Pacing.Body) return
