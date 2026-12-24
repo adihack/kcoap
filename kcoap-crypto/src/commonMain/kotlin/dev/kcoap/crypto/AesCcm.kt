@@ -8,6 +8,11 @@ import dev.kcoap.common.constantTimeEquals
  * Written in common code because no Apple framework and neither the stock JDK nor Android providers
  * offer CCM, yet it is the default AEAD of OSCORE and of EDHOC cipher suites 0-3.
  *
+ * The message length is written into L bytes (RFC 3610 §2), so a long nonce makes for short messages: with the
+ * 13-byte nonce of AES-CCM-16-*, L is 2 and a message has at most 65535 bytes
+ * ([AeadAlgorithm.maxPlaintextLength]). [encrypt] refuses a longer plaintext with an [IllegalArgumentException];
+ * for [decrypt] a longer ciphertext is a forgery, since nobody can have sealed it.
+ *
  * @param tagLength M in RFC 3610: 4, 6, 8, 10, 12, 14 or 16 bytes.
  * @param nonceLength 15 - L: 7..13 bytes (13 for AES-CCM-16-*, 7 for AES-CCM-64-*).
  */
@@ -24,9 +29,14 @@ public class AesCcm(
     /** Size of the length field L, in bytes. */
     private val lengthFieldSize = 15 - nonceLength
 
+    private val maxMessageLength = ccmMaxMessageLength(nonceLength)
+
     override suspend fun encrypt(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray {
         checkNonce(nonce)
-        checkMessageLength(plaintext.size)
+        require(plaintext.size <= maxMessageLength) {
+            "A message of ${plaintext.size} bytes is too long for AES-CCM with a $nonceLength-byte nonce, " +
+                "which takes at most $maxMessageLength"
+        }
         val tag = cbcMac(nonce, associatedData, plaintext)
         val output = ByteArray(plaintext.size + tagLength)
         ctrXor(nonce, plaintext, output)
@@ -41,7 +51,7 @@ public class AesCcm(
         checkNonce(nonce)
         if (ciphertext.size < tagLength) throw AeadAuthenticationException()
         val messageLength = ciphertext.size - tagLength
-        checkMessageLength(messageLength)
+        if (messageLength > maxMessageLength) throw AeadAuthenticationException()
 
         val plaintext = ByteArray(messageLength)
         ctrXor(nonce, ciphertext.copyOfRange(0, messageLength), plaintext)
@@ -59,15 +69,6 @@ public class AesCcm(
 
     private fun checkNonce(nonce: ByteArray) {
         require(nonce.size == nonceLength) { "CCM nonce must be $nonceLength bytes, got ${nonce.size}" }
-    }
-
-    private fun checkMessageLength(length: Int) {
-        // The message length must fit in L bytes; for L >= 4 any Int fits.
-        if (lengthFieldSize < 4) {
-            require(length < (1 shl (8 * lengthFieldSize))) {
-                "Message of $length bytes is too long for a ${lengthFieldSize}-byte CCM length field"
-            }
-        }
     }
 
     /** CBC-MAC over B0 || encoded AAD || message (RFC 3610 §2.2). Returns the full 16-byte MAC state. */
@@ -149,4 +150,10 @@ public class AesCcm(
             }
         }
     }
+}
+
+/** The longest message whose length fits the `L = 15 - nonceLength` bytes of RFC 3610 §2; for L >= 4 any [Int] does. */
+internal fun ccmMaxMessageLength(nonceLength: Int): Int {
+    val lengthFieldSize = 15 - nonceLength
+    return if (lengthFieldSize < 4) (1 shl (8 * lengthFieldSize)) - 1 else Int.MAX_VALUE
 }

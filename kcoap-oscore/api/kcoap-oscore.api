@@ -44,6 +44,7 @@ public final class dev/kcoap/oscore/OscoreError : java/lang/Enum {
 	public static final field CONTEXT_NOT_FOUND Ldev/kcoap/oscore/OscoreError;
 	public static final field DECODE_FAILED Ldev/kcoap/oscore/OscoreError;
 	public static final field DECRYPTION_FAILED Ldev/kcoap/oscore/OscoreError;
+	public static final field MESSAGE_TOO_LARGE Ldev/kcoap/oscore/OscoreError;
 	public static final field REPLAY Ldev/kcoap/oscore/OscoreError;
 	public static final field SEQUENCE_EXHAUSTED Ldev/kcoap/oscore/OscoreError;
 	public final fun getDiagnostic ()Ljava/lang/String;

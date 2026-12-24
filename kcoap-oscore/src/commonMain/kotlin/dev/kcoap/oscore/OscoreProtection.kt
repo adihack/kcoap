@@ -48,12 +48,13 @@ internal object OscoreProtection {
     /** RFC 8613 §8.1. */
     suspend fun protectRequest(context: SecurityContext, request: CoapMessage): Pair<CoapMessage, RequestBinding> {
         val split = splitRequestOptions(request.options)
+        val plaintext = plaintext(context, request.code, split.inner, request.payload)
         val sequence = context.takeSequenceNumber()
         val piv = encodePartialIv(sequence)
         val senderId = context.senderId
         val nonce = context.nonce(senderId, piv)
         val aad = additionalData(context, requestKid = senderId, requestPiv = piv)
-        val ciphertext = context.senderAead.encrypt(nonce, plaintext(request.code, split.inner, request.payload), aad)
+        val ciphertext = context.senderAead.encrypt(nonce, plaintext, aad)
 
         val optionValue = OscoreOptionValue(
             partialIv = piv,
@@ -114,6 +115,7 @@ internal object OscoreProtection {
         val context = binding.context
         val isNotification = response.options.observe != null
         val split = splitResponseOptions(response.options, isNotification)
+        val plaintext = plaintext(context, response.code, split.inner, response.payload)
 
         val piv: ByteArray?
         val nonce: ByteArray
@@ -125,7 +127,7 @@ internal object OscoreProtection {
             nonce = binding.requestNonce
         }
         val aad = additionalData(context, binding.requestKid, binding.requestPiv)
-        val ciphertext = context.senderAead.encrypt(nonce, plaintext(response.code, split.inner, response.payload), aad)
+        val ciphertext = context.senderAead.encrypt(nonce, plaintext, aad)
         return response.toBuilder().apply {
             // §4.2 and §4.1.3.5: the Outer Code is 2.04 Changed, or 2.05 Content for notifications.
             code = if (isNotification) CoapCode.CONTENT else CoapCode.CHANGED
@@ -154,11 +156,22 @@ internal object OscoreProtection {
             throw OscoreException(OscoreError.DECRYPTION_FAILED, cause = e)
         }
 
-    /** §5.3: the Code, the Inner options, and the payload behind a marker. */
-    private fun plaintext(code: CoapCode, inner: OptionSet, payload: ByteArray): ByteArray {
+    /**
+     * §5.3: the Code, the Inner options, and the payload behind a marker.
+     *
+     * Built and measured before a sequence number is taken, so a message that is too long for the AEAD of
+     * [context] uses none up.
+     */
+    private fun plaintext(context: SecurityContext, code: CoapCode, inner: OptionSet, payload: ByteArray): ByteArray {
         val out = ByteArrayBuilder(16 + payload.size).append(code.value)
         OptionCodec.write(inner, payload, out)
-        return out.toByteArray()
+        val plaintext = out.toByteArray()
+        val algorithm = context.parameters.aeadAlgorithm
+        if (plaintext.size > algorithm.maxPlaintextLength) {
+            val detail = "$algorithm takes ${algorithm.maxPlaintextLength} bytes, not the ${plaintext.size} of this message"
+            throw OscoreException(OscoreError.MESSAGE_TOO_LARGE, detail)
+        }
+        return plaintext
     }
 
     private class Plaintext(val code: CoapCode, val options: OptionSet, val payload: ByteArray)

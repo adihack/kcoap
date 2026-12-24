@@ -22,6 +22,7 @@ public final class dev/kcoap/crypto/AeadAlgorithm : java/lang/Enum {
 	public final fun getCoseId ()I
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getKeyLength ()I
+	public final fun getMaxPlaintextLength ()I
 	public final fun getNonceLength ()I
 	public final fun getTagLength ()I
 	public final fun isAesCcm ()Z

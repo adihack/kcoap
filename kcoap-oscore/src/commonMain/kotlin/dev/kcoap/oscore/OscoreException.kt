@@ -28,6 +28,14 @@ public enum class OscoreError(public val responseCode: CoapCode, public val diag
 
     /** §7.2.1: the Sender Sequence Number reached its maximum; a new context is needed. */
     SEQUENCE_EXHAUSTED(CoapCode.INTERNAL_SERVER_ERROR, "Sequence numbers exhausted"),
+
+    /**
+     * The message this side is to protect is longer than the AEAD algorithm of the context takes: 65535 bytes of
+     * code, inner options and payload for the AES-CCM algorithms with a 13-byte nonce (RFC 3610 §2), RFC 8613's
+     * default among them. kcoap's client and server cut bodies into blocks that fit, so this comes up only where
+     * `securityReserve` was set to 0 or the message security SPI is used directly.
+     */
+    MESSAGE_TOO_LARGE(CoapCode.INTERNAL_SERVER_ERROR, "Message too large to protect"),
 }
 
 /**

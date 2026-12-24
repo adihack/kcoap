@@ -28,6 +28,8 @@ final enum class dev.kcoap.crypto/AeadAlgorithm : kotlin/Enum<dev.kcoap.crypto/A
         final fun <get-isAesCcm>(): kotlin/Boolean // dev.kcoap.crypto/AeadAlgorithm.isAesCcm.<get-isAesCcm>|<get-isAesCcm>(){}[0]
     final val keyLength // dev.kcoap.crypto/AeadAlgorithm.keyLength|{}keyLength[0]
         final fun <get-keyLength>(): kotlin/Int // dev.kcoap.crypto/AeadAlgorithm.keyLength.<get-keyLength>|<get-keyLength>(){}[0]
+    final val maxPlaintextLength // dev.kcoap.crypto/AeadAlgorithm.maxPlaintextLength|{}maxPlaintextLength[0]
+        final fun <get-maxPlaintextLength>(): kotlin/Int // dev.kcoap.crypto/AeadAlgorithm.maxPlaintextLength.<get-maxPlaintextLength>|<get-maxPlaintextLength>(){}[0]
     final val nonceLength // dev.kcoap.crypto/AeadAlgorithm.nonceLength|{}nonceLength[0]
         final fun <get-nonceLength>(): kotlin/Int // dev.kcoap.crypto/AeadAlgorithm.nonceLength.<get-nonceLength>|<get-nonceLength>(){}[0]
     final val tagLength // dev.kcoap.crypto/AeadAlgorithm.tagLength|{}tagLength[0]

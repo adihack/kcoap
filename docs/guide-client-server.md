@@ -372,12 +372,16 @@ suspend fun reliableClient(scope: CoroutineScope, tcpPort: Int, webSocketPort: I
 ```kotlin
 val reliableConfig = CoapEndpointConfig {
     reliable = ReliableTransportConfig(
-        maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB
+        maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB, 63 KiB under OSCORE
         idleTimeout = 2.minutes, // release connections this side opened after 2 idle minutes
         keepAliveInterval = 30.seconds, // Ping a quiet connection; abort it if nothing answers
     )
 }
 ```
+
+Under message security a message stays below 64 KiB, however much the peer takes: OSCORE's default algorithm,
+AES-CCM-16-64-128, protects at most 65535 bytes at once (RFC 3610 §2). Larger bodies go in more blocks; nothing
+needs to be configured, as long as `securityReserve` is not set to 0.
 
 `EndpointEvent`s report connections opened and closed, CSMs, Releases and Aborts. On virtual time,
 `kcoap-testkit`'s `InMemoryConnections` stands in for sockets:

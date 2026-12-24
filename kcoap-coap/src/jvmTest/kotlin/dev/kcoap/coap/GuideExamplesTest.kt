@@ -154,7 +154,7 @@ class GuideExamplesTest {
 
     val reliableConfig = CoapEndpointConfig {
         reliable = ReliableTransportConfig(
-            maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB
+            maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB, 63 KiB under OSCORE
             idleTimeout = 2.minutes, // release connections this side opened after 2 idle minutes
             keepAliveInterval = 30.seconds, // Ping a quiet connection; abort it if nothing answers
         )

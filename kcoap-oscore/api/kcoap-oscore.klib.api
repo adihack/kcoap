@@ -22,6 +22,7 @@ final enum class dev.kcoap.oscore/OscoreError : kotlin/Enum<dev.kcoap.oscore/Osc
     enum entry CONTEXT_NOT_FOUND // dev.kcoap.oscore/OscoreError.CONTEXT_NOT_FOUND|null[0]
     enum entry DECODE_FAILED // dev.kcoap.oscore/OscoreError.DECODE_FAILED|null[0]
     enum entry DECRYPTION_FAILED // dev.kcoap.oscore/OscoreError.DECRYPTION_FAILED|null[0]
+    enum entry MESSAGE_TOO_LARGE // dev.kcoap.oscore/OscoreError.MESSAGE_TOO_LARGE|null[0]
     enum entry REPLAY // dev.kcoap.oscore/OscoreError.REPLAY|null[0]
     enum entry SEQUENCE_EXHAUSTED // dev.kcoap.oscore/OscoreError.SEQUENCE_EXHAUSTED|null[0]
 
