@@ -203,6 +203,9 @@ Not yet: Appendix B.2
 - RFC 8613 Appendix C.1 to C.8: every key, IV, nonce, `info`, AAD and protected message, byte for byte,
   on both the client and the server side.
 - End-to-end exchanges through the SPI, Observe ordering and replay, every error path.
+- The end of the sequence numbers (§7.2.1): the last one works, then a server answers 4.01 and protects nothing, also
+  through a client and a server; a message with an OSCORE option is not protected, and one inside gets 4.02; numbers
+  and the replay window used from many threads (`OscorePartsTest`, `OscoreOverLinksTest`).
 - Q-Block bodies (RFC 9177) under OSCORE: the blocks of a set in any order, a replayed block, a second
   response to a request without Q-Block, a block beyond the window, forged blocks, unprotected errors handed
   on as unverified and other unprotected responses dropped (`OscoreQBlockTest`, every target); kcoap's Q-Block

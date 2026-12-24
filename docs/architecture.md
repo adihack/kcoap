@@ -136,6 +136,12 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `CoapException(UNVERIFIED_RESPONSE)`. A security layer that cannot protect a request it should throws
   instead of sending plaintext, and the client fails the request with `CoapException(SECURITY)`; plaintext is
   an explicit choice (`allowUnprotected`, the EDHOC path).
+- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets
+  the largest message the link carries unfragmented, and may suspend or send something of its own first;
+  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
+  OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
+  answer, and message_3 goes alone when it does not fit. Both members have defaults, and a decorator of either
+  interface passes them on.
 
 ## The CoAP endpoint as built
 
@@ -476,7 +482,8 @@ malformed URI this way. On the JVM the same annotation adds a `throws` clause, w
 which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
-sequence-number store's or crypto backend's through `EdhocClientHandshake` and `EdhocServer` as an `EdhocException`.
+sequence-number store's or crypto backend's, or a credential resolver's own timeout, through `EdhocClientHandshake`
+and `EdhocServer` as an `EdhocException`.
 `SecurityContext.derive`, called directly, passes them unchanged, so a Swift caller gives it a store that does not
 throw.
 
@@ -768,7 +775,7 @@ The RFCs have three things that behave like streams. They are abstracted at diff
 
 EDHOC has no streams: it is message based and transport agnostic. Over CoAP its messages are
 correlated by a prefixed connection identifier (RFC 9528 Appendix A.2), and kcoap-edhoc-oscore carries them
-in the application model like any other request: `EdhocServer.handle(payload, peer)` returns a
+in the application model like any other request: `EdhocServer.handle(payload, peer, echo)` returns a
 `CoapResponse`, and `EdhocClientHandshake` sends through a `suspend (CoapRequest) -> CoapResponse` port that
 `CoapClient.request` fits, so nothing of the messaging layer (type, Message ID, token) reaches EDHOC.
 

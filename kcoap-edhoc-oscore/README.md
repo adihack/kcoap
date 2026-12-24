@@ -34,7 +34,8 @@ OSCORE's unprotected 4.01 "Security context not found", or 4.00 "Decryption fail
 another client, and takes either as the signal to run EDHOC again. A session is established all or nothing:
 when the repository, the sequence number store or the `EdhocSessionListener` throws, or the handler is
 cancelled, the context is removed again, the session wiped, and the client gets "EDHOC failed" in a 5.00
-(RFC 9528 Appendix A.2.3). `CombinedRequestServer`
+(RFC 9528 Appendix A.2.3). It gets the same when a credential resolver or an EAD handler bounds its own time with
+`withTimeout` and that expires. `CombinedRequestServer`
 decorates any `ServerMessageSecurity` that verifies against those contexts, such as `OscoreServer` or a
 decorator of it.
 
@@ -142,7 +143,8 @@ which destructures into the session and the protection. A handshake fails with a
 `EdhocPeerErrorException` when the server sent an EDHOC error, `EdhocTransferException` (with the
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
-run fails with an `EdhocException` (error code 1) with that failure as cause, as `EdhocServer` does on its side.
+run fails with an `EdhocException` (error code 1) with that failure as cause, as `EdhocServer` does on its side; so
+it does when a `withTimeout` of the credential resolver expires, while the caller's own cancellation passes.
 When this side fails after message_2 arrived (message_2 or message_4 does not verify, a C_R equal to C_I), the server
 gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3) and frees the session at once; the run waits at most 5 s for
 that and fails with its own exception in any case.
@@ -182,6 +184,11 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   number store failing) aborts its Initiator, wipes X and destroys its session
   (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds leaves the session to its
   owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
+- The sequential flow through a real client and server in virtual time, over datagrams and connections
+  (`EdhocOverLinksTest`): with and without message_4, at the path discovery found, with messages that go block-wise,
+  over a network that loses, repeats and delays messages, and the errors of each side as the other gets them.
+- A resolver's or repository's own timeout, on either side, is a failure that is answered and raised; the caller's
+  cancellation stays one (`ForeignCancellationTest`).
 - The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
   virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
