@@ -7,7 +7,6 @@ import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.OptionSet
-import dev.kcoap.coap.SignalingOptions
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
@@ -24,6 +23,7 @@ import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.RequestHandler
 import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.coap.stack.isOnSecureChannel
+import dev.kcoap.coap.stack.isPeersDoing
 import dev.kcoap.coap.stack.unrecognizedCritical
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.ConnectionListener
@@ -364,21 +364,9 @@ public class CoapServer private constructor(
         }
     }
 
-    /**
-     * Logs that the answer to [inbound] was not sent because of [failure]: a fault of this side, unless the peer brought
-     * it about, which any peer can and which gets a DEBUG line (docs/logging.md). It did by having all the messages in
-     * progress that a bound of the endpoint allows, or by announcing in its CSM that it takes less than a peer that has
-     * not sent one yet (RFC 8323 §5.3.1, 1152 bytes), and the answer is more.
-     */
+    /** Logs that the answer to [inbound] was not sent because of [failure]: a fault of this side, unless [isPeersDoing]. */
     private inline fun logUnsent(inbound: InboundRequest, failure: Exception, text: () -> String) {
-        val limits = inbound.link.limits
-        val isPeersDoing = when ((failure as? CoapException)?.reason) {
-            CoapException.Reason.IDENTIFIERS_EXHAUSTED -> true
-            CoapException.Reason.MESSAGE_TOO_LARGE ->
-                limits.isReliable && limits.maxMessageSize < SignalingOptions.BASE_MAX_MESSAGE_SIZE
-            else -> false
-        }
-        if (isPeersDoing) log.debug { "${text()}: ${failure.message}" } else log.error(failure) { text() }
+        if (inbound.link.isPeersDoing(failure)) log.debug { "${text()}: ${failure.message}" } else log.error(failure) { text() }
     }
 
     /**

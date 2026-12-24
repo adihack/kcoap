@@ -1,6 +1,7 @@
 package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.SignalingOptions
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.time.Duration
@@ -198,6 +199,18 @@ internal interface PeerLink {
      * notifications; a connection has no message types and ignores the choice.
      */
     fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy
+}
+
+/**
+ * Whether the peer brought it about that a response to it failed to go out with [failure], which any peer can, so a line
+ * about it is DEBUG (docs/logging.md). It did by having all the messages in progress that a bound of the endpoint
+ * allows, or by announcing in its CSM that it takes less than a peer that has not sent one yet (RFC 8323 §5.3.1, 1152
+ * bytes), and the response is more.
+ */
+internal fun PeerLink.isPeersDoing(failure: Exception): Boolean = when ((failure as? CoapException)?.reason) {
+    CoapException.Reason.IDENTIFIERS_EXHAUSTED -> true
+    CoapException.Reason.MESSAGE_TOO_LARGE -> limits.isReliable && limits.maxMessageSize < SignalingOptions.BASE_MAX_MESSAGE_SIZE
+    else -> false
 }
 
 /**

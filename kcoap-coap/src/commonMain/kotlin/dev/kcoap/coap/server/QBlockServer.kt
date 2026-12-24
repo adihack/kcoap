@@ -25,12 +25,14 @@ import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.MissingBlocks
 import dev.kcoap.coap.stack.OperationKey
+import dev.kcoap.coap.stack.PeerLink
 import dev.kcoap.coap.stack.QBlock1Receiver
 import dev.kcoap.coap.stack.QBlock2Sender
 import dev.kcoap.coap.stack.QBlockAction
 import dev.kcoap.coap.stack.QBlockCheck
 import dev.kcoap.coap.stack.QBlockTiming
 import dev.kcoap.coap.stack.failureOf
+import dev.kcoap.coap.stack.isPeersDoing
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlin.math.ceil
@@ -962,7 +964,7 @@ internal class QBlockServer(
      * observer goes.
      */
     private suspend fun failed(body: ServedBody, observation: ServerObservation, num: Long, e: Exception) {
-        log.warn { "Could not send block $num of a notification to ${observation.peer}: ${e.message}" }
+        logUnsent(observation.link, e) { "Could not send block $num of a notification to ${observation.peer}" }
         locked { stop(body, endpoint.now()) }
         server.observations.remove(observation, ObserverRemoved.Reason.FAILED, "notification failed: ${e.message}")
     }
@@ -1153,9 +1155,14 @@ internal class QBlockServer(
             return true
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
-            log.warn { "Could not send ${message.code} to ${ref.inbound.peer}: ${e.message}" }
+            logUnsent(ref.inbound.link, e) { "Could not send ${message.code} to ${ref.inbound.peer}" }
             return false
         }
+    }
+
+    /** Logs that a block was not sent on [link] because of [failure]: a warning, unless [isPeersDoing]. */
+    private inline fun logUnsent(link: PeerLink, failure: Exception, text: () -> String) {
+        if (link.isPeersDoing(failure)) log.debug { "${text()}: ${failure.message}" } else log.warn { "${text()}: ${failure.message}" }
     }
 
     private fun launch(name: String, block: suspend () -> Unit): Job = scope.launch(CoroutineName(name)) {
