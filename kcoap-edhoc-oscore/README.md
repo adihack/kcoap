@@ -136,6 +136,10 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
   error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
   repeated for this, because the server may have acted on it.
 
+When message_3 on its own gets no answer, or an EDHOC error, the request that sent it and those that waited for it
+fail with `CoapException.Reason.SECURITY`, whose cause says what happened: a `CoapException` with its own reason, such
+as `TRANSMISSION_TIMEOUT`, after which the next request tries again, or an `EdhocPeerErrorException`.
+
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
 `ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
 
@@ -190,13 +194,15 @@ the first request after it probes.
   owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
 - The sequential flow through a real client and server in virtual time, over datagrams and connections
   (`EdhocOverLinksTest`): with and without message_4, at the path discovery found, with messages that go block-wise,
-  over a network that loses, repeats and delays messages, and the errors of each side as the other gets them.
+  over a network that loses, repeats and delays messages, a message_3 sent twice, and the errors of each side as the
+  other gets them.
 - A resolver's or repository's own timeout, on either side, is a failure that is answered and raised; the caller's
   cancellation stays one (`ForeignCancellationTest`).
 - The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
   virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
-  is cancelled or lost, concurrent first requests, a message_3 the server rejects; the size limit to the byte in
+  is cancelled or lost, a Non-confirmable one, concurrent first requests, a message_3 the server rejects, Q-Block
+  bodies and probes, a client that protects the EDHOC resource's path as well; the size limit to the byte in
   each framing; and on the server a repeated combined request, processed as plain OSCORE.
 - The address check (`AddressCheckTest`): of 1000 message_1 from spoofed addresses 32 cost a key generation, and an
   honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of

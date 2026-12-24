@@ -146,6 +146,24 @@ abstract class EdhocOverLinksTest {
         stack.close()
     }
 
+    /**
+     * RFC 9528 §7: a message is processed once. message_3 that comes again as a request of its own, which CoAP's
+     * deduplication does not catch, finds no session, and neither adds a context nor ends the one there is.
+     */
+    @Test
+    fun rfc9528Section7AMessage3SentAgainAsANewRequestChangesNothing() = runTest {
+        val stack = edhocStack(crypto, link())
+        val session = stack.handshake().run()
+        val message3 = stack.continuations().single()
+
+        val answer = stack.client.post(stack.uri("/.well-known/edhoc"), message3.payload, ContentFormat.CID_EDHOC_CBOR_SEQ)
+
+        assertEquals(CoapCode.BAD_REQUEST, answer.code)
+        assertEquals("No EDHOC session for C_R", EdhocError.decode(answer.payload).diagnostic)
+        stack.usesContextOf(session)
+        stack.close()
+    }
+
     /** RFC 9528 §6: a client that refuses message_2 says so in a POST, which frees the server's session. */
     @Test
     fun rfc9528Section6ARefusedMessage2FreesTheServersSession() = runTest {
