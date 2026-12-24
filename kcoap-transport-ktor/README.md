@@ -113,7 +113,7 @@ The UDP and TCP tests are common and use real sockets on IPv4 and IPv6 loopback,
 and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases;
 `AwkwardUdpPeersTest` and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the
 middle of a message, half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` connections that
-outlive their connector; `ZoneTest` link-local peers, on an interface of the host if it has one with such an address;
+outlive their connector; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of the host if it has one with such an address;
 `HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host names, mostly on virtual time;
 `EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native targets `PosixSocketTest` fills
 the process's descriptors up to the selector's limit, and `UpstreamKtorNativeSocketsTest` pins the bugs of ktor's

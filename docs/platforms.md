@@ -2,9 +2,9 @@
 
 What kcoap offers on each runtime, where the runtimes differ: the targets and the minimum versions the build sets,
 which modules build where, which algorithms and EDHOC suites each target runs, how the UDP and TCP sockets behave,
-the TLS each runtime has, what mobile apps must handle, and what a browser bundle weighs. The protocol code is the same everywhere: every core
-module is common Kotlin, and only the adapters around runtime-bound libraries build for fewer targets
-([target-architecture.md](target-architecture.md) §3.10). Which modules a use case needs is in
+the TLS each runtime has, what mobile apps must handle, and what a browser bundle weighs. The protocol code is the
+same everywhere: every core module is common Kotlin, and only the adapters around runtime-bound libraries build for
+fewer targets ([target-architecture.md](target-architecture.md) §3.10). Which modules a use case needs is in
 [getting started](getting-started.md#which-modules-to-add).
 
 Three sample consumers, each a Gradle build of its own that takes kcoap from Maven Local as an application would,
@@ -134,21 +134,29 @@ JVM, on `linuxX64` and, in the macOS CI job, on `macosArm64` and the iOS simulat
 |---|---|---|
 | Socket calls | ktor-network 3.6.1 on Java NIO | kcoap's own calls to the operating system, waiting on ktor's selector, because of two bugs in ktor's native sockets ([why](../kcoap-transport-ktor/README.md#why-ktor-network-and-where-not)) |
 | Bound to `0.0.0.0`, the default | IPv4 and IPv6 peers, unless `java.net.preferIPv4Stack` is set | IPv4 peers only; an IPv6 peer is refused with `IllegalArgumentException` |
-| Bound to `::` | IPv4 and IPv6 peers | IPv4 and IPv6 peers |
+| Bound to `::` | IPv4 and IPv6 peers | IPv4 and IPv6 peers, whatever `net.ipv6.bindv6only` says |
 | Sockets a process can have | as many as it may have open files | only those with a **descriptor below 1024**, whatever `ulimit -n` says; files count too |
 | Binding a TCP port again after a restart | at once (`SO_REUSEADDR`, which the JDK leaves out on Windows) | at once (`SO_REUSEADDR`) |
 | Largest UDP datagram sent | 65 507 bytes | Linux 65 507 bytes; Apple 9216 bytes unless the system is set up otherwise |
 
 **The limit of 1024 on the native targets.** ktor's selector waits with `pselect`, whose sets hold no greater
 descriptor, and it ends the process when it gets one. kcoap therefore refuses such a socket: `KtorTcpListener` closes
-the connection at once and logs a warning, and `KtorTcpConnector.connect` and both `bind` functions throw an
-`IOException`. Connections and transports there are go on. A gateway for more clients runs on the JVM or in several
-processes; `ReliableTransportConfig.maxConnections`, 1024 by default, is best set to what leaves room for the
-process's other files, so that a client is refused with a reason.
+the connection at once and logs a warning, and `KtorTcpConnector`, its `connect` and both `bind` functions throw an
+`IOException`. The connections and transports that are open go on. A gateway for more clients runs on the JVM or in
+several processes; `ReliableTransportConfig.maxConnections`, 1024 by default, is best set to what leaves room for the
+process's other files, so that a client is refused with a reason. ktor's CIO engine, on which the WebSocket transports
+run natively, waits on the same selector without such a guard, so there `maxConnections` has to keep the process below
+the limit.
+
+**Signals on the native targets.** ktor's selector also ends the process when a signal handler interrupts it
+(`pselect failed, EINTR`). Linux runs the handler for a signal to the process on the main thread, so this takes a
+process that blocks the signal there. Such a one blocks it before it opens a transport, since threads inherit that, and
+takes it with `sigwait`.
 
 **IPv6 link-local addresses** need the interface that leads to the peer: `fe80::1%eth0`, or its index as in
 `fe80::1%2`. Peers are reported with the interface's name, or as the application wrote it. In a URI the `%` is
-written `%25`, which `DnsEndpointResolver` reads: `coap://[fe80::1%25eth0]/`.
+written `%25`, which `DnsEndpointResolver` reads: `coap://[fe80::1%25eth0]/`. The host of a parsed URI is in lower
+case, so an interface whose name has capital letters goes by its index there.
 
 **Host names.** The TCP connectors look the host of a `coap+tcp` or `coaps+tcp` URI up themselves. For `coap` the
 application chooses `DnsEndpointResolver` ([guide](guide-client-server.md#a-client)). Both ask the platform

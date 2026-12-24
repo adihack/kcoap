@@ -24,9 +24,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * a new address; the platform may keep an answer for a while, and a host with several addresses may be another machine
  * each time. An answer from DNS is as trustworthy as the network: only OSCORE proves who the peer is.
  *
+ * **Protection installed for an address stays with it.** kcoap-edhoc-oscore's `PeerSecurity` keeps the result of a
+ * handshake per endpoint, so when the host gets another address, a request to it fails until a handshake with the new
+ * one is installed, but goes out **unprotected** where `allowUnprotected` is set. Do not combine the two.
+ *
  * The lookup runs off the caller's thread. IP literals, `localhost` and the URIs of reliable transports, whose
  * connectors look names up themselves, resolve as [EndpointResolver.Default] does it. An IPv6 literal may have a zone,
- * written `coap://[fe80::1%25eth0]` in a URI (RFC 6874 §2).
+ * written `coap://[fe80::1%25eth0]` in a URI (RFC 6874 §2). The host of a parsed [CoapUri] is in lower case, so an
+ * interface whose name has capital letters goes by its index.
  *
  * @param timeout how long a lookup may take; then the request fails like one for an unknown host.
  * @param prefersIpv6 takes the first IPv6 address before an IPv4 one, for a transport bound to `::` in a network
