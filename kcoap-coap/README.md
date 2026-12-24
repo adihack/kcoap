@@ -182,7 +182,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   Reset, then giving up Confirmable ones unacknowledged after a retransmission), `CoapServerConfig.maxObservers`,
   `maxObserversPerPeer` and `maxObserversPerResource` (10 000, 32 and 1 000; served without Observe,
   RFC 7641 §4.1), `ReliableTransportConfig.maxPendingConnections` (128; accepted connections awaiting
-  their CSM) and `maxConnections` (1 024; accepted connections beyond it are closed). Non-confirmable
+  their CSM) and `maxConnections` (1 024; accepted connections beyond it are closed). A connection runs at most
+  `maxConcurrentRequestsPerConnection` handlers (half of all; 5.03 with Max-Age), queues 256 KiB before responses wait,
+  owes at most 1 024 Pongs (else it is aborted), and is dropped when its peer takes no data for `writeStallTimeout`
+  (a minute). Non-confirmable
   notifications to unauthenticated observers are interspersed with Confirmable ones (RFC 7641 §7).
 - **Too Many Requests, RFC 8516**: `CoapResponse.tooManyRequests(retryAfter)` answers a client that asks
   too often with 4.29 and Max-Age; `CoapResponse.retryAfter` reads the wait of a 4.29 or 5.03, and the
@@ -198,7 +201,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   Max-Message-Size enforced both ways; Ping/Pong with the Ping's token and Custody (§5.4); Release on
   idle client connections and at shutdown, draining and Hold-Off when received (§5.5); Abort with
   Bad-CSM-Option for missing or invalid CSMs, format errors, oversize messages and unknown critical
-  signaling options (§5.2, §5.6); keep-alive pings; requests both ways, 5.01 without a server (§3.3);
+  signaling options (§5.2, §5.6); keep-alive pings, and one to an accepted connection that was silent for
+  `acceptedIdleTimeout` (10 minutes); requests both ways, 5.01 without a server (§3.3);
   connection loss fails exchanges and removes observers (§3.4, §7.4); BERT in both directions (§6);
   Observe without message types, values ignored on receipt, explicit deregistration (§7). Clients
   connect on demand through `Connector`s, one connection per peer; servers accept from

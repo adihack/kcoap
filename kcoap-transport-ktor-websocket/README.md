@@ -34,9 +34,14 @@ whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
   `Sec-WebSocket-Protocol`; the JS engine takes it from `WebSocket.protocol`, having asked through the
   WebSocket constructor's `protocols` argument. `wss` for `coaps+ws` runs on the engine's TLS, as above.
   Construct it with no arguments for a client of its own, or pass an `HttpClient` that has the WebSockets
-  plugin, preferably without a ping interval (§4.4).
+  plugin, preferably without a ping interval (§4.4) and with limits, which ktor's defaults do not have:
+  `install(WebSockets) { maxFrameSize = 1L shl 20; channels { incoming = bounded(8); outgoing = bounded(8) } }`.
+  The connector's own client has these.
 - `KtorWebSocketConnection`: any ktor `WebSocketSession` as a `MessageConnection`. One CoAP message per
-  binary frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003.
+  binary frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003. Its frame limit
+  follows the endpoint's Max-Message-Size (`limitMessageSize`). A WebSocket that ends in any way but a normal close
+  fails `receive()` with the reason: the peer's close code and text, a lost connection, a frame that is too large.
+  `close()` waits for the peer for a second at most.
 
 The adapter only moves frames; Len 0 framing is common code in `kcoap-coap-message`, and the CSM, signaling,
 block-wise and Observe are in `kcoap-coap`.
@@ -51,9 +56,11 @@ client never depends on ktor-server.
 
 ## Verified by
 
-- `KtorWebSocketConnectionTest`: frames, fragmentation, text frames, on every target.
+- `KtorWebSocketConnectionTest`: frames, fragmentation, text frames, limits, how a WebSocket ends, on every target.
+- `StalledWebSocketPeerTest` (JVM): a client that sends Pings and never reads is dropped and costs little memory, and a
+  server that closes delivers its Release.
 - `KtorWebSocketTransportTest` (JVM): real loopback sockets, the subprotocol required both ways,
-  mounting in an application.
+  mounting in an application, frames refused by their header, a listener that closes and keeps its connections.
 - `NativeWebSocketLoopbackTest` (native): the default client against the listener on loopback sockets,
   and refused by a server that selects no subprotocol. On Linux it is CIO. On macOS and the iOS
   simulator it is the Darwin engine, in CI's macOS job (`scripts/test apple`), which passed on pull

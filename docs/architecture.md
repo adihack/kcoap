@@ -307,11 +307,16 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapEndpointConfig.maxDeduplicationEntries`, `maxDeduplicationEntriesPerPeer` | 50 000, 10 000 | the oldest entry §4.5 lets the endpoint process again (an idempotent request once answered, unless OSCORE protects it, RFC 8613 §7.4; a message answered with a Reset; a request refused or dropped before anything acted on it and before message security verified it) makes room; otherwise the new message is dropped without state or answer. Three quarters at most hold non-idempotent requests, so a POST flood never keeps out a GET, nor the responses to the endpoint's own requests |
 | `CoapEndpointConfig.maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | a request or separate response that needs a new Message ID is refused: §4.4 forbids reusing one early; a refused notification goes later with the latest state and keeps its observer. Responses to Non-confirmable requests are refused already at three quarters, so the endpoint keeps a quarter for what it must send. Piggybacked responses need none |
 | `CoapEndpointConfig.maxConcurrentRequests` | 256 | a CON gets a piggybacked 5.03 with Max-Age, a NON is dropped, a connection gets 5.03 |
+| `CoapEndpointConfig.maxConcurrentRequestsPerConnection` | half of `maxConcurrentRequests` | 5.03 with Max-Age, so that one connection never keeps the other peers waiting. Over UDP a source address proves nothing, so there is no such bound there |
 | `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later |
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
 | `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000 | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
-| `ReliableTransportConfig.maxConnections` | 1 024 | an accepted connection beyond it, opened and accepted ones together, is closed at once |
+| `ReliableTransportConfig.maxConnections` | 1 024 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
+| What a connection queues for its peer | 256 KiB | requests and responses wait for the peer to read; a response keeps its handler's place |
+| Pongs a connection owes, those that wait for Custody included | 1 024 | the connection is aborted: a Pong is a MUST (RFC 8323 §5.4), so leaving some out is no choice (`PENDING_PONGS`) |
+| `ReliableTransportConfig.writeStallTimeout` | 1 minute | a peer that takes no 16 KiB in that time is dropped, with what is queued for it. A WebSocket message is written whole, so there the time grows with the largest message sent |
+| `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s) |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
@@ -529,8 +534,22 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   Max-Message-Size from the start; §3.3 would allow sending earlier, at the cost of guessing 1152.
 - **Writes in state-machine order.** The state machine's writes go into the connection's queue while
   its lock is held, and one writer drains it. Concurrent senders therefore never reorder the wire, and
-  the reader is never blocked by a slow peer. Requests and responses wait while 256 KiB are queued;
-  signaling never waits.
+  the reader is never blocked by a slow peer. Requests and responses wait while 256 KiB are queued.
+  Signaling never waits: a CSM, a Ping, a Release and an Abort are few, and Pongs, which the peer can ask for
+  without end, are counted, and their limit ends the connection.
+- **A peer that does not read** costs what is queued for it and the buffers of its socket, and for a limited time. The
+  writer gives a byte stream 16 KiB at a time, and a piece not taken within `writeStallTimeout` ends the connection: one
+  large message on a slow link makes progress all the time. ktor's sockets have a buffer of their own, of about 1 MiB,
+  so the peer has to take that much a minute to be seen making progress once the buffers are full. The end
+  of a connection does not wait for its peer either: what is queued still goes out while the peer takes it, and once it
+  took nothing for ten seconds the writer is cancelled and the transport closed. Closing the endpoint gives all
+  connections one second together for their queued responses and the Release, and closes the listeners after that.
+- **A quiet accepted connection is asked, not closed.** RFC 8323 §3.4 lets a server close an idle connection, but a client
+  that observes a resource which rarely changes is silent for hours and wants to stay. So a Ping finds out whether the
+  peer is still there. A Ping's time runs from when it was written, not while it waits behind a large message.
+- **Accepting goes on after a failure.** A process out of file descriptors keeps its connections waiting in the socket's
+  queue; the endpoint tries again after 50 ms, then twice as long up to 5 s, and logs a warning for the first failure and
+  about every ten minutes. Only a closed listener ends it.
 - **Notifications in freshness order.** On an in-order transport the client ignores Observe values, so
   the server holds back a notification until the registration response is out.
 - **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured.
@@ -538,7 +557,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
 - **Adapters are thin.** The TCP and WebSocket adapters only move bytes and frames: ktor-network
   sockets, the ktor client for WebSockets (any engine, browsers included), and the ktor server for
   WebSocket servers, in a module of its own so a browser client never pulls in ktor-server. No public
-  API is platform-specific; `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
+  API is platform-specific. A WebSocket adapter's queues are short, eight frames in each of ktor's layers, and its frame
+  limit follows the endpoint's Max-Message-Size, so that ktor holds little more for a connection than kcoap
+  does. `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
   same on every target. `kcoap-testkit`'s `InMemoryConnections` drives the same code on virtual time.
 
 ## Three transport shapes

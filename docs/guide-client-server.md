@@ -370,6 +370,9 @@ suspend fun reliableClient(scope: CoroutineScope, tcpPort: Int, webSocketPort: I
   ones go block-wise, in BERT blocks (§6) when both CSMs announce BERT.
 - Observe works as over UDP. Notifications carry no message type, their Observe values are ignored in
   favour of arrival order (§7.1), and cancelling always deregisters (§7.4).
+- A server needs no settings against clients that stall or vanish: one that is silent for ten minutes gets a Ping and is
+  dropped if nothing answers, one that takes no data for a minute is dropped, and one connection runs at most half of the
+  handlers. The bounds are in [architecture.md](architecture.md#the-coap-endpoint-as-built).
 - `ping` sends a CoAP Ping and waits for the Pong (§5.4); `endpoint.ping(peer, custody = true)` asks for
   Custody (§5.4.1).
 - A request or ping to a scheme the endpoint has no transport for, such as `coap://` on a client made from
@@ -388,6 +391,8 @@ val reliableConfig = CoapEndpointConfig {
         maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB, 63 KiB under OSCORE
         idleTimeout = 2.minutes, // release connections this side opened after 2 idle minutes
         keepAliveInterval = 30.seconds, // Ping a quiet connection; abort it if nothing answers
+        acceptedIdleTimeout = 5.minutes, // a server Pings a client this quiet; null leaves it alone
+        writeStallTimeout = 30.seconds, // drop a peer that takes nothing for this long
     )
 }
 ```

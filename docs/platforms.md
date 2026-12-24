@@ -151,6 +151,23 @@ process's other files, so that a client is refused with a reason. ktor's CIO eng
 run natively, waits on the same selector without such a guard, so there `maxConnections` has to keep the process below
 the limit.
 
+**WebSockets, by platform.** ktor queues frames without a limit and takes frames of up to 2 GiB unless it is told
+otherwise. `KtorWebSocketConnector()` and `KtorWebSocketListener.start` tell it: eight frames in each queue, and no frame
+above 1 MiB until the connection is up, and then none above the endpoint's Max-Message-Size (at least 64 KiB, so that a
+message a little too large gets an Abort that says why). An `HttpClient` or a ktor server of the application's own
+keeps the application's settings; `coapOverWebSockets` logs a warning when they have no limit.
+
+| | JVM, Android | Linux native | Apple | `js`, `wasmJs` |
+|---|---|---|---|---|
+| A server that sends faster than the client reads | waits | waits | waits | fills the page's memory: the browser's WebSocket delivers messages without asking |
+| Frame limit | ktor's, by the frame's header | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
+| `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
+
+ktor's CIO server closes a socket only once its peer took what is in the buffers, up to about 1 MiB in ktor and what the
+system buffers. kcoap ends such a connection after `writeStallTimeout`, but the socket stays open until the client
+reads, disconnects or vanishes, or the server stops, and no longer counts towards `maxConnections`. A server
+that faces clients it does not trust runs `coap+ws` behind a reverse proxy with a send timeout.
+
 **Signals on the native targets.** ktor's selector also ends the process when a signal handler interrupts it
 (`pselect failed, EINTR`). Linux runs the handler for a signal to the process on the main thread, so this takes a
 process that blocks the signal there. Such a one blocks it before it opens a transport, since threads inherit that, and
@@ -313,7 +330,8 @@ application-driven rebind when a datagram transport fails) are not built yet.
   observations; the next request opens a new connection. `ReliableTransportConfig.idleTimeout` (30 s) releases
   connections this side opened, and `keepAliveInterval` (off by default) sends a CoAP Ping on a quiet connection and
   aborts it when nothing answers: each Ping wakes the radio, so set it no shorter than the NAT and proxy timeouts
-  require.
+  require. A server does the same to a client that was silent for ten minutes (`acceptedIdleTimeout`), so a phone that was
+  suspended for longer finds its connection closed, and its observations with it.
 - **An observation over UDP does not notice that the server is gone.** Nothing is sent to it, so its `Flow` stays
   open and silent; the client does not re-register by itself after Max-Age (RFC 7641 §3.3.1). An app that resumes,
   or changes network, cancels the collection and collects again, which registers anew. Over a connection the
