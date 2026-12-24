@@ -104,8 +104,8 @@ internal class ConnectionDriver(
     @Volatile
     private var writes = 0L
 
-    /** The largest message written so far on a transport that takes messages whole; used by the writer only. */
-    private var largestMessage = 0
+    /** The sizes of the last [MESSAGES_IN_TRANSIT] messages on a transport that takes them whole; used by the writer only. */
+    private val recentSizes = ArrayDeque<Int>()
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
     private val pings = HashMap<PendingPing, CompletableDeferred<Boolean>>()
     private var writer: Job? = null
@@ -469,7 +469,7 @@ internal class ConnectionDriver(
      * Writes one message; false when the peer took nothing for the write-stall timeout. A byte stream takes a message
      * in pieces of [WRITE_CHUNK], each with the whole timeout, so a large message on a slow link is no stall. A
      * transport that takes messages whole shows no progress within one, so it gets the timeout for every such piece
-     * of the largest message so far, which it may still be sending.
+     * of the largest message that it may still be sending, this one or one before it in its own queues.
      */
     private suspend fun write(bytes: ByteArray): Boolean {
         when (connection) {
@@ -482,8 +482,9 @@ internal class ConnectionDriver(
                 return true
             }
             is MessageConnection -> {
-                largestMessage = maxOf(largestMessage, bytes.size)
-                return progresses(1 + largestMessage / WRITE_CHUNK) { connection.send(bytes) }
+                recentSizes.addLast(bytes.size)
+                if (recentSizes.size > MESSAGES_IN_TRANSIT) recentSizes.removeFirst()
+                return progresses(1 + recentSizes.max() / WRITE_CHUNK) { connection.send(bytes) }
             }
         }
     }
@@ -561,6 +562,9 @@ internal class ConnectionDriver(
 
         /** What a byte stream must take within the write-stall timeout. */
         private const val WRITE_CHUNK = 16 * 1024
+
+        /** More messages than a transport holds in queues of its own: about twenty for ktor's WebSockets. */
+        private const val MESSAGES_IN_TRANSIT = 32
 
         private val ConnectionEffect.Write.queuedSize: Int get() = bytes.size + MESSAGE_OVERHEAD
     }

@@ -43,7 +43,9 @@ import kotlin.time.Duration.Companion.seconds
  * @property writeStallTimeout how long the peer may take none of what is queued for it before the connection is
  *   dropped, so that a peer that does not read holds neither memory nor request handlers for long. It limits the time
  *   without progress, not the time a message takes: each 16 KiB of a message has the whole timeout, so a large message
- *   on a slow link goes through. Null waits for as long as the transport does.
+ *   on a slow link goes through. A WebSocket takes a message whole and shows no progress within it, so there a peer may
+ *   take nothing for as many timeouts as the largest of the last messages has pieces of 16 KiB: 65 of them for 1 MiB.
+ *   Null waits for as long as the transport does, and so do Pings that are queued behind what the peer does not take.
  * @property acceptedIdleTimeout after how long without a message from its peer an accepted connection is tested with a
  *   Ping (§5.4); when nothing arrives within [pingTimeout] after it, the connection is aborted. A client that vanished
  *   without closing, as phones that lose their network do, so frees its place among [maxConnections], while one that is

@@ -313,6 +313,40 @@ class StalledPeerTest {
         assertEquals(listOf("the peer took no data for 1m"), fixture.closeReasons())
     }
 
+    /** Only what may still be on its way counts, or one large message would excuse every later stall. */
+    @Test
+    fun aLargeMessageLongAgoGivesAWebSocketNoMoreTime() = runTest {
+        val fixture = ReliableFixture(this)
+        val inner = fixture.listen(8080, CoapScheme.COAP_WS)
+        var reads = true
+        val listener = object : ConnectionListener by inner {
+            override suspend fun accept(): Connection? = inner.accept()?.let { accepted ->
+                val stream = accepted as InMemoryMessageStream
+                object : MessageConnection by stream {
+                    override suspend fun send(message: ByteArray) {
+                        if (!reads) awaitCancellation()
+                        stream.send(message)
+                    }
+                }
+            }
+        }
+        serve(fixture, listener) {
+            resource("large") { get { CoapResponse.content(ByteArray(1_000_000)) } }
+            resource("r") { get { CoapResponse.content("ok") } }
+        }
+        val client = fixture.connections.connector.connect(Endpoint.WebSocket.of("127.0.0.1", 8080)) as InMemoryMessageStream
+        suspend fun send(message: CoapMessage) = client.send(ReliableMessageCodec.WebSocket.encode(message))
+        send(Signal.Csm(2_000_000, true).toMessage())
+        send(get("large", 1))
+        repeat(40) { send(get("r", it + 2)) }
+        delay(1.seconds)
+        assertEquals(41, fixture.sent(CoapCode.CONTENT).size)
+        reads = false
+        send(get("r", 100))
+        delay(61.seconds)
+        assertEquals(listOf("the peer took no data for 1m"), fixture.closeReasons())
+    }
+
     @Test
     fun withoutAWriteStallTimeoutThePeerMayTakeAsLongAsItLikes() = runTest {
         val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
