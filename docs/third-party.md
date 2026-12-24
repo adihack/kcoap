@@ -45,7 +45,9 @@ means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`,
 | `kcoap-transport-ktor-websocket-server` | sockets | ktor (`ktor-server-core`, `ktor-server-websockets`); no server engine, the application chooses one |
 | `kcoap-dtls` | not published | none |
 
-Every module also depends on the Kotlin standard library and on other kcoap modules.
+Every module also depends on the Kotlin standard library and on other kcoap modules. CBOR is kcoap's own code
+too (`kcoap-cbor`); [ADR 0017](adr/0017-own-cbor.md) compares it with kotlinx-serialization-cbor, which kcoap does not
+use.
 
 ### Licenses
 

@@ -22,8 +22,9 @@ implemented. New records take the next number.
 | [0014](0014-shared-crypto-blocks.md) | Shared crypto building blocks (X.509, SEC1, ECDSA DER, key handles) live in kcoap-crypto; no kcoap-x509 module | Accepted |
 | [0015](0015-randomness-by-layer.md) | Randomness by layer: the CoAP stack's own CSPRNG, the security layers' `CryptoBackend.randomBytes`; no public `SecureRandom` | Accepted |
 | [0016](0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them | Accepted |
+| [0017](0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
 a record (§4.1); 0011 to 0015 write down decisions that work packages A1 to D2 settled in code, and 0016 the BOM of
-WP-C3.
+WP-C3. 0017 answers a question of the 0.2.0 review.

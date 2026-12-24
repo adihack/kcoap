@@ -56,6 +56,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0014](adr/0014-shared-crypto-blocks.md) | Shared crypto building blocks (X.509, SEC1, ECDSA DER) live in kcoap-crypto; no kcoap-x509 module |
 | [ADR 0015](adr/0015-randomness-by-layer.md) | Randomness by layer: the CoAP stack's own CSPRNG, the security layers' `CryptoBackend.randomBytes`; no public `SecureRandom` |
 | [ADR 0016](adr/0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them |
+| [ADR 0017](adr/0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads |
 
 ## Protocol compliance and interop
 

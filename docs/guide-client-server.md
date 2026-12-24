@@ -1,6 +1,6 @@
 # Guide: CoAP clients and servers
 
-How to serve and request CoAP resources with kcoap over UDP, TCP and WebSockets. Every example here is
+How to serve and request CoAP resources with kcoap over UDP, TCP and WebSockets. Every code block here is
 compiled and run (on free ports instead of 5683) by
 `kcoap-coap/src/jvmTest/kotlin/dev/kcoap/coap/GuideExamplesTest.kt`.
 
@@ -495,6 +495,17 @@ Configuring it fails closed ([ADR 0008](adr/0008-fail-closed-message-security.md
   layer will not send yet is skipped for that request, so EDHOC works on a client with `QBlockMode.PROBE`.
   After the handshake, `security.install(client, serverUri, protection)` installs the protection for the
   endpoint the client's own resolver finds for that URI, the one its requests go to.
+
+## CBOR payloads
+
+For CBOR payloads of your own, use [kotlinx-serialization-cbor](https://kotlinlang.org/docs/serialization-cbor.html)
+(kcoap does not depend on it, so nothing here compiles this). `CoapResponse.content(Cbor.encodeToByteArray(reading),
+ContentFormat.CBOR)` sends a `@Serializable` value, and `Cbor.decodeFromByteArray<Reading>(payload)` reads one. Its API
+is experimental, and two things matter when a peer wrote the payload: a decoding failure is a `SerializationException`,
+which a handler turns into a 4.00 itself, and a map that repeats a key is accepted with the key's last value.
+
+`kcoap-cbor`, which arrives with `kcoap-edhoc`, is for kcoap's own protocols. It has no floating-point values and maps
+no classes; [ADR 0017](adr/0017-own-cbor.md) says why both exist.
 
 ## Testing without a network
 
