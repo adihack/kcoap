@@ -124,7 +124,8 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
     }
 
     // -Pkcoap.tests=unit runs everything except the interop tests, -Pkcoap.tests=interop only those;
-    // without the property every test runs, and interop tests skip themselves when Docker is missing.
+    // without the property every test runs, and interop tests skip themselves when Docker is missing, unless
+    // -Pkcoap.interop=required makes that a failure (InteropTests.kt).
     val selection = providers.gradleProperty("kcoap.tests").orElse("all").get()
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
@@ -138,6 +139,7 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
             }
         }
     }
+    configureInteropTests(selection)
 
     // A failed test shows its assertion message, its cause and its stack in the build log, on every target (the
     // JVM's Test and the native, JS and Wasm test tasks), so a CI log says why it failed without the reports.
@@ -179,9 +181,6 @@ private fun KotlinMultiplatformExtension.validateAbi() {
         }
     }
 }
-
-/** Interop tests are named *Interop* or live in an `interop` package. */
-private val INTEROP_TEST_PATTERNS = listOf("*Interop*", "*.interop.*")
 
 /**
  * Browsers for applications and Node.js for both applications and the tests. The common tests run on

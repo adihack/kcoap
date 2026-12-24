@@ -11,7 +11,9 @@ differences are caught separately by running the RFC vectors on every target in 
 
 The CoAP endpoint is cross-tested with libcoap v4.3.5b over real UDP, TCP and WebSockets on the host
 network, in both directions. The tests live in `kcoap-coap/src/jvmTest/kotlin/dev/kcoap/coap/interop/`, are tagged
-`interop`, and skip (JUnit assumption) when `docker info` fails or the image is missing.
+`interop`, and skip (JUnit assumption) when `docker info` fails or the image is missing. `scripts/test interop`,
+which CI runs, builds the images and fails when a test skipped ([docs/testing.md](../docs/testing.md#4-live-interop-with-libcoap-and-libedhoc));
+`-Pkcoap.interop=required` does the same for a plain Gradle run.
 
 ```bash
 docker build -t kcoap/libcoap:v4.3.5b interop/libcoap     # once
@@ -237,8 +239,9 @@ interop/libcoap/coap.sh coap-server -p 5683 -d 10 -v 7
 interop/libcoap/coap.sh coap-client -v 6 -s 10 coap://127.0.0.1:5683/time
 ```
 
-`KCOAP_LIBCOAP_IMAGE` points both at another libcoap build. The JVM test task is never served from the
-Gradle build cache, because whether docker is there is invisible to Gradle.
+`KCOAP_LIBCOAP_IMAGE` points the tests of every module and this script at another libcoap build, and
+`KCOAP_LIBEDHOC_IMAGE` the EDHOC tests at another libedhoc build. A test task that runs interop tests is never up to
+date or served from the Gradle build cache, because Docker and its images are invisible to Gradle.
 
 ## Layer 1: byte-exact differential tests (deterministic)
 

@@ -82,7 +82,7 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | Command | Runs |
 |---|---|
 | `scripts/test unit` | every unit test on every target this machine builds, then the build checks: ABI dumps, common-only core modules, the Android API level, the build-logic tests |
-| `scripts/test interop` | cross-tests against libcoap and libedhoc in both roles; builds their Docker images |
+| `scripts/test interop` | cross-tests against libcoap and libedhoc in both roles; builds their Docker images, and fails when a cross-test did not run |
 | `scripts/test coverage` | unit and interop tests, the coverage reports and the coverage floors |
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |

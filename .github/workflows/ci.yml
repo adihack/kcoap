@@ -31,6 +31,8 @@ jobs:
       # convention plugins.
       - name: Unit tests, ABI, common-only, server-engine and Android API checks, build-logic tests
         run: scripts/test unit
+      - name: Tests of the summary scripts
+        run: scripts/summary-test
       - run: ./gradlew --console=plain koverXmlReport koverVerify -Pkcoap.tests=unit
       - name: Coverage summary
         if: always()
@@ -53,8 +55,11 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-      # Builds the pinned libcoap and libedhoc images, then runs every cross-test in both roles.
+      # Builds the pinned libcoap and libedhoc images, then runs every cross-test in both roles. It fails when an
+      # image does not build and when a cross-test did not run (-Pkcoap.interop=required).
       - run: scripts/test interop
+      # The check of that check: without its image, a cross-test must fail and not skip itself.
+      - run: scripts/test interop-strict
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

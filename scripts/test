@@ -8,8 +8,12 @@
 #                           committed ABI dumps, checkAndroidApi on every jvm jar (Android minSdk),
 #                           checkAndroidApiDependencies on the libraries behind them (against a baseline)
 #                           and verifyBomConstraints (kcoap-bom constrains exactly the published modules)
-#   scripts/test interop    the cross-tests against libcoap and libedhoc (builds their Docker images)
-#   scripts/test coverage   unit and interop tests with the Kover report and the coverage rule
+#   scripts/test interop    the cross-tests against libcoap and libedhoc (builds their Docker images); fails
+#                           when Docker is missing, an image does not build or a cross-test is skipped
+#   scripts/test interop-strict
+#                           checks that promise: a cross-test without its image must fail
+#   scripts/test coverage   unit and interop tests with the Kover reports and the coverage floors; without
+#                           Docker the interop tests are skipped
 #   scripts/test apple      the common tests on macOS and the iOS simulator, and checkKotlinAbi with
 #                           the Apple klibs built natively (macOS only)
 #   scripts/test swift      the Swift smoke test: links kcoap-swift-smoke's macOS framework, compiles
@@ -38,9 +42,13 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 gradle() { ./gradlew --console=plain "$@"; }
 
+docker_available() { docker info >/dev/null 2>&1; }
+
+# Never call it in a condition or before ||: that turns set -e off inside it, and a build that failed would go
+# unnoticed when the next one works.
 build_images() {
-    if ! docker info >/dev/null 2>&1; then
-        echo "Docker is not available: interop tests will be skipped." >&2
+    if ! docker_available; then
+        echo "Docker is not available, and the interop tests need it." >&2
         return 1
     fi
     say "Building $LIBCOAP_IMAGE"
@@ -57,16 +65,50 @@ unit() {
         checkAndroidApiDependencies verifyBomConstraints -Pkcoap.tests=unit --continue "$@"
 }
 
+# The JVM results of earlier runs, which the summary would otherwise count: a run with a filter, or of another suite,
+# leaves those of the modules it does not run.
+forget_jvm_results() {
+    rm -rf */build/test-results/jvmTest
+    results=('*/build/test-results/jvmTest')
+}
+
 interop() {
-    build_images || true
+    require_tests=--require-tests
+    forget_jvm_results
+    build_images
     say "Interop tests against libcoap and libedhoc"
-    gradle jvmTest -Pkcoap.tests=interop --continue "$@"
+    gradle jvmTest -Pkcoap.tests=interop -Pkcoap.interop=required --continue "$@"
+}
+
+interop_strict() {
+    say "An interop test without its image must fail"
+    local log
+    log="$(mktemp)"
+    if KCOAP_LIBCOAP_IMAGE=kcoap/libcoap:no-such-image gradle :kcoap-edhoc-oscore:jvmTest -Pkcoap.tests=interop \
+        -Pkcoap.interop=required --tests '*.LibcoapProxyTest' "$@" 2>&1 | tee "$log"; then
+        echo "The interop tests passed without the libcoap image: -Pkcoap.interop=required does not work." >&2
+        return 1
+    fi
+    # For that reason, not because something else broke.
+    if ! grep -q 'did not run, and -Pkcoap.interop=required asks for every one' "$log"; then
+        echo "The build failed, but not over the missing image." >&2
+        return 1
+    fi
+    rm -f "$log"
+    say "It failed as it must"
 }
 
 coverage() {
-    build_images || true
+    local interop=optional
+    forget_jvm_results
+    if docker_available; then
+        build_images
+        interop=required
+    else
+        echo "Docker is not available: the interop tests are skipped." >&2
+    fi
     say "Unit and interop tests with coverage"
-    gradle jvmTest koverHtmlReport koverXmlReport koverVerify --continue "$@"
+    gradle jvmTest koverHtmlReport koverXmlReport koverVerify "-Pkcoap.interop=$interop" --continue "$@"
     echo "Coverage report: build/reports/kover/html/index.html"
 }
 
@@ -107,41 +149,36 @@ browser() {
     fi
 }
 
-summary() {
-    command -v python3 >/dev/null || return 0
-    python3 - <<'PY'
-import glob, os, xml.etree.ElementTree as E
-rows = {}
-failures = []
-for path in glob.glob("*/build/test-results/*/*.xml"):
-    target = path.split(os.sep)[-2]
-    root = E.parse(path).getroot()
-    t = rows.setdefault(target, [0, 0, 0])
-    t[0] += int(root.get("tests", 0))
-    t[1] += int(root.get("failures", 0)) + int(root.get("errors", 0))
-    t[2] += int(root.get("skipped", 0))
-    for case in root.findall("testcase"):
-        if case.find("failure") is not None or case.find("error") is not None:
-            failures.append(f"{case.get('classname')}.{case.get('name')}")
-print()
-print(f"{'target':<16}{'tests':>8}{'failed':>8}{'skipped':>9}")
-for target, (tests, failed, skipped) in sorted(rows.items()):
-    print(f"{target:<16}{tests:>8}{failed:>8}{skipped:>9}")
-for name in failures[:30]:
-    print("  FAILED", name)
-PY
-}
+# The results directories the summary counts, as patterns: before a clean build there is nothing to match. A suite
+# narrows them to what it runs.
+results=('*/build/test-results/*')
+require_tests=
 
-trap summary EXIT
+# Prints the summary, also to the job's page on GitHub, and keeps the suite's exit status, except that a suite that
+# must run tests fails when none ran.
+finish() {
+    local status=$?
+    trap - EXIT
+    if command -v python3 >/dev/null; then
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            { echo "### scripts/test $suite"; echo; scripts/test-summary --markdown "${results[@]}"; } >>"$GITHUB_STEP_SUMMARY" || true
+        fi
+        # $require_tests is a flag or nothing.
+        scripts/test-summary $require_tests "${results[@]}" || [[ $status -ne 0 ]] || status=1
+    fi
+    exit "$status"
+}
+trap finish EXIT
 
 case "$suite" in
     unit) unit "$@" ;;
     interop) interop "$@" ;;
+    interop-strict) trap - EXIT; interop_strict "$@" ;;
     coverage) coverage "$@" ;;
-    apple) apple "$@" ;;
+    apple) results=('*/build/test-results/'{macosArm64Test,iosSimulatorArm64Test}); apple "$@" ;;
     swift) trap - EXIT; swift_smoke "$@" ;;
-    browser) browser "$@" ;;
+    browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest); browser "$@" ;;
     images) trap - EXIT; build_images ;;
-    all) unit "$@"; interop "$@"; coverage "$@" ;;
-    *) sed -n '2,25p' "$0"; trap - EXIT; exit 2 ;;
+    all) unit "$@"; interop "$@"; coverage "$@"; results=('*/build/test-results/*') ;;
+    *) trap - EXIT; sed -n '2,/^set -/{/^#/p;}' "$0"; exit 2 ;;
 esac

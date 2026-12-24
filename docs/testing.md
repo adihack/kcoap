@@ -46,7 +46,21 @@ never verify. These run on every platform, natively included.
 Containers built from `interop/` run the reference implementations, and JVM tests talk to them over
 real sockets, with kcoap in each role: CoAP client and server against libcoap, OSCORE client and
 server against libcoap, EDHOC Initiator and Responder against libedhoc, post-quantum suite included.
-The tests skip themselves when Docker or an image is missing. See `interop/README.md`.
+See `interop/README.md`.
+
+Whether a missing Docker or image counts is a Gradle property:
+
+- By default (`-Pkcoap.interop=optional`) the tests skip themselves, so `./gradlew check` works on any machine.
+- With `-Pkcoap.interop=required` a cross-test that did not run fails the build, which lists it and why it did not
+  run. `scripts/test interop` sets it, and fails before the tests when Docker does not answer or an image does not
+  build, and after them when none ran. CI and releases use that script, so a green interop job means every
+  cross-test ran. The job then runs one cross-test without its image and expects that failure
+  (`scripts/test interop-strict`).
+
+A test task that contains cross-tests is never up to date and never comes from the build cache: Gradle cannot see
+Docker or what an image holds. Unit runs (`-Pkcoap.tests=unit`), and modules without cross-tests, keep both.
+
+`KCOAP_LIBCOAP_IMAGE` and `KCOAP_LIBEDHOC_IMAGE` run the tests against other images than the pinned ones.
 
 They need Docker's host network, so Linux, and one port: the browser-topology test (WP-I1) puts its device on
 UDP port 5683 of a loopback address of its own, 127.a.b.c, since libcoap's proxy forwards only there, so
@@ -55,13 +69,15 @@ same time, from several worktrees too, do not collide ([ADR 0009](adr/0009-brows
 
 ## Running the suites
 
-`scripts/test` runs each suite with one command and prints a table of tests per target at the end:
+`scripts/test` runs each suite with one command and prints a table of tests per target at the end, on CI also on
+the job's summary page:
 
 | Suite | Runs | Needs |
 |---|---|---|
 | `scripts/test unit` | levels 1–3 on every target the host builds (`allTests`): JVM, `linuxX64`, `js` and `wasmJs` on Node.js, and the Apple targets on macOS; then the [build checks](#build-checks) | a JDK |
-| `scripts/test interop` | level 4 | Docker |
-| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share |
+| `scripts/test interop` | level 4, with every cross-test required to run | Docker |
+| `scripts/test interop-strict` | one cross-test without its image, which must fail | Docker |
+| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
 | `scripts/test images` | only builds the libcoap and libedhoc images | Docker |
@@ -71,7 +87,8 @@ Extra arguments go to Gradle: `scripts/test interop --tests '*Oscore*'`.
 
 The suites are selected with one Gradle property, so plain Gradle works too: `-Pkcoap.tests=unit`
 leaves out the interop tests (classes named `*Interop*` or in an `interop` package), `interop` runs
-only those, and `all` (the default) runs both.
+only those, and `all` (the default) runs both. A cross-test must match one of the two names, or neither the unit
+run leaves it out nor `-Pkcoap.interop=required` watches it.
 
 ```bash
 ./gradlew jvmTest -Pkcoap.tests=unit   # the JVM unit tests only
@@ -170,8 +187,8 @@ Both Android checks write everything they find to `<module>/build/reports/androi
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
-| Interop | Linux | `scripts/test interop` with freshly built images |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the two summary scripts (`scripts/summary-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | WebSocket client in headless Chrome | Linux | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in the runner's Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`) |
 | Browser consumer | Linux, with the runner's Chrome | `publishToMavenLocal`, then [samples/js-consumer](../samples/js-consumer/README.md), a build of its own through `kcoap-bom`: `build -Pkcoap.browser=google-chrome`, which bundles the page with webpack in production mode, fails when the bundle exceeds its size budget (`checkBundleSize`), and runs the page's code on the JVM, the minified bundle on Node.js and the bundle in headless Chrome against the sample server, reading a resource with OSCORE over CoAP over WebSockets (WP-P1) |
