@@ -15,6 +15,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.websocket.CloseReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.job
@@ -109,11 +110,15 @@ public class KtorWebSocketConnector private constructor(
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
 
     /**
+     * Opens a WebSocket to [peer]. There is no time limit: a server that accepts and never answers the handshake keeps
+     * this waiting, also when the [HttpClient] is closed meanwhile, which lets its requests finish. A CoAP client gives up
+     * after `ReliableTransportConfig.connectTimeout`; any other caller needs a timeout of its own.
+     *
      * @throws IllegalArgumentException for anything but an [Endpoint.WebSocket], and for a `wss` one when
      * [schemes] leaves out `coaps+ws`; nothing is sent then.
-     * @throws IllegalStateException when the [HttpClient] is closed, and when the handshake completes without the
-     * subprotocol `coap`. Where the WebSocket itself fails such a handshake, as browsers and the npm `ws` client do,
-     * the engine's own exception comes instead.
+     * @throws IllegalStateException when the [HttpClient] is closed already or cancelled during the handshake, and when
+     * the handshake completes without the subprotocol `coap`. Where the WebSocket itself fails such a handshake, as
+     * browsers and the npm `ws` client do, the engine's own exception comes instead.
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.WebSocket) { "A WebSocket connector cannot reach $peer" }
@@ -160,11 +165,13 @@ public class KtorWebSocketConnector private constructor(
                     }
                 }
             } catch (e: Throwable) {
-                opened.completeExceptionally(e)
+                // It was the client that was cancelled then, and the caller must not take that for a cancellation of its own.
+                val isCancelled = e is CancellationException
+                opened.completeExceptionally(if (isCancelled) IllegalStateException("The WebSocket handshake was cancelled", e) else e)
             }
         }
-        // A closed client runs nothing, and says so with a cancellation, which is not one of the caller. When the request
-        // did run, it has told how it went by now.
+        // A closed client runs nothing, and says so with a cancellation too. When the request did run, it has told how it
+        // went by now.
         request.invokeOnCompletion { opened.completeExceptionally(IllegalStateException("The HttpClient is closed", it)) }
         try {
             return opened.await()

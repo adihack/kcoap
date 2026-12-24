@@ -10,6 +10,7 @@ import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.ktor.websocket.server.KtorWebSocketListener
 import dev.kcoap.transport.ktor.websocket.server.coapOverWebSockets
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -21,20 +22,25 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -102,6 +108,26 @@ class KtorWebSocketTransportTest {
         } finally {
             connector.close()
             listener.close()
+        }
+    }
+
+    /** An application may cancel its client in the middle of a handshake. The caller of the connector is not cancelled. */
+    @Test
+    fun aClientThatIsCancelledFailsTheHandshake() = real {
+        for (client in listOf(HttpClient(ClientCIO) { install(WebSockets) }, HttpClient(OkHttp) { install(WebSockets) })) {
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { silent ->
+                coroutineScope {
+                    val connecting = async { runCatching { KtorWebSocketConnector(client).connect(Endpoint.WebSocket.of("127.0.0.1", silent.localPort)) } }
+                    silent.accept().use { socket ->
+                        socket.getInputStream().read()
+                        client.cancel()
+                        val error = withTimeout(5.seconds) { connecting.await() }.exceptionOrNull()
+                        assertIs<IllegalStateException>(error, "${client.engine}")
+                        assertFalse(error is CancellationException, "${client.engine}: $error")
+                        assertEquals("The WebSocket handshake was cancelled", error.message)
+                    }
+                }
+            }
         }
     }
 
