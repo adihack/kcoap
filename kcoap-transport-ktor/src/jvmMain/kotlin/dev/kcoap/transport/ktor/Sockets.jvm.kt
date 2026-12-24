@@ -171,7 +171,8 @@ private class KtorTcpConnection(
 
     private suspend fun flushAndClose() {
         try {
-            asFailure { output.flushAndClose() }
+            // After a message that is being written: ktor's buffer is not made for two that fill and empty it at once.
+            writeLock.withLock { asFailure { output.flushAndClose() } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -211,7 +212,13 @@ private class KtorTcpConnection(
  * channel to wait for that is ready at once, one end of a pipe.
  */
 private suspend fun dropClosedChannels(selector: SelectorManager) {
-    val pipe = Pipe.open()
+    val pipe = try {
+        Pipe.open()
+    } catch (e: IOException) {
+        // No descriptor is left for it, which is when connections that hold one are reset. The channels go with the
+        // selector's next wait.
+        return
+    }
     val writable = WritableEnd(pipe.sink().apply { configureBlocking(false) })
     try {
         withTimeoutOrNull(1.seconds) { selector.select(writable, SelectInterest.WRITE) }

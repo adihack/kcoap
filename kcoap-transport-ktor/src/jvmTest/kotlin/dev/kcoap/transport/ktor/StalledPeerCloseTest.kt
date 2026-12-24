@@ -74,6 +74,23 @@ class StalledPeerCloseTest {
         }
     }
 
+    /** One coroutine writes while another closes: a message that waits for the peer is finished, and no other goes out. */
+    @Test
+    fun aMessageBeingWrittenIsFinishedBeforeTheClose() = withPeer { peer, connection ->
+        coroutineScope {
+            var written = 0
+            val writing = launch { runCatching { repeat(20) { connection.write(ByteArray(1_000_000)).also { written++ } } } }
+            delay(0.3.seconds)
+            assertTrue(writing.isActive, "the peer does not read")
+            val closing = launch { connection.close() }
+            delay(0.1.seconds)
+            val received = peer.getInputStream().readAllBytes().size
+            writing.join()
+            closing.join()
+            assertEquals(written * 1_000_000, received, "what arrived is what was written")
+        }
+    }
+
     /** As in `finally`, where a caller that is cancelled must neither wait nor fail; the close goes on without it. */
     @Test
     fun aCancelledCallerLeavesAtOnceAndTheConnectionStillCloses() = withPeer { peer, connection ->
