@@ -244,7 +244,10 @@ public class CoapClient private constructor(
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = put(CoapUri.parse(uri), payload, contentFormat, configure)
 
-    /** FETCH (RFC 8132 §2): a GET with a request body. */
+    /**
+     * FETCH (RFC 8132 §2): a GET with a request body, whose [contentFormat] says how the server is to read it. RFC 8132
+     * §2.3.1 requires one with a [payload]; without it a server may answer 4.15 Unsupported Content-Format.
+     */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun fetch(
         uri: CoapUri,
