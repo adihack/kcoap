@@ -1,0 +1,159 @@
+package dev.kcoap.transport.ktor
+
+import dev.kcoap.log.Logger
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.PeerIdentity
+import io.ktor.network.selector.Selectable
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.BoundDatagramSocket
+import io.ktor.network.sockets.Datagram
+import io.ktor.network.sockets.InetSocketAddress
+import io.ktor.network.sockets.ServerSocket
+import io.ktor.network.sockets.Socket
+import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
+import io.ktor.network.sockets.toJavaAddress
+import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.writeFully
+import java.io.IOException
+import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
+
+internal actual fun openSelector(): SelectorManager = SelectorManager(Dispatchers.IO)
+
+internal actual suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager): UdpSocket =
+    KtorUdpSocket(aSocket(selector).udp().bind(address.toKtor()))
+
+internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket =
+    // The JDK sets SO_REUSEADDR where it lets a listener restart, and not on Windows, where it lets others in.
+    KtorTcpServerSocket(aSocket(selector).tcp().bind(address.toKtor()))
+
+internal actual suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tcp, selector: SelectorManager): ByteStreamConnection =
+    KtorTcpConnection(openTcpSocket(address, selector), peer, PeerIdentity.None)
+
+/** A ktor socket connected to [address], which TLS runs on too. */
+internal suspend fun openTcpSocket(address: SocketAddress, selector: SelectorManager): Socket =
+    // Small messages, often a request at a time: Nagle's algorithm would only add latency.
+    asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } }
+
+private fun SocketAddress.toKtor() = InetSocketAddress(ip.text, port)
+
+/** The raw address, never a name from a reverse lookup, which `hostname` may ask DNS for. */
+private fun socketAddressOf(address: io.ktor.network.sockets.SocketAddress): SocketAddress =
+    (address.toJavaAddress() as java.net.InetSocketAddress).let { SocketAddress(ipAddressOf(it.address), it.port) }
+
+private class KtorUdpSocket(private val socket: BoundDatagramSocket) : UdpSocket {
+    override val local: SocketAddress = socketAddressOf(socket.localAddress)
+
+    override suspend fun send(datagram: ByteArray, to: SocketAddress) {
+        socket.send(Datagram(Buffer().apply { write(datagram) }, to.toKtor()))
+    }
+
+    override suspend fun receive(): ReceivedDatagram {
+        val datagram = try {
+            asFailure { socket.receive() }
+        } catch (e: ClosedReceiveChannelException) {
+            throw IOException("The socket is closed", e)
+        }
+        return ReceivedDatagram(socketAddressOf(datagram.address), datagram.packet.readByteArray())
+    }
+
+    override suspend fun close() {
+        socket.close()
+        awaitReleaseOf(socket)
+    }
+}
+
+private class KtorTcpServerSocket(private val socket: ServerSocket) : TcpServerSocket {
+    override val local: SocketAddress = socketAddressOf(socket.localAddress)
+
+    override suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp): ByteStreamConnection {
+        val accepted = asFailure { socket.accept() }
+        return KtorTcpConnection(accepted, peer(socketAddressOf(accepted.remoteAddress)), PeerIdentity.None)
+    }
+
+    override suspend fun close() {
+        socket.close()
+        awaitReleaseOf(socket)
+    }
+}
+
+/**
+ * Waits until the port of [socket], which is closed, is free. The JDK keeps it until the channel is out of ktor's
+ * selector, which drops it between two of its waits. Only a selector that no longer runs takes longer than a second.
+ */
+private suspend fun awaitReleaseOf(socket: Any) {
+    val channel = (socket as? Selectable)?.channel ?: return
+    withTimeoutOrNull(1.seconds) {
+        while (channel.isOpen || channel.isRegistered) delay(1.milliseconds)
+        // The selector closes the descriptor right after it has dropped the channel, and nothing tells when it has.
+        delay(2.milliseconds)
+    }
+}
+
+/** A ktor TCP socket, or its TLS over one, as a [ByteStreamConnection]: writes and flushes every message. */
+internal class KtorTcpConnection(
+    private val socket: Socket,
+    override val remote: Endpoint,
+    override val peerIdentity: PeerIdentity,
+) : ByteStreamConnection {
+    private val input = socket.openReadChannel()
+    private val output = socket.openWriteChannel(autoFlush = false)
+    private val writeLock = Mutex()
+
+    @Volatile
+    private var isClosed = false
+
+    override suspend fun read(into: ByteArray, offset: Int, length: Int): Int = try {
+        asFailure { input.readAvailable(into, offset, length) }
+    } catch (e: IOException) {
+        if (isClosed) -1 else throw e
+    }
+
+    override suspend fun write(bytes: ByteArray) {
+        writeLock.withLock {
+            asFailure {
+                output.writeFully(bytes)
+                output.flush()
+            }
+        }
+    }
+
+    override suspend fun close() {
+        isClosed = true
+        try {
+            output.flushAndClose()
+        } catch (e: Exception) {
+            // The peer may have gone already; the socket closes anyway.
+        }
+        socket.close()
+    }
+
+    override fun toString(): String = "KtorTcpConnection($remote)"
+}
+
+/**
+ * Runs a call into ktor, which reports a closed selector or socket as a `CancellationException`. The coroutines of
+ * the CoAP endpoint would take that for their own cancellation and end without a word; only the caller's own
+ * passes as one, and any other is an [IOException].
+ */
+private suspend inline fun <T> asFailure(call: () -> T): T = try {
+    call()
+} catch (e: CancellationException) {
+    currentCoroutineContext().ensureActive()
+    throw IOException(e.message ?: "The socket is closed", e)
+}

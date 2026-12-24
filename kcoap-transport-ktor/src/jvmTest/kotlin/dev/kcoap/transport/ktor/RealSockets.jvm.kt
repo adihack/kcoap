@@ -1,0 +1,40 @@
+package dev.kcoap.transport.ktor
+
+import dev.kcoap.transport.Endpoint
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.Socket
+
+internal actual fun sendRawDatagram(to: Endpoint.Udp, bytes: ByteArray) {
+    DatagramSocket().use { it.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(to.host), to.port)) }
+}
+
+internal actual val LARGEST_DATAGRAM: Int = if (System.getProperty("os.name").startsWith("Mac")) 9216 else 65507
+
+internal actual fun connectRaw(to: Endpoint.Tcp): RawTcpClient {
+    val socket = Socket(to.host, to.port).apply {
+        tcpNoDelay = true
+        soTimeout = 15_000
+    }
+    return object : RawTcpClient {
+        override fun send(bytes: ByteArray) {
+            socket.outputStream.write(bytes)
+        }
+
+        override fun receive(count: Int): ByteArray = socket.inputStream.readNBytes(count)
+
+        override fun shutdownOutput() {
+            socket.shutdownOutput()
+        }
+
+        override fun reset() {
+            socket.setSoLinger(true, 0)
+            socket.close()
+        }
+
+        override fun close() {
+            socket.close()
+        }
+    }
+}

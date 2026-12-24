@@ -1,0 +1,55 @@
+package dev.kcoap.transport.ktor
+
+import dev.kcoap.log.Logger
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Endpoint
+import io.ktor.network.selector.SelectorManager
+
+// What the transports need of a platform's sockets: ktor-network's on the JVM, the operating system's on the
+// native targets (PosixSocket.kt says why). Both wait on a ktor selector.
+
+/** A datagram as it arrived, which may be empty. */
+internal class ReceivedDatagram(val from: SocketAddress, val bytes: ByteArray)
+
+internal interface UdpSocket {
+    val local: SocketAddress
+
+    /** Sends to an IPv6 address only if [local] is one; to an IPv4 address in any case. */
+    suspend fun send(datagram: ByteArray, to: SocketAddress)
+
+    /** @throws kotlinx.io.IOException once the socket is closed, or when it fails. */
+    suspend fun receive(): ReceivedDatagram
+
+    /** Idempotent. */
+    suspend fun close()
+}
+
+internal interface TcpServerSocket {
+    val local: SocketAddress
+
+    /**
+     * The next connection; [peer] names its other side. One that breaks before it is accepted is passed over.
+     *
+     * @throws kotlinx.io.IOException once the socket is closed, or when it fails.
+     */
+    suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp): ByteStreamConnection
+
+    /** Idempotent. */
+    suspend fun close()
+}
+
+/**
+ * A selector of a transport's own, on `Dispatchers.IO`.
+ *
+ * @throws kotlinx.io.IOException on a native target when the process has too many sockets and files open.
+ */
+internal expect fun openSelector(): SelectorManager
+
+/** Binds a UDP socket to [address]. */
+internal expect suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager): UdpSocket
+
+/** Binds a TCP socket to [address] and listens. */
+internal expect suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket
+
+/** Opens a TCP connection to [address], which is an address of [peer]. */
+internal expect suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tcp, selector: SelectorManager): ByteStreamConnection

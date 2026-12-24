@@ -12,27 +12,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 
 class KtorTcpTransportTest {
-    private fun real(block: suspend () -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(10.seconds) { block() } }
-
-    private suspend fun ByteStreamConnection.readExactly(count: Int): ByteArray {
-        val buffer = ByteArray(count)
-        var filled = 0
-        while (filled < count) {
-            val read = read(buffer, filled, count - filled)
-            check(read > 0) { "end of stream after $filled bytes" }
-            filled += read
-        }
-        return buffer
-    }
-
     @Test
     fun bytesTravelBothWaysAndTheEndIsReported() = real {
         val listener = KtorTcpListener.bind("127.0.0.1")

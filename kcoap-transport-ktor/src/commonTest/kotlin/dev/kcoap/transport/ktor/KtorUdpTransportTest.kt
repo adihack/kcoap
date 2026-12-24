@@ -11,14 +11,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.IO
 
 class KtorUdpTransportTest {
-    private fun real(block: suspend () -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(10.seconds) { block() } }
-
     @Test
     fun datagramsTravelBetweenTwoSocketsWithCanonicalAddresses() = real {
         val a = KtorUdpTransport.bind("127.0.0.1")
