@@ -16,6 +16,8 @@ every section. [The plan](docs/plan-0.2.0.md) says what is still to come.
 
 **Before you upgrade:**
 
+- **Handlers of observed resources** must answer in one Content-Format always. A notification in another one now ends
+  the observation with 4.06.
 - **Update servers before clients.** A 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with
   If-None-Match. Clients of 0.1.0 work with a 0.2.0 server, apart from the next two points.
 - **`coaps+tcp` on a port other than 5684:** a 0.1.0 client offers no ALPN, so the new `KtorTlsListener` refuses it
@@ -56,6 +58,10 @@ CoAP client and server:
   `EndpointEvent.LimitReached` reports each one dropped, with the new limit `BLOCKWISE_TRANSFERS`.
 - **Servers, every target: a request with an 8-byte No-Response option got no answer and wrote a stack trace to the
   log**, one for each datagram. The option is ignored now, as RFC 7252 §5.4.3 says for elective options.
+- **Servers, every target: a client that an `AccessPolicy` no longer permits went on receiving notifications**, since
+  the policy was asked about the registration only. It is asked before each notification now, and the observation ends
+  with a protected 4.03, or with a 4.01 where the client has no identity.
+  *Migration:* a policy of your own runs once more for each notification and observer, so keep it quick.
 - **Clients, every target: a server could keep a download going for ever** with empty Block2 blocks that announce
   more.
 - **Clients with OSCORE or EDHOC over `coaps+tcp` or `coaps+ws`: a proxy that terminates TLS could forge an answer.**
@@ -88,6 +94,17 @@ OSCORE, EDHOC and cryptography:
   *Migration:* whoever takes an `EdhocSession` calls its `destroy()` when it needs no more keys from it:
   `session.edhoc.destroy()` for what `run()` and `runCombined()` return, as every example does now, and the same in an
   `EdhocSessionListener`. An `EdhocServer` without a listener does that itself. The OSCORE context has its own keys.
+- **OSCORE servers, every target: a client whose security context was removed or replaced went on receiving
+  notifications**, protected with the old context. Its observations end now, and so does a Q-Block body on its way.
+  The client gets no message about that, since it would need the old context;
+  [Revoking a client](docs/guide-client-server.md#revoking-a-client) says how to tell it first.
+- **EDHOC servers with an `InMemoryContextRepository`, every target: the contexts of clients that ran EDHOC were kept
+  without a bound**, and each request with an unknown `kid`, which anybody can send, searched all of them under a lock
+  that every request needs. There is a bound now, see *Changed (breaking)*, and a search is one map lookup.
+- **OSCORE, every target: the log showed the path of protected requests**, which OSCORE encrypts on the wire: at ERROR
+  when an answer could not be protected or sent, at WARN when a client had no context for its server, and at DEBUG.
+  Lines about a protected request name the peer, the method and the identity now
+  ([what a log may say](docs/logging.md#what-the-levels-follow)).
 - **OSCORE, every target: a context that had used up its sequence numbers went on answering requests**; only
   notifications failed. It stops for good now (RFC 8613 §7.2.1): the server answers 4.01, as for an unknown context,
   so the client learns that a new one is due.
@@ -182,6 +199,9 @@ CoAP client and server:
 - **A server no longer goes on notifying a client that has left:** over TCP and WebSockets a client deregisters also
   when it leaves before the first response or its registration times out (RFC 8323 §7.4), and a deregistration that
   comes while the registration's handler still runs is not lost.
+- A resource that is removed while the handler of a registration runs leaves no observer; the client believed that it
+  was observing, and never heard anything. The error that ends an observation is no longer lost when the client
+  acknowledges an older notification just then.
 - An error response that needs several blocks arrives whole, and a Block2 body with a block of the wrong size, or
   without block 0, is refused with `BLOCKWISE_FAILED`; it was returned shifted or without its start.
 - `preferredBlockSize` goes into the registration of an observation too, as documented.
@@ -333,6 +353,17 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   then nothing is cached.
   *Migration:* a class of your own that wraps another layer passes both on, if its client has a response cache.
 - **`RequestContext.etagOf(payload, contentFormat)`** makes an ETag for a handler that has no version to use.
+- **`CoapServer.recheckObservations()`** asks for every observation at once whether it may go on, not only at its next
+  notification: after you took away a client's right, for example
+  ([guide](docs/guide-client-server.md#revoking-a-client)). `EndpointEvent.ObserverRemoved` has two new reasons for an
+  observation that may not, `ACCESS_REVOKED` and `SECURITY_CONTEXT_GONE`.
+- **`InMemoryContextRepository(maxEstablishedContexts, establishedLifetime, timeSource)`** sets how many contexts of
+  clients that ran EDHOC are kept, and for how long. `SecurityContext.isObserved` tells a repository of your own which
+  contexts a live observation needs.
+- **`UnprotectedRequest.isCurrent()`, `onObservationAdded()` and `onObservationRemoved()`** let a message-security
+  layer end observations with their context. All three have defaults.
+  *Migration:* a class of your own that wraps an `UnprotectedRequest` passes them on; one that does so with `by` only
+  has to be compiled again.
 - **A `coaps+tcp` server on the JVM and Android:** `KtorTlsListener` with `TlsServerConfig` and `TlsIdentity`, and
   client certificates, optional or required (`TlsClientCertificates`), which access policies and handlers see as
   `peerIdentity`. On Android both sides use the system's own TLS, Conscrypt. The tests also run on Conscrypt built for
@@ -407,6 +438,11 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 - `kcoap-transport-ktor` now depends on `kcoap-coap`, for `DnsEndpointResolver` and `CoapException`.
 - An error about malformed input says less to the peer and to the log: EDHOC sends "Malformed message_1" without the
   reason, which `EdhocException.message` has, and a `CborException` never quotes a string from the input.
+- **Rejected OSCORE and EDHOC input is logged at DEBUG**, not at WARN or INFO, since anybody can send it.
+  `EdhocInitiator` and `EdhocResponder` no longer log a protocol error that they throw.
+  *Migration:* where an alert matches such a line, count the events `SecurityRejected`, `ResponseRejected` and, for
+  sessions that `EdhocServer` refuses or drops, `EdhocServerEvent`. A message_1 or message_3 that fails has no event,
+  only the DEBUG line.
 - An ERROR line about a failure while a message is handled names the step and the peer, as in "Failed to deliver a
   response from ...". Most of these failures were logged as "Failed to process a datagram", "Timer processing failed"
   or "Closing the connection to ... failed" before.
@@ -427,6 +463,11 @@ CoAP client and server:
 - **`/.well-known/core` has percent-encoded targets**, and leaves out a resource called `.` or `..` or with a segment
   of more than 255 bytes, which no request reaches.
   *Migration:* a client that compares the text of a target resolves it with `CoapUri.resolve` instead.
+- **An observation ends with 4.06 when a notification has another Content-Format than the first response** (RFC 7641
+  §4.2), when only one of them has one, or when it is not the one that the registration's Accept names. The
+  notification was sent as it was.
+  *Migration:* answer an observed request in one format always, and report a problem with an error response, not with
+  a 2.05 in another format.
 - **An error in answer to a later block of a GET or FETCH is the response**, for example the 4.04 of a resource that
   went away meanwhile, and a server no longer turns such an error into 4.02.
   *Migration:* check `response.code` where you caught `BLOCKWISE_FAILED`.
@@ -454,8 +495,16 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   ktor's any more, but another `SSLException`.
   *Migration:* declare that dependency yourself if you use it, and catch `SSLException`.
 
-EDHOC credentials and cryptography:
+OSCORE, EDHOC and cryptography:
 
+- **`InMemoryContextRepository` keeps at most 20 000 contexts that came through `addIfAbsent`**, which is how
+  `EdhocServer` adds them. One more evicts the oldest that was not used lately, but never one with a live observation;
+  if all have one, the new handshake fails. An evicted client has to run EDHOC again.
+  *Migration:* put the contexts of your configuration in with `add`, which are never evicted, or give a larger
+  `maxEstablishedContexts`.
+- **A `SecurityContextRepository` of your own must return the same `SecurityContext` as long as that is in force.**
+  One that makes a new one for each `find` has its observations ended.
+  *Migration:* keep the instances. Two of them for one context repeat nonces anyway.
 - **EDHOC credentials that are CWT Claims Sets are read strictly.** `CwtClaimsSet.decode` refuses lengths in a longer
   form than needed, a repeated label, a `cnf` with two keys, an empty `aud` array, and an `iss`, `aud`, `exp`, `nbf`
   or `iat` of the wrong type; times must be whole seconds. Map keys may come in any order.
@@ -498,15 +547,16 @@ Constructors and enums:
   `ReliableTransportConfig`, which switches both limits off. `EdhocServer` needs a `maxRequestBodySize` and an
   `addressVerificationThreshold`. Make a `TlsClientConfig`, and a `TlsServerConfig`, in Kotlin, since their timeouts
   are Kotlin's `Duration`.
-- **Swift classes that implement `ClientMessageSecurity`, `ProtectedRequest` or `MessageConnection`** need the new
-  members, since Kotlin's defaults do not reach Swift.
+- **Swift classes that implement `ClientMessageSecurity`, `ProtectedRequest`, `UnprotectedRequest` or
+  `MessageConnection`** need the new members, since Kotlin's defaults do not reach Swift.
   *Migration:* a class that wraps another passes them on; in any other,
-  `protectRequest(request, peer, maxMessageSize)` calls the form without the size, `onExchangeEnded()` does nothing,
-  and both `cacheScope` members are nil, so that nothing is cached. `MessageConnection.limitMessageSize` may do
-  nothing too.
+  `protectRequest(request, peer, maxMessageSize)` calls the form without the size, `onExchangeEnded()`,
+  `onObservationAdded()` and `onObservationRemoved()` do nothing, `isCurrent()` returns true, and both `cacheScope`
+  members are nil, so that nothing is cached. `MessageConnection.limitMessageSize` may do nothing too.
 - **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION`, `PENDING_PONGS` and
   `PENDING_REFUSALS` in `EndpointEvent.LimitReached.Limit`, `REQUEST_NOT_FRESH` in
-  `EndpointEvent.SecurityRejected.Reason`, `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
+  `EndpointEvent.SecurityRejected.Reason`, `ACCESS_REVOKED` and `SECURITY_CONTEXT_GONE` in
+  `EndpointEvent.ObserverRemoved.Reason`, `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
   *Migration:* a `when` over one of these without an `else` needs new branches.
 
 ### Building kcoap
