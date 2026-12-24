@@ -953,7 +953,7 @@ benchmarks and deployments ask for them.
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
 | `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend; JVM only | done |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
-| `kcoap-cbor` | Deterministic CBOR (RFC 8949 §4.2) and CBOR sequences (RFC 8742) | done; strict decoding open (checklist foundations-1) |
+| `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
 | `kcoap-cose` | COSE structures, headers, COSE_Key, CWT Claims Sets (RFC 9052, 9053, 8392) | done for what OSCORE and EDHOC need |
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
