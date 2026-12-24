@@ -236,6 +236,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     <span class="tok-t">EdhocClientHandshake</span>.<span class="tok-f">over</span>(client, gateway, initiatorConfig, crypto)
         .<span class="tok-f">runCombined</span>()
 security.<span class="tok-f">install</span>(client, gateway, protection)
+session.edhoc.<span class="tok-f">destroy</span>()  <span class="tok-c">// the OSCORE context has its own keys</span>
 <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coaps+ws://gateway.example/lights"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The README’s quick start with the WebSocket connector; names checked. EDHOC over a real WebSocket in a browser has not run anywhere yet: the full-stack EDHOC test runs on js and wasmJs on Node.js, over the in-memory network.</span></p>
         <ul>

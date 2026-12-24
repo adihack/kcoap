@@ -116,6 +116,7 @@ val server = CoapUri.parse("coap://192.0.2.1")
 // Two round trips in total (RFC 9668): message_1 and message_2 here, message_3 with the first request.
 val (session, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
 security.install(client, server, protection)
+session.edhoc.destroy() // wipes PRK_out and PRK_exporter; the OSCORE context has its own keys
 client.get("coap://192.0.2.1/lights")
 ```
 
@@ -171,8 +172,9 @@ wipes what it holds (RFC 9528 §9.8): the ephemeral key X while it waits for mes
 session's PRK_out and PRK_exporter after message_3.
 
 After a success PRK_4e3m is wiped too, and PRK_out and PRK_exporter stay in the `EdhocSession`, whose owner calls
-`destroy()` once no more keys are to come from it; the OSCORE context has its own and keeps working. On the client the
-owner is the caller of `run` or `runCombined`, on the server the `EdhocSessionListener`; a server without a listener
+`destroy()` once no more keys are to come from it; the OSCORE context has its own and keeps working, also while
+message_3 is still pending. On the client the owner is the caller of `run` or `runCombined`, as `session.edhoc` in the
+example above, on the server the `EdhocSessionListener`; a server without a listener
 destroys the session itself.
 
 `PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go

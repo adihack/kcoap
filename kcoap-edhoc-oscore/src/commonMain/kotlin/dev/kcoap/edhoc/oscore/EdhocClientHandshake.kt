@@ -40,9 +40,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * // Three messages, then OSCORE:
  * val session = handshake.run()
  * val security = OscoreClient(session.oscore)
+ * session.edhoc.destroy() // the OSCORE context has its own keys
  *
  * // Or two round trips in total, message_3 riding on the first OSCORE request (RFC 9668):
  * val (session, security) = handshake.runCombined()
+ * session.edhoc.destroy()
  * ```
  *
  * Cipher suite negotiation (RFC 9528 §6.3) is handled: when the server answers message_1 with error
