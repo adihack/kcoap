@@ -28,8 +28,7 @@ fun Project.configureKcoapMavenPublishing(platform: Platform) {
     extensions.configure<MavenPublishBaseExtension> {
         configure(platform)
         publishToMavenCentral()
-        // CI passes an empty value when the secret is not configured, which means "do not sign".
-        if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank()) signAllPublications()
+        if (isSigningConfigured()) signAllPublications()
         // From the properties rather than project.group and project.version: coordinates() copies its
         // arguments when it is called, and when this ran before the tier plugin had set the group and
         // version, every module was published as kcoap:<module>:unspecified.
@@ -68,17 +67,22 @@ fun Project.configureKcoapMavenPublishing(platform: Platform) {
         }
     }
 
+    val packages = gitHubPackagesUrl(repository)
     extensions.configure<PublishingExtension> {
         repositories {
             // Credentials: ORG_GRADLE_PROJECT_GitHubPackagesUsername / ORG_GRADLE_PROJECT_GitHubPackagesPassword.
             maven {
-                name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/$repository")
+                name = GITHUB_PACKAGES
+                url = packages
                 credentials(PasswordCredentials::class.java)
             }
         }
     }
+    skipWhatGitHubPackagesHas(packages)
 }
+
+/** Whether a signing key is set. CI passes an empty value when the secret is not configured: "do not sign". */
+internal fun Project.isSigningConfigured(): Boolean = !providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank()
 
 /** The Maven group of every kcoap artifact, `kcoap.group` in gradle.properties. */
 fun Project.kcoapGroup(): String = providers.gradleProperty("kcoap.group").get()
