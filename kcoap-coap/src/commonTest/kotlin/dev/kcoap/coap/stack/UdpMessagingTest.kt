@@ -553,6 +553,53 @@ class UdpMessagingTest {
         assertEquals(1.seconds, second.firstSentAt)
     }
 
+    /**
+     * §4.2: an ACK or a Reset answers a message that was sent. Message IDs come from one counter, so a forged one can
+     * name a message that still waits behind NSTART; nothing sent can have caused it.
+     */
+    @Test
+    fun rfc7252Section4_2NeitherAnAckNorAResetMatchesAQueuedMessage() {
+        val messaging = messaging()
+        val first = messaging.sendConfirmable(Duration.ZERO, token = "01")
+        val queued = messaging.sendConfirmable(Duration.ZERO, token = "02")
+        messaging.takeEffects()
+
+        val queuedId = queued.message.messageId
+        messaging.receive(1.seconds, CoapMessage.empty(CoapMessageType.RST, queuedId))
+        messaging.receive(1.seconds, CoapMessage.empty(CoapMessageType.ACK, queuedId))
+        messaging.receive(1.seconds, response(CoapMessageType.ACK, queuedId, token = "02"))
+        assertEquals(emptyList(), messaging.takeEffects(), "no outcome, no event, nothing sent")
+        assertEquals(Transmission.State.QUEUED, queued.state)
+
+        // The first one completes: the queued one goes out, and its own ACK completes it, once.
+        messaging.receive(2.seconds, CoapMessage.empty(CoapMessageType.ACK, first.message.messageId))
+        assertEquals(listOf("02"), messaging.takeEffects().transmitted().map { it.tokenHex })
+        messaging.receive(3.seconds, CoapMessage.empty(CoapMessageType.ACK, queuedId))
+        assertIs<TransmissionOutcome.Acknowledged>(messaging.takeEffects().outcomes().single())
+        assertEquals(emptyList(), messaging.runTimers(until = 200.seconds))
+        assertEquals(emptyList(), messaging.takeEffects().outcomes())
+        // Its slot is free again: the next message goes out at once.
+        messaging.sendConfirmable(200.seconds, token = "03")
+        assertEquals(listOf("03"), messaging.takeEffects().transmitted().map { it.tokenHex })
+    }
+
+    @Test
+    fun aQueuedMessageThatEndedIsNotSentWhenItsTurnComes() {
+        val messaging = messaging()
+        val first = messaging.sendConfirmable(Duration.ZERO, token = "01")
+        val ended = messaging.sendConfirmable(Duration.ZERO, token = "02")
+        messaging.sendConfirmable(Duration.ZERO, token = "03")
+        messaging.takeEffects()
+        messaging.abandon(1.seconds, ended, CoapException("gone", CoapException.Reason.TRANSPORT_FAILED))
+        assertIs<TransmissionOutcome.Failed>(messaging.takeEffects().outcomes().single())
+
+        messaging.receive(2.seconds, CoapMessage.empty(CoapMessageType.ACK, first.message.messageId))
+        val effects = messaging.takeEffects()
+        assertEquals(listOf("03"), effects.transmitted().map { it.tokenHex }, "the one behind it takes the slot")
+        assertEquals(1, effects.outcomes().size, "the first one's; the ended one completes only once")
+        assertEquals(Transmission.State.DONE, ended.state)
+    }
+
     @Test
     fun nstartCanBeRaised() {
         val messaging = messaging(parameters = TransmissionParameters(nstart = 2))

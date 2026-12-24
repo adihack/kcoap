@@ -519,8 +519,9 @@ internal class UdpMessaging(
             return
         }
         val transmission = outbound[MessageKey(from, reset.messageId)]
-        if (transmission == null || transmission.state == Transmission.State.DONE) {
-            debug(from, reset.messageId) { "Ignored an RST that matches no message" }
+        // One still queued behind NSTART was never sent, so nothing of this endpoint can have caused the Reset.
+        if (transmission == null || transmission.state != Transmission.State.IN_FLIGHT) {
+            debug(from, reset.messageId) { "Ignored an RST that matches no message sent" }
             return
         }
         debug(from, reset.messageId) { "Reset by peer" }
@@ -836,6 +837,7 @@ internal class UdpMessaging(
         window.outstanding--
         while (window.outstanding < parameters.nstart) {
             val next = window.queue.removeFirstOrNull() ?: break
+            if (next is Transmission && next.state == Transmission.State.DONE) continue
             window.outstanding++
             when (next) {
                 is Transmission -> start(now, next)
