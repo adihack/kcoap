@@ -16,6 +16,7 @@ import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
+import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.edhoc.vectors.Rfc9529Trace1
@@ -25,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -225,6 +227,64 @@ class ErrorHandlingTest {
     private fun akp(algorithm: Int, length: Int) = CredentialIdentifier.Kccs(
         CwtClaimsSet.decode(CwtClaimsSet("x", CoseKey(CoseKeyType.AKP, null, ByteArray(length) { 4 }, algorithm = algorithm)).encoded),
     )
+
+    /** One of the credentials a 'kid' refers to has a point off its curve; the peer's own is the next (RFC 9528 §3.5.3). */
+    @Test
+    fun rfc9528Section3_5_3ACredentialWithAnInvalidKeyIsPassedOver() = runTest {
+        for (method in listOf(method0, EdhocMethod.STATIC_DH_STATIC_DH)) {
+            for (isInitiator in listOf(true, false)) {
+                val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
+                val peer = (if (isInitiator) initiatorConfig.credentials else responderConfig.credentials).single().credential
+                val damaged = AuthenticationCredential.ccs(
+                    CwtClaimsSet("damaged", Fixtures.coseKey(KeyType.P256, peer.publicKey.apply { flip(size - 1) }, peer.kid)),
+                )
+                suspend fun handshake(candidates: List<AuthenticationCredential>): Fixtures.Handshake {
+                    val resolver = TrustedCredentials(backend, candidates)
+                    return Fixtures.handshake(
+                        backend,
+                        if (isInitiator) {
+                            initiatorConfig to responderConfig.withResolver(resolver)
+                        } else {
+                            initiatorConfig.withResolver(resolver) to responderConfig
+                        },
+                    )
+                }
+                val done = handshake(listOf(damaged, peer))
+                val session = if (isInitiator) done.responderSession else done.initiatorSession
+                assertEquals(peer, session.peerCredential, "$method, $isInitiator")
+
+                // With no other the peer is not told that this side knows it, and why; the message says it here.
+                val failure = assertFailsWith<EdhocException> { handshake(listOf(damaged)) }
+                assertEquals(authenticationFailed, failure.error)
+                assertNotNull(failure.cause)
+                assertTrue("has an unusable key: " in failure.message!!, failure.message)
+            }
+        }
+    }
+
+    /** What this side lacks is no property of the credential, so no other is tried and the diagnostic names it. */
+    @Test
+    fun aMissingAlgorithmIsNoInvalidKey() = runTest {
+        var agreements = 0
+        val failing = object : CryptoBackend by backend {
+            // The first is G_XY, the second G_RX with the candidate's key.
+            override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray =
+                if (++agreements > 1) throw UnsupportedAlgorithmException("P256") else backend.keyAgreement(privateKey, peerPublicKey)
+
+            override suspend fun verify(algorithm: SignatureAlgorithm, publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean =
+                throw UnsupportedAlgorithmException(algorithm.name)
+        }
+        for ((method, missing) in listOf(EdhocMethod.STATIC_DH_STATIC_DH to "P_256", method0 to "ES256")) {
+            agreements = 0
+            val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
+            val initiator = EdhocInitiator(initiatorConfig, failing)
+            val responder = EdhocResponder(responderConfig, backend)
+            responder.processMessage1(initiator.createMessage1())
+            val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+            assertIs<UnsupportedAlgorithmException>(failure.cause)
+            assertTrue(missing in failure.error.diagnostic!!, failure.error.diagnostic)
+        }
+    }
 
     @Test
     fun tamperedMessage3And4FailDecryption() = runTest {

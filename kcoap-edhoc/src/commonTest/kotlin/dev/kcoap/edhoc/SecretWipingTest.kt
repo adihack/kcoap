@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
@@ -213,6 +214,37 @@ class SecretWipingTest {
                 if (tampered == 3) responderBackend.assertWiped(case) else initiatorBackend.assertWiped(case)
             }
         }
+    }
+
+    /** The PRK of each candidate that is not the peer goes, whether its signature is wrong or its key is none. */
+    @Test
+    fun theSecretsOfRejectedCandidatesAreWiped() = runTest {
+        val suite = CipherSuite.SUITE_2
+        suspend fun candidate() = Fixtures.ccsCredential(backend, AuthenticationKind.SIGNATURE, KeyType.P256, byteArrayOf(1))
+        val peer = candidate()
+        val offCurve = peer.credential.publicKey.also { it[it.size - 1] = (it.last() + 1).toByte() }
+        val damaged = AuthenticationCredential.ccs(CwtClaimsSet("damaged", Fixtures.coseKey(KeyType.P256, offCurve)))
+        val authenticator = SignatureOrMac(KeySchedule(suite, backend), backend)
+        val kind = AuthenticationKind.SIGNATURE
+        fun input(credential: AuthenticationCredential) =
+            AuthenticationInput(KeySchedule.MAC_3, null, peer.identifier, ByteArray(32), credential, emptyList())
+        val mac = authenticator.mac(ByteArray(32) { 7 }, input(peer.credential), kind)
+        val signature = authenticator.create(mac, input(peer.credential), kind, peer.privateKey)
+
+        suspend fun verify(candidates: List<AuthenticationCredential>, prks: MutableList<ByteArray>) = authenticator.firstVerified(
+            "Signature_or_MAC_3", candidates, kind, signature,
+            prkFor = { ByteArray(32) { 7 }.also(prks::add) },
+            inputFor = ::input,
+        )
+        val prks = mutableListOf<ByteArray>()
+        val verified = verify(listOf(candidate().credential, damaged, peer.credential), prks)
+        assertEquals(peer.credential, verified.credential)
+        assertEquals(mac.toList(), verified.mac.toList())
+        assertEquals(listOf(true, true, false), prks.map { prk -> prk.all { it == 0.toByte() } })
+
+        prks.clear()
+        assertFailsWith<EdhocException> { verify(listOf(damaged), prks) }
+        assertEquals(ByteArray(32).toList(), prks.single().toList())
     }
 
     /** RFC 9528 Appendix H: a key update that fails halfway leaves the old keys in place and the new one wiped. */

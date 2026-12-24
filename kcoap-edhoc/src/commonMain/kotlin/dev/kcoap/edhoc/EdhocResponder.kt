@@ -274,7 +274,8 @@ public class EdhocResponder(
         // PRK_4e3m = EDHOC_Extract( SALT_4e3m, G_IY ) when the Initiator uses static DH (RFC 9528 §4.1.1.3).
         val salt4e3m =
             if (kind == AuthenticationKind.STATIC_DH) secrets.hold(keySchedule.salt4e3m(waiting.prk3e2m, waiting.th3)) else null
-        val verified = authenticator.firstVerified(
+        return authenticator.firstVerified(
+            "Signature_or_MAC_3",
             candidates,
             kind,
             received.signatureOrMac,
@@ -294,7 +295,6 @@ public class EdhocResponder(
                 )
             },
         )
-        return verified ?: throw EdhocException.authenticationFailed("Verification of Signature_or_MAC_3 failed")
     }
 
     /**
