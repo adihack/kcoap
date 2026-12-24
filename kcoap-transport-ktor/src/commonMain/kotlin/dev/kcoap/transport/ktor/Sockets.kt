@@ -51,5 +51,13 @@ internal expect suspend fun bindUdpSocket(address: SocketAddress, selector: Sele
 /** Binds a TCP socket to [address] and listens. */
 internal expect suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket
 
-/** Opens a TCP connection to [address], which is an address of [peer]. */
-internal expect suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tcp, selector: SelectorManager): ByteStreamConnection
+/**
+ * Opens a TCP connection to [address], which is an address of [peer]. It calls [onReleased] when it is closed and
+ * needs [selector] no more, perhaps more than once.
+ */
+internal expect suspend fun connectTcp(
+    address: SocketAddress,
+    peer: Endpoint.Tcp,
+    selector: SelectorManager,
+    onReleased: () -> Unit,
+): ByteStreamConnection

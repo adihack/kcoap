@@ -22,11 +22,14 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,8 +45,12 @@ internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector
     // The JDK sets SO_REUSEADDR where it lets a listener restart, and not on Windows, where it lets others in.
     KtorTcpServerSocket(aSocket(selector).tcp().bind(address.toKtor()))
 
-internal actual suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tcp, selector: SelectorManager): ByteStreamConnection =
-    KtorTcpConnection(openTcpSocket(address, selector), peer, PeerIdentity.None)
+internal actual suspend fun connectTcp(
+    address: SocketAddress,
+    peer: Endpoint.Tcp,
+    selector: SelectorManager,
+    onReleased: () -> Unit,
+): ByteStreamConnection = KtorTcpConnection(openTcpSocket(address, selector), peer, PeerIdentity.None, onReleased)
 
 /** A ktor socket connected to [address], which TLS runs on too. */
 internal suspend fun openTcpSocket(address: SocketAddress, selector: SelectorManager): Socket =
@@ -110,6 +117,7 @@ internal class KtorTcpConnection(
     private val socket: Socket,
     override val remote: Endpoint,
     override val peerIdentity: PeerIdentity,
+    private val onReleased: (() -> Unit)? = null,
 ) : ByteStreamConnection {
     private val input = socket.openReadChannel()
     private val output = socket.openWriteChannel(autoFlush = false)
@@ -135,6 +143,12 @@ internal class KtorTcpConnection(
 
     override suspend fun close() {
         isClosed = true
+        // ktor's coroutines go on writing when the calls below have returned, and for a peer that does not read,
+        // neither those nor the calls end. After a while the connection has to do without the selector.
+        if (onReleased != null) RELEASES.launch {
+            withTimeoutOrNull(LINGER_TIMEOUT) { socket.socketContext.join() }
+            onReleased()
+        }
         try {
             output.flushAndClose()
         } catch (e: Exception) {
@@ -144,6 +158,12 @@ internal class KtorTcpConnection(
     }
 
     override fun toString(): String = "KtorTcpConnection($remote)"
+
+    private companion object {
+        /** Outlives the endpoint that closes the connection. */
+        val RELEASES = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val LINGER_TIMEOUT = 5.seconds
+    }
 }
 
 /**

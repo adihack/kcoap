@@ -3,10 +3,12 @@ package dev.kcoap.transport.ktor
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -59,4 +61,16 @@ internal suspend fun failureOf(block: suspend () -> Unit): Throwable {
     val failure = assertFailsWith<Exception> { block() }
     if (failure is CancellationException) throw AssertionError("A closed socket or selector is no cancellation", failure)
     return failure
+}
+
+/** Repeats [assertion] until it holds, for what another thread does a moment later. */
+internal suspend fun eventually(assertion: suspend () -> Unit) {
+    while (true) {
+        try {
+            return assertion()
+        } catch (e: AssertionError) {
+            // Until the test's own time is up, which then reports where it waited.
+            delay(10.milliseconds)
+        }
+    }
 }

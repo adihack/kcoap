@@ -91,7 +91,12 @@ internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector
         PosixTcpServerSocket(socket, localAddress(socket.descriptor), selector, log)
     }
 
-internal actual suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tcp, selector: SelectorManager): ByteStreamConnection =
+internal actual suspend fun connectTcp(
+    address: SocketAddress,
+    peer: Endpoint.Tcp,
+    selector: SelectorManager,
+    onReleased: () -> Unit,
+): ByteStreamConnection =
     usingSocket(address, SOCK_STREAM, selector) { socket ->
         var isConnecting = false
         socket.whenReady(SelectInterest.CONNECT) { descriptor ->
@@ -102,7 +107,7 @@ internal actual suspend fun connectTcp(address: SocketAddress, peer: Endpoint.Tc
                 startConnecting(descriptor, address)
             }
         }
-        PosixTcpConnection(socket, peer)
+        PosixTcpConnection(socket, peer, onReleased)
     }
 
 /** Connections that wait to be accepted, as many as ktor lets wait on the JVM; the system may lower it. */
@@ -228,7 +233,11 @@ private class PosixTcpServerSocket(
 }
 
 /** A TCP connection whose bytes go from the caller's arrays to the system's buffers and back, with none between. */
-private class PosixTcpConnection(private val socket: PosixSocket, override val remote: Endpoint) : ByteStreamConnection {
+private class PosixTcpConnection(
+    private val socket: PosixSocket,
+    override val remote: Endpoint,
+    private val onReleased: () -> Unit = {},
+) : ByteStreamConnection {
     /** A message is written in one piece, however many calls that takes. */
     private val writeLock = Mutex()
 
@@ -266,13 +275,16 @@ private class PosixTcpConnection(private val socket: PosixSocket, override val r
      * The system still delivers what [write] has written. What arrived and nobody read is read here: closing a
      * socket with unread data resets the connection, which could cost the peer the last message.
      */
-    override suspend fun close() = socket.close { descriptor ->
-        shutdown(descriptor, SHUT_WR)
-        val scratch = ByteArray(8192)
-        scratch.usePinned { pinned ->
-            // Bounded, for a peer that never stops sending.
-            for (i in 1..64) if (recv(descriptor, pinned.addressOf(0), scratch.size.convert(), 0) <= 0) break
+    override suspend fun close() {
+        socket.close { descriptor ->
+            shutdown(descriptor, SHUT_WR)
+            val scratch = ByteArray(8192)
+            scratch.usePinned { pinned ->
+                // Bounded, for a peer that never stops sending.
+                for (i in 1..64) if (recv(descriptor, pinned.addressOf(0), scratch.size.convert(), 0) <= 0) break
+            }
         }
+        onReleased()
     }
 
     override fun toString(): String = "KtorTcpConnection($remote)"

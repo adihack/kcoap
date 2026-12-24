@@ -23,16 +23,16 @@ import kotlinx.coroutines.CancellationException
  * client.get("coap+tcp://192.0.2.1/sensors/temp")
  * ```
  *
- * @param selector the ktor selector to use; when null, the connector creates one on `Dispatchers.IO` and
- *   closes it in [close].
+ * @param selector the ktor selector to use, which must stay open as long as the connections; when null, the
+ *   connector creates one on `Dispatchers.IO` and closes it when it and its connections are closed.
  */
 public class KtorTcpConnector(
     selector: SelectorManager? = null,
     loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) : Connector {
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
-    private val owned = if (selector == null) openSelector() else null
-    private val selector: SelectorManager = selector ?: owned!!
+    private val own = if (selector == null) SharedSelector() else null
+    private val selector: SelectorManager = selector ?: own!!.manager
     private var lookup = HostLookup()
 
     /** For tests, which look names up themselves. */
@@ -53,13 +53,22 @@ public class KtorTcpConnector(
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.Tcp && !peer.usesTls) { "A plain TCP connector cannot reach $peer" }
-        return lookup.connect(peer.host) { address ->
-            connectTcp(SocketAddress(address, peer.port), peer, selector).also { log.debug { "Connected to $peer at $address" } }
+        val use = own?.use()
+        try {
+            return lookup.connect(peer.host) { address ->
+                val connection = connectTcp(SocketAddress(address, peer.port), peer, selector) { use?.complete() }
+                log.debug { "Connected to $peer at $address" }
+                connection
+            }
+        } catch (e: Throwable) {
+            use?.complete()
+            throw e
         }
     }
 
+    /** Releases the connector's own selector once the connections it opened are closed too; until then they work on. */
     override suspend fun close() {
-        owned?.close()
+        own?.close()
     }
 
     override fun toString(): String = "KtorTcpConnector"
