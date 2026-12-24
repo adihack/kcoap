@@ -463,7 +463,7 @@ internal class QBlockServer(
         if (isFollowUp) {
             val now = endpoint.now()
             val reply = locked {
-                when (val lookup = find(key, now, untagged = !hasPayload)) {
+                when (val lookup = find(key, now, bare = !hasPayload)) {
                     is Lookup.Found -> {
                         val body = lookup.body
                         Reply.Body(body, body.sender.onRequest(now, request, ref).also { schedule(body) }, isNew = false)
@@ -512,19 +512,15 @@ internal class QBlockServer(
     }
 
     /**
-     * Under [lock]: the body a follow-up request with [key] continues. §4.7 (Figure 12) lets a follow-up of a
-     * Q-Block1 upload, which carries no payload, leave its Request-Tag out: with [untagged], such a request
-     * continues the one body it fits, and is refused when it fits more than one.
+     * Under [lock]: the body a follow-up request with [key] continues. One that is [bare], without a payload, may have
+     * left out the body of its FETCH, and §4.7 (Figure 12) lets the follow-up of a Q-Block1 upload leave out the
+     * Request-Tag: it continues the one body it fits, and is refused when it fits more than one.
      */
-    private fun find(key: OperationKey, now: Duration, untagged: Boolean): Lookup {
+    private fun find(key: OperationKey, now: Duration, bare: Boolean): Lookup {
         served.prune(now).forEach { it.drop() }
         served.get(key, now)?.let { return Lookup.Found(it) }
-        val requestTag = CoapOptions.REQUEST_TAG.number
-        if (!untagged || key.options.any { it.number == requestTag }) return Lookup.Missing
-        val matches = served.entryList.filter { (candidate, _) ->
-            candidate.peer == key.peer && candidate.identity == key.identity && candidate.method == key.method &&
-                candidate.options.filter { it.number != requestTag } == key.options
-        }
+        if (!bare) return Lookup.Missing
+        val matches = served.entryList.filter { (candidate, _) -> key.mayContinue(candidate) }
         return when (matches.size) {
             0 -> Lookup.Missing
             1 -> served.get(matches.single().first, now)?.let { Lookup.Found(it) } ?: Lookup.Missing

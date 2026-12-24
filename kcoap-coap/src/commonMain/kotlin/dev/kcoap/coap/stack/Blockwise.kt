@@ -2,10 +2,6 @@ package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.CoapOption
-import dev.kcoap.coap.CoapOptions
-import dev.kcoap.coap.OptionSet
-import dev.kcoap.transport.Endpoint
 import kotlin.time.Duration
 
 /**
@@ -118,30 +114,7 @@ internal object Blockwise {
 
     private const val FNV_OFFSET = -0x340d631b7bdddcdbL
     private const val FNV_PRIME = 0x100000001b3L
-
-    /**
-     * The options that identify a block-wise operation: all but Block1, Block2, Q-Block1, Q-Block2, Observe
-     * and the elective NoCacheKey options such as Size1, Size2 and Echo (RFC 7959 §2.4, RFC 9175 §3.3,
-     * RFC 9177 §4.3). Request-Tag is among them, so operations with different tags stay apart.
-     */
-    fun operationOptions(options: OptionSet): List<CoapOption> = options.filter { option ->
-        val number = option.number
-        val electiveNoCacheKey = number % 2 == 0 && (number and 0x1e) == 0x1c
-        number !in BLOCK_OPTIONS && number != CoapOptions.OBSERVE.number && !electiveNoCacheKey
-    }
-
-    private val BLOCK_OPTIONS = setOf(
-        CoapOptions.BLOCK1.number, CoapOptions.BLOCK2.number, CoapOptions.Q_BLOCK1.number, CoapOptions.Q_BLOCK2.number,
-    )
 }
-
-/** Identifies one block-wise operation of one peer (and message-security identity). */
-internal data class OperationKey(
-    val peer: Endpoint,
-    val identity: Any?,
-    val method: Int,
-    val options: List<CoapOption>,
-)
 
 /**
  * A bounded map whose entries expire [lifetime] after their last use, evicting the least recently used

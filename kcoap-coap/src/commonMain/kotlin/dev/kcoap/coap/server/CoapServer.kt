@@ -381,7 +381,7 @@ public class CoapServer private constructor(
         val now = endpoint.now()
         val checksAddress = checksAddress(inbound, unprotected)
         val echo = options.echo
-        val key = OperationKey(peer, unprotected?.identity, request.code.value, Blockwise.operationOptions(options))
+        val key = OperationKey.of(peer, unprotected?.identity, request)
         val isQBlock = qBlockAccepted && QBlockServer.carriesQBlock(options)
         if (block1 == null && options.qBlock1 == null && request.payloadSize > config.maxRequestBodySize) {
             // RFC 7959 §2.9.3: a body of one message beyond the bound, Q-Block2 or not; Size1 says what fits.
@@ -418,9 +418,7 @@ public class CoapServer private constructor(
         }
 
         if (block2 != null && block2.number > 0 && block1 == null) {
-            blockwise.representation(key, now)?.let { cached ->
-                return Reply.Single(blockwise.serve(key, request.token, block2, cached, reserve, now, limits))
-            }
+            blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
             if (request.code != CoapCode.GET && request.code != CoapCode.FETCH) {
                 // Re-running an unsafe method for a later block would repeat its effect.
                 return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))

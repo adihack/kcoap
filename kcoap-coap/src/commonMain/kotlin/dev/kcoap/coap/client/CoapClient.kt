@@ -8,7 +8,6 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
-import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -308,9 +307,10 @@ public class CoapClient private constructor(
      * verified ([CoapException.Reason.UNVERIFIED_RESPONSE]). Once established, the observation ignores such
      * responses: they neither end it nor reach the collectors (ADR 0008).
      *
-     * Collectors of the same target share one registration (RFC 7641 §3.1); when the last one stops, the
-     * observation is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector misses
-     * intermediate notifications rather than holding up the client.
+     * Collectors of the same target share one registration (RFC 7641 §3.1), and two FETCH requests have the same
+     * target only when their bodies are equal too (RFC 8132 §2); when the last collector stops, the observation
+     * is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector misses intermediate
+     * notifications rather than holding up the client.
      *
      * With [CoapClientConfig.qBlock] on and a server that supports it, notification bodies come in Q-Block2
      * (RFC 9177 §4.5) and each is emitted once, whole; a FETCH registration whose body needs blocks is
@@ -487,7 +487,7 @@ public class CoapClient private constructor(
     }
 
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
-        val key = OperationKey(peer, null, registration.code.value, Blockwise.operationOptions(registration.options))
+        val key = OperationKey.of(peer, identity = null, registration)
         return observationLock.withLock {
             val observation = observations.getOrPut(key) {
                 ClientObservation(this, peer, key, registration, confirmable, log.with("peer" to peer, "path" to registration.options.path))

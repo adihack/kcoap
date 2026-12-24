@@ -143,8 +143,26 @@ internal class BlockwiseServer(
         return Block1Result.Respond(CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE).withOptions { size1(limit) })
     }
 
-    /** The representation a follow-up Block2 request continues, if still cached. */
-    suspend fun representation(key: OperationKey, now: Duration): CoapResponse? = locked { representations.get(key, now) }
+    /**
+     * Block [requested] of the representation that a request with [key] for a later block continues (RFC 7959 §2.4),
+     * or null when it is no longer kept. A FETCH that leaves out its body continues the only representation it fits,
+     * as clients that upload the body with Block1 do for the later blocks of its response.
+     */
+    suspend fun continued(
+        key: OperationKey,
+        token: ByteArray,
+        requested: BlockOption,
+        reserve: Int,
+        now: Duration,
+        limits: MessageLimits,
+    ): CoapResponse? {
+        val cached = locked {
+            representations.prune(now)
+            val continued = if (key.method == CoapCode.FETCH.value) representations.keys.filter { key.mayContinue(it) }.singleOrNull() else null
+            representations.get(key, now) ?: continued?.let { representations.get(it, now) }
+        } ?: return null
+        return cut(token, requested, cached, reserve, limits).block
+    }
 
     /**
      * Turns [response] into the block the request asks for (RFC 7959 §2.4): unchanged if it
@@ -164,7 +182,16 @@ internal class BlockwiseServer(
         now: Duration,
         limits: MessageLimits,
     ): CoapResponse {
-        if (requested == null && Blockwise.fits(response.toMessage(token), limits, reserve)) return response
+        val cut = cut(token, requested, response, reserve, limits)
+        cut.representation?.let { whole -> locked { representations.put(key, whole, now) } }
+        return cut.block
+    }
+
+    /** One [block] of a response, and the [representation] its other blocks come from, null when there are none. */
+    private class Cut(val block: CoapResponse, val representation: CoapResponse? = null)
+
+    private fun cut(token: ByteArray, requested: BlockOption?, response: CoapResponse, reserve: Int, limits: MessageLimits): Cut {
+        if (requested == null && Blockwise.fits(response.toMessage(token), limits, reserve)) return Cut(response)
         val body = response.payload
         val needsETag = response.options.etags.isEmpty()
         // The largest header a block can have: an ETag of 8 bytes, a 3-byte Block2 and Size2.
@@ -177,25 +204,20 @@ internal class BlockwiseServer(
         val bertWanted = config.maxBlockSize == Blockwise.MAX_BLOCK_SIZE && (requested == null || requested.isBert)
         val sizing = (if (bertWanted) Blockwise.bertSizing(limits, header.toMessage(token), reserve) else null)
             ?: Blockwise.fittingBlockSize(limits, header.toMessage(token), reserve, limit)?.let(BlockSizing::of)
-            ?: return CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, "Response options do not fit a message")
-        val full = if (needsETag && body.size > sizing.chunk) response.withOptions { etag(Blockwise.etagOf(body)) } else response
+            ?: return Cut(CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, "Response options do not fit a message"))
+        val isMultiBlock = body.size > sizing.chunk
+        val full = if (needsETag && isMultiBlock) response.withOptions { etag(Blockwise.etagOf(body)) } else response
         // A request for a larger block than fits is answered from the same offset in smaller blocks.
         val offset = if (requested == null) 0 else requested.offset / sizing.unit * sizing.unit
         val (slice, more) = Blockwise.slice(body, offset, sizing.length(offset, body.size))
-            ?: return CoapResponse.error(CoapCode.BAD_OPTION, "Block ${requested?.number} is beyond the end of the body")
-        if (body.size > sizing.chunk) {
-            // Later blocks are plain responses: a notification's Observe stays with its first block.
-            val stored = full.withOptions { remove(CoapOptions.OBSERVE.number) }
-            locked { representations.put(key, stored, now) }
-        }
-        return CoapResponse(
-            full.code,
-            full.options.toBuilder().apply {
-                block2(sizing.option(offset, more))
-                size2(body.size.toLong())
-            }.build(),
-            slice,
-        )
+            ?: return Cut(CoapResponse.error(CoapCode.BAD_OPTION, "Block ${requested?.number} is beyond the end of the body"))
+        val options = full.options.toBuilder().apply {
+            block2(sizing.option(offset, more))
+            size2(body.size.toLong())
+        }.build()
+        // Later blocks are plain responses: a notification's Observe stays with its first block.
+        val representation = if (isMultiBlock) full.withOptions { remove(CoapOptions.OBSERVE.number) } else null
+        return Cut(CoapResponse(full.code, options, slice), representation)
     }
 
     /** Drops every transfer of [peer], whose endpoint is gone. */

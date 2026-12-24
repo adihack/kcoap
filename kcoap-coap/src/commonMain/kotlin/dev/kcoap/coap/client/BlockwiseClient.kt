@@ -70,7 +70,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         limits: MessageLimits,
     ): CoapResponse {
         val body = request.payload
-        val key = OperationKey(peer, null, request.code.value, Blockwise.operationOptions(request.options))
+        val key = OperationKey.ofUpload(peer, request)
         val tag = acquireTag(key)
         try {
             val base = request.toBuilder().apply {
