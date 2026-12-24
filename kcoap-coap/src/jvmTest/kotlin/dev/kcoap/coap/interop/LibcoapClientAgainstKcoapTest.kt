@@ -131,6 +131,7 @@ class LibcoapClientAgainstKcoapTest {
                         CoapResponse.content(large.replace('a', payloadAsText().last()))
                     }
                 }
+                resource("tagged") { get { CoapResponse.content("tagged").withOptions { etag(byteArrayOf(1, 2)).maxAge(30) } } }
                 resource("busy") { get { CoapResponse.tooManyRequests(30.seconds, "slow down") } }
                 add(counter)
             }
@@ -172,6 +173,25 @@ class LibcoapClientAgainstKcoapTest {
         assertEquals(0, result.exitCode, "$result")
         assertEquals(listOf("Hello from kcoap"), result.payloads, "$result")
         assertTrue("2.05" in result.receivedCodes(), "$result")
+    }
+
+    /** The ETag of the handler, and one the server made for a large body. */
+    @Test
+    fun rfc7252Section5_10_6_2AnETagThatIsStillCurrentGetsA203() {
+        val tagged = client("-O", "4,0x0102", "$uri/tagged")
+        assertTrue("2.03" in tagged.receivedCodes(), "$tagged")
+        val valid = sent.single()
+        assertEquals(CoapCode.VALID to 0, valid.code to valid.payloadSize)
+        assertEquals(30, valid.options.maxAge)
+
+        val another = client("-O", "4,0x0103", "$uri/tagged")
+        assertEquals(listOf("tagged"), another.payloads, "$another")
+
+        client("$uri/large")
+        val derived = sent.first().options.etags.single().toHexString()
+        val large = client("-O", "4,0x$derived", "$uri/large")
+        assertTrue("2.03" in large.receivedCodes(), "$large")
+        assertEquals(listOf(CoapCode.VALID), sent.map { it.code }, "no block of the body")
     }
 
     @Test
