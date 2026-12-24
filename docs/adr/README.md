@@ -30,4 +30,4 @@ implemented. New records take the next number.
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
 a record (§4.1); 0011 to 0015 write down decisions that work packages A1 to D2 settled in code, and 0016 the BOM of
-WP-C3. 0017, 0018 and 0020 come from the 0.2.0 review.
+WP-C3. 0017, 0018, 0020 and 0021 come from the 0.2.0 review.

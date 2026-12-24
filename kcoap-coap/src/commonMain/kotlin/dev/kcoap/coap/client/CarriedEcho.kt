@@ -7,8 +7,8 @@ import dev.kcoap.coap.CoapMessage
  * §2.3: "MAY include the same Echo option value in several different requests"). Without it a resource that asks for
  * fresh requests would cost one round trip more for every block. Used by the one coroutine that sends the request.
  *
- * It is not kept beyond the request: a value may only go back over the security association it came from, and the client
- * cannot see when that is replaced (ADR 0021).
+ * It is not kept beyond the request: a value may only go back over the security association it came from, and nothing
+ * here notices when that is replaced (ADR 0021).
  */
 internal class CarriedEcho {
     var value: ByteArray? = null

@@ -61,9 +61,9 @@ used Echo for a client's address only (§2.4 item 3).
 
 - A protected request costs one round trip more. kcoap's client keeps no value for the next request, although §2.3 has
   it echo one that came with another response, and the server sends none with a success: a value may only go back over the
-  security association it came from, and the client cannot see through the security SPI when that is replaced. For the
-  same reason a block may take the value to a new association if the old one is replaced in the middle of an upload,
-  which then ends in 4.08.
+  security association it came from, and the client does not compare associations for this, though the security SPI can
+  name them since ADR 0020 (`cacheScope`). For the same reason a block may take the value to a new association if the old
+  one is replaced in the middle of an upload, which then ends in 4.08.
 - On a server without message security, or behind a proxy that ends TLS (ADR 0010), a covered request always gets the
   bare 4.01.
 - After a restart all values are gone, and clients are asked again. A clock that stands still while the device sleeps
