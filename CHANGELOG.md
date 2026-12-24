@@ -476,6 +476,8 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   response from ...". Most of these failures were logged as "Failed to process a datagram", "Timer processing failed"
   or "Closing the connection to ... failed" before.
   *Migration:* check alerts that match these texts.
+- **A browser application gets larger:** the minified bundle of [samples/js-consumer](samples/js-consumer/README.md#bundle-size),
+  a client with OSCORE, has 1 257 021 bytes instead of 1 149 569 (with gzip 339 107 instead of 316 415).
 
 ### Changed (breaking)
 
