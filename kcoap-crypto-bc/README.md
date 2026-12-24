@@ -76,6 +76,8 @@ The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/REA
   ML-DSA ones and those passed to the classical backend. Without the `supports` overrides the backend fails
   it for exactly the algorithms it adds (`SupportsOverridesTest`, with a test-only wrapper that forwards the
   questions to the classical backend);
+- the hostile-input suite (`BouncyCastleHostileInputTest`): Wycheproof cases, boundary lengths and unusable keys reach
+  the classical backend unchanged;
 - NIST ACVP known-answer vectors (`MlKemKnownAnswerTest`, `MlDsaKnownAnswerTest`; github.com/usnistgov/ACVP-Server,
   `gen-val/json-files`, commit 975de31e), a few cases per parameter set, which the suite holds and replays
   through the public backend with scripted randomness:

@@ -310,8 +310,8 @@ table of tests per target. CI runs the same suites on Linux and macOS for every 
 pull request; a `v*` tag publishes a release ([releasing](docs/releasing.md)). Details, including what
 each suite covers, are in [testing](docs/testing.md).
 
-Test vectors are generated from the RFC texts and NIST files by `tools/regen-vectors.sh` and
-`tools/regen-pq-vectors.sh`.
+Test vectors are generated from the RFC texts, NIST's files and Project Wycheproof's by
+`tools/regen-vectors.sh`, `tools/regen-pq-vectors.sh` and `tools/regen-wycheproof-vectors.sh`.
 
 ## Project status
 
