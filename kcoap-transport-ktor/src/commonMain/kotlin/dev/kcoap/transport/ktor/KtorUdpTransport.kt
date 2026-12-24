@@ -93,9 +93,10 @@ public class KtorUdpTransport private constructor(
         ): KtorUdpTransport {
             require(port in 0..65535) { "Port out of range: $port" }
             require(maxDatagramSize in MIN_DATAGRAM_SIZE..MAX_UDP_PAYLOAD) { "Datagram size out of range: $maxDatagramSize" }
+            val address = HostLookup().bindAddressOf(host)
             val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
             val socket = try {
-                aSocket(selector ?: owned!!).udp().bind(InetSocketAddress(host, port))
+                aSocket(selector ?: owned!!).udp().bind(InetSocketAddress(address.text, port))
             } catch (e: Throwable) {
                 owned?.close()
                 throw e

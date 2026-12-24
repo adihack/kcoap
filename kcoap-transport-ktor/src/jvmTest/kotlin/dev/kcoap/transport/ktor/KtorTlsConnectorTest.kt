@@ -1,5 +1,6 @@
 package dev.kcoap.transport.ktor
 
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
@@ -102,6 +103,41 @@ class KtorTlsConnectorTest {
                 connector.close()
                 selector.close()
             }
+        }
+    }
+
+    /** Whichever address answers, the certificate is checked against the name. */
+    @Test
+    fun theNextAddressOfANameIsTriedAndTheCertificateMustNameTheHost() = real {
+        val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example"))
+        serverFor(leaf).use { server ->
+            // The server is on 127.0.0.1 only, so ::1 refuses.
+            val lookup = HostLookup { listOf("::1", "127.0.0.1").map { IpAddress.parse(it)!! } }
+            val connector = KtorTlsConnector(
+                TlsClientConfig(TlsTrust.Anchors(listOf(authority.certificate)), allowsAnyPortWithoutAlpn = true),
+                lookup,
+            )
+            try {
+                val peer = Endpoint.Tcp("device.example", server.port, usesTls = true)
+                val connection = connector.connect(peer)
+                assertEquals<Endpoint>(peer, connection.remote)
+                connection.close()
+                assertEquals(listOf<String?>("device.example"), server.serverNames)
+                assertFailsWith<SSLException> { connector.connect(Endpoint.Tcp("other.example", server.port, usesTls = true)) }
+            } finally {
+                connector.close()
+            }
+        }
+    }
+
+    @Test
+    fun anUnknownHostIsUnresolved() = real {
+        val connector = KtorTlsConnector(TlsClientConfig(allowsAnyPortWithoutAlpn = true), HostLookup { emptyList() })
+        try {
+            val failure = assertFailsWith<CoapException> { connector.connect(Endpoint.Tcp("nosuch.example", 5684, usesTls = true)) }
+            assertEquals(CoapException.Reason.UNRESOLVED_HOST, failure.reason)
+        } finally {
+            connector.close()
         }
     }
 

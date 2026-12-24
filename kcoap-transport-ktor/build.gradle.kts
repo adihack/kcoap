@@ -5,6 +5,8 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            // A host the connectors cannot resolve fails as the client's own lookup does (CoapException).
+            api(project(":kcoap-coap"))
             api(project(":kcoap-transport"))
             api(libs.kotlinx.coroutines.core)
             // LoggerFactory and ktor's SelectorManager appear in the public bind() and constructors.

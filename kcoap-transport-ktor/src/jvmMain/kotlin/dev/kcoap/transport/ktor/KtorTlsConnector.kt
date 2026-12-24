@@ -1,5 +1,6 @@
 package dev.kcoap.transport.ktor
 
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.CoapScheme
@@ -9,7 +10,6 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import dev.kcoap.transport.PeerIdentity
 import io.ktor.network.selector.SelectorManager
-import io.ktor.network.sockets.aSocket
 import io.ktor.network.tls.CIOCipherSuites
 import io.ktor.network.tls.tls
 import java.security.cert.CertificateException
@@ -61,6 +61,12 @@ public class KtorTlsConnector(
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
     private val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
     private val selector: SelectorManager = selector ?: owned!!
+    private var lookup = HostLookup()
+
+    /** For tests, which look names up themselves. */
+    internal constructor(config: TlsClientConfig, lookup: HostLookup) : this(config) {
+        this.lookup = lookup
+    }
 
     /** Loaded on the first connection: the platform store is read from disk. */
     private val trust: X509TrustManager by lazy { config.trust.trustManager() }
@@ -71,13 +77,15 @@ public class KtorTlsConnector(
     override val schemes: Set<CoapScheme> = setOf(CoapScheme.COAPS_TCP)
 
     /**
-     * Connects to [peer], runs the TLS handshake and returns the secure connection.
+     * Connects to [peer], runs the TLS handshake and returns the secure connection. A host name is looked up as
+     * [KtorTcpConnector.connect] does; the handshake runs with the first of its addresses that accepts.
      *
      * @throws IllegalArgumentException for anything but a `coaps+tcp` [Endpoint.Tcp], and for a port other than
      *   5684 unless [TlsClientConfig.allowsAnyPortWithoutAlpn] is set; nothing is sent then.
      * @throws SSLHandshakeException when the server's certificate is refused: not trusted, not naming the host, or
      *   refused by the pinner, which its cause says. Other handshake failures throw ktor's `TLSException`, also an
      *   `SSLException`, and a failure to connect the transport's own `IOException`.
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host has no address.
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.Tcp && peer.usesTls) { "A TLS connector reaches only coaps+tcp peers, not $peer" }
@@ -87,7 +95,7 @@ public class KtorTlsConnector(
                 "TlsClientConfig.allowsAnyPortWithoutAlpn for a server that accepts clients without ALPN"
         }
         val check = ServerCertificateCheck(trust, peer.host, config.pinner, hostAware)
-        val socket = aSocket(selector).tcp().connect(peer.host, peer.port) { noDelay = true }
+        val socket = lookup.connect(peer.host) { openTcpSocket(SocketAddress(it, peer.port), selector) }
         val secure = try {
             // The TLS socket's own coroutines must not belong to the caller, whose job ends with this call.
             socket.tls(Dispatchers.IO) {

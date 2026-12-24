@@ -1,5 +1,6 @@
 package dev.kcoap.transport.ktor
 
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.ByteStreamConnection
@@ -47,14 +48,27 @@ public class KtorTcpConnector(
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
     private val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
     private val selector: SelectorManager = selector ?: owned!!
+    private var lookup = HostLookup()
+
+    /** For tests, which look names up themselves. */
+    internal constructor(lookup: HostLookup, loggerFactory: LoggerFactory = LoggerFactory.Global) : this(null, loggerFactory) {
+        this.lookup = lookup
+    }
 
     override val schemes: Set<CoapScheme> = setOf(CoapScheme.COAP_TCP)
 
-    /** @throws IllegalArgumentException for anything but a plain (non-TLS) [Endpoint.Tcp]. */
+    /**
+     * Connects to [peer]. A host name is looked up through the platform's resolver, off the caller's thread, and
+     * its addresses are tried in the order that gives until one accepts; one that does not answer within 5 seconds
+     * gives way to the next.
+     *
+     * @throws IllegalArgumentException for anything but a plain (non-TLS) [Endpoint.Tcp].
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host has no address; other
+     *   failures to connect throw an `IOException`.
+     */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.Tcp && !peer.usesTls) { "A plain TCP connector cannot reach $peer" }
-        // Small messages, often a request at a time: Nagle's algorithm would only add latency.
-        val socket = aSocket(selector).tcp().connect(peer.host, peer.port) { noDelay = true }
+        val socket = lookup.connect(peer.host) { openTcpSocket(SocketAddress(it, peer.port), selector) }
         log.debug { "Connected to $peer from ${socket.localAddress}" }
         return KtorTcpConnection(socket, peer, PeerIdentity.None)
     }
@@ -129,9 +143,10 @@ public class KtorTcpListener private constructor(
             loggerFactory: LoggerFactory = LoggerFactory.Global,
         ): KtorTcpListener {
             require(port in 0..65535) { "Port out of range: $port" }
+            val address = HostLookup().bindAddressOf(host)
             val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
             val server = try {
-                aSocket(selector ?: owned!!).tcp().bind(host, port)
+                aSocket(selector ?: owned!!).tcp().bind(address.text, port)
             } catch (e: Throwable) {
                 owned?.close()
                 throw e
@@ -142,6 +157,11 @@ public class KtorTcpListener private constructor(
         }
     }
 }
+
+/** A TCP socket connected to [address]. */
+internal suspend fun openTcpSocket(address: SocketAddress, selector: SelectorManager): Socket =
+    // Small messages, often a request at a time: Nagle's algorithm would only add latency.
+    aSocket(selector).tcp().connect(address.ip.text, address.port) { noDelay = true }
 
 /** A TCP socket as a [ByteStreamConnection]: reads what has arrived, writes and flushes every message. */
 internal class KtorTcpConnection(
