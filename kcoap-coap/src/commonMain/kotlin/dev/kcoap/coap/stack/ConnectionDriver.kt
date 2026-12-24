@@ -2,6 +2,7 @@ package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.codec.MessageCodec
+import dev.kcoap.common.asException
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Connection
@@ -166,7 +167,8 @@ internal class ConnectionDriver(
         if (connection !is MessageConnection) return
         try {
             connection.limitMessageSize(reliableConfig.maxMessageSize)
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = thrown.asException()
             log.debug { "The transport sets no limit for the messages it takes: ${e.message}" }
         }
     }
@@ -365,7 +367,8 @@ internal class ConnectionDriver(
         for (effect in effects) {
             try {
                 execute(effect)
-            } catch (e: Exception) {
+            } catch (thrown: Throwable) {
+                val e = thrown.asException()
                 log.error(e) { "Failed to ${effect.purpose}" }
             }
         }
@@ -435,8 +438,8 @@ internal class ConnectionDriver(
                 }
             }
             "closed by the peer"
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             if (!closed.isCompleted) log.debug { "Reading failed: ${e.message}" }
             "reading failed: ${e.message}"
         }
@@ -456,8 +459,8 @@ internal class ConnectionDriver(
                 if (message.isPong) queuedPongs.update { it - 1 }
                 message.ping?.let { ping -> withMessaging { now -> pingWritten(now, ping) } }
             }
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Writing failed: ${e.message}" }
             withMessaging { onTransportClosed("writing failed: ${e.message}") }
         } finally {
@@ -501,7 +504,8 @@ internal class ConnectionDriver(
     private suspend fun closeTransport(): Unit = withContext(NonCancellable) {
         try {
             withTimeoutOrNull(CLOSE_TIMEOUT) { connection.close() } ?: log.debug { "$peer: closing took more than $CLOSE_TIMEOUT" }
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = thrown.asException()
             log.debug { "Closing failed: ${e.message}" }
         }
     }
@@ -539,8 +543,8 @@ internal class ConnectionDriver(
             }
             try {
                 withMessaging(signal = false) { now -> onTimer(now) }
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Timer processing failed" }
             }
         }

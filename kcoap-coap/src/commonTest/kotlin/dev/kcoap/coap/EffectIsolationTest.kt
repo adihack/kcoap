@@ -140,8 +140,8 @@ class EffectIsolationTest {
     }
 
     /** A server side with a bug: it fails before it even has a coroutine for the request. */
-    private class Broken : RequestHandler {
-        override val context: CoroutineContext get() = error("a bug on delivery")
+    private class Broken(private val fail: () -> Nothing) : RequestHandler {
+        override val context: CoroutineContext get() = fail()
 
         override suspend fun handle(request: InboundRequest) = Unit
 
@@ -151,8 +151,20 @@ class EffectIsolationTest {
     /** RFC 8323 §3.3: requests go both ways, so the same holds for one that arrives. */
     @Test
     fun aRequestThatCannotBeDeliveredNeitherClosesTheConnectionNorHidesItsEnd() = runTest {
+        assertDeliveryFailsAlone { error("a bug on delivery") }
+        assertEquals(List(2) { "a bug on delivery" }, errors.map { it.error?.message })
+    }
+
+    /** The same for an error of JavaScript itself, which is no Exception to Kotlin. */
+    @Test
+    fun aRequestWhoseDeliveryThrowsANativeErrorNeitherClosesTheConnectionNorHidesItsEnd() = runTest {
+        assertDeliveryFailsAlone { throwNativeError() }
+        assertEquals(2, errors.count { record -> record.error?.cause.let { it != null && it !is Exception } })
+    }
+
+    private suspend fun TestScope.assertDeliveryFailsAlone(fail: () -> Nothing) {
         val s = setup()
-        s.client.endpoint.requestHandler = Broken()
+        s.client.endpoint.requestHandler = Broken(fail)
         val even = async { s.client.get(s.fixture.uri("/even")) }
         runCurrent()
         val request = CoapMessage.request(CoapCode.GET) { token = byteArrayOf(9) }
@@ -163,7 +175,6 @@ class EffectIsolationTest {
         s.server.write(request, Signal.Abort(null, "bye").toMessage())
         runCurrent()
         assertNextRequestOpensAConnection(s)
-        assertEquals(List(2) { "a bug on delivery" }, errors.map { it.error?.message })
     }
 
     /**
