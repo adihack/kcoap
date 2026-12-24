@@ -316,6 +316,9 @@ page. It measures with `-Pkcoap.tests=unit`, so raise the floors from such a run
 - Code that can be wrong without failing, such as a cache that serves an old state, also gets a test with random
   steps that compares every result with a model of what was allowed, and that fails when a run checked nothing
   (`ResponseCacheRandomTest` in `kcoap-coap`).
+- Code on the platform's TLS is tested on Android's too: `PlatformTls.ANDROID.asPlatform { }` (`kcoap-transport-ktor`'s
+  jvmTest) puts Conscrypt, built for a JVM, in the place of the JDK's while a block runs. That is not a run on a
+  device.
 - Choose algorithms by capability, never by target, and keep regexes valid in JavaScript's Unicode
   mode (escape a literal `]`, `{` or `}`).
 - Keep fixed keys and randomness explicit, so a failure reproduces exactly.

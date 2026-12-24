@@ -66,7 +66,7 @@ cites.
 | **V2-M** Freshness (merged) | Resources that ask for a fresh Echo before they act (RFC 9175 §2.3), ADR 0021 | — | coap-core-16 |
 | **V2-N** Fuzzing a running client and server, then higher floors | Mutated messages against whole endpoints on virtual time; the floors raised to what the release reaches | — | testing-cicd-1, testing-cicd-2 |
 | **V2-O** What the reviews of the merged packages found (merged) | Errors of JavaScript itself held at the failure boundaries, the authority of a URI that a resolver maps elsewhere, unusable credentials answered as untrusted ones, the spelling of link-local peers, waits on native sockets | XR-1, 2, 3, 5, 11; the rest of CO-12 | coap-core-5, 20; oscore-1; edhoc-3; kmp-7, 9; architecture-3 |
-| **V2-P** TLS on Android's provider, WebSocket clients per engine (in progress) | `coaps+tcp` on Conscrypt, the limits each ktor client engine takes, a connector whose client is closed | XS-7 to 11 | coap-core-x9, coap-core-20 |
+| **V2-P** TLS on Android's provider, WebSocket clients per engine (merged) | `coaps+tcp` on Conscrypt, the limits each ktor client engine takes, a connector whose client is closed | XS-7 to 11 | coap-core-x9, coap-core-20 |
 | **V2-Q** Links that end or stall at the wrong moment (in progress) | Observers, idle Pings, refusals and closing on a connection that ends or stalls meanwhile | XS-1 to 4 | coap-core-11, coap-core-20 |
 | **V2-R** EDHOC's combined request with a short request timeout (in progress) | message_3 and the requests that wait for it get the time they need, and the examples destroy their session | XS-5, 6, 12, 13, 14 | edhoc-oscore-4, edhoc-oscore-x4 |
 
