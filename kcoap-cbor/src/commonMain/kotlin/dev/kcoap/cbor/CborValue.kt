@@ -6,7 +6,7 @@ import dev.kcoap.common.toHex
  * A decoded CBOR data item (RFC 8949 §3). Values are immutable and compare by content.
  *
  * Floating-point values are not modelled: none of CoAP, OSCORE, EDHOC or COSE as used here carries
- * them, and rejecting them keeps encodings deterministic.
+ * them, and rejecting them keeps encodings deterministic (docs/adr/0017-own-cbor.md).
  */
 public sealed class CborValue {
     /** The preferred (deterministic) encoding of this value. Map entries keep their order. */
@@ -52,6 +52,9 @@ public data class CborArray(public val items: List<CborValue>) : CborValue() {
 /**
  * Major type 5. Entries keep the order they were given or decoded in, because COSE and EDHOC structures
  * are compared byte for byte. Use [sortedDeterministically] for RFC 8949 §4.2.1 key order.
+ *
+ * A map decoded with [CborStrictness.LENIENT], the default, or built by hand can hold a key twice: see
+ * [hasDuplicateKeys].
  */
 public data class CborMap(public val entries: List<Pair<CborValue, CborValue>>) : CborValue() {
     public constructor(vararg entries: Pair<CborValue, CborValue>) : this(entries.toList())
@@ -67,19 +70,37 @@ public data class CborMap(public val entries: List<Pair<CborValue, CborValue>>) 
 
     public operator fun get(key: String): CborValue? = get(CborText(key))
 
-    /** Keys sorted by the bytewise order of their encodings (RFC 8949 §4.2.1). */
+    /**
+     * Whether two entries have the same key, compared by its encoding. [get] returns the first of them, another
+     * implementation may take the last, so a protocol refuses such a map (RFC 8949 §5.6, RFC 9052 §9).
+     */
+    public fun hasDuplicateKeys(): Boolean {
+        val keys = entries.map { it.first.encode() }.sortedWith(encodingOrder)
+        return (1 until keys.size).any { keys[it].contentEquals(keys[it - 1]) }
+    }
+
+    /**
+     * The deterministic form of this map (RFC 8949 §4.2.1): the keys of every map, this one and all in it, sorted by
+     * the bytewise order of their own deterministic encodings.
+     */
     public fun sortedDeterministically(): CborMap =
-        CborMap(entries.sortedWith { a, b -> compareEncodings(a.first.encode(), b.first.encode()) })
+        CborMap(
+            entries.map { (key, value) -> sorted(key) to sorted(value) }
+                .map { entry -> entry.first.encode() to entry }
+                .sortedWith { a, b -> encodingOrder.compare(a.first, b.first) }
+                .map { it.second },
+        )
 
     override fun toString(): String = entries.joinToString(prefix = "{", postfix = "}") { "${it.first}: ${it.second}" }
 
     private companion object {
-        fun compareEncodings(a: ByteArray, b: ByteArray): Int {
-            for (i in 0 until minOf(a.size, b.size)) {
-                val difference = (a[i].toInt() and 0xFF) - (b[i].toInt() and 0xFF)
-                if (difference != 0) return difference
-            }
-            return a.size - b.size
+        val encodingOrder = Comparator<ByteArray> { a, b -> compareEncodings(a, 0, a.size, b, 0, b.size) }
+
+        fun sorted(value: CborValue): CborValue = when (value) {
+            is CborMap -> value.sortedDeterministically()
+            is CborArray -> CborArray(value.items.map(::sorted))
+            is CborTag -> CborTag(value.tag, sorted(value.value))
+            else -> value
         }
     }
 }
@@ -123,8 +144,8 @@ public fun ByteArray.toCbor(): CborBytes = CborBytes(this)
 
 public fun Boolean.toCbor(): CborBool = CborBool(this)
 
-/** The value as a Long, or an exception naming what was found instead. */
-public fun CborValue.asLong(): Long = (this as? CborInt)?.value ?: throw CborException("Expected an integer, found $this")
+/** The value as a Long, or an exception naming the type that was found instead. */
+public fun CborValue.asLong(): Long = (this as? CborInt)?.value ?: throw unexpected("an integer")
 
 public fun CborValue.asInt(): Int {
     val value = asLong()
@@ -132,10 +153,24 @@ public fun CborValue.asInt(): Int {
     return value.toInt()
 }
 
-public fun CborValue.asBytes(): ByteArray = (this as? CborBytes)?.bytes ?: throw CborException("Expected a byte string, found $this")
+public fun CborValue.asBytes(): ByteArray = (this as? CborBytes)?.bytes ?: throw unexpected("a byte string")
 
-public fun CborValue.asText(): String = (this as? CborText)?.value ?: throw CborException("Expected a text string, found $this")
+public fun CborValue.asText(): String = (this as? CborText)?.value ?: throw unexpected("a text string")
 
-public fun CborValue.asArray(): CborArray = this as? CborArray ?: throw CborException("Expected an array, found $this")
+public fun CborValue.asArray(): CborArray = this as? CborArray ?: throw unexpected("an array")
 
-public fun CborValue.asMap(): CborMap = this as? CborMap ?: throw CborException("Expected a map, found $this")
+public fun CborValue.asMap(): CborMap = this as? CborMap ?: throw unexpected("a map")
+
+/** Names the type only: the value is often a peer's, and its text would end up in this side's logs. */
+private fun CborValue.unexpected(expected: String): CborException {
+    val type = when (this) {
+        is CborInt -> if (value >= 0) CborType.UNSIGNED else CborType.NEGATIVE
+        is CborBytes -> CborType.BYTES
+        is CborText -> CborType.TEXT
+        is CborArray -> CborType.ARRAY
+        is CborMap -> CborType.MAP
+        is CborTag -> CborType.TAG
+        is CborBool, CborNull, CborUndefined, is CborSimple -> CborType.SIMPLE
+    }
+    return CborException("Expected $expected, found $type")
+}
