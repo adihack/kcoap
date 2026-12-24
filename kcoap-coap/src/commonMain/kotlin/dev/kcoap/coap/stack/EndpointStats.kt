@@ -10,7 +10,8 @@ package dev.kcoap.coap.stack
  * any thread at any rate, and two values may be from moments a few messages apart.
  *
  * @property exchanges the client exchanges open: requests waiting for a response, observations, and the requests of
- *   Q-Block bodies; bounded by [CoapEndpointConfig.maxExchanges].
+ *   Q-Block bodies; bounded by [CoapEndpointConfig.maxExchanges], and one more per peer that message security may
+ *   have while it protects another ([CoapEndpointConfig.maxExchangesPerPeer]).
  * @property runningHandlers the request handlers running now, at most [CoapEndpointConfig.maxConcurrentRequests].
  * @property transmissions the messages the datagram messaging layer keeps (RFC 7252 §4): Confirmable ones until they
  *   are acknowledged or given up, those queued behind NSTART, and Non-confirmable ones for NON_LIFETIME so a Reset
