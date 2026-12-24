@@ -71,9 +71,10 @@ import kotlinx.coroutines.withContext
  *
  * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not
  * take Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with
- * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. Anything else counts first: an Empty
- * ACK, a 2.31, a 4.08 or a block shows that the server took Q-Block, so a later 4.02 rejected some other
- * option and is the answer. A 4.01 with Echo (RFC 9175 §2.3) does not count.
+ * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. Anything else counts first: a 2.31, a
+ * 4.08, a block, or an Empty ACK to another request of the body shows that the server took Q-Block, so a later
+ * 4.02 rejected some other option and is the answer. An Empty ACK to the rejected request itself does not count: a
+ * server that answers separately sends one first (RFC 7252 §5.2.2). Nor does a 4.01 with Echo (RFC 9175 §2.3).
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
  * has that request sent again once with the Echo value, which every later message of the body carries too.
@@ -288,6 +289,9 @@ internal class QBlockClient(private val client: CoapClient) {
          * Empty ACK. Until then a 4.02 or a Reset rejects Q-Block, and a Non-confirmable download is sent again.
          */
         private var answered = false
+
+        /** The request whose Empty ACK is all that [answered] stands for: its own 4.02 may still follow. */
+        private var acknowledged: String? = null
         private var lastActivity = endpoint.now()
 
         // Upload (Q-Block1).
@@ -630,10 +634,18 @@ internal class QBlockClient(private val client: CoapClient) {
                             onDownloadResponse(origin, message)
                         }
                     }
-                    if (message.code != CoapCode.UNAUTHORIZED || message.options.echo == null) answered = true
+                    if (message.code != CoapCode.UNAUTHORIZED || message.options.echo == null) {
+                        answered = true
+                        acknowledged = null
+                    } else if (acknowledged == event.exchange.key.token) {
+                        // The ACK before a 4.01 with Echo counts no more than the 4.01.
+                        answered = false
+                        acknowledged = null
+                    }
                 }
                 is ExchangeEvent.Unverified -> onUnverified(event.message)
                 is ExchangeEvent.Acknowledged -> {
+                    if (!answered) acknowledged = event.exchange.key.token
                     answered = true
                     if (sender != null && sequence != null) uploadActions(sender.onAcknowledged(now, sequence))
                 }
@@ -775,11 +787,12 @@ internal class QBlockClient(private val client: CoapClient) {
 
         /**
          * Whether [message] is a 4.02 that rejects Q-Block (§4.1): one before the server answered anything of
-         * the body, so the request falls back to RFC 7959. Once the server took part of the body, a 4.02
-         * rejected another option (RFC 7252 §5.4.1) and is the answer; the peer's capability stays.
+         * the body but an Empty ACK to this very request, so the request falls back to RFC 7959. Once the server
+         * took part of the body, a 4.02 rejected another option (RFC 7252 §5.4.1) and is the answer; the peer's
+         * capability stays.
          */
         private fun isRejection(message: CoapMessage): Boolean {
-            if (message.code != CoapCode.BAD_OPTION || answered) return false
+            if (message.code != CoapCode.BAD_OPTION || (answered && acknowledged != message.tokenHex)) return false
             outcome = Outcome.Fallback("A Q-Block request was answered with 4.02")
             return true
         }

@@ -26,6 +26,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
@@ -174,6 +175,30 @@ class QBlockSupportTest {
         assertTrue(setup.requests().none { it.options.block1 != null }, "nothing sent again with RFC 7959")
         assertEquals(Capability.SUPPORTED, setup.client.known(setup.server.address))
         assertTrue(setup.fixture.events.none { it is EndpointEvent.QBlockFallback })
+        setup.assertNothingLeft()
+    }
+
+    /** RFC 7252 §5.2.2: an Empty ACK says that the request arrived, not that the server knows its options. */
+    @Test
+    fun rfc9177Section4_1ASeparate402RejectsQBlockLikeAPiggybackedOne() = runTest {
+        val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.resources["/big"] = body(600)
+        setup.server.script = { from, request ->
+            if (request.hasQBlock()) {
+                send(from, CoapMessage.empty(CoapMessageType.ACK, request.messageId))
+                delay(200.milliseconds)
+                send(from, CoapMessage.response(request, CoapCode.BAD_OPTION) {
+                    type = CoapMessageType.CON
+                    messageId = request.messageId xor 0x8000
+                })
+            }
+            request.hasQBlock()
+        }
+
+        assertContentEquals(body(600), setup.client.get(setup.server.uri("/big")).payload)
+
+        assertEquals(1, setup.requests().count { it.hasQBlock() })
+        assertEquals(1, setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
         setup.assertNothingLeft()
     }
 
