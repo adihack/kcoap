@@ -36,8 +36,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
     suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse {
         val reserve = client.securityReserve
         val limits = client.endpoint.limits(peer)
-        // §2.4 early negotiation: propose the configured block size for the response.
-        val early = config.preferredBlockSize?.takeIf { request.payloadSize == 0 }
+        // §2.4 early negotiation: propose the configured block size for the response, unless the application has its own.
+        val early = config.preferredBlockSize?.takeIf { request.payloadSize == 0 && CoapOptions.BLOCK2.number !in request.options }
         val single = if (early != null) {
             request.toBuilder().options { block2(Blockwise.block(0, false, early)) }.build()
         } else {
@@ -99,7 +99,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
                         block1(option)
                         if (offset == 0) size1(body.size.toLong())
                         val preferred = config.preferredBlockSize
-                        if (!more && preferred != null) block2(Blockwise.block(0, false, preferred))
+                        if (!more && preferred != null && CoapOptions.BLOCK2.number !in request.options) {
+                            block2(Blockwise.block(0, false, preferred))
+                        }
                     }
                 }.build()
                 val response = client.exchange(peer, block, confirmable)
@@ -133,17 +135,23 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * request whose options the follow-ups repeat, without Block1 and payload for those after a Block1
      * upload (§2.7). A GET or FETCH whose representation changed midway starts over, [MAX_RESTARTS] times at most.
      *
+     * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
+     * came, with the Block2 and Size2 that say which part of the body it is.
+     *
      * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when the representation keeps changing, the
      *   body is larger than [CoapClientConfig.maxResponseBodySize], or a block breaks RFC 7959: every follow-up is
      *   then sure to bring the body forward, so a peer cannot keep the client asking.
      */
     suspend fun complete(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse {
+        if (asksForLaterBlock(request)) return CoapResponse.from(first)
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH
         var restarts = 0
         var head = first
         while (true) {
-            val block = head.options.block2
-            if (block == null || !block.more) return withoutBlockOptions(head, head.payload)
+            val block = head.options.block2 ?: return withoutBlockOptions(head, head.payload)
+            // Without the blocks before it, a later one would pass for the whole body.
+            if (block.number != 0L) throw failed("The body starts with block ${block.number}")
+            if (!block.more) return withoutBlockOptions(head, head.payload)
             download(peer, request, head, block, confirmable)?.let { return it }
             if (!canRestart || restarts++ >= MAX_RESTARTS) throw failed("The representation changed during a Block2 transfer")
             head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
@@ -186,6 +194,12 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (!block.more) return withoutBlockOptions(head, body.toByteArray())
             last = block
         }
+    }
+
+    /** Whether [request] asks for a block after the first. A Block2 option too long to be read is the server's to refuse. */
+    private fun asksForLaterBlock(request: CoapMessage): Boolean {
+        val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.hasRegisteredLength == true
+        return isReadable && (request.options.block2?.number ?: 0) > 0
     }
 
     /** An empty block with more to follow would have the client ask for the same block for ever ([Blockwise.fills]). */

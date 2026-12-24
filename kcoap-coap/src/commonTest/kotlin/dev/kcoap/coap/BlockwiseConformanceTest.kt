@@ -78,4 +78,49 @@ class BlockwiseConformanceTest {
         fixture.scripted(transport) { if (it.options.block2 == null) block(0, true, numbered(64)) else block(1, false, ByteArray(0)) }
         assertContentEquals(numbered(64), fixture.client().get(transport.uri()).payload)
     }
+
+    // ---------------------------------------------------------------- random access
+
+    @Test
+    fun rfc7959Section2_4ABlockTheApplicationAsksForComesAloneWithItsOptions() = runTest {
+        for (preferred in listOf(null, 32)) {
+            val fixture = StackFixture(this)
+            val body = numbered(300)
+            val server = fixture.server { resource("r") { get { CoapResponse.content(body) } } }
+            val client = fixture.client(CoapClientConfig { preferredBlockSize = preferred })
+
+            val middle = client.get(fixture.uri(server, "/r")) { options { block2(BlockOption(2, false, 2)) } }
+            assertContentEquals(ByteArray(64) { '2'.code.toByte() }, middle.payload)
+            assertEquals(BlockOption(2, true, 2), middle.options.block2, "says which block it is")
+            assertEquals(300L, middle.options.size2)
+            assertEquals(1, fixture.requests().size)
+
+            val last = client.get(fixture.uri(server, "/r")) { options { block2(BlockOption(4, false, 2)) } }
+            assertContentEquals(ByteArray(44) { '4'.code.toByte() }, last.payload)
+            assertEquals(BlockOption(4, false, 2), last.options.block2, "not to be taken for the whole body")
+
+            val beyond = client.get(fixture.uri(server, "/r")) { options { block2(BlockOption(9, false, 2)) } }
+            assertEquals(CoapCode.BAD_OPTION, beyond.code)
+        }
+    }
+
+    @Test
+    fun theApplicationsOwnBlock2OfNumber0SetsTheSizeOfTheWholeDownload() = runTest {
+        val fixture = StackFixture(this)
+        val body = numbered(300)
+        val server = fixture.server { resource("r") { get { CoapResponse.content(body) } } }
+
+        val response = fixture.client(CoapClientConfig { preferredBlockSize = 32 })
+            .get(fixture.uri(server, "/r")) { options { block2(BlockOption(0, false, 3)) } }
+        assertContentEquals(body, response.payload)
+        assertTrue(fixture.requests().all { it.options.block2?.size == 128 }, "its size, not the configured one")
+    }
+
+    @Test
+    fun rfc7959Section2_4ABodyThatStartsInTheMiddleFails() = runTest {
+        for (more in listOf(true, false)) {
+            val requests = broken(block(1, more, ByteArray(64))) { block(it.options.block2!!.number, false, ByteArray(10)) }
+            assertEquals(1, requests, "M=$more")
+        }
+    }
 }

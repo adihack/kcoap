@@ -162,6 +162,11 @@ public class CoapClient private constructor(
      * Sends [request] and returns its whole response: with Q-Block (RFC 9177) where [CoapClientConfig.qBlock]
      * allows it and the server supports it, otherwise with Block1 and Block2 (RFC 7959) where the body needs
      * them.
+     *
+     * A request whose own Block2 option names block 1 or a later one asks for that block alone (RFC 7959 §2.4,
+     * random access): the response holds it as it came, with the Block2 option that says which part of the body it
+     * is and whether more follow. In every other response the body is whole and Block2 is gone. A Block2 option of
+     * block 0 proposes the block size, in place of [CoapClientConfig.preferredBlockSize].
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun request(request: CoapRequest): CoapResponse {
