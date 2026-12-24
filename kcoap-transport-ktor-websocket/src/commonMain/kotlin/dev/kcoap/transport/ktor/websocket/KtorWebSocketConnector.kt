@@ -74,6 +74,27 @@ public class KtorWebSocketConnector private constructor(
      * A connector on [client], which must have the WebSockets plugin installed, preferably without a
      * ping interval (RFC 8323 §4.4: WebSocket pings SHOULD NOT be used). The application closes it.
      *
+     * Give the plugin limits, which ktor's defaults do not have, or a server can fill the memory. ktor's CIO, Darwin and
+     * Java engines wait when a queue is full (Java ignores `maxFrameSize`):
+     *
+     * ```
+     * HttpClient(CIO) {
+     *     install(WebSockets) {
+     *         maxFrameSize = 1L shl 20
+     *         channels { incoming = bounded(8); outgoing = bounded(8) }
+     *     }
+     * }
+     * ```
+     *
+     * OkHttp and Js cannot wait, and [connect] fails with either of these settings. There a full queue ends the
+     * connection instead, and loses the oldest message in it, so it has to be long enough for any burst:
+     *
+     * ```
+     * HttpClient(OkHttp) {
+     *     install(WebSockets) { channels { incoming = bounded(512, ChannelOverflow.CLOSE); outgoing = bounded(8) } }
+     * }
+     * ```
+     *
      * It serves `coap+ws` and `coaps+ws`: passing [client] is the application's word that its engine
      * authenticates a `wss` server by a chain its trust store accepts and that names the host (RFC 8323 §9.2,
      * RFC 9525 §6). On the JVM and Android, CIO's TLS does not check names fully (see above).

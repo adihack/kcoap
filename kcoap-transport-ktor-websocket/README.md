@@ -34,9 +34,8 @@ whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
   `Sec-WebSocket-Protocol`; the JS engine takes it from `WebSocket.protocol`, having asked through the
   WebSocket constructor's `protocols` argument. `wss` for `coaps+ws` runs on the engine's TLS, as above.
   Construct it with no arguments for a client of its own, or pass an `HttpClient` that has the WebSockets
-  plugin, preferably without a ping interval (§4.4) and with limits, which ktor's defaults do not have:
-  `install(WebSockets) { maxFrameSize = 1L shl 20; channels { incoming = bounded(8); outgoing = bounded(8) } }`.
-  The connector's own client has these. Once the client is closed, `connect` fails with an `IllegalStateException`.
+  plugin, preferably without a ping interval (§4.4) and with [limits for its engine](#limits-for-a-client-of-your-own).
+  Once that client is closed, `connect` fails with an `IllegalStateException`.
 - `KtorWebSocketConnection`: any ktor `WebSocketSession` as a `MessageConnection`. One CoAP message per binary
   frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003. `send()` waits
   for a peer that does not read once 64 KiB are on their way. Its frame limit follows the endpoint's
@@ -56,6 +55,40 @@ println(client.get("coap+ws://example.org/sensors/temperature?u=Cel").payloadAsT
 
 The server side is `kcoap-transport-ktor-websocket-server`, a module of its own so that a browser
 client never depends on ktor-server.
+
+## Limits for a client of your own
+
+ktor's WebSockets plugin queues frames without a limit, so a server that sends faster than the application reads fills
+the memory. The connector's own client has limits; an `HttpClient` you pass has what you give it, and the engines do
+not all take the same.
+
+**CIO, Darwin and Java** make the server wait when a queue is full. The Java engine ignores `maxFrameSize`; by
+ktor's source, not tested in kcoap.
+
+```kotlin
+HttpClient(CIO) {
+    install(WebSockets) {
+        maxFrameSize = 1L shl 20
+        channels { incoming = bounded(8); outgoing = bounded(8) }
+    }
+}
+```
+
+**OkHttp and Js** cannot make the server wait, and ktor refuses `maxFrameSize` and a queue that waits: every `connect`
+fails. Give them a queue that ends the connection when it is full:
+
+```kotlin
+HttpClient(OkHttp) {
+    install(WebSockets) {
+        channels { incoming = bounded(512, ChannelOverflow.CLOSE); outgoing = bounded(8) }
+    }
+}
+```
+
+A queue that overflows drops its oldest message and then fails the connection, so 512 has to be more than any burst the
+server sends while the application is busy, block-wise transfers and notifications included. A few hundred cost
+nothing while they are not used. What the server does not read of the client's messages OkHttp keeps by itself, up to
+16 MiB, and then closes the WebSocket; on the web the runtime keeps it without a limit.
 
 ## Verified by
 
@@ -78,6 +111,8 @@ client never depends on ktor-server.
 - `KtorWebSocketConnectorTest`: `KtorWebSocketConnector()` builds its client, refuses non-WebSocket
   endpoints and fails at once when the client is closed, on every target; it lists `coaps+ws` exactly where its engine
   authenticates servers, and a connector on the application's client lists it everywhere.
+- `OkHttpWebSocketTest` (JVM): a client on ktor's OkHttp engine with the limits above, over plain `coap+ws`: it
+  connects, takes a burst, and fails when its queue overflows; and OkHttp refuses the limits for CIO.
 - `DefaultConnectorCoapsWsTest` (JVM) and `LinuxSecureWebSocketTest` (Linux): a `CoapClient` on the default
   connector fails `coaps+ws` with `TRANSPORT_UNAVAILABLE` before resolving it, and the connector refuses a `wss`
   endpoint before opening a socket. `LinuxSecureWebSocketTest` also pins that CIO has no TLS on Linux native,
@@ -85,7 +120,8 @@ client never depends on ktor-server.
   checks that the default connector lists `coaps+ws` on `js` and `wasmJs`, and on Apple.
 - `JsWebSocketSubprotocolTest` (js, on Node.js): an npm `ws` server whose `handleProtocols` records the
   offered subprotocols sees `coap` requested alone, and the connector reads `coap` back from the
-  negotiated protocol and exchanges a message; a server that selects none is refused.
+  negotiated protocol and exchanges a message, also on a client with the limits above; a server that selects none is
+  refused.
 - `BrowserAgainstJvmListenerTest` (JVM, with `-Pkcoap.browser`): the js tests above in a headless
   browser against a `KtorWebSocketListener` on the JVM, which accepts only handshakes that ask for
   `coap`. CI's browser job runs them in headless Chrome; they have also passed in headless Firefox

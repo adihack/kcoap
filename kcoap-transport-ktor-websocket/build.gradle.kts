@@ -35,6 +35,8 @@ kotlin {
             // A CoAP client on the default connector, which must refuse coaps+ws where its engine does not
             // authenticate wss servers (DefaultConnectorCoapsWsTest).
             implementation(project(":kcoap-coap"))
+            // The engine kcoap's documentation names for coaps+ws on Android (OkHttpWebSocketTest).
+            implementation(libs.ktor.client.okhttp)
         }
         linuxTest.dependencies {
             // The same refusal on Linux native, where CIO has no TLS (LinuxSecureWebSocketTest).

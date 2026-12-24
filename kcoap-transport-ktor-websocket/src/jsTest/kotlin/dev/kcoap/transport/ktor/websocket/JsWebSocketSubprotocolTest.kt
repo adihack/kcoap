@@ -8,6 +8,7 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.websocket.ChannelOverflow
 import io.ktor.websocket.close
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -72,6 +73,30 @@ class JsWebSocketSubprotocolTest {
             assertEquals(listOf(""), server.selected, "the server completed its side with no subprotocol")
         } finally {
             server.close()
+        }
+    }
+
+    /** The settings that the README gives for a client of the application's own on the Js engine, which refuses others. */
+    @Test
+    fun aClientWithTheDocumentedLimitsConnects() = real {
+        val page = BrowserPage.current()
+        val server = if (page == null) NodeWebSocketServer.start { coap } else null
+        val client = HttpClient {
+            install(WebSockets) {
+                channels {
+                    incoming = bounded(512, ChannelOverflow.CLOSE)
+                    outgoing = bounded(8)
+                }
+            }
+        }
+        try {
+            val connection = assertIs<MessageConnection>(KtorWebSocketConnector(client).connect(page?.coap ?: server!!.endpoint))
+            connection.send(byteArrayOf(1, 2, 3))
+            assertContentEquals(byteArrayOf(1, 2, 3), connection.receive(), "the server echoes binary frames")
+            connection.close()
+        } finally {
+            client.close()
+            server?.close()
         }
     }
 

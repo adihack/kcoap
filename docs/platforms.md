@@ -155,9 +155,10 @@ the limit.
 otherwise. `KtorWebSocketConnector()` and `KtorWebSocketListener.start` tell it: eight frames in each queue, and no frame
 above 1 MiB until the connection is up, and then none above the endpoint's Max-Message-Size (at least 64 KiB, so that a
 message a little too large gets an Abort that says why). An `HttpClient` or a ktor server of the application's own
-keeps the application's settings; `coapOverWebSockets` logs a warning when they have no limit. ktor's JVM writer has room
-for 1024 frames more whatever it is told, so kcoap waits, after every 64 KiB it sends, until they are written to the
-socket; what a peer that does not read makes ktor keep is then bounded in bytes.
+keeps the application's settings; `coapOverWebSockets` logs a warning when they have no limit, and for clients the
+[module's README](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own) has the settings for each
+engine. ktor's JVM writer has room for 1024 frames more whatever it is told, so kcoap waits, after every 64 KiB it
+sends, until they are written to the socket; what a peer that does not read makes ktor keep is then bounded in bytes.
 
 ktor's CIO client, the default one on the JVM and Linux, starts to read before it sets the frame limit. A frame that a
 server sends together with its answer to the opening handshake is read under ktor's own limit of 2 GiB, for which the JVM
@@ -167,6 +168,7 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 |---|---|---|---|---|
 | A server that sends faster than the client reads | waits | waits | waits | fills the page's memory: the browser's WebSocket delivers messages without asking |
 | A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either |
+| A server that sends faster than the client reads, on ktor's OkHttp engine | fills the heap, or ends the connection once the queue is full, as the application sets it: OkHttp delivers messages without asking | — | — | — |
 | Frame limit | ktor's, by the frame's header | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
 | `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
 | `KtorWebSocketConnector` to an IPv6 host | connects | does not work on ktor's CIO engine, for the same reason: an address fails, and by ktor's source a host name that has only an IPv6 address leads to the local host | on URLSession: connects | connects |
@@ -208,7 +210,7 @@ against a TLS server.
 | Runtime | `coaps+tcp` (RFC 8323 §8.2) | `coaps+ws` (RFC 8323 §8.4) |
 |---|---|---|
 | JVM | `KtorTlsConnector` (kcoap-transport-ktor) on the JDK's TLS, JSSE ([ADR 0018](adr/0018-tls-from-the-platform.md)). Tested against a JSSE server (`KtorTlsConnectorTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`KcoapClientAgainstLibcoapTlsTest`) | Not on the default client: `KtorWebSocketConnector()` does not list `coaps+ws`, since its CIO engine's TLS, ktor-network-tls, does not check names fully (below; `DefaultConnectorCoapsWsTest`). A connector on an `HttpClient` the application passes serves it, on that client's TLS and trust (for CIO, `https { trustManager }`). Cross-tested with libcoap 4.3.5b on a CIO client that trusts the test authority (`KcoapClientAgainstLibcoapTlsTest`) |
-| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain. TLS is Android's own: ALPN from API level 29 on, so below it only port 5684 is reached (below), and TLS 1.3 where the system has it, also from 29 on. Not run on Android yet | As on the JVM; not run on Android yet |
+| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain. TLS is Android's own: ALPN from API level 29 on, so below it only port 5684 is reached (below), and TLS 1.3 where the system has it, also from 29 on. Its provider, Conscrypt, runs in the tests on a JVM, in both roles (`AndroidTlsTest`, `AndroidTlsStreamTest`); not run on a device yet | As on the JVM, with an `HttpClient` on OkHttp and [its limits](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own) (`OkHttpWebSocketTest`, on a JVM and without TLS); not run on Android yet |
 | Linux native | None: ktor-network-tls has no TLS there, its handshake throws "TLS sessions are not supported on Native platform." (`NativeTlsUnavailableTest`) | None: the default client's CIO engine fails the same way, so `KtorWebSocketConnector()` does not list `coaps+ws` and a CoAP client refuses it before resolving the host (`LinuxSecureWebSocketTest`) |
 | Apple (iOS, macOS) | None, for the same reason: the 3.6.1 klibs for `macosArm64` and `iosArm64` hold the same stub, and `NativeTlsUnavailableTest` checks it in the macOS CI job (`scripts/test apple`) | The Darwin engine, on URLSession's TLS and the system's trust store; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |
 | Browsers | None: no sockets | The browser's own `wss`; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |

@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import io.ktor.client.engine.cio.CIO as ClientCIO
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 import io.ktor.server.websocket.WebSockets.WebSocketOptions as WebSocketServerOptions
 
@@ -127,7 +128,7 @@ class KtorWebSocketTransportTest {
     @Test
     fun rfc8323Section4_1ClientsWithoutTheSubprotocolAreRefused() = real {
         val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
-        val client = HttpClient { install(WebSockets) }
+        val client = HttpClient(ClientCIO) { install(WebSockets) }
         try {
             val uri = listener.localEndpoint!!.uri
             val refusal = assertFailsWith<WebSocketException> { client.webSocketSession(uri) }
@@ -135,7 +136,7 @@ class KtorWebSocketTransportTest {
             // The subprotocol is all that was missing: the listener takes the same client once it asks for it.
             client.webSocketSession(uri) { header(HttpHeaders.SecWebSocketProtocol, CoapScheme.WEBSOCKET_SUBPROTOCOL) }
             assertIs<MessageConnection>(listener.accept()).close()
-            assertFailsWith<IllegalArgumentException> { KtorWebSocketConnector(HttpClient()) }
+            assertFailsWith<IllegalArgumentException> { KtorWebSocketConnector(HttpClient(ClientCIO)) }
             assertFailsWith<IllegalArgumentException> { KtorWebSocketConnector(client).connect(Endpoint.Tcp("127.0.0.1", 1)) }
             assertFailsWith<IllegalArgumentException> { KtorWebSocketListener(CoapScheme.COAP_TCP) }
             assertFailsWith<IllegalArgumentException> { KtorWebSocketListener.start(CIO, port = 70000) }
@@ -329,7 +330,7 @@ class KtorWebSocketTransportTest {
             routing { coapOverWebSockets(listener) }
         }
         app.startSuspend(wait = false)
-        val client = HttpClient { install(WebSockets) }
+        val client = HttpClient(ClientCIO) { install(WebSockets) }
         try {
             val port = app.engine.resolvedConnectors().first().port
             val session = client.webSocketSession(Endpoint.WebSocket.of("127.0.0.1", port).uri) {

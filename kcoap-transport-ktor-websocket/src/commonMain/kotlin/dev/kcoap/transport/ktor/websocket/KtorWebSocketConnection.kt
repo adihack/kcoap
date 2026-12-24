@@ -29,9 +29,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * RFC 8323 §4.4: WebSocket Ping frames SHOULD NOT be used; give the session no ping interval, CoAP's
  * own Ping and Pong test the connection. Construct it for a session whose subprotocol is `coap`.
  *
- * ktor's plugins queue frames without a limit unless told otherwise. Give the plugin `channels { }` with short queues,
- * or a peer fills the heap that sends faster than its messages are handled, or that sends WebSocket Pings, which ktor
- * answers by itself, and does not read. What this class sends is bounded by [send].
+ * ktor's plugins queue frames without a limit unless told otherwise. Give the plugin `channels { }` with limits, or a
+ * peer fills the heap that sends faster than its messages are handled, or that sends WebSocket Pings, which ktor answers
+ * by itself, and does not read. Which limits an engine takes differs: [KtorWebSocketConnector] has them for clients, and
+ * `coapOverWebSockets` for servers. What this class sends is bounded by [send].
  */
 public class KtorWebSocketConnection(
     private val session: WebSocketSession,
@@ -49,8 +50,8 @@ public class KtorWebSocketConnection(
      * Sets the frame limit of the session, and that of a message in several frames, to [maxMessageSize], at least
      * 64 KiB: a message that is only a little too large reaches the endpoint, which answers it with an Abort that says
      * so (RFC 8323 §5.6), and a larger one ends the WebSocket with 1009. ktor reads the first frames under the limit
-     * of its plugin, so set `maxFrameSize` there too. An engine that has no such limit, such as the web's Js, keeps its
-     * own.
+     * of its plugin, so set `maxFrameSize` there too, where the engine has it. OkHttp and the web's Js have none that
+     * ktor can set, and keep their own.
      */
     override fun limitMessageSize(maxMessageSize: Long) {
         messageLimit = maxOf(maxMessageSize, MIN_FRAME_LIMIT)
