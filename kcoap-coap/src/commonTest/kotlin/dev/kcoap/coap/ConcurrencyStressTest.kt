@@ -209,6 +209,26 @@ class ConcurrencyStressTest {
         }
     }
 
+    /** A registration and the removal of its resource, without a lock between them: one of the two sees the other. */
+    @Test
+    fun removingAResourceRacingItsRegistrationsLeavesNoObserver() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 60) {
+            val network = InMemoryNetwork()
+            val gauge = Gauge()
+            val server = CoapServer(network.attach(), background, endpointConfig = quiet) { add(gauge) }
+            val uri = uriOf(server, "/gauge")
+            val clients = List(6) { CoapClient(network.attach(), background, endpointConfig = quiet) }
+
+            val observers = clients.map { client -> suspend { client.observe(uri).toList().last().code } }
+            val results = Stress.race<Any>(*observers.toTypedArray(), { checkNotNull(server.root.remove("gauge")) })
+
+            // Every observe ends: with the 4.04 of the removal or of a missing path, or with a plain first response.
+            results.dropLast(1).forEach { assertTrue(it.getOrThrow() in setOf(CoapCode.NOT_FOUND, CoapCode.CONTENT), "$it") }
+            assertEquals(0, server.stats().observers)
+            assertEquals(0, gauge.observerCount)
+        }
+    }
+
     @Test
     fun theConnectionPoolOpensOneConnectionPerPeerForConcurrentRequests() = runTest(timeout = 2.minutes) {
         Stress.run(iterations = 20) {
