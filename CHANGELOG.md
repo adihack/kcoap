@@ -105,9 +105,13 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   ktor's CIO engine, with the header of one frame that announced up to 2 GiB. `KtorWebSocketConnector()` and
   `KtorWebSocketListener.start` now queue eight frames each way and refuse a frame above the limit in the table under
   *Changed*. On `js` and `wasmJs` the browser or Node.js still queues without a limit.
-  *Migration:* a ktor server of your own, or an `HttpClient` of your own on the CIO engine, keeps its settings, so set
-  `maxFrameSize` and short `channels { }` in its `WebSockets` plugin. `coapOverWebSockets` logs a warning where they
-  are missing.
+  *Migration:* a ktor server or an `HttpClient` of your own keeps its settings, so give its `WebSockets` plugin
+  limits. For ktor's servers and the CIO, Darwin and Java client engines these are `maxFrameSize = 1L shl 20` and
+  `channels { incoming = bounded(8); outgoing = bounded(8) }`. The OkHttp and Js client engines refuse `maxFrameSize`
+  and an `incoming` queue that waits; there,
+  `channels { incoming = bounded(512, ChannelOverflow.CLOSE); outgoing = bounded(8) }` ends a connection whose queue
+  is full ([settings per engine](kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own)).
+  `coapOverWebSockets` logs a warning where a server has none.
 - **WebSocket servers on ktor's CIO engine are still open to clients that never read.** kcoap drops such a client, but
   CIO keeps its socket until the client reads or goes away, or the server stops, and `maxConnections` does not count
   it.
@@ -267,6 +271,10 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   close code 1000 or after `close()`. Catch it if you use that class without a `CoapEndpoint`.
 - **WebSocket clients on the JVM and Android no longer lose what they send right before they close**, such as the
   Release. A `KtorWebSocketConnector.connect` that is cancelled or times out ends its TCP connection.
+- **`KtorWebSocketConnector.connect` fails at once when its `HttpClient` is closed**, with an `IllegalStateException`
+  that says so. It never returned, and a request of a `CoapClient` ended with a timeout that pointed at the network. A
+  client that is cancelled during the handshake gives that exception too, not a `CancellationException`, which looked
+  like one of the caller's own.
 - **Closing a `KtorTcpConnector`, `KtorTlsConnector`, `KtorTcpListener` or `KtorWebSocketListener` leaves its
   connections open**, so a client that closes no longer loses its last messages. The server that
   `KtorWebSocketListener.start` started stops with the last of them. `close()` of `KtorUdpTransport` and
@@ -305,9 +313,10 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 - **`RequestContext.etagOf(payload, contentFormat)`** makes an ETag for a handler that has no version to use.
 - **A `coaps+tcp` server on the JVM and Android:** `KtorTlsListener` with `TlsServerConfig` and `TlsIdentity`, and
   client certificates, optional or required (`TlsClientCertificates`), which access policies and handlers see as
-  `peerIdentity`. Nothing of kcoap has run on an Android device yet.
-  [Platforms](docs/platforms.md#tls-support-per-runtime) lists the limits: certificates only, no pre-shared or raw
-  public keys, and `coaps+ws` still as a client only.
+  `peerIdentity`. On Android both sides use the system's own TLS, Conscrypt. The tests also run on Conscrypt built for
+  a JVM; nothing of kcoap has run on an Android device yet. Android 8.0 and 8.1 end a connection without a
+  close_notify, as Android's source code shows. [Platforms](docs/platforms.md#tls-support-per-runtime) lists the
+  limits: certificates only, no pre-shared or raw public keys, and `coaps+ws` still as a client only.
 - **ALPN `coap`** (RFC 8323 §8.2) on both sides of `coaps+tcp`, so a client reaches a server that selects it on any
   port without `allowsAnyPortWithoutAlpn`, and **client certificates** with `TlsClientConfig.identity`. Android has
   ALPN from API level 29 on; before that, a client reaches port 5684 only unless that option is set, as all clients of
