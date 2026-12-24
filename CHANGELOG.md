@@ -9,8 +9,10 @@ API; every breaking change is listed here with a migration note.
 So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers and on lossy links: the sockets on
 Linux native and Apple, connections whose peer stalls, floods or vanishes, block-wise transfers and observations,
 EDHOC and OSCORE sessions, the cryptography, and the decoding of URIs, CBOR, COSE and CoAP options. On the JVM and
-Android, `coaps+tcp` now runs on the platform's own TLS, and kcoap can serve it too. What may need a change in your
-code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to come.
+Android, `coaps+tcp` now runs on the platform's own TLS, and kcoap can serve it too. A resource can ask for requests
+that were made recently, so that a command somebody held back does nothing when it comes late. What may need a change
+in your code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to
+come.
 
 **Before you upgrade:**
 
@@ -166,6 +168,9 @@ CoAP client and server:
 - An error response that needs several blocks arrives whole, and a Block2 body with a block of the wrong size, or
   without block 0, is refused with `BLOCKWISE_FAILED`; it was returned shifted or without its start.
 - `preferredBlockSize` goes into the registration of an observation too, as documented.
+- **A request whose body just fills its message no longer fails with `MESSAGE_TOO_LARGE`.** Within 8 bytes of the
+  largest message, and without message security, the client had measured it before it had its token. It goes in blocks
+  now, as does one that leaves no room for the Echo value that a server asks for.
 - **`CoapClient` calls fail with a `CoapException` whatever a server sends.** A critical option of a bad length, such
   as a 4-byte Block2, is `BAD_RESPONSE` now, and a body of more than 16 MiB in blocks too small to number them all is
   `BLOCKWISE_FAILED`. Other exceptions came out before, which end the process on Apple platforms.
@@ -267,6 +272,15 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
 ### Added
 
+- **Resources that ask for fresh requests** (RFC 9175 §2.3, [guide](docs/guide-client-server.md#fresh-requests)).
+  OSCORE and TLS do not keep somebody on the path from holding a command back and delivering it an hour later. With
+  `freshness = RequestFreshness(within = 30.seconds)` on a resource, the server answers a request without a recent
+  Echo value with 4.01 and such a value, before the handler runs, and `CoapClient` repeats it with the value by
+  itself. This covers every method but GET and FETCH unless you name others, and the resources below.
+  `CoapResource.expireEchoValues()` refuses all values given out so far. Nothing asks for freshness by default. A
+  request that neither OSCORE nor TLS protects, or that comes through a proxy that ends TLS, cannot be fresh, and such
+  a resource always refuses it. Each such refusal is a `SecurityRejected` event with the new reason
+  `REQUEST_NOT_FRESH`; the first request of every client gets one, so count it, but raise no alarm.
 - **A `coaps+tcp` server on the JVM and Android:** `KtorTlsListener` with `TlsServerConfig` and `TlsIdentity`, and
   client certificates, optional or required (`TlsClientCertificates`), which access policies and handlers see as
   `peerIdentity`. Nothing of kcoap has run on an Android device yet.
@@ -299,6 +313,10 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
 ### Changed
 
+- **`CoapClient` answers up to two 4.01 responses with Echo to one request**, where it answered one: a restarted
+  OSCORE server may ask once for its replay window and a resource once more for freshness. It never repeats with the
+  value it just sent, and the later blocks of an upload carry the value on. `echoRetry = false` still turns all of it
+  off.
 - **Connections over TCP, TLS and WebSockets have new limits.** At the first and the third, the endpoint also reports
   `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in `CoapEndpointConfig`.
 
@@ -417,8 +435,9 @@ Constructors and enums:
   `protectRequest(request, peer, maxMessageSize)` calls the form without the size, and `onExchangeEnded()` does
   nothing. `MessageConnection.limitMessageSize` may do nothing too.
 - **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION` and `PENDING_PONGS` in
-  `EndpointEvent.LimitReached.Limit`, `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
-  *Migration:* a `when` over one of these that is used as an expression needs new branches or an `else`.
+  `EndpointEvent.LimitReached.Limit`, `REQUEST_NOT_FRESH` in `EndpointEvent.SecurityRejected.Reason`,
+  `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
+  *Migration:* a `when` over one of these without an `else` needs new branches.
 
 ### Building kcoap
 
