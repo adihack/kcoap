@@ -253,7 +253,7 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   Confirmable one gets an answer or a Reset and none makes the server log an error.
 - Failing callbacks (`CallbackFailureTest`), a table of every kind, each with an exception and with its own expired
   `withTimeout`, over UDP and a connection: the caller gets an answer, one record or event says what happened, and the
-  next request is served.
+  next request is served. A block of a Q-Block2 body that cannot be protected is asked for again, or ends its observation.
 - Isolation of what one read or timer tick brings (`EffectIsolationTest`), with a peer's Abort behind the message that
   fails; transports that fail with a cancellation (`TransportCancellationTest`), on every path: read, write, receive,
   send, accept and close.

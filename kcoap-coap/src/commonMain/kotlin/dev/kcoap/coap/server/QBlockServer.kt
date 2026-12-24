@@ -30,6 +30,7 @@ import dev.kcoap.coap.stack.QBlock2Sender
 import dev.kcoap.coap.stack.QBlockAction
 import dev.kcoap.coap.stack.QBlockCheck
 import dev.kcoap.coap.stack.QBlockTiming
+import dev.kcoap.coap.stack.rethrowOwnCancellation
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlin.math.ceil
@@ -37,7 +38,6 @@ import kotlin.random.Random
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -926,8 +926,6 @@ internal class QBlockServer(
             val outgoing = observation.unprotected?.protectResponse(message) ?: message
             val owner = blockOwner(body, num, target)
             observation.link.notify(outgoing, target.type == CoapMessageType.CON, owner, slotHold = null)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: CoapException) {
             if (e.reason != CoapException.Reason.IDENTIFIERS_EXHAUSTED) return failed(body, observation, num, e)
             // A bound of the endpoint refused the block (RFC 7252 §11.3): the body sends nothing more by itself, its
@@ -935,6 +933,7 @@ internal class QBlockServer(
             locked { stop(body, endpoint.now()) }
             observation.refused(e)
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             failed(body, observation, num, e)
         }
     }
@@ -1129,9 +1128,8 @@ internal class QBlockServer(
         try {
             ref.inbound.respond(ref.unprotected?.protectResponse(message) ?: message, owner)
             return true
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.warn { "Could not send ${message.code} to ${ref.inbound.peer}: ${e.message}" }
             return false
         }
@@ -1140,9 +1138,8 @@ internal class QBlockServer(
     private fun launch(name: String, block: suspend () -> Unit): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.error(e) { "Q-Block: failed to $name" }
         }
     }

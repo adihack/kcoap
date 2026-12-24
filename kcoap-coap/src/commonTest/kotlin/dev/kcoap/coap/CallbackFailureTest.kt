@@ -3,6 +3,8 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -10,10 +12,12 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.server.AccessPolicy
+import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -42,6 +46,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -272,11 +277,13 @@ class CallbackFailureTest {
         }
     }
 
-    private class Gauge(private val read: suspend () -> Unit = {}) : ObservableResource("gauge") {
-        override suspend fun handleGet(context: RequestContext): CoapResponse {
-            read()
-            return CoapResponse.content("ok")
-        }
+    private class Gauge(
+        private val type: CoapMessageType = CoapMessageType.CON,
+        private val read: suspend () -> ByteArray = { OK },
+    ) : ObservableResource("gauge") {
+        override val notificationType: CoapMessageType get() = type
+
+        override suspend fun handleGet(context: RequestContext) = CoapResponse.content(read(), ContentFormat.TEXT_PLAIN)
 
         fun change() = notifyObservers()
     }
@@ -286,7 +293,7 @@ class CallbackFailureTest {
     @Test
     fun rfc7641Section3_2AHandlerThatFailsOnANotificationEndsTheObservationWith5_00() = runTest {
         forEachFault { what ->
-            val gauge = Gauge { fault.strike() }
+            val gauge = Gauge { fault.strike(); OK }
             start { add(gauge) }
             val observation = async { client.observe(uri("/gauge")).toList() }
             delay(1.seconds)
@@ -327,6 +334,72 @@ class CallbackFailureTest {
             fault.isOn = false
             assertEquals("ok", client.get(uri("/gauge")).payloadAsText(), "$what: the next request")
             observation.cancel()
+        }
+    }
+
+    /**
+     * Runs [block] with a server that sends a body of 15 blocks of /gauge by Q-Block2 (RFC 9177), whose security layer
+     * fails on block [number], counted from 1 over all it sends. MAX_PAYLOADS is 10, so the 12th goes out in the second
+     * set, which a timer sends: no request waits for it, and nothing but its boundary would tell of the failure.
+     */
+    private suspend fun TestScope.forEachFaultOfBlock(number: Int, block: suspend Stack.(Gauge, String) -> Unit) {
+        for (failure in Failure.entries) {
+            val stack = Stack(this, Transport.UDP, Fault(failure))
+            val gauge = Gauge(CoapMessageType.NON) { BODY }
+            var protected = 0
+            stack.start(
+                server = CoapServerConfig(
+                    security = ServerSecurity(onResponse = { if (++protected == number) stack.fault.strike() }),
+                    amplification = AmplificationPolicy.OFF,
+                    qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true),
+                ),
+                client = clientConfig {
+                    qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED)
+                    preferredBlockSize = 64
+                },
+            ) { add(gauge) }
+            stack.block(gauge, "$failure on block $number")
+            assertEquals(1, stack.fault.strikes, "$failure")
+            stack.client.endpoint.close()
+        }
+    }
+
+    /** What the server logged about blocks it could not send, at WARN, since the exchange goes on without them. */
+    private fun Stack.blocksNotSent() =
+        records.filter { it.level == LogLevel.WARN && it.message.startsWith("Could not send") }.map { it.message }
+
+    @Test
+    fun rfc9177Section4_4ABlockThatCannotBeProtectedIsAskedForAgain() = runTest {
+        for (number in listOf(3, 12)) forEachFaultOfBlock(number) { _, what ->
+            val response = client.get(uri("/gauge")) { nonConfirmable() }
+            assertEquals(BODY.toList(), response.payload.toList(), what)
+            assertTrue(blocksNotSent().single().startsWith("Could not send 2.05 Content to "), "$what: ${blocksNotSent()}")
+            assertEquals(emptyList(), errors.map { it.message }, what)
+            delay(10.minutes)
+            assertTrue(server.qBlock.state().isEmpty, "$what: ${server.qBlock.state()}")
+        }
+    }
+
+    @Test
+    fun rfc9177Section4_5ABlockOfANotificationThatCannotBeProtectedRemovesItsObserver() = runTest {
+        for (number in listOf(15 + 3, 15 + 12)) forEachFaultOfBlock(number) { gauge, what ->
+            val responses = mutableListOf<CoapResponse>()
+            val observation = backgroundScope.launch {
+                client.observe(uri("/gauge")) { nonConfirmable() }.collect { responses += it }
+            }
+            delay(10.seconds)
+            assertEquals(1, gauge.observerCount, what)
+            assertEquals(1, responses.size, what)
+
+            gauge.change()
+            delay(10.seconds)
+            assertEquals(0, gauge.observerCount, what)
+            assertEquals(EndpointEvent.ObserverRemoved.Reason.FAILED, observerRemoved(), what)
+            assertTrue(blocksNotSent().single().startsWith("Could not send block ${number - 16} of a notification to "), "$what: ${blocksNotSent()}")
+            assertEquals(emptyList(), errors.map { it.message }, what)
+            observation.cancel()
+            delay(10.minutes)
+            assertTrue(server.qBlock.state().isEmpty, "$what: ${server.qBlock.state()}")
         }
     }
 
@@ -394,6 +467,10 @@ class CallbackFailureTest {
 
     private companion object {
         val REQUEST_TIMEOUT = 5.minutes
+        val OK = "ok".encodeToByteArray()
+
+        /** 15 blocks of 64 bytes. */
+        val BODY = ByteArray(15 * 64) { it.toByte() }
 
         val answers5_00: (Transport) -> Outcome = { Outcome.Answer(CoapCode.INTERNAL_SERVER_ERROR) }
 
@@ -411,6 +488,11 @@ class CallbackFailureTest {
         fun policy(permits: suspend () -> Boolean) = AccessPolicy { permits() }
     }
 
+    /** One for all requests: the blocks of a body are kept for the identity that asked for it. */
+    private object Anyone : SecurityIdentity {
+        override val description: String = "anyone"
+    }
+
     /** Message security that changes nothing in the messages, with callbacks for what may fail. */
     private class ServerSecurity(
         val challenges: () -> Boolean = { false },
@@ -421,9 +503,7 @@ class CallbackFailureTest {
             onRequest()
             return object : UnprotectedRequest {
                 override val message: CoapMessage = request
-                override val identity: SecurityIdentity = object : SecurityIdentity {
-                    override val description: String = "anyone"
-                }
+                override val identity: SecurityIdentity = Anyone
                 override val challenge: CoapMessage? =
                     if (challenges()) CoapMessage.response(request, CoapCode.UNAUTHORIZED) else null
 
