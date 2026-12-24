@@ -12,7 +12,11 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -116,6 +120,26 @@ class OscorePartsTest {
         val error = assertFailsWith<OscoreException> { context.takeSequenceNumber() }
         assertEquals(OscoreError.SEQUENCE_EXHAUSTED, error.error)
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, error.toMessageSecurityException().responseCode)
+    }
+
+    /**
+     * RFC 8613 §7.2: requests that are protected at the same time never get the same number, which would be the same
+     * nonce, also while blocks of numbers are persisted; and §7.4: of copies of a request that arrive at the same
+     * time the replay window admits exactly one. On targets with threads the calls really run at the same time.
+     */
+    @Test
+    fun rfc8613Section7_2NumbersAndTheReplayWindowHoldUnderConcurrency() = runTest {
+        val (context, _) = contexts()
+        withContext(Dispatchers.Default) {
+            val numbers = List(50) { async { List(40) { context.takeSequenceNumber() } } }.awaitAll().flatten()
+            assertEquals((0L until 2_000L).toList(), numbers.sorted(), "each number once, none left out")
+
+            for (sequence in 0L until 40L) {
+                val admissions = List(16) { async { context.admit(sequence, echo = null) } }.awaitAll()
+                assertEquals(1, admissions.count { it == SecurityContext.Admission.Accepted }, "Partial IV $sequence")
+                assertEquals(15, admissions.count { it == SecurityContext.Admission.Replay }, "Partial IV $sequence")
+            }
+        }
     }
 
     /** The two contexts of a pair; one with `numbersLeft` has that many Sender Sequence Numbers left. */

@@ -2,11 +2,18 @@ package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOption
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.codec.OptionCodec
+import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
@@ -16,6 +23,7 @@ import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageInterceptor
+import dev.kcoap.common.ByteArrayBuilder
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.testkit.InMemoryConnections
@@ -84,7 +92,7 @@ abstract class OscoreOverLinksTest {
         fun uri(path: String): String = link.uri + path
 
         /** A client on a new endpoint with [security]. */
-        suspend fun client(scope: CoroutineScope, security: OscoreClient?): CoapClient {
+        suspend fun client(scope: CoroutineScope, security: ClientMessageSecurity?): CoapClient {
             val clientSide = link.client()
             val recorder = object : MessageInterceptor {
                 override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
@@ -227,6 +235,46 @@ abstract class OscoreOverLinksTest {
         assertEquals(listOf("0", "1"), values)
         assertTrue(setup.wire.none { it.isResponse && it.options.oscore != null }, "nothing is protected any more")
         observation.cancel()
+    }
+
+    /** A client that puts [option] inside a request it protects, where it does not belong: [OscoreClient] never does. */
+    private class PutsInside(private val context: SecurityContext, private val option: CoapOption) : ClientMessageSecurity {
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+            val kid = context.senderId
+            val piv = OscoreProtection.encodePartialIv(context.takeSequenceNumber())
+            val nonce = context.nonce(kid, piv)
+            val options = OptionSet.Builder().apply { request.options.filter { it.number == CoapOptions.URI_PATH.number }.forEach(::add) }.add(option)
+            val plaintext = ByteArrayBuilder(64).append(request.code.value).also { OptionCodec.write(options.build(), ByteArray(0), it) }.toByteArray()
+            val ciphertext = context.senderAead.encrypt(nonce, plaintext, OscoreProtection.additionalData(context, kid, piv))
+            val binding = RequestBinding(context, kid, piv, nonce, isObserveRegistration = false, allowsSeveralResponses = false)
+            return object : ProtectedRequest {
+                override val message = request.toBuilder().apply {
+                    code = CoapCode.POST
+                    replaceOptions(OptionSet.Builder().oscore(OscoreOptionValue(piv, kid).encode()).build())
+                    payload = ciphertext
+                }.build()
+
+                override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
+                    ResponseVerification.Verified(OscoreProtection.unprotectResponse(binding, response).first)
+            }
+        }
+    }
+
+    /**
+     * RFC 8613 §4.1.3.7 and RFC 9668 §3.1: OSCORE and EDHOC are Class U, so inside a protected request they are
+     * critical options the server does not know there (RFC 7252 §5.4.1). It answers 4.02, protected, and runs nothing.
+     */
+    @Test
+    fun rfc8613Section4_1_3_7AnOscoreOrEdhocOptionInsideIsABadOption() = runTest {
+        for (option in listOf(CoapOption(CoapOptions.OSCORE.number, OscoreOptionValue(byteArrayOf(0), byteArrayOf(0x0a)).encode()), CoapOption.empty(CoapOptions.EDHOC.number))) {
+            val setup = setup()
+            val client = setup.client(backgroundScope, PutsInside(ephemeralContext(clientParameters, crypto), option))
+
+            val response = client.get(setup.uri("/lights"))
+
+            assertEquals(CoapCode.BAD_OPTION, response.code, "option ${option.number}")
+            assertTrue(setup.seen.isEmpty(), "option ${option.number}: the resource did not run")
+        }
     }
 
     /** ADR 0008: a server with OSCORE refuses an unprotected request by default, before the resource runs. */
