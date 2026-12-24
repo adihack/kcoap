@@ -322,7 +322,7 @@ public class CoapClient private constructor(
      * responses: they neither end it nor reach the collectors (ADR 0008).
      *
      * A large representation is downloaded block by block (RFC 7959 §2.6). When that fails because a request got no
-     * answer or the resource changed again and again, the observation goes on: after a pause it downloads the newest
+     * answer or an error, or the resource changed again and again, the observation goes on: after a pause it downloads the newest
      * notification, or the same one again, and reports `EndpointEvent.PartialBodyDropped`. The fifth such failure in a
      * row ends the flow with a [CoapException].
      *

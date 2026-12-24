@@ -11,6 +11,7 @@ import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.DatagramEvent
 import kotlin.test.Test
@@ -35,7 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class ObservationContinuityTest {
     /** An observable resource of [size] letters, whose handler takes [work]. */
-    private class Letters(private val size: Int, var work: Duration = Duration.ZERO) : ObservableResource("letters") {
+    private class Letters(var size: Int, var work: Duration = Duration.ZERO) : ObservableResource("letters") {
         var letter = 'a'
 
         override suspend fun handleGet(context: RequestContext): CoapResponse {
@@ -145,6 +146,57 @@ class ObservationContinuityTest {
 
         assertEquals("ac", received.letters())
         assertEquals(1, fixture.dropped().size)
+        job.cancel()
+    }
+
+    @Test
+    fun rfc7959Section2_6ARepresentationThatShrinksDuringItsDownloadDoesNotEndTheObservation() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(1000)
+        val server = fixture.server(maxDatagramSize = SMALL) { add(resource) }
+        fixture.network.conditions = LinkConditions(latency = 50.milliseconds)
+        val received = mutableListOf<CoapResponse>()
+        val job = launch { fixture.client().observe(fixture.uri(server, "/letters")).collect { received += it } }
+        // Block 10 or so of 16 is under way, and the new representation ends long before it.
+        delay(1.seconds)
+        resource.size = 200
+        resource.change('b')
+        delay(1.minutes)
+
+        assertTrue(fixture.traffic.any { it.message?.code == CoapCode.BAD_OPTION }, "the server had to refuse a block")
+        assertTrue(job.isActive, "the registration is as good as before")
+        assertEquals('b' to 200, received.last().payload.first().toInt().toChar() to received.last().payloadSize)
+        resource.change('c')
+        delay(1.seconds)
+        assertEquals("c", received.takeLast(1).letters())
+        job.cancel()
+    }
+
+    @Test
+    fun rfc7641Section3_2AnErrorToARequestForABlockIsNoNotification() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        var refusals = 4
+        fixture.scripted(transport) { request ->
+            val number = request.options.block2?.number ?: 0
+            if (request.options.observe == null && refusals-- > 0) return@scripted CoapMessage.build { code = CoapCode.SERVICE_UNAVAILABLE }
+            CoapMessage.build {
+                code = CoapCode.CONTENT
+                options {
+                    if (request.options.observe == 0L) observe(1)
+                    etag(byteArrayOf(1))
+                    block2(BlockOption(number, number == 0L, 2))
+                }
+                payload = ByteArray(64) { 'z'.code.toByte() }
+            }
+        }
+        val received = mutableListOf<CoapResponse>()
+        val job = launch { fixture.client().observe(transport.uri()).collect { received += it } }
+        delay(1.minutes)
+
+        assertEquals(listOf(CoapCode.CONTENT to 128), received.map { it.code to it.payloadSize }, "only what the server notified of")
+        assertEquals(2, fixture.dropped().size)
+        assertTrue(job.isActive)
         job.cancel()
     }
 

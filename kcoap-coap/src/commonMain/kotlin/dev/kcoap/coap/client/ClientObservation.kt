@@ -43,8 +43,8 @@ import kotlinx.coroutines.withContext
  * notification is passed on (RFC 8323 §7.1). Large notifications are completed with Block2 requests
  * (RFC 7959 §2.6). A response without Observe, or a non-2.xx one, ends the observation (§3.2).
  *
- * A body that could not be downloaded, since a request for a block got no answer or the representation kept changing,
- * does not end the observation: the registration is as good as before, and a notification only says that there is a
+ * A body that could not be downloaded, since a request for a block got no answer or an error, or the representation kept
+ * changing, does not end the observation: the registration is as good as before, and a notification only says that there is a
  * newer state. The observation waits a little, then downloads the newest notification that came meanwhile, or the same
  * one again when none did, as the resource may never change again and the collectors would keep an old state
  * (RFC 7641 §1.3). [MAX_FAILED_BODIES] failures in a row do end it, with the last one, so that a dead server is noticed.
@@ -270,13 +270,16 @@ internal class ClientObservation(
 
     /**
      * Emits [notification] of the established observation, completed with Block2 requests (RFC 7959 §2.6). Returns the
-     * failure of a body that may be had later: no answer to one of these requests, or a representation that kept
-     * changing. Null otherwise, also when one of them got only an unverified answer, which ends neither the observation
+     * failure of a body that may be had later: no answer to one of these requests, an error, which as the answer to a
+     * request of its own is no notification and ends nothing (§3.2), or a representation that kept changing. Null otherwise, also when one of them got only an unverified answer, which ends neither the observation
      * nor reaches its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
      */
     private suspend fun passOn(notification: CoapMessage): CoapException? {
         val whole = try {
-            client.blockwise.completeOrNull(peer, registration, notification, confirmable) ?: return client.blockwise.keptChanging()
+            when (val body = client.blockwise.fetch(peer, registration, notification, confirmable)) {
+                is BlockwiseClient.Body.Whole -> body.response
+                is BlockwiseClient.Body.Gone -> return client.blockwise.failed(body.reason)
+            }
         } catch (e: CoapException) {
             when (e.reason) {
                 CoapException.Reason.RESPONSE_TIMEOUT, CoapException.Reason.TRANSMISSION_TIMEOUT -> return e
@@ -288,6 +291,7 @@ internal class ClientObservation(
                 else -> throw e
             }
         }
+        if (notification.code.isSuccess && !whole.isSuccess) return client.blockwise.failed("The body is gone: ${whole.code}")
         mutableEvents.emit(Event.Notification(whole))
         return null
     }

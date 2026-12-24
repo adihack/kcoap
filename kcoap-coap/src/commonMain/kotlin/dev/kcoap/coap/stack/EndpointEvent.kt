@@ -392,7 +392,7 @@ public sealed interface EndpointEvent {
      * 4.08 with a Reset, or the peer's session ended; [reason] says which. On a client the request fails.
      *
      * A client reports it too for each attempt at the body of a large notification that failed (RFC 7959 §2.6), since a
-     * request for one of its blocks got no answer or the representation kept changing. The observation goes on: it
+     * request for one of its blocks got no answer or an error, or the representation kept changing. The observation goes on: it
      * takes the next notification or asks again.
      */
     public class PartialBodyDropped(override val peer: Endpoint, public val reason: String) : EndpointEvent {

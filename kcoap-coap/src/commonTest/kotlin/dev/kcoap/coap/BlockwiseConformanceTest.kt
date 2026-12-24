@@ -263,4 +263,44 @@ class BlockwiseConformanceTest {
         answer = CoapResponse.content("short")
         assertEquals(CoapCode.BAD_OPTION, third().code, "a representation too short for the block")
     }
+
+    @Test
+    fun rfc7959Section2_4ARepresentationThatIsGoneDuringItsDownloadShowsWhatTheResourceAnswersNow() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        var isGone = false
+        fixture.scripted(transport) { request ->
+            if (request.options.block2 != null) isGone = true
+            if (isGone) {
+                CoapMessage.build {
+                    code = CoapCode.SERVICE_UNAVAILABLE
+                    options { maxAge(7) }
+                }
+            } else {
+                block(0, true, ByteArray(64))
+            }
+        }
+
+        val response = fixture.client().get(transport.uri())
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE to 7L, response.code to response.options.maxAge)
+        assertEquals(3, fixture.requests().size)
+    }
+
+    @Test
+    fun aLaterBlockThatIsAlwaysRefusedFailsTheDownloadAndSaysWhy() = runTest {
+        for ((method, count) in listOf(CoapCode.GET to 6, CoapCode.POST to 2)) {
+            val fixture = StackFixture(this)
+            val transport = fixture.transport()
+            fixture.scripted(transport) { request ->
+                if ((request.options.block2?.number ?: 0) == 0L) block(0, true, ByteArray(64)) else CoapMessage.build { code = CoapCode.BAD_OPTION }
+            }
+
+            val error = assertFailsWith<CoapException> {
+                fixture.client().request(CoapRequest.Builder(method, CoapUri.parse(transport.uri())).build())
+            }
+            assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
+            assertTrue("4.02" in error.message.orEmpty(), "${error.message}")
+            assertEquals(count, fixture.requests().size, "$method: only a safe method starts over, and not for ever")
+        }
+    }
 }

@@ -134,41 +134,56 @@ internal class BlockwiseClient(private val client: CoapClient) {
         }
     }
 
+    /** What came of the attempts at a body whose blocks are fetched one by one. */
+    sealed interface Body {
+        class Whole(val response: CoapResponse) : Body
+
+        /** Its representation did not last until its last block, for [reason]; a newer one may do better. */
+        class Gone(val reason: String) : Body
+    }
+
     /**
      * Completes a response that may be the first block of a Block2 transfer (RFC 7959 §2.4): fetches the
      * remaining blocks with the same request options and checks that their ETags match. [request] is the
      * request whose options the follow-ups repeat, without Block1 and payload for those after a Block1
-     * upload (§2.7). A GET or FETCH whose representation changed midway starts over, [MAX_RESTARTS] times at most.
+     * upload (§2.7).
+     *
+     * A representation that is gone midway, since a block has another ETag or the server refuses it, as it does one
+     * beyond the end of a body that got shorter, makes a GET or FETCH start over, [MAX_RESTARTS] times at most. What the
+     * resource answers then is the response, an error included.
      *
      * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
      * came, with the Block2 and Size2 that say which part of the body it is.
      *
-     * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when the representation keeps changing, the
+     * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when no representation lasts, the
      *   body is larger than [CoapClientConfig.maxResponseBodySize], or a block breaks RFC 7959: every follow-up is
      *   then sure to bring the body forward, so a peer cannot keep the client asking.
      */
     suspend fun complete(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse =
-        completeOrNull(peer, request, first, confirmable) ?: throw keptChanging()
+        when (val body = fetch(peer, request, first, confirmable)) {
+            is Body.Whole -> body.response
+            is Body.Gone -> throw failed(body.reason)
+        }
 
-    /** Like [complete], but null when the representation keeps changing, which only a newer one can mend. */
-    suspend fun completeOrNull(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse? {
-        if (asksForLaterBlock(request)) return CoapResponse.from(first)
+    /** Like [complete], but says so when no representation lasted, which does not mean that the next one will not. */
+    suspend fun fetch(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): Body {
+        if (asksForLaterBlock(request)) return Body.Whole(CoapResponse.from(first))
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH
         var restarts = 0
         var head = first
         while (true) {
-            val block = head.options.block2 ?: return withoutBlockOptions(head, head.payload)
+            val block = head.options.block2 ?: return Body.Whole(withoutBlockOptions(head, head.payload))
             // Without the blocks before it, a later one would pass for the whole body.
             if (block.number != 0L) throw failed("The body starts with block ${block.number}")
-            if (!block.more) return withoutBlockOptions(head, head.payload)
-            download(peer, request, head, block, confirmable)?.let { return it }
-            if (!canRestart || restarts++ >= MAX_RESTARTS) return null
+            if (!block.more) return Body.Whole(withoutBlockOptions(head, head.payload))
+            val body = download(peer, request, head, block, confirmable)
+            if (body is Body.Whole || !canRestart || restarts++ >= MAX_RESTARTS) return body
             head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
         }
     }
 
     /**
-     * The whole body that starts with [head], its block [first], or null when an ETag changed. Each follow-up asks
+     * The whole body that starts with [head], its block [first], or that its representation is gone. Each follow-up asks
      * for the next block in the size of the last one; after a BERT block that is BERT again, at the block number the
      * payload so far reaches in 1024-byte units (RFC 8323 §6).
      */
@@ -178,7 +193,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         head: CoapMessage,
         first: BlockOption,
         confirmable: Boolean,
-    ): CoapResponse? {
+    ): Body {
         checkBlock(first, head)
         val announced = head.options.size2
         if (announced != null && announced > config.maxResponseBodySize) throw tooLarge(announced)
@@ -191,16 +206,14 @@ internal class BlockwiseClient(private val client: CoapClient) {
             Blockwise.checkNumbered(body.size + 1L, last.size)
             val next = BlockOption(body.size.toLong() / last.size, false, last.sizeExponent)
             val response = client.exchange(peer, followUp(request, next), confirmable)
-            if (!response.isResponse || !response.code.isSuccess) {
-                throw failed("Block2 transfer failed with ${response.code}")
-            }
+            if (!response.code.isSuccess) return Body.Gone("Block2 transfer failed with ${response.code}")
             val block = response.options.block2 ?: throw failed("A follow-up response lacks Block2")
-            if (response.options.etags.firstOrNull()?.toHex() != etag) return null
+            if (response.options.etags.firstOrNull()?.toHex() != etag) return Body.Gone("The representation changed during a Block2 transfer")
             if (block.offset != body.size.toLong()) throw failed("Block ${block.number} does not continue at ${body.size}")
             checkBlock(block, response)
             body.append(response.payload)
             if (body.size > config.maxResponseBodySize) throw tooLarge(body.size.toLong())
-            if (!block.more) return withoutBlockOptions(head, body.toByteArray())
+            if (!block.more) return Body.Whole(withoutBlockOptions(head, body.toByteArray()))
             last = block
         }
     }
@@ -238,10 +251,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
 
     private fun tooLarge(size: Long) = failed("Response body of $size bytes exceeds ${config.maxResponseBodySize}")
 
-    /** The failure of a request whose [completeOrNull] gave up. */
-    fun keptChanging(): CoapException = failed("The representation changed during a Block2 transfer")
-
-    private fun failed(message: String) = CoapException(message, CoapException.Reason.BLOCKWISE_FAILED)
+    /** The failure of a transfer, for the reason [message] gives. */
+    fun failed(message: String) = CoapException(message, CoapException.Reason.BLOCKWISE_FAILED)
 
     /**
      * RFC 9175 §3.5.2: a Block1 operation matchable to one in progress gets a Request-Tag not used by it;
