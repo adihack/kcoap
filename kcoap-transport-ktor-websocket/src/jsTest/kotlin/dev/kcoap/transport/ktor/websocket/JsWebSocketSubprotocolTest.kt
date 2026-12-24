@@ -14,7 +14,10 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -91,7 +94,8 @@ class JsWebSocketSubprotocolTest {
             val message = ByteArray(1500) { it.toByte() }
             connection.send(message)
             assertContentEquals(message, connection.receive(), "the server echoes binary frames")
-            connection.close()
+            val took = measureTime { connection.close() }
+            assertTrue(took < 900.milliseconds, "the server answers the Close frame at once, and closing took $took")
         } finally {
             connector.close()
         }

@@ -114,7 +114,7 @@ public class KtorWebSocketConnector private constructor(
     /**
      * Does what ktor's `webSocketSession` does, which cannot be used for two reasons. It cancels the request as soon as
      * this side closes, on the JVM now and then before the last message and the Close frame are written; here the request lasts until
-     * the peer closed too, or [KtorWebSocketConnection.end] gives up on it. And it leaves the request running when the
+     * the peer closed too, for a second at most. And it leaves the request running when the
      * caller stops waiting for the handshake.
      */
     private suspend fun open(peer: Endpoint.WebSocket): DefaultClientWebSocketSession {
@@ -126,9 +126,17 @@ public class KtorWebSocketConnector private constructor(
                     header(HttpHeaders.SecWebSocketProtocol, CoapScheme.WEBSOCKET_SUBPROTOCOL)
                 }.body<DefaultClientWebSocketSession, Unit> { session ->
                     opened.complete(session)
-                    session.coroutineContext.job.join()
-                    // Once the WebSocket is closed, this waits for ktor's writer to end.
-                    withTimeoutOrNull(KtorWebSocketConnection.CLOSE_TIMEOUT) { session.flush() }
+                    val closing = CompletableDeferred<Unit>()
+                    session.outgoing.invokeOnClose { closing.complete(Unit) }
+                    closing.await()
+                    withTimeoutOrNull(KtorWebSocketConnection.CLOSE_TIMEOUT) {
+                        // A session on ktor's plugin ends once both sides closed. The web's has no job but the call's, and
+                        // its queue ends when the runtime says that the WebSocket is closed.
+                        val job = session.coroutineContext.job
+                        if (job !== session.call.coroutineContext.job) job.join()
+                        // Once the session is closed, this waits for ktor's writer to end.
+                        session.flush()
+                    }
                 }
             } catch (e: Throwable) {
                 opened.completeExceptionally(e)
