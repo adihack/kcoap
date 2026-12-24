@@ -3,6 +3,10 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.MessageSecurityException
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
@@ -137,5 +141,30 @@ class PeerInputLoggingTest {
         assertEquals("ok", fixture.client().get(fixture.uri(server, "/vault-door")).payloadAsText())
 
         assertEquals("Event listener failed on RequestCompleted", records.single { it.level == LogLevel.ERROR }.message)
+    }
+
+    /** RFC 8613 §8.2: anybody gets an unprotected error, but no more of them than a peer may have in progress. */
+    @Test
+    fun answersBeyondWhatAPeerMayHaveInProgressAreDebugLines() = runTest {
+        val fixture = StackFixture(this)
+        val refusing = object : ServerMessageSecurity {
+            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
+                delay(5.seconds)
+                throw MessageSecurityException("no context", CoapCode.UNAUTHORIZED)
+            }
+        }
+        val config = fixture.logged().toBuilder().apply { maxExchangesPerPeer = 2 }.build()
+        val server = fixture.server(CoapServerConfig(security = refusing), config) {}
+        val peer = Endpoint.Udp("192.0.2.7", 5683)
+
+        // Each answer comes after the ACK, so it is a Confirmable message that this peer never acknowledges.
+        repeat(5) { id ->
+            val request = CoapMessage.request(CoapCode.GET) { type = CoapMessageType.CON; messageId = id }
+            fixture.network.spoof(peer, fixture.address(server.endpoint), UdpMessageCodec.encode(request))
+        }
+        delay(6.seconds)
+
+        assertEquals(3, records.count { "No room for a message" in it.message }, "$records")
+        assertNothingAtWarn()
     }
 }
