@@ -21,7 +21,6 @@ import java.io.File
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.nio.file.Files
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.Volatile
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -45,7 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * OSCORE (RFC 8613) over CoAP over TCP and WebSockets (RFC 8323) through kcoap's client and server, against
@@ -58,7 +56,6 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  * over WebSockets (`-X 1152`). Skipped when docker or the image is missing.
  */
 class ReliableOscoreInteropTest {
-    private val image = System.getenv("KCOAP_LIBCOAP_IMAGE") ?: "kcoap/libcoap:v4.3.5b"
     private val crypto = DefaultCryptoBackend()
     private val secret = "0102030405060708090a0b0c0d0e0f10"
     private val salt = "9e7ca92223786340"
@@ -68,25 +65,24 @@ class ReliableOscoreInteropTest {
 
     @AfterTest
     fun cleanUp() {
-        containers.forEach { run("docker", "rm", "-f", it) }
+        containers.forEach(Docker::remove)
         scope.cancel()
         confDir.deleteRecursively()
     }
 
     @Test
     fun kcoapClientWithOscoreOverTcpAndWebSocketsAgainstLibcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         writeConf("server.conf", sender = "02", recipient = "01")
         for (name in listOf("tcp", "ws")) {
             // A libcoap server of its own per transport: libcoap keeps one replay window per context, so only the
             // first protected request it ever gets meets the Appendix B.1.2 challenge.
             val port = freeUdpAndTcpPort()
             val webSocketPort = ServerSocket(0).use { it.localPort }
-            val container = run(
-                "docker", "run", "-d", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf:ro", image,
-                "coap-server", "-A", "127.0.0.1", "-p", "$port", "-w", "$webSocketPort", "-E", "/conf/server.conf", "-d", "5",
-                "-X", "1152", "-v", "4",
-            ).trim()
+            val container = Docker.server(
+                confDir, "coap-server", "-A", "127.0.0.1", "-p", "$port", "-w", "$webSocketPort", "-E", "/conf/server.conf",
+                "-d", "5", "-X", "1152", "-v", "4",
+            )
             containers += container
             val base = if (name == "tcp") "coap+tcp://127.0.0.1:$port" else "coap+ws://127.0.0.1:$webSocketPort"
             val context = ephemeralContext(
@@ -121,13 +117,13 @@ class ReliableOscoreInteropTest {
             }
             assertEquals(1, recording.responses.count { it.code == CoapCode.UNAUTHORIZED }, "$base: one challenge")
             client.close()
-            run("docker", "rm", "-f", container)
+            Docker.remove(container)
         }
     }
 
     @Test
     fun libcoapClientWithOscoreOverTcpAndWebSocketsAgainstKcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         writeConf("client.conf", sender = "11", recipient = "12")
         val tcpListener = KtorTcpListener.bind("127.0.0.1")
         val webSocketListener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
@@ -243,17 +239,7 @@ class ReliableOscoreInteropTest {
 
     /** Each run is a new process, so the client keeps its Sender Sequence Number in a file (RFC 8613 B.1.1). */
     private fun runClient(vararg args: String): String =
-        run(
-            "docker", "run", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf", image,
-            "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "10", *args,
-        )
-
-    private fun run(vararg command: String): String {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        process.waitFor(90, TimeUnit.SECONDS)
-        return output
-    }
+        Docker.client(confDir, "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "10", *args)
 
     /** A port free for both UDP and TCP, since `coap-server -p` listens on both (RFC 8323 §8.1 shares 5683). */
     private fun freeUdpAndTcpPort(): Int {
@@ -261,14 +247,5 @@ class ReliableOscoreInteropTest {
             val port = DatagramSocket(0).use { it.localPort }
             if (runCatching { ServerSocket(port).close() }.isSuccess) return port
         }
-    }
-
-    private fun assumeDocker() {
-        val available = try {
-            ProcessBuilder("docker", "image", "inspect", image).start().waitFor() == 0
-        } catch (_: Exception) {
-            false
-        }
-        assumeTrue(available, "Docker with $image is needed for libcoap interop")
     }
 }

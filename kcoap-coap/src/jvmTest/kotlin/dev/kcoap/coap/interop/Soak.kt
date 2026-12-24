@@ -12,6 +12,12 @@ object Soak {
     /** Runs of each soak case in the nightly soak. */
     const val NIGHTLY_RUNS: Int = 20
 
+    /**
+     * The JUnit timeout of a soak in minutes, in place of the five minutes every other test gets: 20 runs take up to
+     * half an hour, mostly libcoap's timers.
+     */
+    const val LIMIT_MINUTES: Long = 75
+
     /** Whether this is the nightly soak. */
     val isNightly: Boolean get() = System.getProperty("kcoap.soak") == "true"
 

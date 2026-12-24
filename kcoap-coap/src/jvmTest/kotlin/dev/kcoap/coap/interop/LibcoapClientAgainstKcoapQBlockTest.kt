@@ -27,6 +27,7 @@ import io.ktor.server.cio.CIO
 import java.io.File
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 
 /**
  * libcoap's `coap-client -L 7` (Q-Block on, RFC 9177) against a kcoap server with Q-Block on, over real UDP,
@@ -675,6 +677,7 @@ class LibcoapClientAgainstKcoapQBlockTest {
      * failure. In the nightly soak most runs reach the end. Afterwards kcoap holds no partial body.
      */
     @Test
+    @Timeout(Soak.LIMIT_MINUTES, unit = TimeUnit.MINUTES)
     fun l9UploadsAndBodiesAt10PercentLossBothWays() {
         val random = java.util.Random(9)
         loss.drop = { _, _ -> synchronized(random) { random.nextDouble() < 0.1 } }

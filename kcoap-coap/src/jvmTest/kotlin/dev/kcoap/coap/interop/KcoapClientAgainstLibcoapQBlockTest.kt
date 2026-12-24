@@ -28,6 +28,7 @@ import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnector
 import java.io.File
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 
 /**
  * The kcoap client with Q-Block (RFC 9177) against libcoap's `coap-server -L 7` (cases K1–K10 and K12
@@ -780,6 +782,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
      * from before it.
      */
     @Test
+    @Timeout(Soak.LIMIT_MINUTES, unit = TimeUnit.MINUTES)
     fun kSoakBodiesBothWaysAt10PercentLoss() = withServer("-L", "7", "-v", "7", "-l", "10%") { server ->
         val random = java.util.Random(11)
         fun lose(): Boolean = synchronized(random) { random.nextDouble() < 0.1 }

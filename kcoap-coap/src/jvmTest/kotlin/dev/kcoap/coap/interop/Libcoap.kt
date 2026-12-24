@@ -177,11 +177,14 @@ object Libcoap {
 
     /**
      * Runs `coap-client` with [arguments]; [mount] is visible as /data in the container. libcoap 4.3.5 reads
-     * `-L` only before `-P` and `-f`, so the block mode goes first.
+     * `-L` only before `-P` and `-f`, so the block mode goes first. A client still running after [timeoutSeconds] is
+     * stopped with its container, so it sends nothing into the tests after it, and [Result.exitCode] is -1.
      */
     fun client(vararg arguments: String, mount: File? = null, timeoutSeconds: Long = 60): Result {
         val volume = mount?.let { listOf("-v", "${it.absolutePath}:/data") } ?: emptyList()
-        return run(listOf("docker", "run", "--rm", "--network", "host") + volume + listOf(IMAGE, "coap-client") + arguments, timeoutSeconds)
+        val name = "kcoap-interop-${UUID.randomUUID()}"
+        val docker = listOf("docker", "run", "--rm", "--name", name, "--network", "host") + volume + IMAGE
+        return run(docker + "coap-client" + arguments, timeoutSeconds, container = name)
     }
 
     private fun exitCode(vararg command: String): Int = try {
@@ -190,16 +193,24 @@ object Libcoap {
         -1
     }
 
-    private fun run(command: List<String>, timeoutSeconds: Long): Result {
+    /** Runs [command], which runs [container] if any, and stops both when it does not end in [timeoutSeconds]. */
+    private fun run(command: List<String>, timeoutSeconds: Long, container: String? = null): Result {
         val stdout = File.createTempFile("libcoap", ".out")
         val stderr = File.createTempFile("libcoap", ".err")
         try {
             val process = ProcessBuilder(command).redirectOutput(stdout).redirectError(stderr).start()
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return Result(-1, stdout.readText(), stderr.readText() + "\n(timed out)")
+            try {
+                if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                    return Result(-1, stdout.readText(), stderr.readText() + "\n(timed out)")
+                }
+                return Result(process.exitValue(), stdout.readText(), stderr.readText())
+            } finally {
+                // Past its limit, or the test itself was interrupted. Killing docker leaves the container running.
+                if (process.isAlive) {
+                    process.destroyForcibly()
+                    container?.let { exitCode("docker", "rm", "-f", it) }
+                }
             }
-            return Result(process.exitValue(), stdout.readText(), stderr.readText())
         } finally {
             stdout.delete()
             stderr.delete()

@@ -187,7 +187,7 @@ Both Android checks write everything they find to `<module>/build/reports/androi
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the two summary scripts (`scripts/summary-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | WebSocket client in headless Chrome | Linux | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in the runner's Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`) |
@@ -288,6 +288,11 @@ page. It measures with `-Pkcoap.tests=unit`, so raise the floors from such a run
   nothing to run and jumps virtual time to the next timer, so a handshake under CoAP timers would see
   retransmissions and timeouts fire. Tests that run real cryptography under timers wrap the backend in
   `InstantCrypto` (`kcoap-edhoc-oscore` tests), and advance time with `delay`, not `advanceTimeBy`.
+- A JVM test that runs longer than five minutes fails with its name (JUnit's default timeout, set in
+  `KcoapBuild.kt`); `runTest` and Mocha stop a common test after one. A test that needs longer says so with
+  `@Timeout`, as the two soaks do. A cross-test gives every `docker` command a limit of its own and removes the
+  container when that is up (`Libcoap.client`, `Docker` in `kcoap-oscore`'s jvmTest): killing `docker run` alone leaves
+  the container running, and a `coap-client` in it goes on sending into the next test.
 - Choose algorithms by capability, never by target, and keep regexes valid in JavaScript's Unicode
   mode (escape a literal `]`, `{` or `}`).
 - Keep fixed keys and randomness explicit, so a failure reproduces exactly.

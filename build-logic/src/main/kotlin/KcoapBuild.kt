@@ -138,6 +138,11 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
                 else -> error("kcoap.tests must be unit, interop or all, not '$selection'")
             }
         }
+        // A test that hangs fails with its name after five minutes, instead of holding a CI job until the job's
+        // limit. SEPARATE_THREAD, because JUnit otherwise only interrupts the test, which a read of a silent
+        // process's output ignores. The interop soaks set a longer @Timeout of their own.
+        systemProperty("junit.jupiter.execution.timeout.default", "5 m")
+        systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     }
     configureInteropTests(selection)
 
