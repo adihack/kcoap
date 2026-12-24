@@ -5,10 +5,21 @@ import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
+import io.ktor.network.tls.tls
+import io.ktor.utils.io.readByteArray
+import io.ktor.utils.io.writeFully
+import java.net.BindException
 import java.net.Socket
 import java.security.Principal
 import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
@@ -30,6 +41,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** KtorTlsListener over real sockets, with kcoap's own connector and with the JDK's TLS sockets as clients. */
@@ -247,6 +259,41 @@ class KtorTlsListenerTest {
             listener.next()
         }
         listener.close()
+        // Port 5684 needs none, by RFC 8323 §8.2.
+        val onDefaultPort = try {
+            KtorTlsListener.bind(config, "127.0.0.1", 5684, null, log, none)
+        } catch (e: BindException) {
+            return@real
+        }
+        jdkClient(onDefaultPort, protocols = emptyList()).use { client ->
+            client.startHandshake()
+            onDefaultPort.next()
+        }
+        onDefaultPort.close()
+    }
+
+    /** kcoap 0.1.0 had ktor's TLS, whose client has TLS 1.2 only and no ALPN. */
+    @Test
+    fun aClientOnKtorsTlsIsServedWhereThatIsAllowed() = listening(TlsServerConfig(server.identity(), allowsAnyPortWithoutAlpn = true)) { listener ->
+        val selector = SelectorManager(Dispatchers.IO)
+        val message = ByteArray(100_000) { (it * 31).toByte() }
+        val client = aSocket(selector).tcp().connect("127.0.0.1", listener.localEndpoint.port).tls(Dispatchers.IO) {
+            serverName = "localhost"
+            trustManager = this@KtorTlsListenerTest.trust.trustManager()
+        }
+        val output = client.openWriteChannel(autoFlush = true)
+        val input = client.openReadChannel()
+        val accepted = listener.next()
+        coroutineScope {
+            launch { output.writeFully(message) }
+            assertContentEquals(message, accepted.readExactly(message.size))
+            launch { accepted.write(message) }
+            assertContentEquals(message, input.readByteArray(message.size))
+        }
+        output.flushAndClose()
+        assertEquals(-1, accepted.read(ByteArray(1), 0, 1), "it sends close_notify")
+        accepted.close()
+        selector.close()
     }
 
     /** Clients that say nothing, or that speak something else, keep nobody else waiting. */
@@ -263,6 +310,46 @@ class KtorTlsListenerTest {
         }
         assertTrue(start.elapsedNow() < 5.seconds, "${start.elapsedNow()}")
         silent.forEach { it.close() }
+    }
+
+    /**
+     * Clients that waited to be accepted have sent their first message already. The work for one of them, here a key that
+     * takes its time, must not keep the next from being accepted.
+     */
+    @Test
+    fun aSlowKeyDoesNotHoldUpClientsThatHaveWaited() {
+        val clients = 8
+        val together = CountDownLatch(clients)
+        val slow = object : X509ExtendedKeyManager() {
+            private val keys = server.identity().keyManager
+            private val seen = ConcurrentHashMap.newKeySet<SSLEngine>()
+
+            override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine): String? {
+                if (seen.add(engine)) {
+                    together.countDown()
+                    together.await(5, TimeUnit.SECONDS)
+                }
+                return keys.chooseEngineServerAlias(keyType, issuers, engine)
+            }
+
+            override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
+            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
+            override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = keys.getServerAliases(keyType, issuers)
+            override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = null
+            override fun getCertificateChain(alias: String?) = keys.getCertificateChain(alias)
+            override fun getPrivateKey(alias: String?) = keys.getPrivateKey(alias)
+        }
+        listening(TlsServerConfig(TlsIdentity(slow), maxPendingHandshakes = clients, handshakeTimeout = 1.seconds)) { listener ->
+            // They take every place for a second, in which the others connect and send.
+            val silent = List(clients) { Socket("127.0.0.1", listener.localEndpoint.port) }
+            delay(200.milliseconds)
+            val waiting = List(clients) { jdkClient(listener) }
+            coroutineScope {
+                waiting.forEach { client -> launch(Dispatchers.IO) { runCatching { client.startHandshake() } } }
+                assertTrue(withContext(Dispatchers.IO) { together.await(4, TimeUnit.SECONDS) }, "${together.count} were not accepted")
+            }
+            (silent + waiting).forEach { it.close() }
+        }
     }
 
     /** With every place taken by a client that stalls, the next one is served when their time is up. */

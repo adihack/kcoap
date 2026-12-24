@@ -20,6 +20,7 @@ import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
@@ -91,8 +92,10 @@ public class KtorTlsListener private constructor(
                 accepted.send(Result.failure(e))
                 continue
             }
-            // Started in any case, since it closes the connection.
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // Started in any case, since it closes the connection, and not here: a client that comes while others wait has
+            // sent its first message already, and the work for that would keep the next one waiting.
+            @OptIn(DelicateCoroutinesApi::class)
+            scope.launch(start = CoroutineStart.ATOMIC) {
                 try {
                     secure(raw)?.let { accepted.send(Result.success(it)) }
                 } finally {
