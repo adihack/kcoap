@@ -48,7 +48,7 @@ class HostLookupTest {
     fun aCallerOutOfTimeLeavesWhileTheLookupStillBlocks() = real {
         val gate = CompletableDeferred<Unit>()
         val lookup = HostLookup {
-            runBlocking { gate.await() }
+            runBlocking { withTimeoutOrNull(10.seconds) { gate.await() } }
             listOf(first)
         }
         val start = TimeSource.Monotonic.markNow()

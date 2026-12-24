@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 
 class DnsEndpointResolverTest {
@@ -74,7 +75,8 @@ class DnsEndpointResolverTest {
     fun aLookupThatTakesTooLongIsGivenUp() = runTest {
         val gate = CompletableDeferred<Unit>()
         val slow = HostLookup {
-            runBlocking { gate.await() }
+            // On the caller's thread it would wait for the end of this test; so it fails instead.
+            runBlocking { withTimeoutOrNull(10.seconds) { gate.await() } }
             emptyList()
         }
         val failure = assertFailsWith<CoapException> { DnsEndpointResolver(3.seconds, false, slow).resolve("coap://device.example") }
