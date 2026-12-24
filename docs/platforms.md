@@ -169,7 +169,7 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 | A server that sends faster than the client reads | waits | waits | waits | fills the page's memory: the browser's WebSocket delivers messages without asking |
 | A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either |
 | A server that sends faster than the client reads, on ktor's OkHttp engine | fills the heap, or ends the connection once the queue is full, as the application sets it: OkHttp delivers messages without asking | — | — | — |
-| Frame limit | ktor's, by the frame's header | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
+| Frame limit | ktor's, by the frame's header; on ktor's OkHttp engine none, and the endpoint aborts on a message above its Max-Message-Size once it is read | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
 | `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
 | `KtorWebSocketConnector` to an IPv6 host | connects | does not work on ktor's CIO engine, for the same reason: an address fails, and by ktor's source a host name that has only an IPv6 address leads to the local host | on URLSession: connects | connects |
 
@@ -242,7 +242,7 @@ What the `coaps+tcp` client does, and what it does not:
 - **kcoap sends close_notify too, except on Android 8.0 and 8.1**, whose engine gives none out once it is closed (by
   AOSP's sources, not tried on a device). A peer that insists on it takes the end of such a connection for a cut one. A
   CoAP endpoint has the Release message by then, which says that the end is orderly (RFC 8323 §5.5). A certificate that
-  the app refuses reaches the server as an alert there as well.
+  the app refuses reaches the server as an alert from 8.1 on; on 8.0 the server sees only that the connection ended.
 - **Certificates are checked, and the client's key signs, on `Dispatchers.IO`**, never on the thread that sends the
   request, which in an app may be the main one.
 

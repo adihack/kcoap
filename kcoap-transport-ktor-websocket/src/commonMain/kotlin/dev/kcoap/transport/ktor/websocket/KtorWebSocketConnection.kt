@@ -50,8 +50,8 @@ public class KtorWebSocketConnection(
      * Sets the frame limit of the session, and that of a message in several frames, to [maxMessageSize], at least
      * 64 KiB: a message that is only a little too large reaches the endpoint, which answers it with an Abort that says
      * so (RFC 8323 §5.6), and a larger one ends the WebSocket with 1009. ktor reads the first frames under the limit
-     * of its plugin, so set `maxFrameSize` there too, where the engine has it. OkHttp and the web's Js have none that
-     * ktor can set, and keep their own.
+     * of its plugin, so set `maxFrameSize` there too, where the engine has it. ktor cannot set one on OkHttp, which
+     * reads a message of any size, nor on the web, where the runtime has its own.
      */
     override fun limitMessageSize(maxMessageSize: Long) {
         messageLimit = maxOf(maxMessageSize, MIN_FRAME_LIMIT)

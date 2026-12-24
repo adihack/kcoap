@@ -85,10 +85,12 @@ HttpClient(OkHttp) {
 }
 ```
 
-A queue that overflows drops its oldest message and then fails the connection, so 512 has to be more than any burst the
-server sends while the application is busy, block-wise transfers and notifications included. A few hundred cost
-nothing while they are not used. What the server does not read of the client's messages OkHttp keeps by itself, up to
-16 MiB, and then closes the WebSocket; on the web the runtime keeps it without a limit.
+A queue that overflows drops its oldest message and then fails the connection, so 512 has to be more than any burst
+the server sends while the application is busy, block-wise transfers and notifications included. A few hundred cost
+nothing while they are not used. The queue counts messages, not bytes, and OkHttp reads a message of any size: the
+endpoint aborts on one above its Max-Message-Size, but only once it is in memory. What the server does not read of
+the client's messages OkHttp keeps by itself, up to 16 MiB, and then closes the WebSocket; on the web the runtime
+keeps it without a limit.
 
 ## Verified by
 
