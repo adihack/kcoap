@@ -89,6 +89,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             var offset = 0
             var restarted = false
             while (true) {
+                Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
                 val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
                 val more = end < body.size
                 val option = sizing.option(offset.toLong(), more)
@@ -163,6 +164,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
         body.append(head.payload)
         var last = head.options.block2!!
         while (true) {
+            // At least one byte more follows.
+            Blockwise.checkNumbered(body.size + 1L, last.size)
             val next = BlockOption(body.size.toLong() / last.size, false, last.sizeExponent)
             val response = client.exchange(peer, followUp(request, next), confirmable)
             if (!response.isResponse || !response.code.isSuccess) {

@@ -384,6 +384,7 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         private suspend fun startUpload(blockSize: Int, mayRestart: Boolean) {
+            Blockwise.checkNumbered(body.size.toLong(), blockSize)
             generation++
             requestTag = nextRequestTag()
             sequences.clear()

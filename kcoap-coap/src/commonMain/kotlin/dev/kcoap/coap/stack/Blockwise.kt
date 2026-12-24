@@ -88,6 +88,18 @@ internal object Blockwise {
         return body.copyOfRange(offset.toInt(), end) to (end < body.size)
     }
 
+    /**
+     * RFC 7959 §2.2: a block number has 20 bits, so [bodySize] bytes fit only blocks large enough, and 16 MiB is the
+     * most in blocks of 16 bytes. The peer may choose the size (§2.3, §2.9.3), so a body that no longer fits is a
+     * failed transfer, not a mistake of the caller.
+     *
+     * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when [bodySize] bytes need more blocks.
+     */
+    fun checkNumbered(bodySize: Long, blockSize: Int) {
+        if ((bodySize + blockSize - 1) / blockSize <= BlockOption.MAX_NUMBER + 1) return
+        throw CoapException("A body of $bodySize bytes needs more than 2^20 blocks of $blockSize bytes", CoapException.Reason.BLOCKWISE_FAILED)
+    }
+
     fun block(number: Long, more: Boolean, size: Int): BlockOption =
         BlockOption(number, more, BlockOption.sizeExponentFor(size))
 
