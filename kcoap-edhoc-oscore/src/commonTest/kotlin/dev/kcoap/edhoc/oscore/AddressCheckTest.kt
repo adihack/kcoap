@@ -1,0 +1,213 @@
+package dev.kcoap.edhoc.oscore
+
+import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.AmplificationPolicy
+import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.HashAlgorithm
+import dev.kcoap.crypto.KeyPair
+import dev.kcoap.crypto.KeyType
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.edhoc.EadHandler
+import dev.kcoap.edhoc.EadItem
+import dev.kcoap.edhoc.EdhocInitiator
+import dev.kcoap.edhoc.EdhocMessage
+import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
+import dev.kcoap.testkit.InMemoryConnections
+import dev.kcoap.testkit.InMemoryLink
+import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.PeerIdentity
+import dev.kcoap.transport.SessionId
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.test.runTest
+
+/**
+ * A busy EDHOC server asks for a verified address before it computes message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4),
+ * so a flood of message_1 from spoofed addresses costs it an HMAC each and keeps no honest client out.
+ */
+class AddressCheckTest {
+    /** Counts what message_1 and message_2 cost: ephemeral keys and hashes. HMAC is what the check itself takes. */
+    private class Counting(private val delegate: CryptoBackend) : CryptoBackend by delegate {
+        var keys = 0
+        var hashes = 0
+
+        override suspend fun generateKeyPair(type: KeyType): KeyPair = delegate.generateKeyPair(type).also { keys++ }
+
+        override suspend fun digest(algorithm: HashAlgorithm, data: ByteArray): ByteArray =
+            delegate.digest(algorithm, data).also { hashes++ }
+    }
+
+    /** Pads one message, as EAD items or a certificate chain would. */
+    private class Large(private val message: EdhocMessage, private val size: Int) : EadHandler {
+        override suspend fun produce(message: EdhocMessage): List<EadItem> =
+            if (message == this.message) listOf(EadItem.padding(ByteArray(size))) else emptyList()
+    }
+
+    private val crypto = InstantCrypto(DefaultCryptoBackend())
+    private val alice = Endpoint.Udp("192.0.2.7", 5683)
+
+    /** `true, message_1` of a new Initiator, which anyone may send again and again. */
+    private suspend fun message1(peers: Peers): ByteArray = EdhocOverCoap.message1Request(
+        CoapUri.parse("coap://192.0.2.1/.well-known/edhoc"),
+        EdhocInitiator(peers.initiatorConfig(), crypto).createMessage1(),
+    ).payload
+
+    private suspend fun server(peers: Peers, threshold: Int, time: TestTimeSource = TestTimeSource(), backend: CryptoBackend = crypto) =
+        EdhocServer(peers.responderConfig(), backend, CountingContexts(), timeSource = time, addressVerificationThreshold = threshold)
+
+    private fun assertChallenge(response: CoapResponse): ByteArray {
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertEquals(0, response.payloadSize)
+        return response.options.echo!!
+    }
+
+    @Test
+    fun aFloodFromSpoofedAddressesKeepsNoHonestClientOut() = runTest {
+        val counting = Counting(crypto)
+        val events = mutableListOf<EdhocServerEvent>()
+        val stack = edhocStack(crypto, udp = InMemoryNetwork(backgroundScope, Random(1))) { peers, contexts ->
+            EdhocServer(
+                peers.responderConfig(), counting, contexts, timeSource = testScheduler.timeSource, eventListener = { events += it },
+            )
+        }
+        val message1 = message1(stack.peers)
+        val answers = (0 until 1000).map { stack.edhoc.handle(message1, Endpoint.Udp("198.51.100.${it % 250}", 1024 + it), null) }
+        assertEquals(32, answers.count { it.code == CoapCode.CHANGED }, "half of the 64 places")
+        assertEquals(968, answers.count { it.code == CoapCode.UNAUTHORIZED })
+        assertEquals(32, counting.keys)
+        assertEquals(32, stack.edhoc.pendingSessions())
+        assertTrue(events.isEmpty(), "nobody was refused or evicted: $events")
+
+        stack.handshake().run()
+
+        val message1Requests = stack.requests().filter { it.payload.first() == 0xF5.toByte() }
+        assertEquals(listOf(false, true), message1Requests.map { it.options.echo != null }, "one more round trip")
+        assertEquals(1, stack.contexts.added)
+        stack.close()
+    }
+
+    /** Asked at once, every message_1 costs neither a hash nor a key, and the answer is no larger than the request. */
+    @Test
+    fun aChallengeComesBeforeAnyEdhocProcessing() = runTest {
+        val peers = Peers.create(crypto)
+        val counting = Counting(crypto)
+        val server = server(peers, threshold = 0, backend = counting)
+        val message1 = message1(peers)
+        val request = CoapMessage.request(CoapCode.POST) {
+            token = ByteArray(8)
+            options { uriPath(EdhocOverCoap.WELL_KNOWN_PATH) }
+            payload = message1
+        }
+        repeat(100) {
+            val response = server.handle(message1, Endpoint.Udp("198.51.100.1", 1024 + it), null)
+            assertChallenge(response)
+            assertTrue(UdpMessageCodec.encode(response.toMessage(request.token)).size <= UdpMessageCodec.encode(request).size)
+        }
+        assertEquals(0, counting.keys + counting.hashes)
+        assertEquals(0, server.pendingSessions())
+    }
+
+    @Test
+    fun anEchoValueVerifiesOnlyItsAddressAndForAWhile() = runTest {
+        val peers = Peers.create(crypto)
+        val time = TestTimeSource()
+        val server = server(peers, threshold = 0, time)
+        val message1 = message1(peers)
+        val echo = assertChallenge(server.handle(message1, alice, null))
+
+        for ((case, value) in mapOf(
+            "empty" to ByteArray(0),
+            "of another length" to echo.copyOf(echo.size - 1),
+            "with another time" to echo.copyOf().also { it[7] = (it[7] + 1).toByte() },
+            "with another MAC" to echo.copyOf().also { it[it.size - 1] = (it.last() + 1).toByte() },
+            "of another server" to assertChallenge(server(peers, threshold = 0).handle(message1, alice, null)),
+        )) {
+            assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, alice, value).code, case)
+        }
+        assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, Endpoint.Udp(alice.host, alice.port + 1), echo).code, "another port")
+        assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, Endpoint.Opaque("udp", alice.host), echo).code, "another link")
+
+        assertEquals(CoapCode.CHANGED, server.handle(message1, alice, echo).code)
+        time += 93.seconds
+        assertEquals(CoapCode.CHANGED, server.handle(message1, alice, echo).code, "93 s old")
+        time += 1.seconds
+        assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, alice, echo).code, "94 s old")
+    }
+
+    /** Only an address that can be spoofed needs the check; and a resource that passes no Echo gets no challenge. */
+    @Test
+    fun connectionsDtlsAndTheFormWithoutEchoAreNotAsked() = runTest {
+        val peers = Peers.create(crypto)
+        val server = server(peers, threshold = 0)
+        val message1 = message1(peers)
+        for (peer in listOf(
+            Endpoint.Tcp("192.0.2.7", 5683),
+            Endpoint.WebSocket("ws://192.0.2.7/.well-known/coap"),
+            Endpoint.Secure(SessionId(1), 1, alice, PeerIdentity.None),
+        )) {
+            assertEquals(CoapCode.CHANGED, server.handle(message1, peer, null).code, "$peer")
+        }
+        assertEquals(CoapCode.CHANGED, server.handle(message1, alice).code)
+
+        val radio = Endpoint.Opaque("ble", "00:11")
+        val echo = assertChallenge(server.handle(message1, radio, null))
+        assertEquals(CoapCode.CHANGED, server.handle(message1, radio, echo).code)
+        assertFailsWith<IllegalArgumentException> { server(peers, threshold = -1) }
+    }
+
+    /** Through the stack: over a connection the handshake takes its two requests, however busy the server is. */
+    @Test
+    fun aHandshakeOverAConnectionTakesNoExtraRoundTrip() = runTest {
+        val stack = edhocStack(crypto, InMemoryLink.Connections(InMemoryConnections())) { peers, contexts ->
+            EdhocServer(peers.responderConfig(), crypto, contexts, addressVerificationThreshold = 0)
+        }
+        stack.handshake().run()
+        assertEquals(2, stack.requests().size)
+        stack.close()
+    }
+
+    /**
+     * Two checks on one path: the EDHOC server's, and the CoAP server's under ALL_RESPONSES, which holds a message_2
+     * much larger than message_1 back until the client answered an Echo of its own.
+     */
+    @Test
+    fun theHandshakeAnswersTheCheckOfTheCoapServerAsWell() = runTest {
+        val stack = edhocStack(crypto, udp = InMemoryNetwork(backgroundScope, Random(1)), amplification = AmplificationPolicy.ALL_RESPONSES) { peers, contexts ->
+            EdhocServer(
+                peers.responderConfig(eadHandler = Large(EdhocMessage.MESSAGE_2, 600)), crypto, contexts, addressVerificationThreshold = 0,
+            )
+        }
+        stack.handshake().run()
+        assertEquals(1, stack.contexts.added)
+        assertEquals(2, stack.received.count { it.options.echo != null }, "each server layer asked once")
+        stack.close()
+    }
+
+    /** A carrier other than the CoAP client answers the 4.01 too, once. */
+    @Test
+    fun theHandshakeAnswersAChallengeOnAnyCarrier() = runTest {
+        val peers = Peers.create(crypto)
+        val server = server(peers, threshold = 0)
+        val origin = CoapUri.parse("coap://192.0.2.1")
+        EdhocClientHandshake(peers.initiatorConfig(), crypto, origin) { server.handle(it.payload, alice, it.options.echo) }.run()
+
+        var requests = 0
+        val stubborn = EdhocClientHandshake(peers.initiatorConfig(), crypto, origin) {
+            requests++
+            CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(1)) }
+        }
+        val failure = assertFailsWith<EdhocTransferException> { stubborn.run() }
+        assertEquals(CoapCode.UNAUTHORIZED, failure.response!!.code)
+        assertEquals(2, requests)
+    }
+}

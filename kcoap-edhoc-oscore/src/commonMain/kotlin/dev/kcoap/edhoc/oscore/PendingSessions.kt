@@ -39,6 +39,7 @@ internal class PendingSessions(
     private val maxSessionsPerPeer: Int,
     private val lifetime: Duration,
     private val gracePeriod: Duration,
+    private val unverifiedSessions: Int,
     private val timeSource: TimeSource,
     private val events: EdhocServerEventListener,
     private val log: Logger,
@@ -69,6 +70,17 @@ internal class PendingSessions(
 
     internal enum class Stage { ADMITTED, WAITING, COMPLETING, RELEASED }
 
+    /** What [admit] decided about a message_1. */
+    sealed interface Admission {
+        class Admitted(val session: Session) : Admission
+
+        /** Over the bounds. */
+        data object Refused : Admission
+
+        /** Nobody knows yet whether the client is at the address it sent from, and that matters now. */
+        data object NeedsVerifiedAddress : Admission
+    }
+
     /** A session its own peer continues, and the responder that waited for it. */
     class Taken(val session: Session, val responder: EdhocResponder)
 
@@ -76,12 +88,16 @@ internal class PendingSessions(
     suspend fun waitingCount(): Int = locked { waiting.size }
 
     /**
-     * Admits a new session for [peer], or returns null and reports [EdhocServerEvent.LimitReached] when
+     * Admits a new session for [peer], or refuses it and reports [EdhocServerEvent.LimitReached] when
      * [maxSessionsPerPeer] are in progress for this peer, or [maxSessions] in total and none of them has
      * waited for message_3 longer than [gracePeriod]. Otherwise, when all places are taken, the oldest
      * waiting session is wiped and dropped for the new one, and reported as [EdhocServerEvent.SessionEvicted].
+     *
+     * A client of whom the address [isUnverified] gets one of the first [unverifiedSessions] places only, and never
+     * another client's: so a flood from spoofed addresses leaves the other places to those that answer.
      */
-    suspend fun admit(peer: Endpoint): Session? = locked { report ->
+    suspend fun admit(peer: Endpoint, isUnverified: Boolean = false): Admission = locked { report ->
+        if (isUnverified && admitted >= unverifiedSessions) return@locked Admission.NeedsVerifiedAddress
         val limit = when {
             (perPeer[peer.origin()] ?: 0) >= maxSessionsPerPeer -> Limit.PENDING_SESSIONS_PER_PEER
             admitted < maxSessions -> null
@@ -91,11 +107,11 @@ internal class PendingSessions(
         if (limit != null) {
             log.warn { "Refused message_1 from $peer: $limit reached" }
             report(EdhocServerEvent.LimitReached(peer, limit))
-            return@locked null
+            return@locked Admission.Refused
         }
         admitted++
         perPeer[peer.origin()] = (perPeer[peer.origin()] ?: 0) + 1
-        Session(peer)
+        Admission.Admitted(Session(peer))
     }
 
     /**

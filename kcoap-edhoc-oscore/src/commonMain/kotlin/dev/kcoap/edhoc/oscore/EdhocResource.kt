@@ -28,6 +28,7 @@ public class EdhocResource(private val edhoc: EdhocServer, name: String = "edhoc
 
     override val access: AccessPolicy get() = AccessPolicy.Public
 
-    /** The body of the POST and the peer it came from are all [EdhocServer.handle] needs. */
-    override suspend fun handlePost(context: RequestContext): CoapResponse = edhoc.handle(context.payload, context.peer)
+    /** With the Echo option of the request, by which a client verifies its address when the server is busy. */
+    override suspend fun handlePost(context: RequestContext): CoapResponse =
+        edhoc.handle(context.payload, context.peer, context.options.echo)
 }

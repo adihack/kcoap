@@ -77,10 +77,16 @@ import kotlin.time.TimeSource
  *   wiped and [EdhocServerEvent.SessionExpired] reported.
  * - A request body of more than [maxRequestBodySize] bytes is refused unread, with 4.13 and the limit in Size1.
  *
- * These bounds do not stop a flood of message_1 from spoofed addresses: each costs a key generation, a
- * Diffie-Hellman and a signature, and [maxPendingSessions] of them per [pendingSessionGracePeriod]
- * (6.4 per second by default) keep new clients out while the flood lasts. That takes an Echo
- * reachability check before message_2 (RFC 9528 Appendix A.2, RFC 9175), which belongs to the CoAP server.
+ * - Once [addressVerificationThreshold] sessions are in progress, a client whose address may be spoofed gets a 4.01
+ *   with an Echo option instead of message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4), before any EDHOC processing and
+ *   without taking a place. A client that sends its message_1 again with that Echo value, as kcoap's does by itself,
+ *   has shown that it receives at its address and goes on: under load the handshake takes one round trip more. Over a
+ *   connection or DTLS nothing is asked. That needs the request's Echo option, so it applies to
+ *   `handle(payload, peer, echo)`, which [EdhocResource] calls.
+ *
+ * So a flood of message_1 from spoofed addresses costs the cryptography of [addressVerificationThreshold] handshakes per
+ * [pendingSessionLifetime] and one HMAC for each message beyond them, and the places above the threshold stay free for
+ * clients that answer. A flood from addresses the attacker holds meets the bounds above.
  *
  * The cipher suites [config] names are narrowed once to those [crypto] runs, on first use, and the answer is
  * kept with [config] for every later session (docs/adr/0001-crypto-capabilities.md).
@@ -106,6 +112,11 @@ import kotlin.time.TimeSource
  *   largest kcoap knows. Where credentials go by reference (`kid`, `x5t`), without post-quantum algorithms and
  *   large EAD items, 1 KiB is enough. The CoAP server assembles a body before this limit sees it, up to its own
  *   `maxRequestBodySize`.
+ * @param addressVerificationThreshold how many sessions may be in progress before the server asks a client for a
+ *   verified address: by default half of [maxPendingSessions], so that nobody pays the extra round trip while the
+ *   server is not busy. 0 asks every client, which costs clients without support for Echo (RFC 9175) their access;
+ *   [maxPendingSessions] or more never asks. A message_1 that is sent block-wise, which only a large EAD_1 makes
+ *   necessary, gets no further than the question: kcoap's client repeats only its last block.
  * @param loggerFactory where the server's logger comes from, under [LogTags.EDHOC].
  */
 public class EdhocServer(
@@ -121,8 +132,9 @@ public class EdhocServer(
     timeSource: TimeSource = TimeSource.Monotonic,
     private val listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
     eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
-    // Not last: on the JVM a last Int would clash with the default mask of the 0.1.0 constructor below.
+    // Neither of these two last: on the JVM a last Int would clash with the default mask of the 0.1.0 constructor below.
     private val maxRequestBodySize: Int = DEFAULT_MAX_REQUEST_BODY_SIZE,
+    private val addressVerificationThreshold: Int = (maxPendingSessions + 1) / 2,
     private val loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) {
     /** The constructor of 0.1.0, for code compiled against it. */
@@ -144,7 +156,7 @@ public class EdhocServer(
     ) : this(
         config, crypto, contexts, sendMessage4, maxPendingSessions, maxPendingSessionsPerPeer, pendingSessionLifetime,
         pendingSessionGracePeriod, sequenceStore, timeSource, listener, eventListener, DEFAULT_MAX_REQUEST_BODY_SIZE,
-        loggerFactory,
+        (maxPendingSessions + 1) / 2, loggerFactory,
     )
 
     init {
@@ -153,6 +165,7 @@ public class EdhocServer(
         require(pendingSessionLifetime.isPositive()) { "pendingSessionLifetime must be positive" }
         require(!pendingSessionGracePeriod.isNegative()) { "pendingSessionGracePeriod must not be negative" }
         require(maxRequestBodySize > 0) { "maxRequestBodySize must be positive" }
+        require(addressVerificationThreshold >= 0) { "addressVerificationThreshold must not be negative" }
     }
 
     private val log = loggerFactory.logger(LogTags.EDHOC).child("server")
@@ -161,10 +174,12 @@ public class EdhocServer(
         maxPendingSessionsPerPeer,
         pendingSessionLifetime,
         pendingSessionGracePeriod,
+        addressVerificationThreshold,
         timeSource,
         eventListener,
         log,
     )
+    private val addressCheck = AddressCheck(crypto, timeSource)
 
     /** Sessions waiting for message_3, after dropping the expired ones. */
     public suspend fun pendingSessions(): Int = pending.waitingCount()
@@ -180,8 +195,22 @@ public class EdhocServer(
      * (its context repository, sequence number store or [listener] throwing). A payload of more than
      * [maxRequestBodySize] bytes is not read: it gets a plain 4.13 with Size1 (RFC 7959 §2.9.3), and a session
      * it may have been meant for keeps waiting. Only cancellation passes through.
+     *
+     * This form never asks for a verified address, as the client's answer to that is in the Echo option of the request:
+     * a resource of your own passes it to the form with an `echo`.
      */
-    public suspend fun handle(payload: ByteArray, peer: Endpoint): CoapResponse {
+    public suspend fun handle(payload: ByteArray, peer: Endpoint): CoapResponse = handle(payload, peer) { false }
+
+    /**
+     * [handle] with the Echo option of the request, or null when it has none ([dev.kcoap.coap.OptionSet.echo]). Once
+     * [addressVerificationThreshold] sessions are in progress, a message_1 from an address that may be spoofed is
+     * answered with a 4.01 with an Echo option, until [echo] is a value this server sent to that address in the last
+     * 93 s (RFC 9175 §2.4).
+     */
+    public suspend fun handle(payload: ByteArray, peer: Endpoint, echo: ByteArray?): CoapResponse =
+        handle(payload, peer) { AddressCheck.isSpoofable(peer) && (echo == null || !addressCheck.isVerified(peer, echo)) }
+
+    private suspend inline fun handle(payload: ByteArray, peer: Endpoint, isUnverified: () -> Boolean): CoapResponse {
         if (payload.size > maxRequestBodySize) {
             log.debug { "Rejected a request of ${payload.size} bytes from $peer: the limit is $maxRequestBodySize" }
             return CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE)
@@ -194,7 +223,7 @@ public class EdhocServer(
             return errorResponse(e)
         }
         return when (parsed) {
-            is EdhocOverCoap.ServerRequest.NewSession -> startSession(parsed.message1, peer)
+            is EdhocOverCoap.ServerRequest.NewSession -> startSession(parsed.message1, peer, isUnverified())
             is EdhocOverCoap.ServerRequest.Continuation -> continueSession(parsed.responderId, parsed.message, peer)
         }
     }
@@ -256,9 +285,17 @@ public class EdhocServer(
         }
     }
 
-    private suspend fun startSession(message1: ByteArray, peer: Endpoint): CoapResponse {
-        val session = pending.admit(peer)
-            ?: return EdhocOverCoap.errorResponse(TOO_MANY_SESSIONS.encode(), isServerError = true)
+    private suspend fun startSession(message1: ByteArray, peer: Endpoint, isUnverified: Boolean): CoapResponse {
+        val session = when (val admission = pending.admit(peer, isUnverified)) {
+            is PendingSessions.Admission.Admitted -> admission.session
+            PendingSessions.Admission.Refused ->
+                return EdhocOverCoap.errorResponse(TOO_MANY_SESSIONS.encode(), isServerError = true)
+            PendingSessions.Admission.NeedsVerifiedAddress -> {
+                log.debug { "Asked $peer to verify its address before message_2" }
+                val value = addressCheck.challenge(peer)
+                return CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(value) }
+            }
+        }
         var chosen: ConnectionIdentifier? = null
         val responder = EdhocResponder(
             config.withConnectionIdentifiers { backend, initiatorId ->

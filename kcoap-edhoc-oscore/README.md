@@ -8,7 +8,7 @@ EDHOC as the key establishment for OSCORE, over CoAP:
 | RFC 9528 App. A.2 | EDHOC over CoAP, forward flow: POST to `/.well-known/edhoc`, `true`/C_R prefixes, Content-Formats 64/65, error responses (A.2.3), in the application model of kcoap-coap-message (`CoapRequest`, `CoapResponse`) | `EdhocOverCoap`, `EdhocServer.handle()`, `EdhocResource`, `EdhocClientHandshake.run()` |
 | RFC 9668 §3 | EDHOC + OSCORE combined request: message_3 on the first OSCORE request, the EDHOC option, one at a time, the sequential flow when it does not fit, server processing order and errors | `CombinedRequestSecurity`, `CombinedRequestServer`, `EdhocClientHandshake.runCombined()` |
 | RFC 9668 §4 | Connection identifiers usable as OSCORE IDs: C_R unique among sessions and Recipient IDs, never C_I, also under concurrent handshakes | `EdhocServer` |
-| RFC 9528 §9.7 | Pending server sessions bound to the peer that sent message_1, bounded in total and per peer, the oldest evicted past a grace period, expired after MAX_TRANSMIT_WAIT, secrets wiped | `EdhocServer`, `EdhocServerEvent` |
+| RFC 9528 §9.7, App. A.2 | Pending server sessions bound to the peer that sent message_1, bounded in total and per peer, the oldest evicted past a grace period, expired after MAX_TRANSMIT_WAIT, secrets wiped; a verified address (Echo) before message_2 when the server is busy | `EdhocServer`, `EdhocServerEvent` |
 
 ## Server
 
@@ -17,7 +17,7 @@ val contexts = InMemoryContextRepository()                     // shared by EDHO
 val edhoc = EdhocServer(responderConfig, crypto, contexts, eventListener = { metrics.count(it) })
 val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
 CoapServer(transport, scope, CoapServerConfig(security = security)) {
-    resource(".well-known") { add(EdhocResource(edhoc)) }  // calls edhoc.handle(payload, peer)
+    resource(".well-known") { add(EdhocResource(edhoc)) }  // calls edhoc.handle(payload, peer, echo)
     resource("lights") {
         // Only OSCORE reaches it (the default with message security); the policy narrows it to operators.
         access = AccessPolicy { (it.securityIdentity as? EdhocIdentity)?.peerCredential in operators }
@@ -83,11 +83,20 @@ make it keep (RFC 9528 §9.7):
   (`EdhocServerEvent.SessionExpired`). A client's error message, and a handler cancelled mid-handshake,
   wipe them too and give the place back.
 
-What the bounds do not stop is a flood of message_1 from spoofed addresses: each costs a key generation,
-a Diffie-Hellman and a signature, and with the defaults 64 of them per 10 s (6.4 per second) keep new
-clients out while the flood lasts. The defence is an Echo reachability check before message_2 (RFC 9528
-Appendix A.2), which belongs to the CoAP server. Raise `maxPendingSessions` or lower the grace period to
-make that flood dearer; watch `SessionEvicted` and `LimitReached` to see it.
+- **Address check.** Once `addressVerificationThreshold` sessions are in progress (half of `maxPendingSessions`), a
+  message_1 over UDP gets a 4.01 with an Echo option instead of message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4),
+  before any EDHOC processing and without taking a place. A client that receives at its address sends message_1
+  again with the value, as kcoap's does by itself, and pays one round trip more. The value is a time and a MAC over
+  it and the address, so the server keeps nothing for clients that never answer. Over TCP, WebSocket and DTLS,
+  whose handshakes have shown the address, nobody is asked.
+
+So a flood of message_1 from spoofed addresses costs the cryptography of 32 handshakes per 93 s with the defaults, and
+an HMAC per message beyond that; the other 32 places stay free for clients that answer. A threshold of 0 asks every
+client from the start, which locks out clients that do not support Echo; one of at least `maxPendingSessions` never
+asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it; the Echo passes
+through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
+of your own does the same, since the form without `echo` cannot ask. A message_1 sent block-wise, which only a large
+EAD_1 needs, does not get past the check with kcoap's client.
 
 Both `EdhocServer` and `EdhocClientHandshake` take a `sequenceStore` for the contexts they derive. By
 default each context gets its own `EphemeralSequenceNumberStore`, which fits keys that are new with every
@@ -172,6 +181,10 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
   is cancelled or lost, concurrent first requests, a message_3 the server rejects; the size limit to the byte in
   each framing; and on the server a repeated combined request, processed as plain OSCORE.
+- The address check (`AddressCheckTest`): of 1000 message_1 from spoofed addresses 32 cost a key generation, and an
+  honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of
+  another server or sent to another address is refused; nothing is asked over connections and DTLS; the check works
+  together with the CoAP server's own (`AmplificationPolicy.ALL_RESPONSES`).
 - Errors from the client (`InitiatorErrorsTest`): 20 attempts with a wrong trust anchor leave no session on the
   server; message_4 that does not decrypt, a C_R equal to C_I and a context that cannot be derived are reported; a
   report that fails or hangs changes nothing; nothing is sent in reply to an error or after cancellation.

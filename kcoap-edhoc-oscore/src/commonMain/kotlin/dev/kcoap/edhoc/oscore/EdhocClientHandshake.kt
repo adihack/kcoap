@@ -188,7 +188,7 @@ public class EdhocClientHandshake(
 
     private suspend fun exchangeMessages1And2(initiator: EdhocInitiator) {
         repeat(MAX_NEGOTIATION_ROUNDS) {
-            val response = exchange(EdhocOverCoap.message1Request(resource, initiator.createMessage1()))
+            val response = sendMessage1(EdhocOverCoap.message1Request(resource, initiator.createMessage1()))
             checkResponse(response, "message_1")
             try {
                 initiator.processMessage2(response.payload)
@@ -200,6 +200,18 @@ public class EdhocClientHandshake(
             }
         }
         throw EdhocTransferException("Cipher suite negotiation did not converge")
+    }
+
+    /**
+     * Sends message_1, and once more when the answer is a 4.01 with an Echo option (RFC 9175 §2.3): a busy server asks
+     * for a verified address first ([EdhocServer]). A [CoapClient] has answered one such 4.01 by itself, but its server
+     * may ask for its own sake as well, to answer message_1 with something much larger.
+     */
+    private suspend fun sendMessage1(request: CoapRequest): CoapResponse {
+        val response = exchange(request)
+        val echo = response.options.echo?.takeIf { response.code == CoapCode.UNAUTHORIZED } ?: return response
+        log.debug { "The server asks for a verified address; repeating message_1 with its Echo" }
+        return exchange(request.toBuilder().options { echo(echo) }.build())
     }
 
     /** A 2.04 or an EDHOC error response; the latter is handed to EDHOC, which raises the error. */
