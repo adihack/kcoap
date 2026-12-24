@@ -46,21 +46,38 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val preferred = config.preferredBlockSize
         val needsBlock1 = request.payloadSize > 0 &&
             (!Blockwise.fits(Blockwise.withLongestToken(single), limits, reserve) || request.payloadSize > (preferred ?: Int.MAX_VALUE))
+        val echo = CarriedEcho()
         if (!needsBlock1) {
-            val response = client.exchange(peer, single, confirmable)
+            val response = try {
+                client.exchange(peer, single, confirmable, carried = echo)
+            } catch (e: CoapException) {
+                if (!leavesNoRoom(e, echo, room = 0) || request.payloadSize <= Blockwise.MIN_BLOCK_SIZE) throw e
+                return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
+            }
             // RFC 7959 §2.9.3: 4.13 to a request without Block1 is a hint to try Block1.
             if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && request.payloadSize > Blockwise.MIN_BLOCK_SIZE) {
-                return upload(peer, request, confirmable, response.options.block1?.size, limits)
+                return upload(peer, request, confirmable, response.options.block1?.size, limits, echo)
             }
             return complete(peer, single, response, confirmable)
         }
-        return upload(peer, request, confirmable, config.preferredBlockSize, limits)
+        return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
     }
+
+    /**
+     * Whether a request failed with [failure] because the value the server asked for, in [echo], made it too large for a
+     * message that had room for a value of [room] bytes. The server processed nothing yet (RFC 9175 §2.3), so the request
+     * may go again, in smaller blocks.
+     */
+    private fun leavesNoRoom(failure: CoapException, echo: CarriedEcho, room: Int): Boolean =
+        failure.reason == CoapException.Reason.MESSAGE_TOO_LARGE && echo.size > room
 
     /**
      * RFC 7959 §2.5: the body in Block1 blocks, in order, adapting to the server's preferred size. To a
      * peer that indicated BERT, without a configured or [preferredSize], the blocks are BERT blocks of as
      * many kibibytes as its Max-Message-Size takes (RFC 8323 §6).
+     *
+     * Where the resource asks for fresh requests every block has to be one (RFC 9175 §2.3), so all carry the value of
+     * [echo]. A block that has no room for it makes the upload start over with smaller ones.
      */
     private suspend fun upload(
         peer: Endpoint,
@@ -68,6 +85,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         confirmable: Boolean,
         preferredSize: Int?,
         limits: MessageLimits,
+        echo: CarriedEcho,
     ): CoapResponse {
         val body = request.payload
         val key = OperationKey.ofUpload(peer, request)
@@ -77,21 +95,25 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 payload = ByteArray(0)
                 options { tag?.let { requestTag(it) } }
             }.build()
-            val header = Blockwise.withLongestToken(base).toBuilder().options {
-                block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
-                size1(body.size.toLong())
-            }.build()
             val reserve = client.securityReserve
-            val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
-            var sizing = bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
-                ?.let(BlockSizing::of)
-                ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
+            var echoRoom = 0
+            fun sizingWithEcho(): BlockSizing {
+                echoRoom = echo.size
+                val header = Blockwise.withLongestToken(base).toBuilder().options {
+                    block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
+                    size1(body.size.toLong())
+                    echo.value?.let { echo(it) }
+                }.build()
+                val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
+                return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
+                    ?.let(BlockSizing::of)
+                    ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
+            }
+            var sizing = sizingWithEcho()
             // §2.10: If-None-Match MUST NOT be used with a later block. The server applies the first block's to the body.
             val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
             // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
             val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
-            // Every block has to be fresh where the resource asks for that (RFC 9175 §2.3).
-            val echo = CarriedEcho()
             var offset = 0
             var restarted = false
             while (true) {
@@ -111,7 +133,14 @@ internal class BlockwiseClient(private val client: CoapClient) {
                         }
                     }
                 }.build()
-                val response = client.exchange(peer, block, confirmable, carried = echo)
+                val response = try {
+                    client.exchange(peer, block, confirmable, carried = echo)
+                } catch (e: CoapException) {
+                    if (!leavesNoRoom(e, echo, echoRoom)) throw e
+                    sizing = sizingWithEcho()
+                    offset = 0
+                    continue
+                }
                 val control = response.options.block1
                 if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && control != null && !control.isBert &&
                     control.size < sizing.chunk && !restarted

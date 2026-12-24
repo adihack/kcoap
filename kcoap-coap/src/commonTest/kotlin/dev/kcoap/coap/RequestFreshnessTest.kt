@@ -16,6 +16,8 @@ import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
+import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.coap.stack.TokenGenerator
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
@@ -504,6 +506,39 @@ class RequestFreshnessTest {
         assertEquals(CoapCode.CONTINUE, send('E', 1, echo).code)
         assertEquals(CoapCode.CHANGED, send('F', 2, echo).code)
         assertEquals(listOf("ABC", "DEF").map { body -> body.map { "$it".repeat(64) }.joinToString("") }, received)
+    }
+
+    /**
+     * On TLS nothing is kept free for the Echo value, so a request or a block may fit its message only without it. Then the
+     * body goes in blocks that leave room for the value.
+     */
+    @Test
+    fun anEchoValueFindsRoomInARequestThatFillsItsMessage() = runTest {
+        val fixture = ReliableFixture(this)
+        val received = mutableListOf<Int>()
+        val limited = fixture.endpointConfig(ReliableTransportConfig(maxMessageSize = 1152))
+        fixture.server(port = 5684, scheme = CoapScheme.COAPS_TCP, endpointConfig = limited) {
+            resource("log") {
+                freshness = RequestFreshness(within = 30.seconds)
+                post {
+                    received += payload.size
+                    CoapResponse.changed()
+                }
+            }
+        }
+        // Tokens as long as they get: shorter ones leave a block a few bytes, which the value may fit.
+        val longTokens = fixture.endpointConfig().toBuilder().apply { tokenGenerator = TokenGenerator.random(random = Random(4)) }.build()
+        val client = fixture.client(endpointConfig = longTokens)
+        suspend fun post(size: Int, padding: Int) = client.post(
+            fixture.uri("/log?" + "p".repeat(padding), port = 5684, scheme = CoapScheme.COAPS_TCP), ByteArray(size),
+        ).code
+
+        val sizes = (1110..1152).toList()
+        for (size in sizes) assertEquals(CoapCode.CHANGED, post(size, padding = 1), "$size bytes")
+        assertEquals(sizes, received, "each once")
+
+        for (padding in 90..130) assertEquals(CoapCode.CHANGED, post(3000, padding), "a query of $padding bytes")
+        assertEquals(41, received.count { it == 3000 })
     }
 
     @Test
