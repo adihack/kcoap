@@ -276,9 +276,12 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
 5. Every coroutine the endpoint launches is a failure boundary. A `CancellationException` passes one only
    when the coroutine itself was cancelled (`rethrowOwnCancellation`): thrown while it is active, by a
    callback's expired `withTimeout` or a transport, it is a failure of what was called, handled and logged
-   like any other. As a last resort the endpoint's scope gets a logging `CoroutineExceptionHandler` when the
-   application's scope has none, so nothing reaches the platform's handler, which ends the process on Android
-   and Kotlin/Native; one the application installed is kept.
+   like any other. So is what JavaScript throws, a `TypeError` or a `DOMException`, which on js and wasmJs is
+   a `Throwable` and no `Exception`: a boundary catches `Throwable`, and `failureOf` applies both rules and
+   makes an exception of it (`Throwable.asException()` in kcoap-common, for the other modules and where
+   nothing suspends). Only `kotlin.Error` passes. As a last resort the endpoint's scope gets a logging
+   `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches the platform's
+   handler, which ends the process on Android and Kotlin/Native; one the application installed is kept.
 
 **Lifecycle.** An endpoint ends in one terminal transition, whichever way it ends: `close()`, the
 cancellation of its scope, or a datagram transport whose `receive` fails (a socket the system closed, a

@@ -111,10 +111,11 @@ both in the configuration and when a Responder receives such a message_1.
   of Appendix G.
 - Connection identifiers and compact 'kid' encoding (§3.3.2, §3.5.3.2), enforced on receipt.
 - Credentials by `kid`, `x5t` (SHA-256/64, SHA-256, SHA-384, SHAKE256), `x5chain` and `kccs`;
-  non-unique kids are tried in turn (§3.5.3). Certificates are parsed by kcoap-crypto's `x509` package
+  non-unique kids are tried in turn (§3.5.3), and one whose key is off its curve is passed over.
+  Certificates are parsed by kcoap-crypto's `x509` package
   (Ed25519, X25519, X448, P-256, P-384 and ML-DSA-44/65/87 keys), which throws only
-  `CertificateFormatException` for what cannot be used, so a malformed `x5chain` from a peer ends the
-  session with error code 1.
+  `CertificateFormatException` for what cannot be used. A credential from a peer that kcoap cannot use, such as
+  a malformed or an RSA certificate in `x5chain`, ends the session with error code 1, like one that is not trusted.
 - Error codes 0–3 and cipher suite negotiation (§6). Unknown 'kid' / 'x5t' answers with code 3;
   untrusted or unsupported identifiers with code 1, as §6.4 requires.
 - Received messages must be CBOR in its shortest form, without a label twice in one map (§3.1, §9.8, RFC 9052 §9),

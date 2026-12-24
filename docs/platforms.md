@@ -184,7 +184,7 @@ process that blocks the signal there. Such a one blocks it before it opens a tra
 takes it with `sigwait`.
 
 **IPv6 link-local addresses** need the interface that leads to the peer: `fe80::1%eth0`, or its index as in
-`fe80::1%2`. Peers are reported with the interface's name, or as the application wrote it. In a URI the `%` is
+`fe80::1%2`. Peers are reported with the interface's name, or as the application last sent to them. In a URI the `%` is
 written `%25`, which `DnsEndpointResolver` reads: `coap://[fe80::1%25eth0]/`. The host of a parsed URI is in lower
 case, so an interface whose name has capital letters goes by its index there.
 

@@ -17,7 +17,7 @@ it, and its ABI follows ktor-network's. It also exports `kcoap-coap`, for `DnsEn
   - Peers are `Endpoint.Udp` in `IpLiteral` canonical form (dotted IPv4, RFC 5952 IPv6, IPv4-mapped
     as IPv4), built from the raw address and never from a reverse DNS lookup, so CoAP matches
     responses by endpoint equality. An IPv6 link-local peer has its interface as zone, `fe80::1%eth0`,
-    written as the application sent to it.
+    written as the application last sent to it.
   - An empty datagram (RFC 768) is reported like any other and harms nothing; the CoAP layer drops it.
   - `maxDatagramSize` defaults to 1152 bytes, RFC 7252 §4.6's message size for an unknown path; the
     CoAP layer derives block sizes from it. Larger datagrams are still received.
