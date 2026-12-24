@@ -172,7 +172,9 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 ktor's CIO server closes a socket only once its peer took what is in the buffers, up to about 1 MiB in ktor and what the
 system buffers. kcoap ends such a connection after `writeStallTimeout`, but the socket stays open until the client
 reads, disconnects or vanishes, or the server stops, and no longer counts towards `maxConnections`. A server
-that faces clients it does not trust runs `coap+ws` behind a reverse proxy with a send timeout.
+that faces clients it does not trust runs `coap+ws` behind a reverse proxy with a send timeout. ktor's CIO client keeps
+the socket to a server that stopped reading in the same way, until the server goes away or the `KtorWebSocketConnector`
+closes, which a client that connects again and again to such a server has to do.
 
 **Signals on the native targets.** ktor's selector also ends the process when a signal handler interrupts it
 (`pselect failed, EINTR`). Linux runs the handler for a signal to the process on the main thread, so this takes a
