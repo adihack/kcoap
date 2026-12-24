@@ -444,27 +444,34 @@ public class CoapServer private constructor(
         val context = RequestContext(effective, peer, unprotected?.identity, resource, inbound, inbound.peerIdentity)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
-        var response = acceptable(options, invoke(resource, context))
         var observation: ServerObservation? = null
-        if (registering && response.isSuccess) {
-            observation = ServerObservation(
-                this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
-                changesSeen = changesSeen,
-            )
-            val registration = observations.register(observation)
-            if (registration == ObservationRegistry.Registration.ADDED) {
-                response = response.withOptions { observe(observable.nextSequence()) }
-            } else {
-                // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
-                // here because it stopped meanwhile, the observer bounds are reached (§7), or another identity
-                // has the endpoint and token (ADR 0008).
-                observation = null
-                response = response.withOptions { remove(CoapOptions.OBSERVE.number) }
-                limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(peer, it)) }
+        // From here on the client may deregister what this request registers.
+        val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
+        var response = try {
+            var answer = acceptable(options, invoke(resource, context))
+            if (pending != null && observable != null && answer.isSuccess) {
+                observation = ServerObservation(
+                    this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
+                    changesSeen = changesSeen,
+                )
+                val registration = observations.register(observation, pending)
+                if (registration == ObservationRegistry.Registration.ADDED) {
+                    answer = answer.withOptions { observe(observable.nextSequence()) }
+                } else {
+                    // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
+                    // here because it stopped meanwhile, the observer bounds are reached (§7), another identity
+                    // has the endpoint and token (ADR 0008), or the client deregistered meanwhile.
+                    observation = null
+                    answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
+                    limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(peer, it)) }
+                }
+            } else if (CoapOptions.OBSERVE.number in answer.options) {
+                // RFC 7641 §4.1: only a registered observer gets a response with Observe.
+                answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
             }
-        } else if (CoapOptions.OBSERVE.number in response.options) {
-            // RFC 7641 §4.1: only a registered observer gets a response with Observe.
-            response = response.withOptions { remove(CoapOptions.OBSERVE.number) }
+            answer
+        } finally {
+            pending?.let { observations.end(it) }
         }
         block1Control?.let { control -> response = response.withOptions { block1(control) } }
         val served = blockwise.serve(key, request.token, block2, response, reserve, now, limits)
@@ -503,17 +510,25 @@ public class CoapServer private constructor(
         val context = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
-        val response = acceptable(options, invoke(resource, context))
-        if (options.observe == OBSERVE_REGISTER && isObserveMethod && observable != null && response.isSuccess) {
-            val observation = ServerObservation(
-                this, observable, inbound.link, request.token, request, unprotected, unprotected?.identity, null, key,
-                endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen,
-            )
-            val registration = observations.register(observation)
-            if (registration == ObservationRegistry.Registration.ADDED) {
-                return Reply.Single(response.withOptions { observe(observable.nextSequence()) }, observation)
+        val registering = options.observe == OBSERVE_REGISTER && isObserveMethod && observable != null
+        // From here on the client may deregister what this request registers.
+        val pending = if (registering) observations.begin(inbound.peer, request.token, unprotected?.identity) else null
+        val response = try {
+            val answer = acceptable(options, invoke(resource, context))
+            if (pending != null && observable != null && answer.isSuccess) {
+                val observation = ServerObservation(
+                    this, observable, inbound.link, request.token, request, unprotected, unprotected?.identity, null, key,
+                    endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen,
+                )
+                val registration = observations.register(observation, pending)
+                if (registration == ObservationRegistry.Registration.ADDED) {
+                    return Reply.Single(answer.withOptions { observe(observable.nextSequence()) }, observation)
+                }
+                limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(inbound.peer, it)) }
             }
-            limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(inbound.peer, it)) }
+            answer
+        } finally {
+            pending?.let { observations.end(it) }
         }
         // RFC 7641 §4.1: only a registered observer gets a response with Observe.
         val plain = if (CoapOptions.OBSERVE.number in response.options) response.withOptions { remove(CoapOptions.OBSERVE.number) } else response
@@ -600,6 +615,7 @@ public class CoapServer private constructor(
         ObservationRegistry.Registration.ADDED,
         ObservationRegistry.Registration.CLOSED,
         ObservationRegistry.Registration.IDENTITY_CONFLICT,
+        ObservationRegistry.Registration.DEREGISTERED,
         -> null
     }
 

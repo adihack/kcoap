@@ -2,15 +2,20 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.AmplificationPolicy
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.transport.DatagramEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -171,5 +176,48 @@ class ObservationContinuityTest {
         assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
         delay(1.seconds)
         assertEquals(0, resource.observerCount)
+    }
+
+    // ---------------------------------------------------------------- a deregistration that overtakes its registration
+
+    @Test
+    fun rfc7641Section3_6ADeregistrationDuringItsRegistrationIsNotLost() = runTest {
+        for (isQBlock in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val resource = Letters(10, work = 1.seconds)
+            val config = CoapServerConfig(amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true))
+            val server = fixture.server(config) { add(resource) }
+            val transport = fixture.transport()
+            suspend fun observe(value: Long, id: Int, tokenByte: Byte) = transport.send(
+                fixture.address(server.endpoint),
+                UdpMessageCodec.encode(
+                    CoapMessage.request(CoapCode.GET) {
+                        type = CoapMessageType.NON
+                        messageId = id
+                        token = byteArrayOf(tokenByte)
+                        options {
+                            uriPath("letters")
+                            observe(value)
+                            if (isQBlock) qBlock2(BlockOption(0, true, 2))
+                        }
+                    },
+                ),
+            )
+            observe(0, id = 1, tokenByte = 7)
+            observe(0, id = 2, tokenByte = 8)
+            delay(500.milliseconds)
+            observe(1, id = 3, tokenByte = 7)
+            delay(5.seconds)
+
+            assertEquals(1, resource.observerCount, "only the token that was not deregistered; Q-Block $isQBlock")
+            val answers = List(3) { UdpMessageCodec.decode((transport.receive() as DatagramEvent.Received).datagram) }
+            assertTrue(answers.filter { it.token.single() == 7.toByte() }.all { it.options.observe == null }, "§4.1: answered as a plain GET")
+            assertEquals(1, answers.count { it.options.observe != null })
+
+            observe(0, id = 4, tokenByte = 7)
+            delay(5.seconds)
+            assertEquals(2, resource.observerCount, "the token may register again afterwards")
+            server.close()
+        }
     }
 }

@@ -21,9 +21,11 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * The lists of observers of a server's resources (RFC 7641 §4.1): one entry per client endpoint and token, which
@@ -59,9 +61,24 @@ internal class ObservationRegistry(private val server: CoapServer) {
          * one per pair, and only its own identity may replace it (ADR 0008).
          */
         IDENTITY_CONFLICT,
+
+        /** The client deregistered while the registration was still being answered ([Pending]). */
+        DEREGISTERED,
+    }
+
+    /**
+     * A registration being answered: from before its handler runs, as a deregistration may come any time after, until
+     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it.
+     */
+    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?) {
+        /** Under the registry's lock. */
+        var isDeregistered = false
     }
 
     private val lock = Mutex()
+
+    /** The registrations being answered, one per request in progress; under [lock]. */
+    private val pending = ArrayList<Pending>()
 
     /** The one entry per client endpoint and token (RFC 7641 §4.1), of whichever identity registered it. */
     private val byKey = HashMap<ExchangeKey, ServerObservation>()
@@ -85,12 +102,13 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * new one now uses. A registration of another identity on that endpoint and token neither replaces the entry
      * nor adds one ([Registration.IDENTITY_CONFLICT]), so a client that message security did not authenticate
      * cannot take over an authenticated one's observation, nor have notifications sent to it on its token
-     * (ADR 0008).
+     * (ADR 0008). Nor is one added that the client took back while it was [answered][pending].
      */
-    suspend fun register(observation: ServerObservation): Registration {
+    suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
         val previous = lock.withLock {
             if (isClosed) return Registration.CLOSED
+            if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             if (previous != null && previous.identity != observation.identity) return Registration.IDENTITY_CONFLICT
             if (previous == null && byKey.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
@@ -114,13 +132,26 @@ internal class ObservationRegistry(private val server: CoapServer) {
         return Registration.ADDED
     }
 
+    /** A registration by [peer] on [token] is about to be answered; [end] it whatever comes of it. */
+    suspend fun begin(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?): Pending =
+        Pending(ExchangeKey(peer, token.toHex()), identity).also { lock.withLock { pending += it } }
+
+    /** [registration] was answered, or not. */
+    suspend fun end(registration: Pending) {
+        withContext(NonCancellable) { lock.withLock { pending -= registration } }
+    }
+
     /**
      * RFC 7641 §3.6 deregistration, by a request of the registration's [identity] only: a GET with Observe 1
-     * from another identity, or none, cancels nothing (ADR 0008).
+     * from another identity, or none, cancels nothing (ADR 0008). It may overtake the registration, whose handler
+     * still runs, and then keeps it from being added: on a connection the client has no other way to end it, since
+     * there is no Reset (RFC 8323 §7.4).
      */
     suspend fun remove(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?, reason: ObserverRemoved.Reason) {
+        val key = ExchangeKey(peer, token.toHex())
         val observation = lock.withLock {
-            byKey[ExchangeKey(peer, token.toHex())]?.takeIf { it.identity == identity }
+            for (registration in pending) if (registration.key == key && registration.identity == identity) registration.isDeregistered = true
+            byKey[key]?.takeIf { it.identity == identity }
         } ?: return
         remove(observation, reason)
     }
