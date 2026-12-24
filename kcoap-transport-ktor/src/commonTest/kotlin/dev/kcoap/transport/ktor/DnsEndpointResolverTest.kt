@@ -85,6 +85,7 @@ class DnsEndpointResolverTest {
         assertEquals(3000, currentTime)
         gate.complete(Unit)
         assertFailsWith<IllegalArgumentException> { DnsEndpointResolver(Duration.ZERO) }
+        assertEquals("DnsEndpointResolver(timeout=5s, prefersIpv6=false)", DnsEndpointResolver().toString())
     }
 
     @Test
