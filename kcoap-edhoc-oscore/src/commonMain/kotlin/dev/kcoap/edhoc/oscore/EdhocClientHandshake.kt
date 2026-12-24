@@ -155,7 +155,8 @@ public class EdhocClientHandshake(
             session?.destroy()
             val responderId = initiator.peerConnectionIdentifier
             val failure = if (e is CancellationException && currentCoroutineContext().isActive) {
-                EdhocClientFailure("${EdhocClientFailure.CANCELLED}: ${e.message}", e, isReply = responderId != null, EdhocClientFailure.CANCELLED)
+                val diagnostic = EdhocClientFailure.CANCELLED
+                EdhocClientFailure("$diagnostic: ${e.message}", e, isReply = responderId != null, diagnostic)
             } else {
                 e
             }
