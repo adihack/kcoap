@@ -12,6 +12,10 @@ import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestFreshness
+import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.transport.ktor.KtorUdpTransport
@@ -30,6 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.DatagramSocket
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -149,6 +154,97 @@ class StackOscoreInteropTest {
         val notifications = Regex("count \\d+").findAll(output).count()
         assertTrue(notifications >= 2, "notifications in: $output")
         server.close()
+    }
+
+    // ---------------------------------------------------------------- fresh requests (RFC 9175 §2.3)
+
+    /** What `/lock` of [lockServer], which asks for fresh requests, was set to. */
+    private val stored = CopyOnWriteArrayList<String>()
+
+    /** Why [lockServer] refused requests. */
+    private val rejected = CopyOnWriteArrayList<EndpointEvent.SecurityRejected.Reason>()
+
+    /** A kcoap server with the OSCORE [context], and the URI of its `/lock`. */
+    private suspend fun lockServer(context: SecurityContext): Pair<CoapServer, String> {
+        writeConf("client.conf", sender = "11", recipient = "12")
+        val transport = KtorUdpTransport.bind("127.0.0.1")
+        val listener = EndpointEventListener { if (it is EndpointEvent.SecurityRejected) rejected += it.reason }
+        val events = CoapEndpointConfig { eventListener = listener }
+        val config = CoapServerConfig(security = OscoreServer(InMemoryContextRepository().apply { add(context) }))
+        val server = CoapServer(transport, scope, config, events) {
+            resource("lock") {
+                freshness = RequestFreshness(within = 30.seconds)
+                put {
+                    stored += payloadAsText()
+                    CoapResponse.changed()
+                }
+            }
+        }
+        return server to "coap://127.0.0.1:${transport.localEndpoint.port}/lock"
+    }
+
+    private val lockParameters = SecurityContextParameters(
+        secret.hexToBytes(), senderId = "12".hexToBytes(), recipientId = "11".hexToBytes(), masterSalt = salt.hexToBytes(),
+    )
+
+    /** libcoap's client answers the 4.01 of a resource that asks for fresh requests by itself. */
+    @Test
+    fun rfc9175Section2_3LibcoapClientReachesAResourceThatAsksForFreshRequests() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(ephemeralContext(lockParameters, crypto))
+        try {
+            val output = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(listOf("open"), stored.toList(), output)
+            assertEquals(listOf(EndpointEvent.SecurityRejected.Reason.REQUEST_NOT_FRESH), rejected.toList())
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * Pins libcoap 4.3.5b: it keeps no Echo value for the next block, so each block of an upload is refused once, and for a
+     * later one it repeats the payload of the first block under the later one's number (`check_freshness` in
+     * coap_block.c). kcoap ends the upload with 4.08 rather than store such a body. When libcoap repeats the right
+     * payload, the body arrives and this test fails: then turn it into a passing one.
+     */
+    @Test
+    fun upstreamLibcoapClientCannotUploadInBlocksToAResourceThatAsksForFreshRequests() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(ephemeralContext(lockParameters, crypto))
+        try {
+            val upload = (0 until 300).joinToString("") { ('A' + it % 26).toString() }
+            val output = runClient("-m", "put", "-b", "64", "-e", upload, "-v", "7", lock)
+            assertEquals(emptyList(), stored.toList(), output)
+            assertTrue("Block 1 was repeated with another payload" in output, output)
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * Pins libcoap 4.3.5b: a request that meets a second challenge, as the first one to a restarted server does (RFC 8613
+     * Appendix B.1.2, then the resource's), gets a second Echo option next to the first, which libcoap then refuses to
+     * encrypt. The next request works, since the server asks for its own replay window once. When libcoap replaces the
+     * value, the first request goes through and this test fails: then turn it into a passing one.
+     */
+    @Test
+    fun upstreamLibcoapClientCannotAnswerASecondChallenge() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(restoredContext(lockParameters, crypto))
+        try {
+            val output = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(emptyList(), stored.toList(), output)
+            assertTrue("Option number 252 is not defined as repeatable" in output, output)
+            assertEquals(
+                listOf(EndpointEvent.SecurityRejected.Reason.FRESHNESS_CHALLENGE, EndpointEvent.SecurityRejected.Reason.REQUEST_NOT_FRESH),
+                rejected.toList(),
+            )
+
+            val next = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(listOf("open"), stored.toList(), next)
+        } finally {
+            server.close()
+        }
     }
 
     // ---------------------------------------------------------------- Q-Block (RFC 9177) under OSCORE
