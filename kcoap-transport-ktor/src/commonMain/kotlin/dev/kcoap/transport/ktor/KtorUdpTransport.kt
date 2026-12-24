@@ -1,11 +1,13 @@
 package dev.kcoap.transport.ktor
 
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
+import kotlinx.io.IOException
 
 /**
  * A UDP [DatagramTransport] for `coap` on every target that has sockets: the JVM and Android, Apple platforms and
@@ -39,11 +41,13 @@ public class KtorUdpTransport private constructor(
     /**
      * @throws IllegalArgumentException for anything but an [Endpoint.Udp] with an IP address, for an IPv6 address
      *   when the transport is bound to an IPv4 one, and for a datagram above [maxDatagramSize].
+     * @throws IOException when the socket fails or is closed, or this host has no interface, or no longer, that the
+     *   zone of an IPv6 address names.
      */
     override suspend fun send(to: Endpoint, datagram: ByteArray) {
         require(to is Endpoint.Udp) { "A UDP transport cannot reach $to" }
         require(datagram.size <= maxDatagramSize) { "Datagram of ${datagram.size} bytes exceeds $maxDatagramSize" }
-        val address = requireNotNull(IpAddress.parse(to.host)) { "A UDP peer has an IP address, which '${to.host}' is not: look the name up first" }
+        val address = requireNotNull(addressOf(to)) { "A UDP peer has an IP address, which '${to.host}' is not: look the name up first" }
         require(!address.isIpv6 || socket.local.ip.isIpv6) {
             "A UDP socket on the IPv4 address ${socket.local.ip} cannot reach $address; bind to :: to reach both"
         }
@@ -53,10 +57,17 @@ public class KtorUdpTransport private constructor(
         log.trace { "Sent ${datagram.size} bytes to $to" }
     }
 
+    /** The address of [peer], null when it has a name instead. Interfaces come and go, so a missing one is no mistake. */
+    private fun addressOf(peer: Endpoint.Udp): IpAddress? = try {
+        IpAddress.parse(peer.host)
+    } catch (e: IllegalArgumentException) {
+        throw IOException("Cannot reach $peer. ${e.message}", e)
+    }
+
     /**
      * The next datagram, which may be empty (RFC 768).
      *
-     * @throws Exception of the platform's kind once the transport is closed, or when its socket fails.
+     * @throws IOException once the transport is closed, or when its socket fails.
      */
     override suspend fun receive(): DatagramEvent {
         val received = socket.receive()
@@ -84,6 +95,8 @@ public class KtorUdpTransport private constructor(
          *
          * @param selector the ktor selector to use; when null, the transport creates one on
          *   `Dispatchers.IO` and closes it with the transport.
+         * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
+         * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
         public suspend fun bind(
             host: String = "0.0.0.0",

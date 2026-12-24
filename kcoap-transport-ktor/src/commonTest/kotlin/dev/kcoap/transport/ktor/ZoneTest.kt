@@ -93,6 +93,21 @@ class ZoneTest {
         block(address)
     }
 
+    /**
+     * A failure of the network, after which a Confirmable message is sent again (RFC 7252 §4.2), and not the caller's
+     * mistake, which ends the exchange: a server answers a peer whose interface may just have gone.
+     */
+    @Test
+    fun sendingThroughAnInterfaceThatIsGoneFailsAsTheNetworkDoes() = real {
+        val transport = KtorUdpTransport.bind("::1")
+        try {
+            val failure = failureOf { transport.send(Endpoint.Udp("fe80::1%nosuch0", 5683), byteArrayOf(1)) }
+            assertEquals("Cannot reach Udp(host=fe80::1%nosuch0, port=5683). This host has no network interface 'nosuch0'", failure.message)
+        } finally {
+            transport.close()
+        }
+    }
+
     /** A response whose peer lost the zone would match no request (RFC 7252 §5.3.2). */
     @Test
     fun aLinkLocalServerAnswersHoweverItsZoneIsWritten() = withLinkLocalAddress { address ->

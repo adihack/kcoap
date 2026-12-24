@@ -18,6 +18,7 @@ import io.ktor.network.sockets.toJavaAddress
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import java.io.IOException
+import java.nio.channels.ClosedSelectorException
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -70,15 +72,11 @@ private class KtorUdpSocket(private val socket: BoundDatagramSocket) : UdpSocket
     override val local: SocketAddress = socketAddressOf(socket.localAddress)
 
     override suspend fun send(datagram: ByteArray, to: SocketAddress) {
-        socket.send(Datagram(Buffer().apply { write(datagram) }, to.toKtor()))
+        asFailure { socket.send(Datagram(Buffer().apply { write(datagram) }, to.toKtor())) }
     }
 
     override suspend fun receive(): ReceivedDatagram {
-        val datagram = try {
-            asFailure { socket.receive() }
-        } catch (e: ClosedReceiveChannelException) {
-            throw IOException("The socket is closed", e)
-        }
+        val datagram = asFailure { socket.receive() }
         return ReceivedDatagram(socketAddressOf(datagram.address), datagram.packet.readByteArray())
     }
 
@@ -171,13 +169,21 @@ internal class KtorTcpConnection(
 }
 
 /**
- * Runs a call into ktor, which reports a closed selector or socket as a `CancellationException`. The coroutines of
- * the CoAP endpoint would take that for their own cancellation and end without a word; only the caller's own
- * passes as one, and any other is an [IOException].
+ * Runs a call into ktor, which reports a closed selector or socket in several ways, one of them a
+ * `CancellationException`. The coroutines of the CoAP endpoint would take that for their own cancellation and end
+ * without a word; only the caller's own passes as one, and all others are an [IOException].
  */
 private suspend inline fun <T> asFailure(call: () -> T): T = try {
     call()
 } catch (e: CancellationException) {
     currentCoroutineContext().ensureActive()
-    throw IOException(e.message ?: "The socket is closed", e)
+    throw closed(e)
+} catch (e: ClosedSelectorException) {
+    throw closed(e)
+} catch (e: ClosedSendChannelException) {
+    throw closed(e)
+} catch (e: ClosedReceiveChannelException) {
+    throw closed(e)
 }
+
+private fun closed(cause: Exception) = IOException("The socket or its selector is closed", cause)

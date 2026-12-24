@@ -12,6 +12,7 @@ import dev.kcoap.transport.IpLiteral
 import io.ktor.network.selector.SelectorManager
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.io.IOException
 
 /**
  * Opens TCP connections for `coap+tcp` (RFC 8323 §8.1) on every target that has sockets: ktor-network's sockets on
@@ -25,6 +26,8 @@ import kotlinx.coroutines.CancellationException
  *
  * @param selector the ktor selector to use, which must stay open as long as the connections; when null, the
  *   connector creates one on `Dispatchers.IO` and closes it when it and its connections are closed.
+ * @throws IOException on a native target when it cannot create one, because the process has too many sockets and
+ *   files open.
  */
 public class KtorTcpConnector(
     selector: SelectorManager? = null,
@@ -48,8 +51,8 @@ public class KtorTcpConnector(
      * gives way to the next.
      *
      * @throws IllegalArgumentException for anything but a plain (non-TLS) [Endpoint.Tcp].
-     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host has no address; other
-     *   failures to connect throw an `IOException`.
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host has no address.
+     * @throws IOException for other failures to connect.
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.Tcp && !peer.usesTls) { "A plain TCP connector cannot reach $peer" }
@@ -102,8 +105,7 @@ public class KtorTcpListener private constructor(
      * passed over. On the native targets one is closed at once while the process has so many sockets and files open
      * that its descriptor is 1024 or more, which ktor's selector there cannot serve; the log says so.
      *
-     * @throws Exception of the platform's kind when the socket fails, for example because the process may open no
-     *   more descriptors.
+     * @throws IOException when the socket fails, for example because the process may open no more descriptors.
      */
     override suspend fun accept(): Connection? {
         val connection = try {
@@ -136,6 +138,8 @@ public class KtorTcpListener private constructor(
          *
          * @param selector the ktor selector to use; when null, the listener creates one on `Dispatchers.IO`
          *   and closes it with the listener.
+         * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
+         * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
         public suspend fun bind(
             host: String = "0.0.0.0",

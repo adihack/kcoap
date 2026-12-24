@@ -5,6 +5,7 @@ package dev.kcoap.transport.ktor
 import io.ktor.network.selector.SelectInterest
 import io.ktor.network.selector.Selectable
 import io.ktor.network.selector.SelectorManager
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
@@ -56,6 +57,8 @@ internal class PosixSocket private constructor(
     /** Guards [isClosed] and every use of [descriptor]; held only for calls that do not block. */
     private val lock = Mutex()
 
+    /** Read without the lock only after a call has failed, to tell why. */
+    @Volatile
     var isClosed: Boolean = false
         private set
 
