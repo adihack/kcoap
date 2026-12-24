@@ -90,9 +90,9 @@ public class KtorWebSocketConnector private constructor(
     /**
      * @throws IllegalArgumentException for anything but an [Endpoint.WebSocket], and for a `wss` one when
      * [schemes] leaves out `coaps+ws`; nothing is sent then.
-     * @throws IllegalStateException when the handshake completes without the subprotocol `coap`. Where
-     * the WebSocket itself fails such a handshake, as browsers and the npm `ws` client do, the engine's
-     * own exception comes instead.
+     * @throws IllegalStateException when the [HttpClient] is closed, and when the handshake completes without the
+     * subprotocol `coap`. Where the WebSocket itself fails such a handshake, as browsers and the npm `ws` client do,
+     * the engine's own exception comes instead.
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.WebSocket) { "A WebSocket connector cannot reach $peer" }
@@ -142,6 +142,9 @@ public class KtorWebSocketConnector private constructor(
                 opened.completeExceptionally(e)
             }
         }
+        // A closed client runs nothing, and says so with a cancellation, which is not one of the caller. When the request
+        // did run, it has told how it went by now.
+        request.invokeOnCompletion { opened.completeExceptionally(IllegalStateException("The HttpClient is closed", it)) }
         try {
             return opened.await()
         } catch (e: Throwable) {

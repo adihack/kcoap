@@ -36,7 +36,7 @@ whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
   Construct it with no arguments for a client of its own, or pass an `HttpClient` that has the WebSockets
   plugin, preferably without a ping interval (§4.4) and with limits, which ktor's defaults do not have:
   `install(WebSockets) { maxFrameSize = 1L shl 20; channels { incoming = bounded(8); outgoing = bounded(8) } }`.
-  The connector's own client has these.
+  The connector's own client has these. Once the client is closed, `connect` fails with an `IllegalStateException`.
 - `KtorWebSocketConnection`: any ktor `WebSocketSession` as a `MessageConnection`. One CoAP message per binary
   frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003. `send()` waits
   for a peer that does not read once 64 KiB are on their way. Its frame limit follows the endpoint's
@@ -75,9 +75,9 @@ client never depends on ktor-server.
 - `DefaultEngineTest`: the default client's engine on the JVM, Linux, and on `js` and `wasmJs`
   (`webTest`, on Node.js), where an application's `HttpClient()` also finds the Js engine; on Apple, in
   a test binary that links ktor-client-cio too.
-- `KtorWebSocketConnectorTest`: `KtorWebSocketConnector()` builds its client and refuses non-WebSocket
-  endpoints, on every target; it lists `coaps+ws` exactly where its engine authenticates servers, and a
-  connector on the application's client lists it everywhere.
+- `KtorWebSocketConnectorTest`: `KtorWebSocketConnector()` builds its client, refuses non-WebSocket
+  endpoints and fails at once when the client is closed, on every target; it lists `coaps+ws` exactly where its engine
+  authenticates servers, and a connector on the application's client lists it everywhere.
 - `DefaultConnectorCoapsWsTest` (JVM) and `LinuxSecureWebSocketTest` (Linux): a `CoapClient` on the default
   connector fails `coaps+ws` with `TRANSPORT_UNAVAILABLE` before resolving it, and the connector refuses a `wss`
   endpoint before opening a socket. `LinuxSecureWebSocketTest` also pins that CIO has no TLS on Linux native,
