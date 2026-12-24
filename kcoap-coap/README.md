@@ -197,8 +197,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   RFC 7641 §4.1), `ReliableTransportConfig.maxPendingConnections` (128; accepted connections awaiting
   their CSM) and `maxConnections` (1 024; accepted connections beyond it are closed). A connection runs at most
   `maxConcurrentRequestsPerConnection` handlers (half of all; 5.03 with Max-Age), queues 256 KiB before responses wait,
-  owes at most 1 024 Pongs (else it is aborted), and is dropped when its peer takes no data for `writeStallTimeout`
-  (a minute). Non-confirmable
+  owes at most 1 024 Pongs and keeps at most 2 048 refusals its peer has not read (else it is aborted), and is dropped
+  when its peer takes no data for `writeStallTimeout` (a minute). Non-confirmable
   notifications to unauthenticated observers are interspersed with Confirmable ones (RFC 7641 §7).
 - **Too Many Requests, RFC 8516**: `CoapResponse.tooManyRequests(retryAfter)` answers a client that asks
   too often with 4.29 and Max-Age; `CoapResponse.retryAfter` reads the wait of a 4.29 or 5.03, and the

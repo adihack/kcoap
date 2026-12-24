@@ -193,6 +193,61 @@ class StalledPeerTest {
         assertEquals(emptyList(), fixture.closeReasons())
     }
 
+    /** RFC 8323 §3.3: every request is answered, and the reader does not wait for that, so the refusals are counted. */
+    @Test
+    fun rfc8323Section3_3APeerWhoseRequestsAreRefusedAndThatNeverReadsIsAborted() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val listener = SlowListener(fixture.listen(), reads = false)
+        val config = fixture.endpointConfig().toBuilder().apply { maxConcurrentRequestsPerConnection = 1 }.build()
+        serve(fixture, listener, config) { resource("slow") { get { awaitCancellation() } } }
+        val client = fixture.rawClient()
+        // One is being handled, and the writer has taken the CSM and holds it, so every refusal is queued.
+        repeat(2049) {
+            client.send(get("slow", it))
+            runCurrent()
+        }
+        assertEquals(emptyList(), fixture.closeReasons(), "2048 refusals may wait")
+        client.send(get("slow", 2049))
+        runCurrent()
+        assertEquals(1, fixture.limits(Limit.PENDING_REFUSALS))
+        assertEquals("aborted: More than 2048 refused requests with their answer unread", fixture.closeReasons().single())
+    }
+
+    /** An endpoint without a server answers 5.01, from its reader too. */
+    @Test
+    fun rfc8323Section3_3TheRefusalsOfAnEndpointWithoutAServerAreBoundedToo() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val listener = SlowListener(fixture.listen(), reads = false)
+        CoapEndpoint(backgroundScope, fixture.endpointConfig(), listeners = listOf(listener)).attach()
+        val client = fixture.rawClient()
+        repeat(2048) { client.send(get("r", it)) }
+        runCurrent()
+        assertEquals(emptyList(), fixture.closeReasons())
+        listener.accepted.single().reads.value = true
+        runCurrent()
+        assertEquals(2048, fixture.sent(CoapCode.NOT_IMPLEMENTED).size, "every one was answered")
+
+        listener.accepted.single().reads.value = false
+        repeat(2050) { client.send(get("r", it)) }
+        runCurrent()
+        assertEquals(1, fixture.limits(Limit.PENDING_REFUSALS))
+    }
+
+    /** Refusals that were read count no more, and those of one read all fit, however short its requests are. */
+    @Test
+    fun aPeerThatReadsMayBeRefusedAsOftenAsItLikes() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        CoapEndpoint(backgroundScope, fixture.endpointConfig(), listeners = listOf(fixture.listen())).attach()
+        val client = fixture.rawClient()
+        val shortest = Array(6_000) {
+            CoapMessage.request(CoapCode.GET) { token = byteArrayOf((it shr 8).toByte(), it.toByte()) }
+        }
+        client.send(*shortest)
+        runCurrent()
+        assertEquals(6_000, fixture.sent(CoapCode.NOT_IMPLEMENTED).size)
+        assertEquals(emptyList(), fixture.closeReasons())
+    }
+
     @Test
     fun responsesWaitWhileTooMuchIsQueuedAndGoOnWhenThePeerReads() = runTest {
         val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)

@@ -682,6 +682,27 @@ class ReliableMessagingTest {
         assertTrue(messaging.takeEffects().isEmpty(), "once")
     }
 
+    /** RFC 8323 §3.3, §5.6: so is a peer that lets the refusals of its requests pile up. */
+    @Test
+    fun rfc8323Section3_3UnreadRefusalsAreBounded() {
+        val messaging = established()
+        messaging.receive(1.seconds, request())
+        messaging.takeEffects()
+        messaging.send(1.seconds, CoapMessage.response(request(), CoapCode.SERVICE_UNAVAILABLE), isRefusal = true)
+        assertTrue(messaging.takeEffects().only<ConnectionEffect.Write>().isRefusal)
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS)
+        assertTrue(messaging.takeEffects().isEmpty())
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS + 1)
+        val effects = messaging.takeEffects()
+        assertEquals(CoapCode.ABORT, effects.written().single().code)
+        assertEquals(
+            EndpointEvent.LimitReached.Limit.PENDING_REFUSALS,
+            effects.events().filterIsInstance<EndpointEvent.LimitReached>().single().limit,
+        )
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS + 1)
+        assertTrue(messaging.takeEffects().isEmpty(), "once")
+    }
+
     @Test
     fun notStartedMessagingRefusesWork() {
         val messaging = messaging()

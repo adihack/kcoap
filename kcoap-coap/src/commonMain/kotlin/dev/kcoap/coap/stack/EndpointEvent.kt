@@ -318,6 +318,12 @@ public sealed interface EndpointEvent {
             PENDING_PONGS,
 
             /**
+             * The connection to [peer] was aborted, because it sent more than 2048 requests that were refused, with 5.03
+             * by an endpoint at its limits or with 5.01 by one without a server, and did not read the refusals.
+             */
+            PENDING_REFUSALS,
+
+            /**
              * `CoapServerConfig.amplificationFactor`: a response to an address not yet verified was held back,
              * and a 4.01 Unauthorized with Echo went to that address instead (RFC 9175 §2.4 item 3).
              */

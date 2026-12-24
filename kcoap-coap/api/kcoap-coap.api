@@ -617,6 +617,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/
 	public static final field PARTIAL_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PENDING_CONNECTIONS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PENDING_PONGS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field PENDING_REFUSALS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field VERIFIED_ADDRESSES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;

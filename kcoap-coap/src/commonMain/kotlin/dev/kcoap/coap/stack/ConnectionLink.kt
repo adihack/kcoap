@@ -105,6 +105,11 @@ internal class ConnectionLink(
         return null
     }
 
+    /** Behind what is queued, however much that is ([ConnectionDriver.refuse]). */
+    override suspend fun refuse(request: InboundRequest, response: CoapMessage) {
+        driver.refuse(request.sequence, response)
+    }
+
     /** RFC 8323 §3.1: there are no Empty ACKs; the response itself acknowledges. */
     override suspend fun acknowledge(request: InboundRequest) = Unit
 

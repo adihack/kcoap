@@ -211,6 +211,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry PARTIAL_BODIES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PARTIAL_BODIES|null[0]
             enum entry PENDING_CONNECTIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_CONNECTIONS|null[0]
             enum entry PENDING_PONGS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_PONGS|null[0]
+            enum entry PENDING_REFUSALS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_REFUSALS|null[0]
             enum entry VERIFIED_ADDRESSES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.VERIFIED_ADDRESSES|null[0]
 
             final val entries // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.entries|#static{}entries[0]

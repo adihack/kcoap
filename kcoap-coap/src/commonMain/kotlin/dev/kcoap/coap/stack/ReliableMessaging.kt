@@ -46,10 +46,15 @@ internal class PendingPing(val token: ByteArray, val custody: Boolean, sentAt: D
  */
 internal sealed interface ConnectionEffect {
     /**
-     * Write one encoded message to the connection; [isPong] says that a Ping of the peer caused it. Once the Ping
-     * [ping] is written, call [ReliableMessaging.pingWritten].
+     * Write one encoded message to the connection; [isPong] says that a Ping of the peer caused it, [isRefusal] that it
+     * answers a request in place of a handler. Once the Ping [ping] is written, call [ReliableMessaging.pingWritten].
      */
-    class Write(val bytes: ByteArray, val isPong: Boolean = false, val ping: PendingPing? = null) : ConnectionEffect
+    class Write(
+        val bytes: ByteArray,
+        val isPong: Boolean = false,
+        val ping: PendingPing? = null,
+        val isRefusal: Boolean = false,
+    ) : ConnectionEffect
 
     /** A request arrived; once it is answered (or deliberately not), call [ReliableMessaging.answered] with [sequence]. */
     class DeliverRequest(val message: CoapMessage, val sequence: Long) : ConnectionEffect
@@ -305,6 +310,17 @@ internal class ReliableMessaging(
         abort("More than $MAX_PENDING_PONGS Pings unanswered")
     }
 
+    /**
+     * Aborts a peer that has not read more than [MAX_PENDING_REFUSALS] refusals of its requests: [unwritten] ones. Every
+     * request is owed an answer (§3.3), and the reader does not wait to queue one, so this is what bounds them for a peer
+     * that sends requests and does not read. §5.6 allows an Abort at any time.
+     */
+    fun limitRefusals(unwritten: Int) {
+        if (phase == Phase.CLOSED || unwritten <= MAX_PENDING_REFUSALS) return
+        effects += ConnectionEffect.Event(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.PENDING_REFUSALS))
+        abort("More than $MAX_PENDING_REFUSALS refused requests with their answer unread")
+    }
+
     private fun onPong(token: ByteArray, pong: Signal.Pong) {
         // Some peers (libcoap 4.3.5) answer with an empty token; Pongs come in order, so the oldest Ping matches.
         val ping = pings.firstOrNull { it.token.contentEquals(token) } ?: pings.firstOrNull()?.takeIf { token.isEmpty() }
@@ -337,13 +353,13 @@ internal class ReliableMessaging(
 
     /**
      * Sends a request or a response. A request records its token until its first response, which a
-     * Release waits for.
+     * Release waits for. [isRefusal] marks a response that answers a request in place of a handler ([limitRefusals]).
      *
      * @throws CoapException with [CoapException.Reason.CONNECTION_CLOSED] when the connection is closed,
      *   or released for a request; with [CoapException.Reason.MESSAGE_TOO_LARGE] above the peer's
      *   Max-Message-Size (§5.3.1).
      */
-    fun send(now: Duration, message: CoapMessage) {
+    fun send(now: Duration, message: CoapMessage, isRefusal: Boolean = false) {
         require(message.isRequest || message.isResponse) { "Only requests and responses are sent this way: $message" }
         check(phase != Phase.NEW) { "Not started" }
         if (phase == Phase.CLOSED) throw CoapException("The connection to $peer is closed", CoapException.Reason.CONNECTION_CLOSED)
@@ -360,7 +376,7 @@ internal class ReliableMessaging(
         }
         if (outgoing.isRequest) awaitingResponse += outgoing.tokenHex
         lastActivityAt = now
-        write(outgoing, bytes)
+        write(outgoing, bytes, isRefusal = isRefusal)
     }
 
     /**
@@ -535,13 +551,25 @@ internal class ReliableMessaging(
         write(message, framing.codec.encode(message), isPong = signal is Signal.Pong, ping)
     }
 
-    private fun write(message: CoapMessage, bytes: ByteArray, isPong: Boolean = false, ping: PendingPing? = null) {
+    private fun write(
+        message: CoapMessage,
+        bytes: ByteArray,
+        isPong: Boolean = false,
+        ping: PendingPing? = null,
+        isRefusal: Boolean = false,
+    ) {
         if (log.isEnabled(LogLevel.TRACE)) log.trace { "Sending $message: ${log.payload(bytes)}" }
-        effects += ConnectionEffect.Write(bytes, isPong, ping)
+        effects += ConnectionEffect.Write(bytes, isPong, ping, isRefusal)
     }
 
     internal companion object {
         /** More Pings than any peer sends before it reads a Pong; see [limitPongs]. */
         const val MAX_PENDING_PONGS = 1024
+
+        /**
+         * As many requests as one read of the driver can bring, since it queues their refusals before the writer gets its
+         * turn: 8 KiB of the shortest ones, whose tokens of two bytes tell them apart; see [limitRefusals].
+         */
+        const val MAX_PENDING_REFUSALS = 2048
     }
 }

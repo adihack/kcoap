@@ -67,7 +67,8 @@ internal interface ConnectionOwner {
  *
  * What a peer that does not read can make this side keep is bounded. Requests and responses wait while
  * [HIGH_WATER_MARK] is queued. Signaling does not wait, since a Pong is owed whatever else is queued
- * (RFC 8323 §5.4), but a peer that leaves too many Pongs unread is aborted ([ReliableMessaging.limitPongs]).
+ * (RFC 8323 §5.4), and neither does the refusal of a request ([refuse]), but a peer that leaves too many of either
+ * unread is aborted ([ReliableMessaging.limitPongs], [ReliableMessaging.limitRefusals]).
  * Reading does not stop for what is queued: two peers that send each other large bodies would both stop, and wait
  * for each other. A peer that takes nothing for [ReliableTransportConfig.writeStallTimeout] is dropped.
  *
@@ -101,6 +102,9 @@ internal class ConnectionDriver(
 
     /** How many of the messages in [outbound] are Pongs. */
     private val queuedPongs = MutableStateFlow(0)
+
+    /** How many of the messages in [outbound] refuse a request ([refuse]). */
+    private val queuedRefusals = MutableStateFlow(0)
 
     /** How often the transport took a piece of what was written: the progress [finish] looks for. */
     @Volatile
@@ -224,8 +228,22 @@ internal class ConnectionDriver(
      * with Custody and a Release drain never wait for it.
      */
     suspend fun respond(sequence: Long, response: CoapMessage) {
+        answer(sequence, response) { send(response) }
+    }
+
+    /**
+     * Like [respond], for the few bytes of a [response] that the reader sends in place of handling the request: it does
+     * not wait while much is queued, since nothing would be read meanwhile. Two peers that send each other more large
+     * requests than they handle would otherwise wait for each other until one drops the connection. How many may be
+     * queued is limited instead ([ReliableMessaging.limitRefusals]).
+     */
+    suspend fun refuse(sequence: Long, response: CoapMessage) {
+        answer(sequence, response) { withMessaging { now -> send(now, response, isRefusal = true) } }
+    }
+
+    private suspend inline fun answer(sequence: Long, response: CoapMessage, send: () -> Unit) {
         try {
-            send(response)
+            send()
         } catch (e: CoapException) {
             if (e.reason != CoapException.Reason.CONNECTION_CLOSED) throw e
             log.debug { "Response ${response.code} not sent: ${e.message}" }
@@ -323,6 +341,7 @@ internal class ConnectionDriver(
                     effects = messaging.takeEffects()
                     absorb(effects)
                     messaging.limitPongs(queuedPongs.value)
+                    messaging.limitRefusals(queuedRefusals.value)
                     val more = messaging.takeEffects()
                     if (more.isNotEmpty()) {
                         absorb(more)
@@ -346,6 +365,7 @@ internal class ConnectionDriver(
                 is ConnectionEffect.Write -> {
                     queuedBytes.update { it + effect.queuedSize }
                     if (effect.isPong) queuedPongs.update { it + 1 }
+                    if (effect.isRefusal) queuedRefusals.update { it + 1 }
                     outbound.trySend(effect)
                 }
                 is ConnectionEffect.Established -> settings = effect.settings
@@ -462,6 +482,7 @@ internal class ConnectionDriver(
                 }
                 queuedBytes.update { it - message.queuedSize }
                 if (message.isPong) queuedPongs.update { it - 1 }
+                if (message.isRefusal) queuedRefusals.update { it - 1 }
                 message.ping?.let { ping -> withMessaging { now -> pingWritten(now, ping) } }
             }
         } catch (thrown: Throwable) {

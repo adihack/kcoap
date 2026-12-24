@@ -348,6 +348,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `ReliableTransportConfig.maxConnections` | 1 024 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
 | What a connection queues for its peer | 256 KiB | requests and responses wait for the peer to read; a response keeps its handler's place |
 | Pongs a connection owes, those that wait for Custody included | 1 024 | the connection is aborted: a Pong is a MUST (RFC 8323 §5.4), so leaving some out is no choice (`PENDING_PONGS`) |
+| Refused requests of a connection (5.03, or 5.01 without a server) whose answer the peer has not read | 2 048 | the connection is aborted: every request is owed an answer (RFC 8323 §3.3), and the reader does not wait to send one (`PENDING_REFUSALS`) |
 | `ReliableTransportConfig.writeStallTimeout` | 1 minute | a peer that takes no 16 KiB in that time is dropped, with what is queued for it. A WebSocket message is written whole, so there the time grows with the largest of the last 32 messages |
 | `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s) |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
@@ -577,7 +578,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   its lock is held, and one writer drains it. Concurrent senders therefore never reorder the wire, and
   the reader is never blocked by a slow peer. Requests and responses wait while 256 KiB are queued.
   Signaling never waits: a CSM, a Ping, a Release and an Abort are few, and Pongs, which the peer can ask for
-  without end, are counted, and their limit ends the connection.
+  without end, are counted, and their limit ends the connection. Nor does the refusal of a request wait, which the
+  reader itself sends, for the same reason and with a limit of the same kind: two peers that send each other more large
+  requests than they handle would both stop reading, and wait for each other.
 - **A peer that does not read** costs what is queued for it and the buffers of its socket, and for a limited time. The
   writer gives a byte stream 16 KiB at a time, and a piece not taken within `writeStallTimeout` ends the connection: one
   large message on a slow link makes progress all the time. ktor's sockets have a buffer of their own, of about 1 MiB,

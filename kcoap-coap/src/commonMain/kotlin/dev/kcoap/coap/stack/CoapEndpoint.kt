@@ -687,7 +687,7 @@ public class CoapEndpoint private constructor(
             if (link.capabilities.hasReset) {
                 request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
             } else {
-                request.respond(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
+                request.refuse(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
             }
             return
         }
@@ -698,8 +698,8 @@ public class CoapEndpoint private constructor(
      * Runs [handler] on [request] in a coroutine of its own, while fewer than
      * [CoapEndpointConfig.maxConcurrentRequests] run, and fewer than
      * [CoapEndpointConfig.maxConcurrentRequestsPerConnection] for its connection; otherwise the request is refused
-     * at once, so neither the receive loop nor the reader of a connection ever waits for a handler. A reader does
-     * wait to send the refusal to a peer that reads nothing, which so gets no more requests in.
+     * at once, so neither the receive loop nor the reader of a connection ever waits for a handler. Nor does a reader
+     * wait to send the refusal ([ConnectionDriver.refuse]).
      */
     private suspend fun launchHandler(handler: RequestHandler, request: InboundRequest) {
         if (!handlerPermits.tryAcquire()) {
@@ -761,7 +761,7 @@ public class CoapEndpoint private constructor(
         request.isRepeatable = true
         if (!request.isConfirmable) return request.leaveUnanswered()
         try {
-            request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
+            request.refuse(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
             log.debug { "Could not refuse a request from ${request.peer}: ${e.message}" }

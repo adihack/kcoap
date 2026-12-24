@@ -26,7 +26,7 @@ internal class InboundRequest(
     val isConfirmable: Boolean get() = !link.capabilities.hasMessageTypes || message.type == CoapMessageType.CON
 
     /**
-     * Whether [respond], [finishWithoutResponse] or [reject] completed. A request on a connection that is
+     * Whether [respond], [refuse], [finishWithoutResponse] or [reject] completed. A request on a connection that is
      * not answered when its handler ends, because it was cancelled or never ran, still gets an answer.
      */
     @Volatile
@@ -57,6 +57,12 @@ internal class InboundRequest(
         // RFC 7252 §5.3.1: the token is echoed unchanged; OSCORE does not protect it, so the stack keeps it.
         val withToken = if (response.hasToken(message.token)) response else response.toBuilder().apply { token = message.token }.build()
         return link.respond(this, withToken, owner, confirmable).also { isAnswered = true }
+    }
+
+    /** Answers with [response], made for this request, in place of handling it, without waiting for the peer. */
+    suspend fun refuse(response: CoapMessage) {
+        link.refuse(this, response)
+        isAnswered = true
     }
 
     /** Sends an Empty ACK now, promising a separate response (RFC 7252 §5.2.2); nothing on a connection. */
