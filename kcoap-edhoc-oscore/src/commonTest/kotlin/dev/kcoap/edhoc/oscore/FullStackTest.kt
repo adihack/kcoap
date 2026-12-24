@@ -17,6 +17,7 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -39,6 +40,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The whole stack, as an application uses it: a CoAP server with an EDHOC resource and protected
@@ -157,6 +159,55 @@ class FullStackTest {
      * Install by URI resolves the server's name with the client's own resolver, as the client's requests do, so a
      * protection installed for `coap://edhoc.example` covers the endpoint the requests to that name go to.
      */
+    /**
+     * RFC 9175 §2.3: requests to the EDHOC resource cannot be fresh, since nothing protects them, so what the root asks
+     * for does not cover it. The combined request (RFC 9668) is answered with 4.01 and Echo under the new context, and its
+     * repeat goes on as plain OSCORE.
+     */
+    @Test
+    fun rfc9175Section2_3TheHandshakeWorksOnAServerThatAsksForFreshRequests() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(7))
+        val wire = mutableListOf<CoapMessage>()
+        val endpointConfig = CoapEndpointConfig {
+            timeSource = testScheduler.timeSource
+            interceptors = listOf(object : MessageInterceptor {
+                override fun onSend(to: Endpoint, message: CoapMessage) = message.also { wire += it }
+            })
+        }
+        val peers = Peers.create(crypto)
+        val contexts = InMemoryContextRepository()
+        val edhoc = EdhocServer(peers.responderConfig(), crypto, contexts)
+        val transport = network.attach()
+        var opened = 0
+        CoapServer(
+            transport, backgroundScope, CoapServerConfig(security = CombinedRequestServer(edhoc, OscoreServer(contexts))),
+            CoapEndpointConfig { timeSource = testScheduler.timeSource },
+        ) {
+            freshness = RequestFreshness(within = 30.seconds)
+            resource(".well-known") { add(EdhocResource(edhoc)) }
+            resource("door") {
+                post {
+                    opened++
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val security = PeerSecurity()
+        val client = CoapClient(network.attach(), backgroundScope, CoapClientConfig { this.security = security }, endpointConfig)
+        val base = "coap://${transport.localEndpoint.host}:${transport.localEndpoint.port}"
+        val serverUri = CoapUri.parse(base)
+        val (_, protection) = EdhocClientHandshake.over(client, serverUri, peers.initiatorConfig(), crypto).runCombined()
+        security.install(client, serverUri, protection)
+        wire.clear()
+
+        assertEquals(CoapCode.CHANGED, client.post("$base/door").code)
+
+        assertEquals(1, opened)
+        val requests = wire.filter { it.isRequest }
+        assertEquals(listOf(true, false), requests.map { it.options.edhoc }, "message_3 went with the first one only")
+        assertTrue(requests.all { it.options.oscore != null })
+    }
+
     @Test
     fun installByUriResolvesWithTheClientsResolver() = runTest {
         val network = InMemoryNetwork(backgroundScope, Random(3))

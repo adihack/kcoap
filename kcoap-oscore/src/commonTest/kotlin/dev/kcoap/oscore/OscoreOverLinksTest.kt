@@ -4,7 +4,9 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOption
 import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.client.CoapClient
@@ -18,6 +20,7 @@ import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -38,6 +41,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -52,8 +56,8 @@ import kotlinx.coroutines.test.runTest
  * datagrams ([OscoreOverDatagramsTest]) and once on connections ([OscoreOverConnectionsTest]), on
  * kcoap-testkit's [InMemoryNetwork] and [InMemoryConnections] and virtual time, on every target. OSCORE sits
  * above the link (RFC 8613 Figure 1; ADR 0005), so a protected request, inner Block-wise both ways, protected
- * notifications, the Echo freshness challenge of a restarted server, the default access policy and an
- * unprotected error all go through the same code on both.
+ * notifications, the Echo freshness challenge of a restarted server, a resource that asks for fresh requests, the
+ * default access policy and an unprotected error all go through the same code on both.
  */
 abstract class OscoreOverLinksTest {
     /** The link under test, on [network] or on [connections]. */
@@ -77,6 +81,12 @@ abstract class OscoreOverLinksTest {
         }
     }
 
+    /** Opens for every POST to `/door`, which has to be fresh, and to `/hatch`, which has not. */
+    private class Door {
+        var opened = 0
+        var hatchOpened = 0
+    }
+
     /** A protected server and a client on one link; [wire] holds the messages the client sent and received, as on the link. */
     private class Setup(
         val link: InMemoryLink,
@@ -86,16 +96,28 @@ abstract class OscoreOverLinksTest {
         val counter: Counter,
         val seen: List<SecurityIdentity?>,
         val stored: List<ByteArray>,
+        val door: Door,
     ) {
         val wire = mutableListOf<CoapMessage>()
+
+        /** Whether someone on the path stops what the client sends, and what they stopped. */
+        var isHeldBack: (CoapMessage) -> Boolean = { false }
+        val heldBack = mutableListOf<CoapMessage>()
 
         fun uri(path: String): String = link.uri + path
 
         /** A client on a new endpoint with [security]. */
-        suspend fun client(scope: CoroutineScope, security: ClientMessageSecurity?): CoapClient {
+        suspend fun client(scope: CoroutineScope, security: ClientMessageSecurity?, echoRetry: Boolean = true): CoapClient {
             val clientSide = link.client()
             val recorder = object : MessageInterceptor {
-                override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
+                override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? {
+                    if (message.isRequest && isHeldBack(message)) {
+                        heldBack += message
+                        return null
+                    }
+                    wire += message
+                    return message
+                }
 
                 override fun onReceive(from: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
             }
@@ -106,7 +128,7 @@ abstract class OscoreOverLinksTest {
             }
             val endpoint = CoapEndpoint(scope, config, clientSide.transport, clientSide.connectors, clientSide.listeners)
             val resolver = EndpointResolver { uri -> clientSide.peer(EndpointResolver.Default.resolve(uri)) }
-            return CoapClient(endpoint, CoapClientConfig { this.security = security; this.resolver = resolver })
+            return CoapClient(endpoint, CoapClientConfig { this.security = security; this.resolver = resolver; this.echoRetry = echoRetry })
         }
     }
 
@@ -121,6 +143,7 @@ abstract class OscoreOverLinksTest {
         val counter = Counter()
         val seen = mutableListOf<SecurityIdentity?>()
         val stored = mutableListOf<ByteArray>()
+        val door = Door()
         val endpoint = CoapEndpoint(backgroundScope, config, side.transport, side.connectors, side.listeners)
         val server = CoapServer(endpoint, CoapServerConfig(security = OscoreServer(repository))) {
             add(counter)
@@ -128,6 +151,19 @@ abstract class OscoreOverLinksTest {
                 get {
                     seen += securityIdentity
                     CoapResponse.content("on")
+                }
+            }
+            resource("door") {
+                freshness = RequestFreshness(within = 30.seconds)
+                post {
+                    door.opened++
+                    CoapResponse.changed()
+                }
+            }
+            resource("hatch") {
+                post {
+                    door.hatchOpened++
+                    CoapResponse.changed()
                 }
             }
             resource("big") {
@@ -138,7 +174,7 @@ abstract class OscoreOverLinksTest {
                 }
             }
         }
-        return Setup(link, server, side, config, counter, seen, stored)
+        return Setup(link, server, side, config, counter, seen, stored, door)
     }
 
     private suspend fun TestScope.protectedClient(setup: Setup): CoapClient =
@@ -275,6 +311,102 @@ abstract class OscoreOverLinksTest {
             assertEquals(CoapCode.BAD_OPTION, response.code, "option ${option.number}")
             assertTrue(setup.seen.isEmpty(), "option ${option.number}: the resource did not run")
         }
+    }
+
+    /**
+     * RFC 9175 §2.3: a resource that asks for fresh requests costs the client one round trip more, which its caller does
+     * not notice. The Echo value travels inside OSCORE only (§2.2.1).
+     */
+    @Test
+    fun rfc9175Section2_3AFreshResourceOverOscore() = runTest {
+        val setup = setup()
+        val client = protectedClient(setup)
+
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/door")).code)
+
+        assertEquals(1, setup.door.opened)
+        assertEquals(2, setup.wire.count { it.isRequest }, "the request and its repeat")
+        assertTrue(setup.wire.none { it.options.echo != null }, "an Inner option in both directions")
+    }
+
+    /** Runs [request], which fails since someone on the path stops what it sends after the first [before] messages; what that was. */
+    private suspend fun Setup.holdBack(before: Int, request: suspend () -> Unit): CoapMessage {
+        var sent = 0
+        heldBack.clear()
+        isHeldBack = { sent++ >= before }
+        val failure = assertIs<CoapException>(runCatching { request() }.exceptionOrNull())
+        assertTrue(failure.reason in setOf(CoapException.Reason.RESPONSE_TIMEOUT, CoapException.Reason.TRANSMISSION_TIMEOUT), "$failure")
+        isHeldBack = { false }
+        return heldBack.first()
+    }
+
+    /** Sends [held] from this client's address, with [more] options outside the protection. */
+    private suspend fun CoapClient.deliver(setup: Setup, held: CoapMessage, more: OptionSet.Builder.() -> Unit = {}) {
+        val delivered = CoapRequest.Builder(held.code, CoapUri.parse(setup.uri("")))
+            .apply { payload = held.payload }
+            .options {
+                held.options.forEach { add(it) }
+                more()
+            }
+            .build()
+        // The answer is protected, so the request verified, and this client can make nothing of it.
+        assertEquals(CoapException.Reason.BAD_RESPONSE, assertIs<CoapException>(runCatching { request(delivered) }.exceptionOrNull()).reason)
+        assertNotNull(setup.wire.last { it.isResponse }.options.oscore)
+    }
+
+    /**
+     * The attack that freshness is for (RFC 9175 §2.4 item 1): someone on the path can neither read nor change "open the
+     * door", but holds it back, so that the client gives up, and delivers it when nobody expects it any more. OSCORE takes
+     * it, since its replay window never saw the message.
+     */
+    @Test
+    fun rfc9175Section2_4AProtectedRequestHeldBackHasNoEffectWhenItComesLate() = runTest {
+        val setup = setup()
+        val client = protectedClient(setup)
+        val attacker = setup.client(backgroundScope, security = null)
+        suspend fun deliverAnHourLater(path: String, before: Int) {
+            val held = setup.holdBack(before) { client.post(setup.uri(path)) }
+            delay(1.hours)
+            attacker.deliver(setup, held)
+        }
+
+        deliverAnHourLater("/hatch", before = 0)
+        assertEquals(1, setup.door.hatchOpened, "without freshness the attack works")
+
+        deliverAnHourLater("/door", before = 0) // the request without an Echo value
+        deliverAnHourLater("/door", before = 1) // its repeat, with the value of an hour ago
+        assertEquals(0, setup.door.opened)
+
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/door")).code, "the client's own next request works")
+        assertEquals(1, setup.door.opened)
+    }
+
+    /** RFC 8613 §4.1.3.5 and RFC 9175 §2.2.1: whatever stands outside the protection is no Echo of the client's. */
+    @Test
+    fun rfc9175Section2_2_1AnOuterEchoProvesNothing() = runTest {
+        val setup = setup()
+        val client = setup.client(backgroundScope, OscoreClient(ephemeralContext(clientParameters, crypto)), echoRetry = false)
+        val attacker = setup.client(backgroundScope, security = null)
+        val held = setup.holdBack(before = 0) { client.post(setup.uri("/door")) }
+        val good = assertNotNull(client.post(setup.uri("/door")).options.echo)
+
+        attacker.deliver(setup, held) { echo(good) }
+
+        assertEquals(0, setup.door.opened)
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/door")) { options { echo(good) } }.code)
+        assertEquals(1, setup.door.opened, "inside the protection it does")
+    }
+
+    /** RFC 8613 Appendix B.1.2 and RFC 9175 §2.3: the server asks once for its replay window and once for the resource. */
+    @Test
+    fun rfc8613AppendixB1_2ARestartedServerThenAFreshResource() = runTest {
+        val setup = setup(restarted = true)
+        val client = protectedClient(setup)
+
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/door")).code)
+
+        assertEquals(1, setup.door.opened)
+        assertEquals(3, setup.wire.count { it.isRequest }, "the request and two repeats")
     }
 
     /** ADR 0008: a server with OSCORE refuses an unprotected request by default, before the resource runs. */
