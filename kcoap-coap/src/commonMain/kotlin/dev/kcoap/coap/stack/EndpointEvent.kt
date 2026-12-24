@@ -383,6 +383,10 @@ public sealed interface EndpointEvent {
      * was given up and its state dropped (RFC 9177 §4.3, §4.4, §7.2): its missing blocks were asked for
      * NON_MAX_RETRANSMIT times without success, no block came for NON_PARTIAL_TIMEOUT, the peer answered a
      * 4.08 with a Reset, or the peer's session ended; [reason] says which. On a client the request fails.
+     *
+     * A client reports it too for each attempt at the body of a large notification that failed (RFC 7959 §2.6), since a
+     * request for one of its blocks got no answer or the representation kept changing. The observation goes on: it
+     * takes the next notification or asks again.
      */
     public class PartialBodyDropped(override val peer: Endpoint, public val reason: String) : EndpointEvent {
         override fun toString(): String = "PartialBodyDropped(peer=$peer, reason=$reason)"

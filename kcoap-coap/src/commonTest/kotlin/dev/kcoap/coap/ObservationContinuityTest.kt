@@ -1,0 +1,175 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+
+/**
+ * What an observation outlives, a body that could not be downloaded, and what it never leaves behind on the server: an
+ * observer whose collector is gone (RFC 7641 §3.6, RFC 8323 §7.4).
+ */
+class ObservationContinuityTest {
+    /** An observable resource of [size] letters, whose handler takes [work]. */
+    private class Letters(private val size: Int, var work: Duration = Duration.ZERO) : ObservableResource("letters") {
+        var letter = 'a'
+
+        override suspend fun handleGet(context: RequestContext): CoapResponse {
+            val current = letter
+            delay(work)
+            return CoapResponse.content(ByteArray(size) { current.code.toByte() })
+        }
+
+        fun change(next: Char) {
+            letter = next
+            notifyObservers()
+        }
+    }
+
+    private companion object {
+        /** A datagram size that takes blocks of 64 bytes, so the representations need several. */
+        const val SMALL = 128
+    }
+
+    private fun List<CoapResponse>.letters(): String = map { response ->
+        response.payload.map { it.toInt().toChar() }.toSet().singleOrNull() ?: '!'
+    }.joinToString("")
+
+    private fun StackFixture.dropped(): List<EndpointEvent.PartialBodyDropped> = events.filterIsInstance<EndpointEvent.PartialBodyDropped>()
+
+    private fun isFollowUp(bytes: ByteArray): Boolean {
+        val message = UdpMessageCodec.decode(bytes)
+        return message.isRequest && (message.options.block2?.number ?: 0) > 0
+    }
+
+    // ---------------------------------------------------------------- a body that could not be downloaded
+
+    @Test
+    fun rfc7641Section1_3AResourceThatChangesDuringEveryDownloadStillReachesItsFinalState() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        var followUps = 0
+        // Each block 1 of the first eight shows another representation; no further notification comes.
+        fixture.scripted(transport) { request ->
+            val number = request.options.block2?.number ?: 0
+            if (number > 0) followUps++
+            val etag = if (number == 0L) followUps else followUps + 1
+            val settled = etag > 8
+            CoapMessage.build {
+                code = CoapCode.CONTENT
+                options {
+                    if (request.options.observe == 0L) observe(1)
+                    etag(byteArrayOf(minOf(etag, 9).toByte()))
+                    block2(BlockOption(number, number == 0L, 2))
+                }
+                payload = ByteArray(64) { if (settled) 'z'.code.toByte() else 'x'.code.toByte() }
+            }
+        }
+        val received = mutableListOf<CoapResponse>()
+        val job = launch { fixture.client().observe(transport.uri()).collect { received += it } }
+        delay(1.minutes)
+
+        assertEquals("z", received.letters(), "the state the resource settled on")
+        assertTrue(fixture.dropped().isNotEmpty(), "every body given up is reported")
+        assertTrue(job.isActive)
+        job.cancel()
+    }
+
+    @Test
+    fun rfc7959Section2_6ALostFollowUpIsAskedForAgainWhenNoNewerNotificationComes() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(200)
+        val server = fixture.server(maxDatagramSize = SMALL) { add(resource) }
+        val client = fixture.client()
+        val received = mutableListOf<CoapResponse>()
+        val job = launch { client.observe(fixture.uri(server, "/letters")).collect { received += it } }
+        delay(1.seconds)
+
+        fixture.network.filter = { !isFollowUp(it.bytes) }
+        resource.change('b')
+        delay(60.seconds)
+        assertEquals("a", received.letters())
+        fixture.network.filter = { true }
+        delay(10.minutes)
+
+        assertEquals("ab", received.letters())
+        assertEquals(1, resource.observerCount)
+        assertTrue(fixture.dropped().all { it.reason.startsWith("No ") }, "${fixture.dropped()}")
+        resource.change('c')
+        delay(1.seconds)
+        assertEquals("abc", received.letters(), "and the observation goes on")
+        job.cancel()
+    }
+
+    @Test
+    fun rfc7641Section3_4ANewerNotificationTakesOverFromABodyThatFailed() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(200)
+        val server = fixture.server(maxDatagramSize = SMALL) { add(resource) }
+        val received = mutableListOf<CoapResponse>()
+        val client = fixture.client(CoapClientConfig { requestTimeout = 5.seconds })
+        val job = launch { client.observe(fixture.uri(server, "/letters")).collect { received += it } }
+        delay(1.seconds)
+
+        fixture.network.filter = { !isFollowUp(it.bytes) }
+        resource.change('b')
+        delay(3.seconds)
+        resource.change('c')
+        delay(1.seconds)
+        fixture.network.filter = { true }
+        delay(1.minutes)
+
+        assertEquals("ac", received.letters())
+        assertEquals(1, fixture.dropped().size)
+        job.cancel()
+    }
+
+    @Test
+    fun anObservationWhoseBodiesNeverArriveEndsAfterABound() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(200)
+        val server = fixture.server(maxDatagramSize = SMALL) { add(resource) }
+        val received = mutableListOf<CoapResponse>()
+        val client = fixture.client(CoapClientConfig { requestTimeout = 5.seconds })
+        var failure: Throwable? = null
+        val job = launch { failure = runCatching { client.observe(fixture.uri(server, "/letters")).collect { received += it } }.exceptionOrNull() }
+        delay(1.seconds)
+
+        fixture.network.filter = { !isFollowUp(it.bytes) }
+        resource.change('b')
+        delay(10.minutes)
+
+        assertTrue(job.isCompleted, "a server that never completes a body is noticed")
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
+        assertEquals("a", received.letters())
+        assertEquals(0, resource.observerCount, "the client deregistered")
+        assertEquals(0, client.observationCount())
+    }
+
+    @Test
+    fun aRegistrationWhoseBodyNeverArrivesFailsToo() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(200)
+        val server = fixture.server(maxDatagramSize = SMALL) { add(resource) }
+        fixture.network.filter = { !isFollowUp(it.bytes) }
+        val client = fixture.client(CoapClientConfig { requestTimeout = 5.seconds })
+
+        val failure = runCatching { client.observe(fixture.uri(server, "/letters")).first() }.exceptionOrNull()
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
+        delay(1.seconds)
+        assertEquals(0, resource.observerCount)
+    }
+}

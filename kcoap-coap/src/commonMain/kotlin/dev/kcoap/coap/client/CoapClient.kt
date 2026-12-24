@@ -316,6 +316,11 @@ public class CoapClient private constructor(
      * verified ([CoapException.Reason.UNVERIFIED_RESPONSE]). Once established, the observation ignores such
      * responses: they neither end it nor reach the collectors (ADR 0008).
      *
+     * A large representation is downloaded block by block (RFC 7959 §2.6). When that fails because a request got no
+     * answer or the resource changed again and again, the observation goes on: after a pause it downloads the newest
+     * notification, or the same one again, and reports `EndpointEvent.PartialBodyDropped`. The fifth such failure in a
+     * row ends the flow with a [CoapException].
+     *
      * Collectors of the same target share one registration (RFC 7641 §3.1), and two FETCH requests have the same
      * target only when their bodies are equal too (RFC 8132 §2); when the last collector stops, the observation
      * is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector misses intermediate

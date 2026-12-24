@@ -147,7 +147,11 @@ internal class BlockwiseClient(private val client: CoapClient) {
      *   body is larger than [CoapClientConfig.maxResponseBodySize], or a block breaks RFC 7959: every follow-up is
      *   then sure to bring the body forward, so a peer cannot keep the client asking.
      */
-    suspend fun complete(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse {
+    suspend fun complete(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse =
+        completeOrNull(peer, request, first, confirmable) ?: throw keptChanging()
+
+    /** Like [complete], but null when the representation keeps changing, which only a newer one can mend. */
+    suspend fun completeOrNull(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse? {
         if (asksForLaterBlock(request)) return CoapResponse.from(first)
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH
         var restarts = 0
@@ -158,7 +162,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (block.number != 0L) throw failed("The body starts with block ${block.number}")
             if (!block.more) return withoutBlockOptions(head, head.payload)
             download(peer, request, head, block, confirmable)?.let { return it }
-            if (!canRestart || restarts++ >= MAX_RESTARTS) throw failed("The representation changed during a Block2 transfer")
+            if (!canRestart || restarts++ >= MAX_RESTARTS) return null
             head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
         }
     }
@@ -233,6 +237,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
     }
 
     private fun tooLarge(size: Long) = failed("Response body of $size bytes exceeds ${config.maxResponseBodySize}")
+
+    /** The failure of a request whose [completeOrNull] gave up. */
+    fun keptChanging(): CoapException = failed("The representation changed during a Block2 transfer")
 
     private fun failed(message: String) = CoapException(message, CoapException.Reason.BLOCKWISE_FAILED)
 

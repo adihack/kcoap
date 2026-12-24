@@ -316,6 +316,9 @@ internal class ClientExchange(
     /** The next response, or the failure that closed the exchange. Not for an inbox exchange. */
     suspend fun receiveCatching(): ChannelResult<CoapMessage> = channel().receiveCatching()
 
+    /** A response that came already, or the failure that closed the exchange; a failed result when there is none yet. */
+    fun tryReceive(): ChannelResult<CoapMessage> = channel().tryReceive()
+
     private fun channel(): Channel<CoapMessage> =
         checkNotNull(responses) { "An exchange in inbox mode reports to its inbox: $this" }
 

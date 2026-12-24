@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.ResponseMode
 import dev.kcoap.log.Logger
@@ -12,10 +13,13 @@ import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
@@ -34,6 +38,12 @@ import kotlinx.coroutines.withContext
  * for the next. On a reliable transport, which delivers in order, the Observe value MUST be ignored and every
  * notification is passed on (RFC 8323 §7.1). Large notifications are completed with Block2 requests
  * (RFC 7959 §2.6). A response without Observe, or a non-2.xx one, ends the observation (§3.2).
+ *
+ * A body that could not be downloaded, since a request for a block got no answer or the representation kept changing,
+ * does not end the observation: the registration is as good as before, and a notification only says that there is a
+ * newer state. The observation waits a little, then downloads the newest notification that came meanwhile, or the same
+ * one again when none did, as the resource may never change again and the collectors would keep an old state
+ * (RFC 7641 §1.3). [MAX_FAILED_BODIES] failures in a row do end it, with the last one, so that a dead server is noticed.
  *
  * Where the client's Q-Block (RFC 9177) applies to the server, the observation registers with Q-Block2, or
  * uploads a FETCH body in Q-Block1, and every notification body comes in Q-Block2 ([QBlockClient.observe],
@@ -165,40 +175,103 @@ internal class ClientObservation(
         }
         established = true
         if (!capabilities.isOrdered) order.accept(first.options.observe!!, client.endpoint.now())
-        whole(first)?.let { mutableEvents.emit(Event.Notification(it)) }
+        return passOnAll(current, first)
+    }
+
+    /** What came next on the exchange of an established observation. */
+    private sealed interface Next {
+        class Fresh(val notification: CoapMessage) : Next
+
+        /** The observation ended with [event]. */
+        class Ended(val event: Event) : Next
+    }
+
+    /** Passes on [first] and every fresher notification, whole, until the observation ends; returns the terminal event. */
+    private suspend fun passOnAll(current: ClientExchange, first: CoapMessage): Event {
+        var latest = first
+        var failures = 0
         while (true) {
-            // A notification with an unrecognized critical option ends the exchange with BAD_RESPONSE: the
-            // endpoint rejected it (RFC 7252 §5.4.1), see afterRejection for how that reaches the server.
-            val result = current.receiveCatching()
-            val notification = result.getOrNull() ?: run {
-                val cause = result.exceptionOrNull() ?: CancellationException("Observation cancelled")
-                afterRejection(cause)
-                return Event.Failure(cause)
-            }
-            val value = notification.options.observe
-            if (value == null) {
-                current.cancel()
-                return Event.Final(client.blockwise.complete(peer, registration, notification, confirmable))
-            }
-            if (current.protectedRequest == null && !capabilities.isOrdered && !order.accept(value, client.endpoint.now())) {
-                log.debug { "Dropped a stale notification $value (RFC 7641 §3.4)" }
+            val failure = passOn(latest)
+            if (failure == null) {
+                failures = 0
+                when (val next = next(current)) {
+                    is Next.Fresh -> latest = next.notification
+                    is Next.Ended -> return next.event
+                }
                 continue
             }
-            whole(notification)?.let { mutableEvents.emit(Event.Notification(it)) }
+            client.endpoint.report(EndpointEvent.PartialBodyDropped(peer, failure.message.orEmpty()))
+            failures++
+            log.debug { "Failure $failures of a notification's body: ${failure.message}" }
+            if (failures >= MAX_FAILED_BODIES) return Event.Failure(failure)
+            // A resource that changes all the time gets some time to settle, and a server that is alive no busy loop.
+            delay(RETRY_DELAY * (1 shl (failures - 1)))
+            while (true) {
+                when (val next = queued(current) ?: break) {
+                    is Next.Fresh -> latest = next.notification
+                    is Next.Ended -> return next.event
+                }
+            }
         }
     }
 
+    /** Waits for the next fresh notification or the end of the observation. */
+    private suspend fun next(current: ClientExchange): Next {
+        while (true) take(current, current.receiveCatching())?.let { return it }
+    }
+
+    /** Like [next], but null when nothing came yet. */
+    private suspend fun queued(current: ClientExchange): Next? {
+        while (true) {
+            val result = current.tryReceive()
+            if (result.isFailure && !result.isClosed) return null
+            take(current, result)?.let { return it }
+        }
+    }
+
+    /** What [result], received on [current], means for the observation; null for a stale notification (§3.4). */
+    private suspend fun take(current: ClientExchange, result: ChannelResult<CoapMessage>): Next? {
+        // A notification with an unrecognized critical option ends the exchange with BAD_RESPONSE: the
+        // endpoint rejected it (RFC 7252 §5.4.1), see afterRejection for how that reaches the server.
+        val notification = result.getOrNull() ?: run {
+            val cause = result.exceptionOrNull() ?: CancellationException("Observation cancelled")
+            afterRejection(cause)
+            return Next.Ended(Event.Failure(cause))
+        }
+        val value = notification.options.observe
+        if (value == null) {
+            current.cancel()
+            return Next.Ended(Event.Final(client.blockwise.complete(peer, registration, notification, confirmable)))
+        }
+        if (current.protectedRequest == null && !capabilities.isOrdered && !order.accept(value, client.endpoint.now())) {
+            log.debug { "Dropped a stale notification $value (RFC 7641 §3.4)" }
+            return null
+        }
+        return Next.Fresh(notification)
+    }
+
     /**
-     * The notification [notification] of the established observation, completed with Block2 requests
-     * (RFC 7959 §2.6); null when one of them got only an unverified answer, which ends neither the observation
+     * Emits [notification] of the established observation, completed with Block2 requests (RFC 7959 §2.6). Returns the
+     * failure of a body that may be had later: no answer to one of these requests, or a representation that kept
+     * changing. Null otherwise, also when one of them got only an unverified answer, which ends neither the observation
      * nor reaches its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
      */
-    private suspend fun whole(notification: CoapMessage): CoapResponse? = try {
-        client.blockwise.complete(peer, registration, notification, confirmable)
-    } catch (e: CoapException) {
-        if (e.reason != CoapException.Reason.UNVERIFIED_RESPONSE) throw e
-        log.debug { "Dropped a notification whose Block2 request got an unverified ${e.response?.code}" }
-        null
+    private suspend fun passOn(notification: CoapMessage): CoapException? {
+        val whole = try {
+            client.blockwise.completeOrNull(peer, registration, notification, confirmable) ?: return client.blockwise.keptChanging()
+        } catch (e: CoapException) {
+            when (e.reason) {
+                CoapException.Reason.RESPONSE_TIMEOUT, CoapException.Reason.TRANSMISSION_TIMEOUT -> return e
+                CoapException.Reason.UNVERIFIED_RESPONSE -> {
+                    log.debug { "Dropped a notification whose Block2 request got an unverified ${e.response?.code}" }
+                    return null
+                }
+                // A server that breaks the protocol or exceeds a bound does so again; a link or endpoint that is gone stays so.
+                else -> throw e
+            }
+        }
+        mutableEvents.emit(Event.Notification(whole))
+        return null
     }
 
     /**
@@ -301,6 +374,12 @@ internal class ClientObservation(
 
     private companion object {
         const val BUFFER = 64
+
+        /** How many bodies in a row may fail before the observation ends. */
+        const val MAX_FAILED_BODIES = 5
+
+        /** The pause after the first failed body, doubled with each further one. */
+        val RETRY_DELAY = 1.seconds
 
         /** The failures of a registration after which the server may still have the client as an observer. */
         val DEREGISTERING_FAILURES = setOf(CoapException.Reason.BAD_RESPONSE, CoapException.Reason.UNVERIFIED_RESPONSE)
