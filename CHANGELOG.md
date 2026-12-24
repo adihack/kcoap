@@ -6,7 +6,150 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
-Nothing has changed since 0.1.0 yet.
+So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers: UDP and TCP on Linux native and
+Apple, the decoding of CBOR, COSE and CoAP options, and failures in callbacks and transports. What may need a change
+in your code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to
+come.
+
+### Security
+
+- **UDP on Linux native and Apple: one empty datagram, from anybody, ended a CoAP endpoint**, because of a bug in
+  ktor-network. `KtorUdpTransport` now takes it like any other datagram, and the CoAP layer drops it.
+- **UDP and TCP on Linux native and Apple: IPv6 addresses were ignored**, another bug of ktor-network. A
+  `KtorUdpTransport` or `KtorTcpListener` bound to `::1` listened on every interface, and datagrams and connections to
+  an IPv6 host went to the local one. The WebSocket modules still use ktor's sockets and are **not** fixed: there a
+  `KtorWebSocketListener` that `start` binds to `::1` listens on every interface.
+  *Migration:* a server that other hosts reached although it was bound to `::1` must bind to `::`.
+- **Clients with OSCORE or EDHOC over `coaps+tcp` or `coaps+ws`: a proxy that terminates TLS could forge an answer.**
+  A plaintext response that came while its request was still being protected was returned as verified. It is dropped
+  now and reported as `EndpointEvent.ResponseRejected`. On any transport, a forged response could also complete a
+  protected deregistration.
+- **CoAP servers, every target: a request with an 8-byte No-Response option got no answer and wrote a stack trace to
+  the log**, one for each datagram. The option is ignored now, as RFC 7252 §5.4.3 says for elective options.
+- **EDHOC servers, every target: a request could allocate 160 times its size before the client was authenticated**,
+  up to an `OutOfMemoryError`. `CborReader` now checks its input before it builds values, an EDHOC message has at most
+  1024 data items, and `EdhocServer` answers a body of more than `maxRequestBodySize`, 32 KiB by default, with 4.13.
+  *Migration:* raise `maxRequestBodySize` if your clients send longer certificate chains. Lower it, to 1 KiB for
+  example, if credentials go by `kid` or `x5t` and without post-quantum algorithms.
+- **EDHOC and COSE, every target: ambiguous keys were accepted.** `CoseKey.fromCbor` cut a 64-bit `alg` to 32 bits and
+  dropped one given as text, and a map in an EDHOC message or credential could have the same label twice (RFC 9052
+  §9). All of these are refused.
+- **UDP, TCP and TLS, every target: hosts such as `010.0.0.1`, `127.1` or `0x7f.1` are refused.** They were read as
+  another address than the one they seem to name (RFC 3986 §7.4).
+  *Migration:* write IPv4 addresses as four decimal numbers without leading zeros.
+
+### Fixed
+
+CoAP client and server:
+
+- **A callback whose own `withTimeout` expires has failed; it no longer counts as cancelled.** When a resource
+  handler, an access policy or a security layer gave up on something slow, the client got no answer and the log said
+  nothing. Now the client gets 5.00, an observation ends with 5.00, and the exception is logged at ERROR.
+  *Migration:* to answer something else, catch `TimeoutCancellationException` or use `withTimeoutOrNull`.
+- **`CoapClient` calls fail with a `CoapException` whatever a server sends.** A critical option of a bad length, such
+  as a 4-byte Block2, is `BAD_RESPONSE` now, and a body of more than 16 MiB in blocks too small to number them all is
+  `BLOCKWISE_FAILED`. Other exceptions came out before, which end the process on Apple platforms.
+- **Elective options of a bad length are ignored** (RFC 7252 §5.4.3): `observe`, `contentFormat`, `maxAge` and the
+  others of `OptionSet` read as if the option was absent. An 8-byte Observe gave 5.00, a 5-byte Content-Format read as
+  another number, and with TRACE logging on such a message was lost. `CoapUri.fromOptionsOrNull` returns null for a
+  Uri-* option of a bad length.
+- **A failure on one message no longer harms others.** Over TCP, TLS and WebSockets, a security layer that threw on
+  one response closed the connection with every request on it, and over UDP one that timed out closed the endpoint.
+  That response alone is dropped now, and the exception is the `cause` of the `RESPONSE_TIMEOUT` that follows.
+- **A transport that fails with a `CancellationException`** closes its connection with `CONNECTION_CLOSED`, or its
+  UDP endpoint with `TRANSPORT_FAILED`. ktor does that when a shared `SelectorManager` is closed. The connection
+  stayed registered before, and requests on it ran into their timeouts.
+- A Reset, forged or stray, for a message that was still waiting to be sent failed its request and then held up every
+  later message to that peer, for up to MAX_TRANSMIT_WAIT. It is ignored now.
+- With several log sinks (`sink1 + sink2`), one that throws no longer keeps the record from the others. They get one
+  ERROR about it under the new tag `log` (`LogTags.LOG`).
+
+UDP and TCP sockets (kcoap-transport-ktor):
+
+- **Linux native and Apple:** `KtorTcpListener` can bind its port again right after a restart, small TCP messages are
+  sent at once, and a client that resets its connection before it is accepted no longer fails `accept`. A socket whose
+  descriptor is 1024 or more is refused; it ended the process
+  ([sockets per target](docs/platforms.md#udp-and-tcp-sockets-per-target)).
+  *Migration:* the first restart after the upgrade can still fail with "Address already in use" for about a minute.
+- **Name lookups no longer block the caller's thread**, or Android's main thread. `KtorTcpConnector` and
+  `KtorTlsConnector` can be timed out and cancelled while they wait for DNS. On the JVM they now try every address of
+  a host, and one that does not answer gives way to the next after 5 seconds.
+- **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0` (RFC 4007 §11);
+  without it a request to one got no answer.
+  *Migration:* code that compares or stores such an `Endpoint.Udp` or `Endpoint.Tcp` now sees the zone.
+- **Closing:** `KtorTcpConnector.close()` leaves its open connections open, so a client that closes no longer loses
+  its last messages (`KtorTlsConnector.close()` still ends them). `close()` of `KtorUdpTransport` and
+  `KtorTcpListener` returns when the port is free. A closed UDP transport or connection fails with an `IOException`,
+  never with a `CancellationException`.
+- **Linux native:** a transport bound to `::` serves IPv4 peers too where `net.ipv6.bindv6only` is set.
+  *Migration:* leave out a second socket on `0.0.0.0` and the same port, which now fails to bind.
+
+EDHOC, COSE and CBOR:
+
+- `CoseKey.fromCbor` refuses a key whose curve, coordinates or ML-DSA public key do not fit its type (RFC 9053 §7),
+  with a `CborException`. Most of these keys failed later, in the crypto backend.
+- `EdhocOverCoap.parseRequest` takes a connection identifier only in the encoding RFC 9528 §3.3.2 gives it. For any
+  other the client now hears "Malformed EDHOC request", not that its session is unknown.
+- `CborMap.sortedDeterministically()` also sorts the maps inside the map (RFC 8949 §4.2.1).
+
+### Added
+
+- **`DnsEndpointResolver`** (kcoap-transport-ktor) looks up the host names of `coap://` URIs:
+  `CoapClientConfig { resolver = DnsEndpointResolver() }`. `EndpointResolver.Default` still refuses them, so nothing
+  asks DNS unless you choose to. It also reads an IPv6 zone in a URI, `coap://[fe80::1%25eth0]/`.
+- **Strict CBOR decoding:** `CborStrictness` (`LENIENT`, the default, `STRICT` and `DETERMINISTIC`) and `maxItems` for
+  `CborReader`, `Cbor.decode` and `Cbor.decodeSequence`, and `CborMap.hasDuplicateKeys()`.
+- **`CwtClaimsSet` has the claims** `issuer`, `audience`, `expirationTime`, `notBefore` and `issuedAt`. kcoap does
+  **not** enforce them, since it has no wall clock; the KDoc shows a `CredentialResolver` that checks the expiration.
+- **`CoseKey.keyOperations`** (`key_ops`), with `permitsVerification` and `permitsKeyAgreement`.
+- The [client and server guide](docs/guide-client-server.md#cbor-payloads) shows how to use kotlinx-serialization-cbor
+  for payloads of your own, and [ADR 0017](docs/adr/0017-own-cbor.md) says why kcoap has its own CBOR.
+
+### Changed
+
+- `kcoap-transport-ktor` now depends on `kcoap-coap`, for `DnsEndpointResolver` and `CoapException`.
+- An error about malformed input says less to the peer and to the log: EDHOC sends "Malformed message_1" without the
+  reason, which `EdhocException.message` has, and a `CborException` never quotes a string from the input.
+- An ERROR line about a failure while a message is handled names the step and the peer, as in "Failed to deliver a
+  response from ...". Most of these failures were logged as "Failed to process a datagram", "Timer processing failed"
+  or "Closing the connection to ... failed" before.
+  *Migration:* check alerts that match these texts.
+
+### Changed (breaking)
+
+- **An unknown host fails a `coap+tcp` or `coaps+tcp` request with `CoapException.Reason.UNRESOLVED_HOST`**, and the
+  message names the host. It was `CONNECTION_CLOSED`.
+  *Migration:* handle `UNRESOLVED_HOST` where you handled an unknown host as `CONNECTION_CLOSED`.
+- **`KtorUdpTransport.send` refuses a host name, and an IPv6 address when it is bound to an IPv4 one**, with an
+  `IllegalArgumentException`. It asked DNS on the caller's thread, or lost the datagram.
+  *Migration:* use `DnsEndpointResolver` in a client, or look names up first; bind to `::` to reach IPv6 peers.
+- **EDHOC credentials that are CWT Claims Sets are read strictly.** `CwtClaimsSet.decode` refuses lengths in a longer
+  form than needed, a repeated label, a `cnf` with two keys, an empty `aud` array, and an `iss`, `aud`, `exp`, `nbf`
+  or `iat` of the wrong type; times must be whole seconds. Map keys may come in any order.
+  *Migration:* encode a refused credential again, on both sides, since EDHOC hashes its bytes.
+- **`key_ops` in a credential's key is respected.** A key authenticates with signatures only if `key_ops` is absent or
+  has "verify", and with static Diffie-Hellman only if it is absent, empty, or has "derive key" or "derive bits".
+  `LocalCredential` refuses an own credential that forbids its use with an `IllegalArgumentException`.
+  *Migration:* take `key_ops` out of the credential, or name the right operation, and give both sides the new one.
+- **`EdhocServer` has `maxRequestBodySize` before `loggerFactory`.** Compiled code is not affected.
+  *Migration:* name the argument if you pass `loggerFactory` by position.
+
+### Building kcoap
+
+For those who build, test or release kcoap; the published artifacts are not affected.
+
+- **Coverage floors** for lines and branches, one pair per module and one for the library, are in
+  `gradle/coverage-floors.txt`, and `koverVerify` fails below them. A new module needs an entry, or the build does not
+  configure. `scripts/coverage-summary --raise` raises them.
+- **`scripts/test interop` fails when a cross-test did not run**, for example without Docker or when an image does not
+  build. With plain Gradle, `-Pkcoap.interop=required` does that. Interop results never come from the build cache.
+- **The Q-Block soaks against libcoap run every night** (`nightly.yml`), 20 runs each. The short ones of a pull
+  request now ask for a body each way that lost blocks and still completed.
+- **A JVM test that hangs fails after five minutes** with its name, and every CI job has a time limit.
+- **A release that failed half way can be run again** ([docs/releasing.md](docs/releasing.md)). It first checks that
+  its tag exists and points at the commit, and uploads to Maven Central before GitHub Packages.
+- **Workflows have only the rights they need** and pin their actions by commit. Dependabot proposes updates of the
+  actions and of the Gradle dependencies each week.
 
 ## 0.1.0 - 2026-11-06
 
