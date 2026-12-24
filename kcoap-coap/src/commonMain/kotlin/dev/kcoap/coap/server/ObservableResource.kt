@@ -21,7 +21,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
  * notifications per client, sending only the latest state when changes outpace the network and
  * superseding an unacknowledged notification (§4.5.2), a Confirmable notification at least every
  * [CoapServerConfig.confirmableNotificationInterval] (§4.5), removing observers on RST, timeout or a
- * non-2.xx notification (§3.2, §4.5), and 4.04 notifications when the resource is removed. Over a reliable
+ * non-2.xx notification (§3.2, §4.5), 4.04 notifications when the resource is removed, and a last 4.01 or 4.03 to
+ * an observer the resource's [AccessPolicy] no longer permits, which is asked before each notification. Every 2.xx
+ * notification has the Content-Format of the response to the registration (§4.2), and none when that had none: a
+ * handler that returns another one ends the observation with 4.06 Not Acceptable. Over a reliable
  * transport (RFC 8323 §7) the notifications go on the registration's connection, in order, and a closed
  * connection removes its observers.
  */

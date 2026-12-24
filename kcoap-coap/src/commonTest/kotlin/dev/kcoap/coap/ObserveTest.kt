@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -181,6 +182,103 @@ class ObserveTest {
 
         assertEquals(listOf(CoapCode.FORBIDDEN), client.observe(fixture.uri(server, "/counter")).toList().map { it.code })
         assertEquals(0, counter.observerCount)
+    }
+
+    /** An observable resource whose handler returns [reply]. */
+    private class Changing(var reply: CoapResponse) : ObservableResource("changing") {
+        override suspend fun handleGet(context: RequestContext): CoapResponse = reply
+
+        fun change(newReply: CoapResponse) {
+            reply = newReply
+            notifyObservers()
+        }
+    }
+
+    private fun content(format: Int?, text: String = "x") =
+        CoapResponse(CoapCode.CONTENT, OptionSet.build { format?.let { contentFormat(it) } }, text.encodeToByteArray())
+
+    /** Observes [first] and then lets the handler return [second]: the codes that arrive, up to the end of the flow. */
+    private suspend fun TestScope.codesOf(first: CoapResponse, second: CoapResponse, accept: Int? = null, qBlock: Boolean = false): List<CoapCode> {
+        val fixture = StackFixture(this)
+        val resource = Changing(first)
+        val server = fixture.server(CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)) { add(resource) }
+        val client = fixture.client(CoapClientConfig { this.qBlock = QBlockClientConfig(mode = if (qBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF) })
+        val codes = mutableListOf<CoapCode>()
+        val request = CoapRequest(CoapCode.GET, CoapUri.parse(fixture.uri(server, "/changing")), OptionSet.build { accept?.let { accept(it) } })
+        val observing = launch { client.observe(request).collect { codes += it.code } }
+        delay(2.seconds)
+        assertEquals(1, resource.observerCount)
+        resource.change(first)
+        delay(20.seconds)
+        assertEquals(listOf(first.code, first.code), codes, "a notification in the registration's format arrives")
+        resource.change(second)
+        delay(20.seconds)
+        if (observing.isActive) {
+            assertEquals(1, resource.observerCount)
+            observing.cancel()
+        } else {
+            assertEquals(0, resource.observerCount)
+            assertEquals(
+                EndpointEvent.ObserverRemoved.Reason.ERROR_RESPONSE,
+                fixture.events.filterIsInstance<EndpointEvent.ObserverRemoved>().single().reason,
+            )
+        }
+        return codes.drop(2)
+    }
+
+    /**
+     * RFC 7641 §4.2: the Content-Format of a 2.xx notification MUST be the one of the initial response, else the server
+     * SHOULD send 4.06 and MUST remove the observer. No format at all is another one than any format.
+     */
+    @Test
+    fun rfc7641Section4_2ANotificationInAnotherContentFormatEndsTheObservationWith4_06() = runTest {
+        val cbor = content(ContentFormat.CBOR)
+        val text = content(ContentFormat.TEXT_PLAIN)
+        val none = content(null)
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, text))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, text, accept = ContentFormat.CBOR), "with Accept, as a GET would get")
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, none, accept = ContentFormat.CBOR))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, none))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(none, cbor))
+        assertEquals(listOf(CoapCode.CONTENT), codesOf(none, content(null, "y")))
+        assertEquals(listOf(CoapCode.CONTENT), codesOf(cbor, content(ContentFormat.CBOR, "y"), accept = ContentFormat.CBOR))
+    }
+
+    /** RFC 9177 §4.5: the same for notifications that go as Q-Block2 bodies. */
+    @Test
+    fun rfc7641Section4_2ANotificationBodyInAnotherContentFormatEndsTheObservationWith4_06() = runTest {
+        val large = "x".repeat(3000)
+        assertEquals(
+            listOf(CoapCode.NOT_ACCEPTABLE),
+            codesOf(content(ContentFormat.CBOR, large), content(ContentFormat.TEXT_PLAIN, large), qBlock = true),
+        )
+    }
+
+    /** RFC 7252 §5.10.4: 4.06 is sent "unless another error code takes precedence for this response". */
+    @Test
+    fun rfc7252Section5_10_4AnErrorOfTheHandlerTakesPrecedenceOver4_06() = runTest {
+        assertEquals(listOf(CoapCode.FORBIDDEN), codesOf(content(ContentFormat.CBOR), CoapResponse(CoapCode.FORBIDDEN), accept = ContentFormat.CBOR))
+    }
+
+    /**
+     * RFC 7641 §3.2: a 2.03 carries no representation and so no format. It passes among notifications in any format,
+     * and after a registration answered with 2.03 the first representation decides the format.
+     */
+    @Test
+    fun rfc7641Section3_2AValidNotificationHasNoContentFormat() = runTest {
+        val valid = CoapResponse(CoapCode.VALID, OptionSet.build { etag(byteArrayOf(1)) })
+        assertEquals(listOf(CoapCode.VALID), codesOf(content(ContentFormat.CBOR), valid))
+
+        val fixture = StackFixture(this)
+        val resource = Changing(valid)
+        val server = fixture.server { add(resource) }
+        val codes = async { fixture.client().observe(fixture.uri(server, "/changing")).toList().map { it.code } }
+        delay(1.seconds)
+        for (reply in listOf(content(ContentFormat.CBOR), valid, content(ContentFormat.CBOR), content(ContentFormat.TEXT_PLAIN))) {
+            resource.change(reply)
+            delay(5.seconds)
+        }
+        assertEquals(listOf(CoapCode.VALID, CoapCode.CONTENT, CoapCode.VALID, CoapCode.CONTENT, CoapCode.NOT_ACCEPTABLE), codes.await())
     }
 
     @Test

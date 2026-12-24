@@ -1,24 +1,38 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.security.SecurityIdentity
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.coap.server.AccessPolicy
+import dev.kcoap.coap.server.AccessRequest
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved.Reason
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
+import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.PeerIdentity
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 /**
- * What ends an observation on the server's side: its last message (RFC 7641 §4.2) reaches the client, and nothing
+ * When an observation ends because its access policy no longer permits it, and what ends an observation on the server's side: its last message (RFC 7641 §4.2) reaches the client, and nothing
  * follows it. A scripted client ([QBlockPeer]) registers and acknowledges by hand, so the tests decide what the
- * server learns and when.
+ * server learns and when; message security is a toy, in which the OSCORE option names the sender.
  */
 class RevocationTest {
     /** An observable resource that answers with [reply]. */
@@ -28,38 +42,71 @@ class RevocationTest {
         fun change() = notifyObservers()
     }
 
+    private data class Kid(val kid: Int) : SecurityIdentity {
+        override val description: String get() = "kid $kid"
+    }
+
+    /** Requests with the OSCORE option come from the kid in it; the responses to them get an empty one. */
+    private class Toy : ServerMessageSecurity {
+        override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
+            val kid = request.options.oscore?.first()?.toInt() ?: return null
+            return Unprotected(kid, request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build())
+        }
+
+        private inner class Unprotected(private val kid: Int, override val message: CoapMessage) : UnprotectedRequest {
+            override val identity: SecurityIdentity = Kid(kid)
+
+            override suspend fun protectResponse(response: CoapMessage): CoapMessage =
+                response.toBuilder().options { oscore(ByteArray(0)) }.build()
+        }
+    }
+
     private class Fixture(test: TestScope, private val config: CoapServerConfig, private val routes: ResourceBuilder.() -> Unit) {
         val stack = StackFixture(test)
         lateinit var server: CoapServer
         lateinit var peer: QBlockPeer
 
+        /** The messages of the records at ERROR. */
+        val errors = mutableListOf<String>()
+
         val removals: List<Reason> get() = stack.events.filterIsInstance<EndpointEvent.ObserverRemoved>().map { it.reason }
 
         suspend fun start(): Fixture {
-            server = stack.server(config, routes = routes)
+            val logs = LoggerFactory(LogConfig.build { sink = LogSink { if (it.level == LogLevel.ERROR) errors += it.message } })
+            server = stack.server(config, stack.endpointConfig().toBuilder().apply { loggerFactory = logs }.build(), routes = routes)
             peer = QBlockPeer.of(stack, server)
             return this
         }
 
         /** Registers an observation of /counter and returns the server's answer. */
-        suspend fun register(options: OptionSet.Builder.() -> Unit = {}): CoapMessage {
-            peer.send(
-                CoapMessage.request(CoapCode.GET) {
-                    token = peer.token()
-                    options {
-                        uriPath("counter")
-                        observe(0)
-                        options()
-                    }
-                },
-            )
+        suspend fun register(kid: Int? = null, path: String = "counter", options: OptionSet.Builder.() -> Unit = {}): CoapMessage {
+            peer.send(request(path, kid) { observe(0); options() })
             return assertNotNull(peer.next())
+        }
+
+        fun request(path: String, kid: Int? = null, options: OptionSet.Builder.() -> Unit = {}): CoapMessage = CoapMessage.request(CoapCode.GET) {
+            token = peer.token()
+            options {
+                uriPath(path)
+                kid?.let { oscore(byteArrayOf(it.toByte())) }
+                options()
+            }
         }
 
         /** The next message, a Confirmable notification or ending, acknowledged. */
         suspend fun nextAcknowledged(): CoapMessage = assertNotNull(peer.next(), "a message").also {
             assertEquals(CoapMessageType.CON, it.type)
             peer.acknowledge(it)
+        }
+    }
+
+    /** Every message until none has come for a while, the Confirmable ones acknowledged. */
+    private suspend fun Fixture.settle(): List<CoapMessage> {
+        val messages = mutableListOf<CoapMessage>()
+        while (true) {
+            val message = peer.next(5.seconds) ?: return messages
+            if (message.type == CoapMessageType.CON) peer.acknowledge(message)
+            messages += message
         }
     }
 
@@ -95,5 +142,166 @@ class RevocationTest {
         assertEquals(listOf(Reason.ERROR_RESPONSE), f.removals)
         counter.change()
         assertNull(f.peer.next(), "nothing follows it")
+    }
+
+    /**
+     * RFC 7641 §4.2: an observer that its resource's policy no longer permits gets what a GET would get now, 4.03
+     * protected with the registration's context, and nothing after it; another observer of the resource goes on.
+     */
+    @Test
+    fun rfc7641Section4_2ARevokedObserverGets4_03AndNothingMore() = runTest {
+        val permitted = mutableSetOf(1, 2)
+        val counter = Counter()
+        val f = fixture(CoapServerConfig(security = Toy())) {
+            access = AccessPolicy { request -> (request.securityIdentity as? Kid)?.kid in permitted }
+            add(counter)
+        }
+        val revoked = f.register(kid = 1).token
+        val other = f.register(kid = 2).token
+        counter.change()
+        val before = listOf(f.nextAcknowledged(), f.nextAcknowledged())
+        assertTrue(before.all { it.code == CoapCode.CONTENT && it.options.observe != null }, "both hear of a change: $before")
+
+        permitted -= 1
+        counter.change()
+        val after = listOf(f.nextAcknowledged(), f.nextAcknowledged())
+        val last = after.single { it.hasToken(revoked) }
+        assertEquals(CoapCode.FORBIDDEN, last.code)
+        assertNull(last.options.observe)
+        assertNotNull(last.options.oscore, "protected with the registration's context")
+        assertEquals(0, last.payloadSize)
+        assertEquals(CoapCode.CONTENT, after.single { it.hasToken(other) }.code)
+        assertEquals(1, counter.observerCount)
+        assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
+
+        counter.change()
+        assertTrue(f.nextAcknowledged().hasToken(other))
+        assertNull(f.peer.next(), "nothing more for the revoked observer")
+    }
+
+    /** RFC 7252 §5.9.2.2: an observer without message security is asked to authenticate instead, with 4.01. */
+    @Test
+    fun rfc7641Section4_2ARevokedObserverWithoutAnIdentityGets4_01() = runTest {
+        var isOpen = true
+        val counter = Counter()
+        val f = fixture {
+            // On an ancestor: the policy is the one that governs the resource now (ADR 0008).
+            resource("open") {
+                access = AccessPolicy { isOpen }
+                add(counter)
+            }
+        }
+        assertEquals(0L, f.register(path = "open/counter").options.observe)
+        counter.change()
+        assertEquals(CoapCode.CONTENT, f.nextAcknowledged().code)
+
+        isOpen = false
+        counter.change()
+        val last = f.nextAcknowledged()
+        assertEquals(CoapCode.UNAUTHORIZED, last.code)
+        assertNull(last.options.observe)
+        assertNull(last.options.echo, "no address check")
+        assertEquals(0, counter.observerCount)
+        assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
+    }
+
+    /** RFC 9177 §4.5: the same for an observation whose notifications are Q-Block2 bodies: no block goes out, only the 4.03. */
+    @Test
+    fun rfc9177Section4_5ARevokedObserverGetsNoNotificationBody() = runTest {
+        var isOpen = true
+        val counter = Counter(reply = { CoapResponse.content(ByteArray(3000), ContentFormat.OCTET_STREAM) })
+        val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        val f = fixture(CoapServerConfig(security = Toy(), qBlock = qBlock)) {
+            access = AccessPolicy { isOpen }
+            add(counter)
+        }
+        f.register(kid = 1) { qBlock2(BlockOption(0, true, 6)) }
+        f.settle()
+        counter.change()
+        assertEquals(listOf(0L, 1L, 2L), f.settle().map { it.options.qBlock2?.number }, "a body of three blocks")
+
+        isOpen = false
+        counter.change()
+        val last = f.settle().single()
+        assertEquals(CoapCode.FORBIDDEN, last.code)
+        assertNull(last.options.qBlock2)
+        assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
+    }
+
+    /**
+     * ADR 0008: the policy decides for each notification on the registration's request, once however many changes it
+     * carries, and does so before the handler reads the state.
+     */
+    @Test
+    fun adr0008ThePolicyIsAskedOncePerNotificationWithTheRegistrationsRequest() = runTest {
+        val asked = mutableListOf<AccessRequest>()
+        var handled = 0
+        val counter = Counter(reply = { CoapResponse.content("${++handled}") })
+        val f = fixture(CoapServerConfig(security = Toy())) {
+            access = AccessPolicy { request -> asked.add(request).also { assertEquals(asked.size - 1, handled, "before the handler") } }
+            add(counter)
+        }
+        f.register(kid = 1)
+        repeat(3) { counter.change() }
+
+        assertEquals("2", f.nextAcknowledged().payloadAsText())
+        assertNull(f.peer.next(), "three changes, one notification")
+        val (registration, notification) = asked.also { assertEquals(2, it.size, "$it") }
+        for (request in listOf(registration, notification)) {
+            assertEquals(CoapCode.GET, request.method)
+            assertEquals(listOf("counter"), request.path)
+            assertSame<Any?>(counter, request.resource)
+            assertEquals(f.peer.address, request.peer)
+            assertEquals(Kid(1), request.securityIdentity)
+            assertEquals(PeerIdentity.None, request.peerIdentity)
+        }
+    }
+
+    /**
+     * ADR 0008: a policy that fails permits nothing, so the observation ends, with 5.00 as a request would. An error of
+     * JavaScript code, which is no exception, is such a failure too.
+     */
+    @Test
+    fun adr0008APolicyThatThrowsEndsTheObservationWith5_00() = runTest {
+        for (fail in listOf<() -> Nothing>({ error("the rights are not known") }, { throwNativeError() })) {
+            var isBroken = false
+            val counter = Counter()
+            val f = fixture {
+                access = AccessPolicy { if (isBroken) fail() else true }
+                add(counter)
+            }
+            f.register()
+            counter.change()
+            assertEquals(CoapCode.CONTENT, f.nextAcknowledged().code)
+
+            isBroken = true
+            counter.change()
+            val last = f.nextAcknowledged()
+            assertEquals(CoapCode.INTERNAL_SERVER_ERROR, last.code)
+            assertNull(last.options.observe)
+            assertEquals(0, last.payloadSize, "the reason stays here")
+            assertEquals(listOf(Reason.ERROR_RESPONSE), f.removals)
+            assertTrue(f.errors.single().startsWith("The access policy of /counter failed"), "${f.errors}")
+        }
+    }
+
+    /**
+     * RFC 7641 §3.2: a resource removed when one of its notifications was already due has no policy any more, which
+     * must not open it: the client gets the 4.04 of the removal, once.
+     */
+    @Test
+    fun rfc7641Section3_2ANotificationOfARemovedResourceBecomesIts4_04() = runTest {
+        var handled = 0
+        val counter = Counter(reply = { CoapResponse.content("${++handled}") })
+        val f = fixture { resource("hidden") { add(counter) } }
+        f.register(path = "hidden/counter")
+
+        counter.change()
+        f.server.root.remove("hidden")
+
+        assertEquals(CoapCode.NOT_FOUND, f.nextAcknowledged().code)
+        assertNull(f.peer.next())
+        assertEquals(1, handled, "the handler ran for the registration only")
+        assertEquals(listOf(Reason.RESOURCE_REMOVED), f.removals)
     }
 }

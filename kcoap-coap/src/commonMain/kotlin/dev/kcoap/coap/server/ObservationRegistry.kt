@@ -320,6 +320,8 @@ internal class ServerObservation(
     val blockSize: Int?,
     val operationKey: OperationKey,
     registeredAt: Duration,
+    /** The handler's 2.xx response to the registration, whose Content-Format the notifications keep ([keepsFormat]). */
+    registered: CoapResponse,
     /**
      * For a registration that carried Q-Block1 or Q-Block2 (RFC 9177 §4.5): the most bytes a block of its
      * notification bodies takes; null for a registration without Q-Block.
@@ -532,10 +534,34 @@ internal class ServerObservation(
         }
     }
 
+    /**
+     * The Content-Format of the registration's response, [NO_FORMAT] when it had none; null until a representation came,
+     * as a 2.03 is none. Under [mutex].
+     */
+    private var format: Int? = formatOf(registered)
+
+    /**
+     * Whether [response], a 2.xx, may follow the registration's: "the Content-Format specified in a 2.xx notification
+     * MUST be the same as the one used in the initial response" (RFC 7641 §4.2). A response without one is in another
+     * format than any response with one. A 2.03 may always: it stands for a representation the client has (§3.2). The
+     * caller holds [mutex], since the first representation after a registration answered with 2.03 decides.
+     */
+    fun keepsFormat(response: CoapResponse): Boolean {
+        val next = formatOf(response) ?: return true
+        val expected = format ?: next.also { format = it }
+        return next == expected
+    }
+
+    private fun formatOf(response: CoapResponse): Int? =
+        if (response.code == CoapCode.VALID) null else response.contentFormat ?: NO_FORMAT
+
     override fun toString(): String = "ServerObservation(${resource.path}, $peer, token=${key.token})"
 
     private companion object {
         /** The back-off of a refused notification grows to ACK_TIMEOUT × 2⁵, about a minute, and no further. */
         const val MAX_BACKOFF_DOUBLINGS = 5
+
+        /** Below every Content-Format number (RFC 7252 §12.3). */
+        const val NO_FORMAT = -1
     }
 }

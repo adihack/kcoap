@@ -307,6 +307,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.toString|toString(){}[0]
 
         final enum class Reason : kotlin/Enum<dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason> { // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason|null[0]
+            enum entry ACCESS_REVOKED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.ACCESS_REVOKED|null[0]
             enum entry DEREGISTERED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.DEREGISTERED|null[0]
             enum entry ERROR_RESPONSE // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.ERROR_RESPONSE|null[0]
             enum entry FAILED // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason.FAILED|null[0]

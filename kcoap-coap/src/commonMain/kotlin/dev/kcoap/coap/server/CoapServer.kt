@@ -471,7 +471,7 @@ public class CoapServer private constructor(
             if (pending != null && observable != null && answer.isSuccess) {
                 observation = ServerObservation(
                     this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
-                    changesSeen = changesSeen,
+                    changesSeen = changesSeen, registered = answer,
                 )
                 val registration = observations.register(observation, pending)
                 if (registration == ObservationRegistry.Registration.ADDED) {
@@ -538,7 +538,7 @@ public class CoapServer private constructor(
             if (pending != null && observable != null && answer.isSuccess) {
                 val observation = ServerObservation(
                     this, observable, inbound.link, request.token, request, unprotected, unprotected?.identity, null, key,
-                    endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen,
+                    endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen, registered = answer,
                 )
                 val registration = observations.register(observation, pending)
                 if (registration == ObservationRegistry.Registration.ADDED) {
@@ -636,12 +636,34 @@ public class CoapServer private constructor(
         val identity = unprotected?.identity
         val access = AccessRequest(request.code, path, target.resource, inbound.peer, identity, inbound.peerIdentity)
         val policy = target.access
-        if (policy.permits(access)) return null
+        val refusal = refusalBy(policy, access) ?: return null
         // A peer's request the policy refused: logged once, at DEBUG; its RequestCompleted counts it.
         log.debug { "Refused ${request.code} ${request.options.path} from ${inbound.peer} (${identity?.description ?: "no message security"}): $policy" }
-        // RFC 7252 §5.9.2.2: 4.01 asks the client to authenticate first; one that message security authenticated
-        // and is still refused gets 4.03 (§5.9.2.4).
-        return CoapResponse(if (identity == null) CoapCode.UNAUTHORIZED else CoapCode.FORBIDDEN)
+        return refusal
+    }
+
+    /**
+     * What [policy] refuses [access] with, or null when it permits it: 4.01 asks the client to authenticate first (RFC
+     * 7252 §5.9.2.2), and one that message security authenticated and is still refused gets 4.03 (§5.9.2.4).
+     */
+    private suspend fun refusalBy(policy: AccessPolicy, access: AccessRequest): CoapResponse? = when {
+        policy.permits(access) -> null
+        access.securityIdentity == null -> CoapResponse(CoapCode.UNAUTHORIZED)
+        else -> CoapResponse(CoapCode.FORBIDDEN)
+    }
+
+    /**
+     * The policy that governs [resource] now: its own or its nearest ancestor's, else [CoapServerConfig.defaultAccess].
+     * Null when it is not in this server's tree any more, where nothing says who may have it.
+     */
+    private fun governing(resource: CoapResource): AccessPolicy? {
+        var access = resource.access
+        var current = resource
+        while (true) {
+            current = current.parent ?: break
+            access = access ?: current.access
+        }
+        return if (current === rootResource) access ?: config.defaultAccess else null
     }
 
     /**
@@ -926,17 +948,21 @@ public class CoapServer private constructor(
     /**
      * A notification for [observation] with the resource's current state (RFC 7641 §4.2): the handler's
      * 2.xx response with a new Observe value, the first block if it is large (RFC 7959 §2.6), protected
-     * with the registration's context. Null when there is nothing for the caller to send: a non-2.xx response ends
-     * the observation and went out as its last message ([end]), and for an observation registered with Q-Block a
-     * 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177 §4.5).
+     * with the registration's context. Null when there is nothing for the caller to send: the observation ended, with
+     * the last message its client gets ([end]), since the client may not have the state any more ([endIfRevoked]),
+     * the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an observation
+     * registered with Q-Block, a 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177
+     * §4.5). The caller holds the observation's lock.
      */
     internal suspend fun notification(observation: ServerObservation, type: CoapMessageType): CoapMessage? {
-        if (!observation.isActive) return null
+        if (!observation.isActive || endIfRevoked(observation)) return null
         val resource = observation.resource
         val context = RequestContext(
             observation.request, observation.peer, observation.identity, resource, inbound = null, observation.peerIdentity, entityTags,
         )
-        var response = invoke(resource, context)
+        var response = acceptable(observation.request.options, invoke(resource, context))
+        // RFC 7641 §4.2: a server that cannot go on in the Content-Format of the first response SHOULD send 4.06.
+        if (response.isSuccess && !observation.keepsFormat(response)) response = CoapResponse.error(CoapCode.NOT_ACCEPTABLE)
         // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.
         if (observation.qBlockSize == null) response = entityTags.validated(observation.request, response)
         if (response.isSuccess) response = response.withOptions { observe(resource.nextSequence()) }
@@ -948,12 +974,41 @@ public class CoapServer private constructor(
             response = blockwise.serve(observation.operationKey, observation.token, requested, response, reserve, endpoint.now(), limits)
         }
         if (!response.isSuccess) {
-            // The handler's error, or block-wise's 5.00 for a representation that fits no block: either
-            // way the client's observation ends with it, so the server's does too.
+            // The handler's error, a 4.06, or block-wise's 5.00 for a representation that fits no block: the client's
+            // observation ends with it, so the server's does too.
             end(observation, response, ObserverRemoved.Reason.ERROR_RESPONSE, "notification ${response.code}")
             return null
         }
         return protect(observation, response.toMessage(observation.token))
+    }
+
+    /**
+     * Ends [observation] when its client may not have the resource's state any more, and says whether it did: a policy
+     * decides about rights, which may be withdrawn after the registration (ADR 0008). The one that governs the
+     * resource now is asked about the registration's request, and the client gets what a request would get now. A policy
+     * that fails permits nothing. The caller holds the observation's lock.
+     */
+    private suspend fun endIfRevoked(observation: ServerObservation): Boolean {
+        val policy = governing(observation.resource)
+        if (policy == null) {
+            // Its removal is under way and sends the same, unless this comes first (ObservationRegistry.removed).
+            end(observation, CoapResponse(CoapCode.NOT_FOUND), ObserverRemoved.Reason.RESOURCE_REMOVED)
+            return true
+        }
+        val request = observation.request
+        val access = AccessRequest(
+            request.code, request.options.uriPath, observation.resource, observation.peer, observation.identity, observation.peerIdentity,
+        )
+        val refusal = try {
+            refusalBy(policy, access) ?: return false
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            log.error(e) { "The access policy of ${observation.path} failed; its observer is removed" }
+            end(observation, CoapResponse(CoapCode.INTERNAL_SERVER_ERROR), ObserverRemoved.Reason.ERROR_RESPONSE, "the access policy failed")
+            return true
+        }
+        end(observation, refusal, ObserverRemoved.Reason.ACCESS_REVOKED)
+        return true
     }
 
     /**

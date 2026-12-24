@@ -536,6 +536,12 @@ public sealed interface EndpointEvent {
              * message security or its sequence-number store fails, or a link failed; [detail] says how.
              */
             FAILED,
+
+            /**
+             * The resource's `AccessPolicy` no longer permits the observer, which got a last 4.01 Unauthorized or 4.03
+             * Forbidden (RFC 7641 §4.2).
+             */
+            ACCESS_REVOKED,
         }
 
         override fun toString(): String =

@@ -686,6 +686,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved : dev/kcoa
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason : java/lang/Enum {
+	public static final field ACCESS_REVOKED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field DEREGISTERED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field ERROR_RESPONSE Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field FAILED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
