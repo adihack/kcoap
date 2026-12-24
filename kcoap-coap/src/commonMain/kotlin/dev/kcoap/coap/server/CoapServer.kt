@@ -54,7 +54,9 @@ import kotlinx.coroutines.SupervisorJob
  *    another's registration; with
  *    [CoapServerConfig.qBlock] on, requests carrying Q-Block1 or Q-Block2 go to the Q-Block layer instead
  *    (RFC 9177), which assembles uploads from bursts and sends response bodies in them;
- * 5. the resource's handler runs; large responses go out in Block2 blocks (RFC 7959 §2.4), or in Q-Block2
+ * 5. the resource's handler runs; a GET or FETCH that names the ETag of its 2.05 response gets 2.03 Valid
+ *    without the body instead, and so does a notification of an observation registered with that ETag (RFC 7252
+ *    §5.10.6.2, RFC 7641 §4.3.2); large responses go out in Block2 blocks (RFC 7959 §2.4), or in Q-Block2
  *    blocks when the request carried Q-Block (RFC 9177 §4.4);
  * 6. the response is protected with the request's security context and sent, piggybacked when it is
  *    ready in time, otherwise separately (RFC 7252 §5.2). No-Response (RFC 7967) suppresses it. A
@@ -130,6 +132,7 @@ public class CoapServer private constructor(
     internal val log = endpoint.config.loggerFactory.logger(LogTags.COAP_SERVER)
     private val rootResource = DslResource("")
     internal val observations = ObservationRegistry(this)
+    private val entityTags = EntityTags()
     private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
@@ -464,7 +467,7 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
         var response = try {
-            var answer = acceptable(options, invoke(resource, context))
+            var answer = entityTags.validated(effective, acceptable(options, invoke(resource, context)))
             if (pending != null && observable != null && answer.isSuccess) {
                 observation = ServerObservation(
                     this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
@@ -530,7 +533,7 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(inbound.peer, request.token, unprotected?.identity) else null
         val response = try {
-            val answer = acceptable(options, invoke(resource, context))
+            val answer = entityTags.validated(request, acceptable(options, invoke(resource, context)))
             if (pending != null && observable != null && answer.isSuccess) {
                 val observation = ServerObservation(
                     this, observable, inbound.link, request.token, request, unprotected, unprotected?.identity, null, key,
@@ -931,6 +934,8 @@ public class CoapServer private constructor(
             observation.request, observation.peer, observation.identity, resource, inbound = null, observation.peerIdentity,
         )
         var response = invoke(resource, context)
+        // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.
+        if (observation.qBlockSize == null) response = entityTags.validated(observation.request, response)
         if (response.isSuccess) response = response.withOptions { observe(resource.nextSequence()) }
         val limits = observation.link.limits
         if (observation.qBlockSize != null && response.isSuccess) {

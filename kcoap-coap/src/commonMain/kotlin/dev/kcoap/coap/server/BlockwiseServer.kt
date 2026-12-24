@@ -245,6 +245,8 @@ internal class BlockwiseServer(
     private class Cut(val block: CoapResponse, val representation: CoapResponse? = null)
 
     private fun cut(token: ByteArray, requested: BlockOption?, response: CoapResponse, reserve: Int, limits: MessageLimits): Cut {
+        // RFC 7252 §5.9.1.3: a 2.03 has no payload, so Block2 and Size2 would describe a body that is not there.
+        if (response.code == CoapCode.VALID && response.payloadSize == 0) return Cut(response)
         if (requested == null && Blockwise.fits(response.toMessage(token), limits, reserve)) return Cut(response)
         val body = response.payload
         val needsETag = response.options.etags.isEmpty()
