@@ -24,6 +24,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,6 +33,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
@@ -103,9 +105,10 @@ private class KtorTcpServerSocket(private val socket: ServerSocket) : TcpServerS
 /**
  * Waits until the port of [socket], which is closed, is free. The JDK keeps it until the channel is out of ktor's
  * selector, which drops it between two of its waits. Only a selector that no longer runs takes longer than a second.
+ * It waits in a cancelled coroutine too, where `finally` blocks run: the transport closes its own selector afterwards.
  */
-private suspend fun awaitReleaseOf(socket: Any) {
-    val channel = (socket as? Selectable)?.channel ?: return
+private suspend fun awaitReleaseOf(socket: Any): Unit = withContext(NonCancellable) {
+    val channel = (socket as? Selectable)?.channel ?: return@withContext
     withTimeoutOrNull(1.seconds) {
         while (channel.isOpen || channel.isRegistered) delay(1.milliseconds)
         // The selector closes the descriptor right after it has dropped the channel, and nothing tells when it has.
