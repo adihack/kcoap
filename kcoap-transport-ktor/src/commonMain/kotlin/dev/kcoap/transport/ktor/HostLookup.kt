@@ -96,7 +96,8 @@ internal class HostLookup(private val query: (String) -> List<IpAddress> = ::loo
          */
         fun isName(host: String): Boolean {
             val last = host.removeSuffix(".").substringAfterLast('.')
-            val isNumber = last.all { it in '0'..'9' } || last.startsWith("0x", ignoreCase = true)
+            val isNumber = last.all { it in '0'..'9' } ||
+                last.startsWith("0x", ignoreCase = true) && last.drop(2).all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
             return !isNumber && ':' !in host && host.none { it <= ' ' }
         }
     }

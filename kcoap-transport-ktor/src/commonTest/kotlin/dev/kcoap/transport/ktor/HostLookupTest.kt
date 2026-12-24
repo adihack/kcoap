@@ -85,10 +85,11 @@ class HostLookupTest {
     @Test
     fun textThatOnlyAResolverTakesForAnAddressIsRefused() = runTest {
         val lookup = HostLookup { error("looked up $it") }
-        for (host in listOf("010.0.0.1", "127.1", "2130706433", "0x7f.0.0.0X1", "10.0.0.1.", "", ".", "a b", "a\u0000.example", "::g", "h:1")) {
+        for (host in listOf("010.0.0.1", "127.1", "2130706433", "0x7f.0.0.0X1", "0xC0a80001", "0x", "10.0.0.1.", "", ".", "a b", "a\u0000.example", "::g", "h:1")) {
             assertUnresolved(host, "it is neither a host name nor an IP address", assertFailsWith { lookup.addressesOf(host) })
         }
         assertEquals(listOf(first), HostLookup { listOf(first) }.addressesOf("0x7f.example"), "a name may have a number in it")
+        assertEquals(listOf(first), HostLookup { listOf(first) }.addressesOf("0xsensor"), "or begin like one")
         assertEquals(listOf(first), HostLookup { listOf(first) }.addressesOf("device.example."), "and end in the root's dot")
     }
 
