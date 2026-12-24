@@ -58,10 +58,28 @@ states, or OSCORE fails open:
 `OscoreServer` finds contexts through the `SecurityContextRepository` SPI (`find` by Recipient ID and ID
 Context). `MutableSecurityContextRepository` adds `add`, `addIfAbsent` and `remove`, for contexts that come
 and go while the server runs: kcoap-edhoc-oscore's `EdhocServer` adds one per completed handshake.
-`InMemoryContextRepository` implements it without a bound; a server that runs EDHOC for many clients supplies
-one with a bound, since an evicted client only runs EDHOC again: on 4.01 "Security context not found", or on
-4.00 "Decryption failed" once the server gave its Recipient ID to another client. `remove(context)` removes
-that very context only, so a late removal never takes out a newer context under the same Recipient ID.
+`remove(context)` removes that very context only, so a late removal never takes out a newer context under the same
+Recipient ID.
+
+`InMemoryContextRepository` implements it, and tells the contexts apart by how they came
+([ADR 0019](../docs/adr/0019-revocation.md)):
+
+| Put in with | Meant for | Kept |
+|---|---|---|
+| `add` | contexts the application configures, such as pre-shared ones | until they are removed |
+| `addIfAbsent` | contexts that peers establish, as `EdhocServer` does | at most `maxEstablishedContexts` (20 000), each for `establishedLifetime` at most (no limit by default) |
+
+A further established context evicts the oldest that verified no request lately, and never one with a live observation;
+when all have one, `addIfAbsent` returns false and the handshake fails. An evicted client only runs EDHOC again: on 4.01
+"Security context not found", or on 4.00 "Decryption failed" once the server gave its Recipient ID to another client.
+
+```kotlin
+val contexts = InMemoryContextRepository(maxEstablishedContexts = 50_000, establishedLifetime = 30.days)
+```
+
+An observation lasts as long as the repository finds the context of its registration, and `OscoreServer` asks before
+each notification. So a repository of your own returns the same `SecurityContext` instance for as long as the context is in
+force, and answers quickly.
 
 Through kcoap-coap's client and server, both fail closed
 ([ADR 0008](../docs/adr/0008-fail-closed-message-security.md)):
@@ -240,7 +258,12 @@ Not yet: Appendix B.2
   and none used before it was stored.
 - `InMemoryContextRepository` as a `MutableSecurityContextRepository`: replacing `add`, `addIfAbsent` that never
   replaces, `remove` of that very context only (a replaced one leaves its successor), and a request without
-  'kid context' finding the only context of its Recipient ID (`InMemoryContextRepositoryTest`).
+  'kid context' finding the only context of its Recipient ID; the bound, the lifetime and which context is evicted
+  (`InMemoryContextRepositoryTest`).
+- Observations through kcoap-coap's server, over datagrams and connections: they end when their context is removed, replaced
+  or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
+- The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
+  above DEBUG (`OscoreLoggingTest`).
 - Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2
   challenges both ways, and Q-Block under OSCORE: Inner Block1 and Block2 with the defaults; libcoap's single
   protected response per request, which breaks Q-Block2 bodies once `withMessageSecurity` is on, is pinned

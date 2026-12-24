@@ -65,7 +65,8 @@ suspend fun startServer(scope: CoroutineScope): CoapServer {
   §5.10.6.2), and so do notifications to a registration that named it (RFC 7641 §4.3.2). That is the server's work: a
   handler answers as always, but an ETag it sets must change whenever the representation does.
 - An `ObservableResource` (or `observable()` in the DSL) is observed through GET or FETCH with Observe;
-  call `notifyObservers()` whenever its state changes.
+  call `notifyObservers()` whenever its state changes. Every notification must have the Content-Format of the first
+  response, or none if that had none (RFC 7641 §4.2): a handler that changes it ends the observation with a 4.06.
 
 A handler answers with an error by returning it, or, from code several calls below it, by throwing
 `CoapResponseException` with it:
@@ -590,6 +591,8 @@ Configuring it fails closed ([ADR 0008](adr/0008-fail-closed-message-security.md
   registered or cancelled, or any burst goes out. A path that does not exist is refused like its nearest
   existing ancestor, so protected names do not leak through 4.04. `/.well-known/core` lists only what the
   caller may use, and marks OSCORE-only resources with `osc` (RFC 8613 §9).
+- **The policy decides again before each notification**, so a client whose right ends gets no new value: its
+  observation ends with a 4.01 or 4.03. See [Revoking a client](#revoking-a-client).
 - **Who sent it.** `securityIdentity` is the identity of the security context: an `OscoreIdentity` (Recipient
   ID and ID Context), or, for a context EDHOC established, an `EdhocIdentity` with the peer's authenticated
   credential (kcoap-edhoc-oscore). An Observe registration belongs to the identity that made it, so one client
@@ -610,6 +613,33 @@ Configuring it fails closed ([ADR 0008](adr/0008-fail-closed-message-security.md
   layer will not send yet is skipped for that request, so EDHOC works on a client with `QBlockMode.PROBE`.
   After the handshake, `security.install(client, serverUri, protection)` installs the protection for the
   endpoint the client's own resolver finds for that URI, the one its requests go to.
+
+### Revoking a client
+
+What a client may do ends in one of two ways, and its observations end with it
+([ADR 0019](adr/0019-revocation.md)):
+
+- **Its right.** The `AccessPolicy` refuses it from now on. Its next request gets a 4.03, and so does each of its
+  observations, instead of the next notification.
+- **Its context.** `contexts.remove(context)` makes the client unknown: its requests get an unprotected 4.01 "Security
+  context not found", and no notification is protected with that context again. Its observations end without a message,
+  since the last one would have to be protected with the context that was withdrawn. The client notices at its next
+  request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
+
+To do both and tell the client, take the steps in this order:
+
+```kotlin
+suspend fun revoke(client: OscoreIdentity, context: SecurityContext, server: CoapServer) {
+    revoked += client              // 1. what the AccessPolicy of the resources asks
+    server.recheckObservations()   // 2. each observation that may not go on ends with a protected 4.03
+    delay(5.seconds)               // 3. leave time for those messages; the policy already refuses the client
+    contexts.remove(context)       // 4. the keys go
+}
+```
+
+`recheckObservations()` returns at once, and without it an observation ends at the next change of its resource. Until
+then it gives the client nothing new, but it counts against `maxObserversPerPeer`. Each observation that ends is an
+`EndpointEvent.ObserverRemoved` with the reason `ACCESS_REVOKED` or `SECURITY_CONTEXT_GONE`.
 
 ### Fresh requests
 

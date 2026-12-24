@@ -72,7 +72,7 @@ messages of another stack, a proxy or a gateway. `kcoap-edhoc-oscore` needs both
 |---|---|
 | SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
 | SPI with no implementation shipped yet | `CertificateValidator` (EDHOC `x5chain`, later DTLS; a common-code validator is roadmap item 13), `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
-| SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server: `EdhocServer` adds a context per handshake, so production servers supply one with a bound; `InMemoryContextRepository` has none |
+| SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server whose contexts are to survive a restart; `EdhocServer` adds one per handshake, and `InMemoryContextRepository` holds those within a bound ([ADR 0019](adr/0019-revocation.md)) |
 | Decorator | `CombinedRequestServer` and `CombinedRequestSecurity` around any `ServerMessageSecurity` and `ClientMessageSecurity`, OSCORE's in practice (RFC 9668); `BouncyCastleCryptoBackend` around the classical backend; a key-store backend around a software one, overriding only the private-key operations (kcoap-crypto README). Backends are final and extended only this way ([ADR 0002](adr/0002-delegation-not-subclassing.md)) |
 | Strategy | EDHOC ephemeral exchange (Diffie-Hellman or KEM); message codecs per framing; `AccessPolicy` per resource (`Public`, `MessageSecurityRequired`, `Authenticated`, or a lambda) |
 | Template method | `CoapResource.handleGet()` and siblings; `ObservableResource` |
@@ -356,6 +356,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
+| `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
 An observer that neither message nor channel security authenticated gets at most eight Non-confirmable
 notifications in a row, then a Confirmable one, whose ACK shows it still wants them (RFC 7641 §7).
@@ -975,7 +976,7 @@ benchmarks and deployments ask for them.
   context, in `ClientMessageSecurity.cacheScope` and `ProtectedRequest.cacheScope`, and a decorator passes both on
   ([ADR 0020](adr/0020-response-cache.md)); without them nothing is cached.
 - **Authorization**: an `AccessPolicy` per resource, which sees the method, the path, both identities and the peer
-  ([ADR 0008](adr/0008-fail-closed-message-security.md)).
+  ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where
   EDHOC adds them) and persisted sequence numbers (RFC 8613 Appendix B.1.1), supplied by the application
   ([ADR 0013](adr/0013-durable-state-is-the-applications.md)); replay windows, EDHOC state between messages and DTLS

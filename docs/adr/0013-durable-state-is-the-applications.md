@@ -38,3 +38,9 @@ proposed per-target store modules in the core.
   `SequenceNumberStore` KDoc and the README.
 - Replay windows, pending EDHOC sessions and DTLS session caches are not persisted; sharing them across nodes is
   open (checklist kmp-6, kmp-x3).
+
+## As built (0.2.0)
+
+`InMemoryContextRepository` holds the contexts that peers establish within a bound now, and evicts those not used lately
+([0019](0019-revocation.md)). A server that wants contexts to survive a restart, or another way to choose, still supplies
+its own repository.

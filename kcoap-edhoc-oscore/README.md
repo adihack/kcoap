@@ -13,7 +13,7 @@ EDHOC as the key establishment for OSCORE, over CoAP:
 ## Server
 
 ```kotlin
-val contexts = InMemoryContextRepository()                     // shared by EDHOC and OSCORE; bound it in production
+val contexts = InMemoryContextRepository()                     // shared by EDHOC and OSCORE
 val edhoc = EdhocServer(responderConfig, crypto, contexts, eventListener = { metrics.count(it) })
 val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
 CoapServer(transport, scope, CoapServerConfig(security = security)) {
@@ -27,10 +27,10 @@ CoapServer(transport, scope, CoapServerConfig(security = security)) {
 ```
 
 `EdhocServer` puts the context of every completed session into any `MutableSecurityContextRepository`
-(kcoap-oscore), usually the one its `OscoreServer` finds contexts in. Those contexts accumulate, one per
-handshake, and nothing removes them: `InMemoryContextRepository` has no bound, so a production server
-supplies a repository with one (evicting the context found least recently, say). An evicted client gets
-OSCORE's unprotected 4.01 "Security context not found", or 4.00 "Decryption failed" once its old C_R went to
+(kcoap-oscore), usually the one its `OscoreServer` finds contexts in. There is one per handshake, and a client may run as
+many as it likes, so a repository needs a bound. `InMemoryContextRepository` has one, 20 000 by default, and evicts the
+context that was not used lately, but never one with a live observation; when every context has one, the next handshake
+fails with an EDHOC error. An evicted client gets OSCORE's unprotected 4.01 "Security context not found", or 4.00 "Decryption failed" once its old C_R went to
 another client, and takes either as the signal to run EDHOC again. A session is established all or nothing:
 when the repository, the sequence number store or the `EdhocSessionListener` throws, or the handler is
 cancelled, the context is removed again, the session wiped, and the client gets "EDHOC failed" in a 5.00
@@ -106,6 +106,26 @@ store keys its limits by context name, the Sender and Recipient ID pair, which i
 contexts of one server: a client gives each server it talks to its own durable store (or one that puts a
 name of the server in front of the context names, used again for the restore), and a server does not
 share its store with contexts outside its repository.
+
+A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it.
+kcoap does not replace it by itself, since several devices may share a credential. Where each device has its own, a
+listener keeps one context per credential, and the observations of the old one end with it
+([ADR 0019](../docs/adr/0019-revocation.md)):
+
+```kotlin
+class OneContextPerClient(private val contexts: MutableSecurityContextRepository) : EdhocSessionListener {
+    private val lock = Mutex()
+    private val latest = HashMap<AuthenticationCredential, SecurityContext>()
+
+    override suspend fun onEstablished(session: EdhocSession, context: SecurityContext) {
+        lock.withLock { latest.put(session.peerCredential, context) }?.let { contexts.remove(it) }
+        session.destroy() // the listener owns the session (RFC 9528 §9.8)
+    }
+}
+```
+
+`CoapServer.recheckObservations()` ends those observations at once instead of at the next change. How to withdraw a right,
+or a context, and tell the client is in the [guide](../docs/guide-client-server.md#revoking-a-client).
 
 ## Client
 

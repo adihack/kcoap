@@ -141,3 +141,8 @@ caller:
   that cause. The SPI itself, `ClientMessageSecurity.protectRequest`, still throws it.
 - The Q-Block probe skips on `SECURITY` where it skipped on the raw `MessageSecurityException`, with the same
   effect: it finds and keeps nothing, and the request goes with RFC 7959 under its own protection.
+
+## As built (0.2.0)
+
+[0019](0019-revocation.md) extends this record to observations: the policy is asked again before each notification, and an
+observation whose security context is gone ends.
