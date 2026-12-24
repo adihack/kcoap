@@ -262,6 +262,7 @@ public final class dev/kcoap/coap/server/CoapServer {
 	public final fun getConfig ()Ldev/kcoap/coap/server/CoapServerConfig;
 	public final fun getEndpoint ()Ldev/kcoap/coap/stack/CoapEndpoint;
 	public final fun getRoot ()Ldev/kcoap/coap/server/CoapResource;
+	public final fun recheckObservations ()V
 	public final fun stats ()Ldev/kcoap/coap/server/ServerStats;
 	public fun toString ()Ljava/lang/String;
 }

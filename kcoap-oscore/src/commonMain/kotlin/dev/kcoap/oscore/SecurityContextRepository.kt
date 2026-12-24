@@ -56,9 +56,10 @@ public interface MutableSecurityContextRepository : SecurityContextRepository {
      * or a second revocation, never takes out another client's context that got the same Recipient ID since.
      *
      * This is how an application revokes a client. Requests under [context] get 4.01 from now on, and an observation
-     * registered under it ends when the next notification would go out, without a message: nothing may be protected
-     * with [context] any more (RFC 8613 §8.3). One notification that was being encrypted meanwhile may still go. To
-     * tell the client, withdraw its right in the resource's `AccessPolicy` before its context.
+     * registered under it ends when the next notification would go out, or at `CoapServer.recheckObservations()`,
+     * without a message: nothing may be protected with [context] any more (RFC 8613 §8.3). One notification that was
+     * being encrypted meanwhile may still go. To tell the client, withdraw its right in the resource's `AccessPolicy`
+     * and call that function before its context is removed.
      */
     public suspend fun remove(context: SecurityContext): Boolean
 }

@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
  * only requests of the message-security identity that registered it replace or cancel (ADR 0008).
  *
  * Changes take one [Mutex], never held across a suspension; events are reported after it is released.
- * Readers ([changed], [count], [removed]) take no lock: they read a snapshot of one resource's observers,
+ * Readers ([changed], [recheck], [count], [removed]) take no lock: they read a snapshot of one resource's observers,
  * replaced on every change of that resource, so notifying the observers of a resource touches only them.
  * Once [close]d, after the server stopped, it takes no new observers. It keeps at most
  * [CoapServerConfig.maxObservers], [CoapServerConfig.maxObserversPerPeer] per client endpoint and
@@ -200,6 +200,11 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     fun changed(resource: ObservableResource) {
         observersOf(resource).forEach { it.schedule() }
+    }
+
+    /** Every observation is asked now whether it may go on ([CoapServer.recheckObservations]). */
+    fun recheck() {
+        for (observers in byResource.load().values) observers.forEach { it.recheck() }
     }
 
     fun count(resource: ObservableResource): Int = observersOf(resource).size
@@ -434,6 +439,19 @@ internal class ServerObservation(
         server.endpoint.launchGuarded("notify $path", onFailure = ::failed) { notifyNow() }
     }
 
+    /** Whether the observation is to be asked for without a change ([recheck]). */
+    @Volatile
+    private var recheckDue = false
+
+    /**
+     * Ends the observation if its client may not have the state any more, without waiting for the next change
+     * ([CoapServer.endIfRevoked]); otherwise it goes on, and the client hears nothing of it.
+     */
+    fun recheck() {
+        recheckDue = true
+        schedule()
+    }
+
     /** Sends a final 4.04 notification and removes the observer (RFC 7641 §3.2). */
     fun end() {
         server.endpoint.launchGuarded("send the removal notice of $path", onFailure = ::failed) {
@@ -462,8 +480,8 @@ internal class ServerObservation(
         if (changed) schedule()
     }
 
-    /** Whether a notification is due: a change counted after the latest handler run, or one to send again. */
-    private fun hasNews(): Boolean = resendDue || resource.changeCount != notifiedChanges
+    /** Whether there is something to do: a change counted after the latest handler run, one to send again, or a [recheck]. */
+    private fun hasNews(): Boolean = recheckDue || resendDue || resource.changeCount != notifiedChanges
 
     /**
      * A bound of the endpoint refused the latest notification, or a block of its Q-Block2 body, with [error]
@@ -493,6 +511,11 @@ internal class ServerObservation(
         if (!registrationSent) return@withLock
         // A change that is already in the latest notification, coalesced although it started this coroutine.
         if (!hasNews()) return@withLock
+        if (recheckDue) {
+            // Ahead of everything a notification waits for below: a withdrawn right waits for none of it.
+            recheckDue = false
+            if (server.endIfRevoked(this) || !hasNews()) return@withLock
+        }
         val now = server.endpoint.now()
         // A refused notification waits for its back-off; the retry then sends the latest state.
         if (retryAt?.let { now < it } == true) return@withLock

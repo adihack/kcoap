@@ -203,6 +203,22 @@ public class CoapServer private constructor(
     )
 
     /**
+     * Asks for every observation whether it may go on, now instead of at its next notification: whether the security
+     * context of its registration is still in force, and whether the [AccessPolicy] of its resource still permits it.
+     * One that may not ends: with a last 4.01, 4.03 or 4.04 (RFC 7641 §4.2), or without a message when its context is
+     * gone. The others notice nothing.
+     *
+     * A client that lost its right gets no new value with or without this. It is for observations of resources that
+     * rarely change, which would stay in the list and count against [CoapServerConfig.maxObserversPerPeer] until then,
+     * and for telling a client: withdraw its right in the policy, call this, and remove its context afterwards. The
+     * call returns at once, also in a handler or a policy, and the observations end in the background, each with an
+     * [EndpointEvent.ObserverRemoved]: a context that goes before that leaves its client without the last message.
+     */
+    public fun recheckObservations() {
+        observations.recheck()
+    }
+
+    /**
      * Stops serving: requests from now on are rejected as if there were no server, the handlers still
      * running are cancelled, and observers are dropped silently. A request on a connection whose handler
      * was cancelled before it answered gets 5.03 Service Unavailable, since RFC 8323 §3.3 has every
@@ -989,7 +1005,7 @@ public class CoapServer private constructor(
      * client gets what a request would get now. A policy that fails permits nothing. The caller holds the
      * observation's lock.
      */
-    private suspend fun endIfRevoked(observation: ServerObservation): Boolean {
+    internal suspend fun endIfRevoked(observation: ServerObservation): Boolean {
         if (observation.unprotected?.isCurrent() == false) {
             contextGone(observation)
             return true

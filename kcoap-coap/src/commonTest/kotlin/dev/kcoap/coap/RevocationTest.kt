@@ -58,6 +58,9 @@ class RevocationTest {
     private class Toy : ServerMessageSecurity {
         val withdrawn = mutableSetOf<Int>()
 
+        /** While set, every response waits for it to be protected. */
+        var gate: CompletableDeferred<Unit>? = null
+
         /** What the question for a context fails with, if it does. */
         var failure: Exception? = null
 
@@ -71,6 +74,7 @@ class RevocationTest {
             private var responses = 0
 
             override suspend fun protectResponse(response: CoapMessage): CoapMessage {
+                gate?.await()
                 if (responses++ > 0 && kid in withdrawn) throw MessageSecurityException("withdrawn")
                 return response.toBuilder().options { oscore(ByteArray(0)) }.build()
             }
@@ -421,5 +425,121 @@ class RevocationTest {
         assertEquals(emptyList(), f.settle())
         assertEquals(listOf(Reason.FAILED), f.removals)
         assertEquals(1, f.errors.size, "${f.errors}")
+    }
+
+    /**
+     * An observation of a resource that never changes would stay listed, and count against its peer's limit, although its
+     * client may not have it any more. A recheck asks now instead of at the next change, and changes nothing for others.
+     */
+    @Test
+    fun aRecheckEndsRevokedObservationsWithoutAChange() = runTest {
+        val security = Toy()
+        val permitted = mutableSetOf(1, 2, 3)
+        val asked = mutableListOf<SecurityIdentity?>()
+        var handled = 0
+        val counter = Counter(reply = { handled++; CoapResponse.content("state") })
+        val f = fixture(CoapServerConfig(security = security)) {
+            access = AccessPolicy { request -> asked += request.securityIdentity; (request.securityIdentity as? Kid)?.kid in permitted }
+            add(counter)
+        }
+        val forbidden = f.register(kid = 1).token
+        f.register(kid = 2)
+        val permittedStill = f.register(kid = 3).token
+        asked.clear()
+
+        f.server.recheckObservations()
+        assertEquals(emptyList(), f.settle(), "nobody's right changed")
+        assertEquals<List<SecurityIdentity?>>(listOf(Kid(1), Kid(2), Kid(3)), asked, "but everybody was asked for")
+        assertEquals(3, counter.observerCount)
+
+        permitted -= 1
+        security.withdrawn += 2
+        f.server.recheckObservations()
+        val last = f.settle().single()
+        assertEquals(CoapCode.FORBIDDEN, last.code)
+        assertTrue(last.hasToken(forbidden))
+        assertEquals(setOf(Reason.ACCESS_REVOKED, Reason.SECURITY_CONTEXT_GONE), f.removals.toSet())
+        assertEquals(3, handled, "no handler ran for a recheck")
+
+        counter.change()
+        assertTrue(f.settle().single().hasToken(permittedStill), "the third observes on")
+    }
+
+    /** The recheck does not wait for an outstanding notification, whose client may be gone; the ending goes after it. */
+    @Test
+    fun aRecheckRemovesAnObserverWithAnOutstandingNotification() = runTest {
+        var isOpen = true
+        val counter = Counter()
+        val f = fixture {
+            access = AccessPolicy { isOpen }
+            add(counter)
+        }
+        f.register()
+        counter.change()
+        val outstanding = assertNotNull(f.peer.next())
+
+        isOpen = false
+        f.server.recheckObservations()
+        testScheduler.runCurrent()
+        assertEquals(0, counter.observerCount)
+        f.peer.acknowledge(outstanding)
+
+        assertEquals(CoapCode.UNAUTHORIZED, f.settle().single().code)
+    }
+
+    /**
+     * A right withdrawn while the response to the registration is on its way: that response stays the first message of the
+     * observation, since on a connection the client takes them in order (RFC 8323 §7.1), and the ending follows it.
+     */
+    @Test
+    fun aRecheckBeforeTheRegistrationResponseWentOutTakesEffectAfterIt() = runTest {
+        val security = Toy()
+        var isOpen = true
+        val counter = Counter()
+        val f = fixture(CoapServerConfig(security = security)) {
+            access = AccessPolicy { isOpen }
+            add(counter)
+        }
+        val gate = CompletableDeferred<Unit>()
+        security.gate = gate
+        f.peer.send(f.request("counter", kid = 1) { observe(0) })
+        testScheduler.runCurrent()
+        assertEquals(1, counter.observerCount, "registered, and not answered yet")
+
+        isOpen = false
+        f.server.recheckObservations()
+        testScheduler.runCurrent()
+        assertEquals(1, counter.observerCount)
+        gate.complete(Unit)
+
+        val messages = f.settle().filter { it.isResponse }
+        assertEquals(listOf(CoapCode.CONTENT, CoapCode.FORBIDDEN), messages.map { it.code })
+        assertEquals(listOf(0L, null), messages.map { it.options.observe })
+        assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
+    }
+
+    /** A handler that finds out about a withdrawn right may say so at once, while its own notification is being prepared. */
+    @Test
+    fun aRecheckFromInsideAHandlerDoesNotDeadlock() = runTest {
+        var isOpen = true
+        var server: CoapServer? = null
+        val counter = Counter(reply = {
+            server?.recheckObservations()
+            CoapResponse.content("state")
+        })
+        val f = fixture {
+            access = AccessPolicy { isOpen }
+            add(counter)
+        }
+        f.register()
+        server = f.server
+        counter.change()
+        assertEquals(CoapCode.CONTENT, f.nextAcknowledged().code)
+        assertNull(f.peer.next())
+        assertEquals(1, counter.observerCount)
+
+        isOpen = false
+        counter.change()
+        assertEquals(CoapCode.UNAUTHORIZED, f.settle().single().code)
     }
 }

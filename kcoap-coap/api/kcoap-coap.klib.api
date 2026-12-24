@@ -743,6 +743,7 @@ final class dev.kcoap.coap.server/CoapServer { // dev.kcoap.coap.server/CoapServ
         final fun <get-root>(): dev.kcoap.coap.server/CoapResource // dev.kcoap.coap.server/CoapServer.root.<get-root>|<get-root>(){}[0]
 
     final fun add(dev.kcoap.coap.server/CoapResource): dev.kcoap.coap.server/CoapResource // dev.kcoap.coap.server/CoapServer.add|add(dev.kcoap.coap.server.CoapResource){}[0]
+    final fun recheckObservations() // dev.kcoap.coap.server/CoapServer.recheckObservations|recheckObservations(){}[0]
     final fun stats(): dev.kcoap.coap.server/ServerStats // dev.kcoap.coap.server/CoapServer.stats|stats(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.server/CoapServer.toString|toString(){}[0]
     final suspend fun close() // dev.kcoap.coap.server/CoapServer.close|close(){}[0]
