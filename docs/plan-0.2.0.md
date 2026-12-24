@@ -1,6 +1,6 @@
 <!--
   Plan for 0.2.0, written on 2026-12-24 from a review of commit af3871c: six area reviewers, then three
-  verifiers who tried to refute every finding. Status: in progress; each package's row says where it stands.
+  verifiers who tried to refute every finding. Status: every package is merged; the open points are under "Done when".
 -->
 
 # kcoap 0.2.0: plan
@@ -64,7 +64,7 @@ cites.
 | **V2-K** Revocation (merged) | Observations end when their context or permission does, notifications follow Accept, a bounded context repository, no protected paths in logs, ADR 0019 | CO-7, 9, 10; SEC-2, 7, 9 | coap-core-11, oscore-x6, architecture-3, edhoc-oscore-x5 |
 | **V2-L** Response cache and ETag validation (merged) | `CoapClientConfig.responseCache` (RFC 7252 §5.6), with the responses of each security context apart; 2.03 from the server; ADR 0020 | — | coap-core-6, coap-core-x2 |
 | **V2-M** Freshness (merged) | Resources that ask for a fresh Echo before they act (RFC 9175 §2.3), ADR 0021 | — | coap-core-16 |
-| **V2-N** Fuzzing a running client and server, then higher floors | Mutated messages against whole endpoints on virtual time; the floors raised to what the release reaches | — | testing-cicd-1, testing-cicd-2 |
+| **V2-N** Fuzzing a running client and server (merged), then higher floors (open) | Mutated messages against whole endpoints on virtual time, and a nightly job for it that has not run on GitHub yet; the eleven defects that the fuzzer and the review of its fixes found are fixed, one of them by V2-M; two were new since 0.1.0. Open: the floors raised to what the release reaches | — | testing-cicd-1, testing-cicd-2, testing-cicd-x4; coap-core-4, 11 to 14, 20, x3; edhoc-x2; architecture-3 |
 | **V2-O** What the reviews of the merged packages found (merged) | Errors of JavaScript itself held at the failure boundaries, the authority of a URI that a resolver maps elsewhere, unusable credentials answered as untrusted ones, the spelling of link-local peers, waits on native sockets | XR-1, 2, 3, 5, 11; the rest of CO-12 | coap-core-5, 20; oscore-1; edhoc-3; kmp-7, 9; architecture-3 |
 | **V2-P** TLS on Android's provider, WebSocket clients per engine (merged) | `coaps+tcp` on Conscrypt, the limits each ktor client engine takes, a connector whose client is closed | XS-7 to 11 | coap-core-x9, coap-core-20 |
 | **V2-Q** Links that end or stall at the wrong moment (merged) | Observers, idle Pings, refusals and closing on a connection that ends or stalls meanwhile. Left open: a peer that always takes less than about 17 KB/s can still be dropped (XS-2) | XS-1 to 4 | coap-core-11, 20, x3 |
@@ -87,7 +87,8 @@ reviewed. Two packages in one wave never own the same files, and each is reviewe
 
 ## Done when
 
-- Every package is merged with its notes in the CHANGELOG and the checklist.
+- Every package is merged with its notes in the CHANGELOG and the checklist. **Done**; the higher floors of V2-N are
+  part of the coverage point below.
 - `scripts/test unit`, `interop` and `coverage` pass, with interop in strict mode.
 - Coverage is above 0.1.0's in lines and branches, and the floors hold it there.
 - The ABI dump diff since `v0.1.0` matches the CHANGELOG, and each behaviour change has a migration note.

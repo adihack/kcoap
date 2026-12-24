@@ -207,7 +207,7 @@ public class QBlockServerConfig(
    - **Missing blocks.**
      - Requested at once when a later set has started, otherwise when the timer fires (row 34).
      - The request carries one Q-Block2(NUM, M=0) per missing block, ascending, at most `maxPayloads`, fitting one datagram. With `missingBlockMBit`, a missing tail of a set is requested as a single M=1 option.
-     - If block 0 is missing, GET and FETCH request 0/M=1 again (libcoap re-runs the handler for NUM 0); other methods list 0 as the RFC allows.
+     - If block 0 is missing, GET and FETCH request 0/M=1 again (libcoap re-runs the handler for NUM 0); other methods list 0 as the RFC allows. Since 0.2.0 a FETCH uploaded with Q-Block1 lists 0 too, since its follow-ups have no body to run again (§4.7, [ADR 0006](adr/0006-q-block.md)).
    - **Giving up.** More than `nonMaxRetransmit` retries makes the body stale: a non-Observe request fails, an observation waits for the next notification.
    - **Delivery.** Code and options of block 0 without Q-Block2 and Size2 (ETag kept), plus the concatenated payload.
 5. **Pacing.**
@@ -237,7 +237,7 @@ public class QBlockServerConfig(
    - **NON.** Block 0 is the `Reply`; blocks 1–9 follow on the same request with `respond()`, which sends a fresh NON each time, and OSCORE gives every response after the first a new Partial IV. The next set goes out after NON_TIMEOUT_RANDOM or on a Continue.
    - **Requests carrying Q-Block2.**
      - Continue: rows 20 and 36; the Continue's own token gets `Reply.None`.
-     - 0/M=1: GET/FETCH run the handler again; unsafe methods are served from the cache when the Request-Tag matches.
+     - 0/M=1: GET/FETCH run the handler again; unsafe methods are served from the cache when the Request-Tag matches, and so is, since 0.2.0, a FETCH uploaded with Q-Block1, which gets 4.08 when the cache has nothing.
      - Missing-block request: rows 21 and 22, answered on that request's token, with its type, without Observe, at most `maxPayloads` then a NON_TIMEOUT_RANDOM gap. Nothing cached: row 24.
    - **Reset.** An RST to any block stops that body.
    - **CON.** Block 0 piggybacked; each next block goes out as CON on the ACK of the previous one; a timeout ends the transfer but keeps the cache.
@@ -624,7 +624,9 @@ public class QBlockServerConfig(
   Echo; the request for the whole body after a changed representation is repeated on the ladder; the
   capability cache lives in the endpoint (`QBlockCapabilities`), shared by its clients, instead of a
   listener per client. Two more deviations: an Empty ACK, 2.31, 4.08 or block counts as an answer, so a
-  4.02 after one is returned and leaves the capability as it is (item 2 of 1.4 forgot it on any 4.02); and
+  4.02 after one is returned and leaves the capability as it is (item 2 of 1.4 forgot it on any 4.02; an
+  Empty ACK alone does not count any more since 0.2.0, see *Separate probe* in
+  [ADR 0006](adr/0006-q-block.md)); and
   `QBlockClientConfig.withMessageSecurity` has no effect until QB-5, since OSCORE accepts one response per
   request (`OscoreQBlockClientTest`). Tests: `QBlockClientReliableTest` (300-block bodies on a connection),
   PROBE-mode silence tests for the probe invalidation, MESSAGE_TOO_LARGE, and against libcoap a 300-block

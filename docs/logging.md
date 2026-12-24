@@ -57,7 +57,9 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
   refuses. A layer that throws does not log the same failure too, except at DEBUG to add what its caller cannot know
   ([code-style.md](code-style.md#logging): log or throw, never both).
 - **Resource bounds are events, not lines.** What a bound of the endpoint refuses is `EndpointEvent.LimitReached`
-  and a DEBUG line, since a flood that reaches a bound would otherwise fill the log at the same rate.
+  and a DEBUG line, since a flood that reaches a bound would otherwise fill the log at the same rate. An answer that
+  the peer itself rules out is a DEBUG line too: one larger than the Max-Message-Size in its CSM, where that is below
+  the base value of 1152 bytes (RFC 8323 §5.3.1). With a larger value the answer is at fault, which is an ERROR.
 - **A stack trace means a fault on this side**: an exception of a handler, listener, interceptor or callback, or a
   bug, logged at ERROR with its exception.
 
