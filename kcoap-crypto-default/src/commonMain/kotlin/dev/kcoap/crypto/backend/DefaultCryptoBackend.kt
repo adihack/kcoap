@@ -144,6 +144,69 @@ public class DefaultCryptoBackend internal constructor(
     override suspend fun generateKeyPair(type: KeyType): KeyPair =
         using(PlatformOperation.KeyGeneration(type)) { generate(type) }
 
+    /**
+     * Imports what passes the checks of [CryptoBackend.importKeyPair], once the two halves are known to belong
+     * together. That costs a few key operations per import: a signature and its verification for a type with
+     * signatures, P-256 and P-384 included, since an agreement cannot tell a point from its negative, and otherwise an
+     * agreement with a fresh key from both sides.
+     *
+     * This backend cannot use ML-KEM and ML-DSA keys and so cannot check them either: a pair is kept as it is, for a
+     * decorator that adds these algorithms and imports through this one.
+     *
+     * @throws UnsupportedAlgorithmException when the platform lacks [type], such as X25519 in a browser that predates
+     *   it, since the pair could be neither checked nor used.
+     */
+    override suspend fun importKeyPair(type: KeyType, privateKey: ByteArray, publicKey: ByteArray): KeyPair {
+        val pair = super.importKeyPair(type, privateKey, publicKey)
+        try {
+            require(belongTogether(pair)) { "The $type private key does not belong to the public key" }
+            return pair
+        } catch (e: Throwable) {
+            pair.privateKey.destroy()
+            throw e
+        }
+    }
+
+    private suspend fun belongTogether(pair: KeyPair): Boolean = try {
+        when (pair.type) {
+            KeyType.ED25519 -> signsFor(SignatureAlgorithm.EDDSA, pair)
+            KeyType.P256 -> signsFor(SignatureAlgorithm.ES256, pair)
+            KeyType.P384 -> signsFor(SignatureAlgorithm.ES384, pair)
+            KeyType.X25519, KeyType.X448 -> agreesFor(pair)
+            else -> true
+        }
+    } catch (e: Throwable) {
+        if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
+        // The platform refuses one of the halves, such as an Ed25519 key that encodes no point.
+        false
+    }
+
+    private suspend fun signsFor(algorithm: SignatureAlgorithm, pair: KeyPair): Boolean {
+        val message = "kcoap key pair check".encodeToByteArray()
+        val signature = try {
+            sign(algorithm, pair.privateKey, message)
+        } catch (e: UnsupportedAlgorithmException) {
+            // A platform with ECDH and without ECDSA still uses the pair for agreements.
+            if (pair.type == KeyType.ED25519) throw e
+            return agreesFor(pair)
+        }
+        return verify(algorithm, pair.publicKey, message, signature)
+    }
+
+    private suspend fun agreesFor(pair: KeyPair): Boolean {
+        val other = generateKeyPair(pair.type)
+        try {
+            val ours = keyAgreement(pair.privateKey, other.publicKey)
+            val theirs = keyAgreement(other.privateKey, pair.publicKey)
+            return constantTimeEquals(ours, theirs).also {
+                ours.wipe()
+                theirs.wipe()
+            }
+        } finally {
+            other.privateKey.destroy()
+        }
+    }
+
     override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray {
         val type = privateKey.type
         return privateKey.withRawKey { raw ->

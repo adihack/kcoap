@@ -1,5 +1,7 @@
 package dev.kcoap.crypto
 
+import dev.kcoap.common.wipe
+
 /**
  * The single seam between protocol code and cryptography, in the spirit of libedhoc's crypto vtable:
  * protocol modules never call a platform API directly, so a backend can be replaced by one for a
@@ -72,14 +74,25 @@ public interface CryptoBackend {
     public suspend fun generateKeyPair(type: KeyType): KeyPair = throw UnsupportedAlgorithmException(type.name)
 
     /**
-     * Wraps existing key material, for static keys from configuration and fixed keys in test vectors.
-     * The default keeps the key in memory as a [SoftwarePrivateKey].
+     * Wraps existing key material, for static keys from configuration and fixed keys in test vectors. The caller
+     * keeps both arrays and may wipe [privateKey] afterwards.
+     *
+     * The default keeps the key in memory as a [SoftwarePrivateKey], after the checks that need no cryptography: the
+     * length of both halves, a P-256 or P-384 private key from 1 to n - 1 (SEC 1 v2 §3.2.1), given with or without its
+     * leading zeros, and a public point on the curve. Only a backend that can use the key can tell whether the halves
+     * belong together; one that overrides this member should check it, as `DefaultCryptoBackend` and
+     * `BouncyCastleCryptoBackend` do, since a wrong public half otherwise shows as a credential no peer can verify.
+     *
+     * @throws IllegalArgumentException when a check fails.
      */
     public suspend fun importKeyPair(type: KeyType, privateKey: ByteArray, publicKey: ByteArray): KeyPair {
-        require(publicKey.size == type.publicKeyLength) {
-            "$type public key must be ${type.publicKeyLength} bytes, got ${publicKey.size}"
+        KeyImport.checkPublicKey(type, publicKey)
+        val checked = KeyImport.privateKeyOf(type, privateKey)
+        try {
+            return KeyPair(publicKey, SoftwarePrivateKey(type, checked))
+        } finally {
+            checked.wipe()
         }
-        return KeyPair(publicKey, SoftwarePrivateKey(type, privateKey))
     }
 
     /**

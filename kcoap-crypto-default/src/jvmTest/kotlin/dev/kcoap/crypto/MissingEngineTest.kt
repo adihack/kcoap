@@ -120,6 +120,23 @@ class MissingEngineTest {
         assertEquals("X25519", e.algorithm)
     }
 
+    /** Where a platform lacks ECDSA, a P-256 pair is still checked, by an agreement. */
+    @Test
+    fun aPairIsCheckedWithWhatThePlatformHas() = runTest {
+        val backend = without("Signature.SHA256withECDSA")
+        val pair = backend.generateKeyPair(KeyType.P256)
+        val raw = (pair.privateKey as SoftwarePrivateKey).encoded()
+        assertContentEquals(pair.publicKey, backend.importKeyPair(KeyType.P256, raw, pair.publicKey).publicKey)
+        val other = backend.generateKeyPair(KeyType.P256).publicKey
+        assertFailsWith<IllegalArgumentException> { backend.importKeyPair(KeyType.P256, raw, other) }
+
+        val withoutEdDsa = without("Signature.EdDSA")
+        val ed = withoutEdDsa.generateKeyPair(KeyType.ED25519)
+        assertUnsupported {
+            withoutEdDsa.importKeyPair(KeyType.ED25519, (ed.privateKey as SoftwarePrivateKey).encoded(), ed.publicKey)
+        }
+    }
+
     /** CR-4: a message that does not verify stays an authentication failure, with what the platform said. */
     @Test
     fun aForgeryKeepsThePlatformsReason() = runTest {

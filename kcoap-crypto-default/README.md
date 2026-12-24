@@ -28,6 +28,10 @@ Private keys are `SoftwarePrivateKey`s, raw key material in memory. The provider
 keys as byte arrays, and the backend wipes each such copy once the provider is done with it; the provider's
 own key objects (JCA keys, say) cannot be wiped.
 
+`importKeyPair` checks that the private key belongs to the public key, which costs a few key operations, so
+import a static key once and keep the `KeyPair`. ML-KEM and ML-DSA keys, which this backend cannot use, get the
+length check only.
+
 ## Public API and extending it
 
 The public API is the class `DefaultCryptoBackend` with its no-argument constructor and the `CryptoBackend`

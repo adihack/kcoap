@@ -1,6 +1,8 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
+import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.vectors.Rfc9529Trace1
 import dev.kcoap.edhoc.vectors.Rfc9529Trace2
@@ -156,7 +158,9 @@ class Rfc9529TraceTest {
                 credentialResolver = TrustedCredentials(backend, listOf(credR)),
                 connectionIdentifiers = sequenceOfIdentifiers(cid(t.FIRST_C_I), cid(t.C_I)),
                 ephemeralKeys = sequenceOfKeys(
-                    fixedKey(KeyType.X25519, t.FIRST_X, t.FIRST_G_X),
+                    // Not imported: the G_X that §3.1 prints is not the public key of its X, which importing
+                    // checks. No secret is ever derived from this pair, since the Responder rejects suite 6.
+                    { _ -> KeyPair(t.FIRST_G_X.hex(), SoftwarePrivateKey(KeyType.X25519, t.FIRST_X.hex())) },
                     fixedKey(KeyType.P256, t.X, "04" + t.G_X + t.G_X_Y_COORDINATE),
                 ),
             ),

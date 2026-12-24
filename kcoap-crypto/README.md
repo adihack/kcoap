@@ -38,6 +38,9 @@ same way with every backend on every platform:
   engine must not look like a forged message.
 - **A backend refuses a peer key that gives a secret away**: a P-256 or P-384 point off the curve, for
   verification too, and an X25519 or X448 key of low order, whose shared secret is all zeros (RFC 7748 §6).
+- **`importKeyPair` refuses a pair that cannot work.** The default checks the lengths, the range of a P-256 or
+  P-384 private key and that the public point is on the curve. A software backend also checks that the two halves
+  belong together, which takes the key itself; a decorator that delegates the import inherits the check.
 - **ML-KEM and ML-DSA private keys are the seed or the expanded key**, told apart by length:
   `KeyType.seedLength` and `KeyType.expandedPrivateKeyLength` (FIPS 203 Algorithms 16 and 19, FIPS 204
   Algorithms 1 and 24), with ML-DSA's `tr` of `SignatureAlgorithm.trLength` bytes inside the expanded key. A
