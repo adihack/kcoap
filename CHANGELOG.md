@@ -10,9 +10,9 @@ So far, 0.2.0 makes what 0.1.0 shipped hold up against hostile and broken peers 
 Linux native and Apple, connections whose peer stalls, floods or vanishes, block-wise transfers and observations,
 EDHOC and OSCORE sessions, the cryptography, and the decoding of URIs, CBOR, COSE and CoAP options. On the JVM and
 Android, `coaps+tcp` now runs on the platform's own TLS, and kcoap can serve it too. A resource can ask for requests
-that were made recently, so that a command somebody held back does nothing when it comes late. What may need a change
-in your code or setup is marked *Migration*, in every section. [The plan](docs/plan-0.2.0.md) says what is still to
-come.
+that were made recently, so that a command somebody held back does nothing when it comes late, and a client can keep
+responses and answer equal requests from them. What may need a change in your code or setup is marked *Migration*, in
+every section. [The plan](docs/plan-0.2.0.md) says what is still to come.
 
 **Before you upgrade:**
 
@@ -29,7 +29,11 @@ come.
 - **Your own classes that wrap `ClientMessageSecurity` or `ProtectedRequest`** must pass on the new
   `protectRequest(request, peer, maxMessageSize)` and `onExchangeEnded()`. Without them, a `CombinedRequestSecurity`
   inside cannot send a first request that is too large for one datagram, and a first request that fails holds up the
-  others for up to 93 seconds.
+  others for up to 93 seconds. Around a client with a response cache they pass on both `cacheScope` members too;
+  without them, nothing is cached.
+- **ETags that your handlers set** must change whenever the representation does. The server now answers a request that
+  names the current one with 2.03 and no body, so with an ETag that stays the same, clients keep an old state. ETags
+  that the server makes itself differ after a restart and between replicas; see *Changed*.
 
 ### Security
 
@@ -158,8 +162,12 @@ CoAP client and server:
   observation and the cached response, and one whose response came in blocks could run again without its body. Now the
   server answers 4.08 rather than do that, and a client that sent the body in blocks fails with `BLOCKWISE_FAILED`.
 - **A download goes on when its resource changes.** GET and FETCH start over, twice at most, when the server refuses a
-  later block with 4.00, 4.02 or 4.08, as they did for a changed ETag. A resource that got shorter used to fail the
-  request and to end an observation.
+  later block with 4.00, 4.02 or 4.08, or answers it with 2.03, as they did for a changed ETag. A resource that got
+  shorter used to fail the request and to end an observation.
+- **Servers with Q-Block on: a download whose request names an ETag no longer gets blocks of an older body.** The
+  requests for the rest of a body leave the ETag out (RFC 9177 §4.4), and the server then took an older body of the
+  resource, if it still had one. The client never mixed the two, but the old blocks went out for nothing, and a lost
+  block made it start over. With 0.1.0 clients this happens only when the application sets an ETag itself.
 - **An observation outlives a large notification that cannot be downloaded.** It takes the newest one or asks again,
   after 1, 2, 4 and 8 seconds, and reports `PartialBodyDropped` each time. Only the fifth failure in a row ends it.
 - **A server no longer goes on notifying a client that has left:** over TCP and WebSockets a client deregisters also
@@ -281,6 +289,20 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   request that neither OSCORE nor TLS protects, or that comes through a proxy that ends TLS, cannot be fresh, and such
   a resource always refuses it. Each such refusal is a `SecurityRejected` event with the new reason
   `REQUEST_NOT_FRESH`; the first request of every client gets one, so count it, but raise no alarm.
+- **A response cache in the client** (RFC 7252 §5.6, [guide](docs/guide-client-server.md#caching-responses)). With
+  `responseCache = ResponseCacheConfig()` in `CoapClientConfig`, a client keeps 2.05 responses to GET and FETCH in
+  memory and answers equal requests from them while Max-Age lasts. After that it asks whether the ETag is still
+  current, which costs a 2.03 without a body. The client's own writes and the notifications it gets make it ask
+  earlier; a change that others make shows once Max-Age is over. Under OSCORE and EDHOC every security context has its
+  own responses. The cache is off by default, since a response from it may be as old as its Max-Age. `maxEntries`
+  (256) and `maxBytes` (4 MiB) bound it, and `bypassesCache` in a request asks the server all the same.
+  `CoapClient.clearCache()` forgets everything: call it when a user signs out, since what came protected lies in
+  memory in plaintext, and when a device wakes up, since the clock may have stood still meanwhile.
+- **`CacheScope` for message-security layers:** `ClientMessageSecurity.cacheScope` and `ProtectedRequest.cacheScope`
+  say whose responses a cache may give to whom, with one scope per security context. Both are null by default, and
+  then nothing is cached.
+  *Migration:* a class of your own that wraps another layer passes both on, if its client has a response cache.
+- **`RequestContext.etagOf(payload, contentFormat)`** makes an ETag for a handler that has no version to use.
 - **A `coaps+tcp` server on the JVM and Android:** `KtorTlsListener` with `TlsServerConfig` and `TlsIdentity`, and
   client certificates, optional or required (`TlsClientCertificates`), which access policies and handlers see as
   `peerIdentity`. Nothing of kcoap has run on an Android device yet.
@@ -317,6 +339,16 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   OSCORE server may ask once for its replay window and a resource once more for freshness. It never repeats with the
   value it just sent, and the later blocks of an upload carry the value on. `echoRetry = false` still turns all of it
   off.
+- **A GET or FETCH that names the current ETag gets 2.03 Valid without the body** (RFC 7252 §5.10.6.2), and so does a
+  notification to an observation that was registered with it (RFC 7641 §4.3.2). The server sent the whole 2.05 before.
+  Requests without an ETag see no difference.
+  *Migration:* an ETag that a handler sets must change whenever the representation does. Code that puts an ETag into
+  its requests itself has to take a 2.03. A handler that answers 2.03 itself needs no change.
+- **The ETags that the server makes for responses in blocks come from a hash with a random key**, one per
+  `CoapServer`, so that nobody who can write a part of a representation can choose its ETag. They differ after a
+  restart and between replicas.
+  *Migration:* set an ETag of your own, such as a version, on a server with replicas, and on one whose clients are to
+  go on validating what they keep, or go on with a download, after a restart.
 - **Connections over TCP, TLS and WebSockets have new limits.** At the first and the third, the endpoint also reports
   `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in `CoapEndpointConfig`.
 
@@ -431,9 +463,10 @@ Constructors and enums:
   are Kotlin's `Duration`.
 - **Swift classes that implement `ClientMessageSecurity`, `ProtectedRequest` or `MessageConnection`** need the new
   members, since Kotlin's defaults do not reach Swift.
-  *Migration:* a class that wraps another passes both on; in any other,
-  `protectRequest(request, peer, maxMessageSize)` calls the form without the size, and `onExchangeEnded()` does
-  nothing. `MessageConnection.limitMessageSize` may do nothing too.
+  *Migration:* a class that wraps another passes them on; in any other,
+  `protectRequest(request, peer, maxMessageSize)` calls the form without the size, `onExchangeEnded()` does nothing,
+  and both `cacheScope` members are nil, so that nothing is cached. `MessageConnection.limitMessageSize` may do
+  nothing too.
 - **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION` and `PENDING_PONGS` in
   `EndpointEvent.LimitReached.Limit`, `REQUEST_NOT_FRESH` in `EndpointEvent.SecurityRejected.Reason`,
   `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
