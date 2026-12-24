@@ -94,7 +94,7 @@ Outer Block-wise   only when a proxy has to fragment                         (no
 Messaging          UdpMessaging:      CON/NON/ACK/RST, MID dedup, retransmission, NSTART
                    ReliableMessaging: CSM, Ping/Pong, Release/Abort, BERT
 Framing            UDP header | TCP/TLS length framing | WebSocket (Len = 0)
-Channel security   DTLS 1.2 over datagrams (comes last) | TLS over byte streams (clients, in the adapters)
+Channel security   DTLS 1.2 over datagrams (comes last) | TLS over byte streams (in the adapters)
 ──────────────── transport interface ────────────────
 Adapters           one per runtime capability or library, thin
 ```
