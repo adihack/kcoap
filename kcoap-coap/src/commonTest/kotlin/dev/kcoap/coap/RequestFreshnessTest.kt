@@ -9,6 +9,7 @@ import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.RequestFreshness
@@ -37,7 +38,13 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 /** Resources that ask for fresh requests (RFC 9175 §2.3, ADR 0021), under the message security of [Toy]. */
@@ -463,6 +470,119 @@ class RequestFreshnessTest {
                 assertEquals(1, fixture.events.count { it is EndpointEvent.QBlockFallback }, "$mode, confirmable=$isConfirmable")
             }
         }
+    }
+
+    /** `/log`, whose large body only fresh requests get, read with [method]. */
+    private fun ResourceBuilder.log(method: CoapCode) = resource("log") {
+        freshness = RequestFreshness(within = 30.seconds, setOf(method))
+        on(method) {
+            handled++
+            CoapResponse.content("line $handled ".repeat(300))
+        }
+    }
+
+    private fun OptionSet.Builder.wants(number: Long, echo: ByteArray? = null) {
+        block2(BlockOption(number, false, BlockOption.sizeExponentFor(256)))
+        returning(echo)
+    }
+
+    @Test
+    fun laterBlocksOfAKeptRepresentationNeedNoEcho() = runTest {
+        for (method in listOf(CoapCode.GET, CoapCode.POST)) {
+            val fixture = StackFixture(this)
+            handled = 0
+            val server = fixture.server(secured) { log(method) }
+            val peer = fixture.peer(server)
+            val echo = peer.send(method, "log").options.echo
+            assertEquals(CoapCode.CONTENT, peer.send(method, "log") { wants(0, echo) }.code)
+            delay(60.seconds)
+
+            val later = peer.send(method, "log") { wants(1) }
+
+            assertEquals(CoapCode.CONTENT, later.code, "$method")
+            assertEquals(1L, later.options.block2?.number)
+            assertEquals(1, handled, "it comes from what the fresh request got")
+        }
+    }
+
+    @Test
+    fun aStaleLaterBlockNeverRunsTheHandler() = runTest {
+        for ((method, refusal) in listOf(CoapCode.GET to CoapCode.UNAUTHORIZED, CoapCode.POST to CoapCode.REQUEST_ENTITY_INCOMPLETE)) {
+            val fixture = StackFixture(this)
+            handled = 0
+            val server = fixture.server(secured) { log(method) }
+            val peer = fixture.peer(server)
+            val echo = peer.send(method, "log").options.echo
+            peer.send(method, "log") { wants(0, echo) }
+            delay(server.endpoint.parameters.exchangeLifetime + 1.seconds)
+
+            assertEquals(refusal, peer.send(method, "log") { wants(1, echo) }.code, "$method")
+
+            assertEquals(1, handled)
+        }
+    }
+
+    @Test
+    fun aDownloadOfACoveredGetComesWhole() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(secured) { log(CoapCode.GET) }
+
+        assertEquals("line 1 ".repeat(300), fixture.securedClient().get(fixture.uri(server, "/log")).payloadAsText())
+
+        assertEquals(1, fixture.events.count { it is SecurityRejected }, "one round trip more, whatever the size")
+    }
+
+    // ---------------------------------------------------------------- observations
+
+    /** `/state`, whose registrations must be fresh. */
+    private fun ResourceBuilder.state(): ObservableResource = resource("state") {
+        freshness = RequestFreshness(within = 30.seconds, setOf(CoapCode.GET))
+        observable()
+        get { CoapResponse.content("${++handled}") }
+    }
+
+    @Test
+    fun rfc7641Section4_2NotificationsNeedNoEcho() = runTest {
+        val fixture = StackFixture(this)
+        lateinit var state: ObservableResource
+        val server = fixture.server(secured) { state = state() }
+        val received = async { fixture.securedClient().observe(fixture.uri(server, "/state")).take(3).toList() }
+
+        repeat(3) {
+            delay(60.seconds)
+            state.notifyObservers()
+        }
+
+        assertEquals(listOf("1", "2", "3"), received.await().map { it.payloadAsText() })
+        val refused = fixture.events.filterIsInstance<SecurityRejected>()
+        assertEquals(2, refused.size, "the registration and the deregistration")
+    }
+
+    @Test
+    fun rfc7641Section3_6AStaleDeregistrationEndsTheObservation() = runTest {
+        val overUdp = StackFixture(this)
+        val udpServer = overUdp.server(secured) { state() }
+        // A connection has no Reset, so there nothing else would end it (RFC 8323 §7.4).
+        val overTls = ReliableFixture(this)
+        val tlsServer = overTls.server(port = 5684, scheme = CoapScheme.COAPS_TCP) { state() }
+        val targets = listOf(
+            Triple(udpServer, overUdp.securedClient(), overUdp.uri(udpServer, "/state")),
+            Triple(tlsServer, overTls.client(), overTls.uri("/state", port = 5684, scheme = CoapScheme.COAPS_TCP)),
+        )
+        for ((server, client, uri) in targets) {
+            handled = 0
+            val observation = backgroundScope.launch { client.observe(uri).collect() }
+            delay(60.seconds)
+            assertEquals(1, server.stats().observers)
+
+            observation.cancelAndJoin()
+            delay(1.seconds)
+
+            assertEquals(0, server.stats().observers, uri)
+            assertEquals(1, handled, "a request that ends an observation runs no handler unless it is fresh")
+        }
+        val removed = (overUdp.events + overTls.events).filterIsInstance<EndpointEvent.ObserverRemoved>()
+        assertEquals(List(2) { EndpointEvent.ObserverRemoved.Reason.DEREGISTERED }, removed.map { it.reason })
     }
 
     // ---------------------------------------------------------------- how it is answered

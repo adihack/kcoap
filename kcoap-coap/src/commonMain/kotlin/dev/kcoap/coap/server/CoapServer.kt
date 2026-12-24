@@ -412,6 +412,13 @@ public class CoapServer private constructor(
             return qBlock.answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
         }
 
+        // Before the freshness check: a block of what is kept runs no handler, so the request for it need not be fresh.
+        if (block2 != null && block2.number > 0 && block1 == null) {
+            blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
+            if (!canRunAgain(request)) {
+                return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
+            }
+        }
         if (freshness != null) refuseStale(inbound, request, unprotected, freshness, target.echoValues)?.let { return it }
 
         var effective = request
@@ -423,13 +430,6 @@ public class CoapServer private constructor(
                     effective = result.request
                     block1Control = result.control
                 }
-            }
-        }
-
-        if (block2 != null && block2.number > 0 && block1 == null) {
-            blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
-            if (!canRunAgain(request)) {
-                return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
             }
         }
 
@@ -569,8 +569,12 @@ public class CoapServer private constructor(
      *
      * The 4.01 has Max-Age 0, as a cache may keep an error (RFC 7252 §5.9.2) and Echo is no part of its key, so the
      * repeat would get the old value again. It ignores No-Response: without it the client could never be served.
+     *
+     * A deregistration ends the observation all the same (RFC 7641 §3.6: remove the entry, then process the request as
+     * usual). To end one's own observation need not be fresh, and on a connection nothing else would end it (RFC 8323
+     * §7.4), since clients do not repeat a deregistration.
      */
-    private fun refuseStale(
+    private suspend fun refuseStale(
         inbound: InboundRequest,
         request: CoapMessage,
         unprotected: UnprotectedRequest?,
@@ -581,6 +585,9 @@ public class CoapServer private constructor(
         val echo = request.options.echo
         val isProtected = isProtected(inbound, unprotected)
         if (isProtected && echoValues.isFresh(echo, freshness.within)) return null
+        if (request.options.observe == OBSERVE_DEREGISTER && (request.code == CoapCode.GET || request.code == CoapCode.FETCH)) {
+            observations.remove(peer, request.token, unprotected?.identity, ObserverRemoved.Reason.DEREGISTERED)
+        }
         // A peer's request that was refused: logged once, at DEBUG, without the path, which OSCORE encrypted.
         val problem = if (!isProtected) "nothing protects it" else if (echo == null) "it has no Echo value" else "its Echo value is stale"
         log.debug { "Asked $peer for a fresh request (RFC 9175 §2.3): $problem" }
