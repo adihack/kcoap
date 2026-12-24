@@ -189,7 +189,7 @@ private class PosixTcpServerSocket(
 ) : TcpServerSocket {
     private var isAtLimit = false
 
-    override suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp): ByteStreamConnection {
+    override suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp, onReleased: () -> Unit): ByteStreamConnection {
         while (true) {
             val (descriptor, from) = socket.whenReady(SelectInterest.ACCEPT, ::acceptNow)
             if (descriptor < 0) continue
@@ -206,7 +206,7 @@ private class PosixTcpServerSocket(
             }
             isAtLimit = false
             // Darwin accepts a connection that its peer has reset already, without an address.
-            if (from == null) accepted.close() else return PosixTcpConnection(accepted, peer(from))
+            if (from == null) accepted.close() else return PosixTcpConnection(accepted, peer(from), onReleased)
         }
     }
 
@@ -240,7 +240,7 @@ private class PosixTcpServerSocket(
 private class PosixTcpConnection(
     private val socket: PosixSocket,
     override val remote: Endpoint,
-    private val onReleased: () -> Unit = {},
+    private val onReleased: () -> Unit,
 ) : ByteStreamConnection {
     /** A message is written in one piece, however many calls that takes. */
     private val writeLock = Mutex()

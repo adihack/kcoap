@@ -17,7 +17,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -71,7 +70,7 @@ class ConnectorCloseTest {
         server.close()
     }
 
-    /** Else one such peer would keep the selector, and on the JVM its thread, for as long as TCP itself does. */
+    /** Else one such peer would keep the socket, and on the JVM the selector's thread, for as long as TCP itself does. */
     @Test
     fun aPeerThatDoesNotReadHoldsTheSelectorForSecondsOnly() = real {
         val selector = SelectorManager(Dispatchers.IO)
@@ -85,11 +84,11 @@ class ConnectorCloseTest {
                 delay(0.3.seconds)
                 assertTrue(writing.isActive, "the peer does not read")
                 assertFalse(released.isCompleted)
-                val closing = launch { connection.close() }
-                withTimeout(10.seconds) { released.await() }
-                // Which on the JVM is what ends the two.
-                selector.close()
-                withTimeout(5.seconds) { joinAll(writing, closing) }
+                withTimeout(10.seconds) {
+                    connection.close()
+                    writing.join()
+                    released.await()
+                }
             }
         } finally {
             listener.close()

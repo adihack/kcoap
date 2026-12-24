@@ -10,8 +10,6 @@ import dev.kcoap.transport.Connector
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import io.ktor.network.selector.SelectorManager
-import kotlin.concurrent.Volatile
-import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
 
 /**
@@ -86,19 +84,15 @@ public class KtorTcpConnector(
  * ```
  */
 public class KtorTcpListener private constructor(
-    private val server: TcpServerSocket,
-    private val owned: SelectorManager?,
+    private val acceptor: TcpAcceptor,
     loggerFactory: LoggerFactory,
 ) : ConnectionListener {
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
 
-    @Volatile
-    private var isClosed = false
-
     override val scheme: CoapScheme get() = CoapScheme.COAP_TCP
 
     /** The address and port the listener is bound to. */
-    public val localEndpoint: Endpoint.Tcp = endpointOf(server.local)
+    public val localEndpoint: Endpoint.Tcp = endpointOf(acceptor.local)
 
     /**
      * The next connection, or null once the listener is closed. A connection that breaks before it is accepted is
@@ -108,24 +102,17 @@ public class KtorTcpListener private constructor(
      * @throws IOException when the socket fails, for example because the process may open no more descriptors.
      */
     override suspend fun accept(): Connection? {
-        val connection = try {
-            server.accept(::endpointOf)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isClosed) return null
-            throw e
-        }
+        val connection = acceptor.accept(::endpointOf) ?: return null
         log.debug { "Accepted a connection from ${connection.remote}" }
         return connection
     }
 
+    /**
+     * Stops accepting. Connections already accepted stay open; the listener's own selector is released once they are
+     * closed too.
+     */
     override suspend fun close() {
-        if (isClosed) return
-        isClosed = true
-        server.close()
-        owned?.close()
-        log.info { "Closed TCP listener $localEndpoint" }
+        if (acceptor.close()) log.info { "Closed TCP listener $localEndpoint" }
     }
 
     override fun toString(): String = "KtorTcpListener($localEndpoint)"
@@ -136,8 +123,8 @@ public class KtorTcpListener private constructor(
          * RFC 8323 §8.1 uses 5683 by default, the same number as UDP). `::` serves IPv4 and IPv6 peers; `0.0.0.0`,
          * the default, does on the JVM, but serves only IPv4 on the native targets.
          *
-         * @param selector the ktor selector to use; when null, the listener creates one on `Dispatchers.IO`
-         *   and closes it with the listener.
+         * @param selector the ktor selector to use, which must stay open as long as the listener and its connections;
+         *   when null, the listener creates one on `Dispatchers.IO` and closes it when it and they are closed.
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
          * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
@@ -147,17 +134,8 @@ public class KtorTcpListener private constructor(
             selector: SelectorManager? = null,
             loggerFactory: LoggerFactory = LoggerFactory.Global,
         ): KtorTcpListener {
-            require(port in 0..65535) { "Port out of range: $port" }
             val log = loggerFactory.logger(LogTags.TRANSPORT)
-            val address = SocketAddress(HostLookup().bindAddressOf(host), port)
-            val owned = if (selector == null) openSelector() else null
-            val server = try {
-                bindTcpServerSocket(address, selector ?: owned!!, log)
-            } catch (e: Throwable) {
-                owned?.close()
-                throw e
-            }
-            return KtorTcpListener(server, owned, loggerFactory).also { listener ->
+            return KtorTcpListener(TcpAcceptor.bind(host, port, selector, log), loggerFactory).also { listener ->
                 log.info { "Listening for TCP on ${listener.localEndpoint}" }
             }
         }

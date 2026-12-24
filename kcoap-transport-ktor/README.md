@@ -27,8 +27,11 @@ it, and its ABI follows ktor-network's. It also exports `kcoap-coap`, for `DnsEn
   `kcoap-coap`.
   - The connector looks a host name up off the caller's thread and tries its addresses in the platform's order,
     each but the last for 5 seconds. A host without an address fails with `UNRESOLVED_HOST`.
-  - Closing the connector leaves its open connections open, as `Connector.close` says. A listener's connections
-    end with it, unless it was given a `SelectorManager`.
+  - Closing the connector or the listener leaves its open connections open, as `Connector.close` and
+    `ConnectionListener.close` say.
+  - Closing a connection waits until the peer has taken what was written, for at most 5 seconds on the JVM. A peer
+    that does not read is reset then, so it holds no socket and no memory. On the native targets the system goes on
+    sending, and `close()` returns at once.
 - `DnsEndpointResolver`: looks up the host names of `coap` URIs, which `EndpointResolver.Default` refuses. It takes
   the first IPv4 address, or IPv6 with `prefersIpv6 = true`, and gives a lookup 5 seconds.
 
@@ -112,8 +115,9 @@ WebSockets are in `kcoap-transport-ktor-websocket`. Planned: multicast, which ne
 The UDP and TCP tests are common and use real sockets on IPv4 and IPv6 loopback, on the JVM, `linuxX64`, `macosArm64`
 and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases;
 `AwkwardUdpPeersTest` and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the
-middle of a message, half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` connections that
-outlive their connector; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of the host if it has one with such an address;
+middle of a message, half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` and
+`ListenerCloseTest` connections that outlive their connector or listener; `StalledPeerCloseTest` (JVM) peers that read
+slowly or never while a connection closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of the host if it has one with such an address;
 `HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host names, mostly on virtual time;
 `EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native targets `PosixSocketTest` fills
 the process's descriptors up to the selector's limit, and `UpstreamKtorNativeSocketsTest` pins the bugs of ktor's

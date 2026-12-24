@@ -117,7 +117,7 @@ public class KtorTlsConnector(
             throw SSLPeerUnverifiedException("The TLS handshake with $peer ended without a validated certificate")
         }
         log.debug { "TLS to $peer established, server ${chain[0].subjectX500Principal}" }
-        return KtorTcpConnection(secure, peer, PeerIdentity.Certificate(chain.map { it.encoded }))
+        return KtorTcpConnection(secure, peer, PeerIdentity.Certificate(chain.map { it.encoded }), selector)
     }
 
     override suspend fun close() {

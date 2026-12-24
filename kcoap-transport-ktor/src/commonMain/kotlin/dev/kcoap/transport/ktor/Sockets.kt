@@ -28,11 +28,12 @@ internal interface TcpServerSocket {
     val local: SocketAddress
 
     /**
-     * The next connection; [peer] names its other side. One that breaks before it is accepted is passed over.
+     * The next connection; [peer] names its other side. One that breaks before it is accepted is passed over. It
+     * calls [onReleased] when it is closed and needs the selector no more, perhaps more than once.
      *
      * @throws kotlinx.io.IOException once the socket is closed, or when it fails.
      */
-    suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp): ByteStreamConnection
+    suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp, onReleased: () -> Unit): ByteStreamConnection
 
     /** Idempotent. */
     suspend fun close()
