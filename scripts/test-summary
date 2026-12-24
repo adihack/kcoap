@@ -4,7 +4,8 @@
     scripts/test-summary [--markdown] [--require-tests] <pattern>...
 
 A pattern, quoted and relative to the working directory, names results directories, for example
-'*/build/test-results/jvmTest'. Those of the same target are added up; a pattern that matches nothing counts nothing. --markdown prints a table for a GitHub step summary. --require-tests exits 1 when no
+'*/build/test-results/jvmTest'. Those of the same target are added up; a pattern that
+matches nothing counts nothing. --markdown prints a table for a GitHub step summary. --require-tests exits 1 when no
 test ran, so that a suite whose filter matched nothing, or whose tests all skipped themselves, is not a success.
 scripts/test calls it after every suite.
 """

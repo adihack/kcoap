@@ -134,7 +134,7 @@ object Libcoap {
         val result = run(
             listOf("docker", "run", "-d", "--rm", "--name", name, "--network", "host", IMAGE, "coap-server", "-p", "$port") +
                 webSocketArguments + arguments,
-            60,
+            60, container = name,
         )
         check(result.exitCode == 0) { "coap-server did not start: $result" }
         return Server(port, name, webSocketPort)
@@ -169,7 +169,7 @@ object Libcoap {
             listOf("docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-e", "SAN=$subjectAltName", IMAGE) +
                 listOf("sh", "-c", script, "coap-server", "-p", "$port", "-c", "/certs/server.pem", "-j", "/certs/server.key") +
                 webSocketArguments + arguments,
-            60,
+            60, container = name,
         )
         check(result.exitCode == 0) { "coap-server did not start: $result" }
         return Server(port, name, webSocketPort)
