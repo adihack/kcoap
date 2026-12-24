@@ -306,6 +306,21 @@ class CombinedFlowTest {
         assertFalse(security.isMessage3Pending())
     }
 
+    /** The requests that wait for message_3 take every place their client allows, but not the one message_3 needs. */
+    @Test
+    fun message3FindsAPlaceHoweverManyRequestsWaitForIt() = runTest {
+        val perPeer = listOf(1, 5).map { n -> n to edhocStack(crypto, clientLimits = { maxExchangesPerPeer = n }) }
+        val inTotal = listOf(1, 5).map { n -> n to edhocStack(crypto, clientLimits = { maxExchanges = n }) }
+        for ((n, stack) in perPeer + inTotal) {
+            val protection = stack.startCombined(stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400)))
+            val answers = List(n) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }.map { it.await() }
+            assertEquals(List(n) { "on" }, answers)
+            assertEquals(1, stack.continuations().size)
+            assertFalse(protection.isMessage3Pending())
+            stack.close()
+        }
+    }
+
     // ---------------------------------------------------------------- with a short request timeout
 
     /** Each block of message_3 has the request timeout, not all of them together with the request they go ahead of. */
@@ -603,6 +618,24 @@ class CombinedFlowTest {
         first.cancelAndJoin()
         assertFalse(second.await().message.options.edhoc)
         assertEquals(2, sends)
+    }
+
+    /** A bound of this side says nothing about the server, so the others go on, each with its own try. */
+    @Test
+    fun aRequestRefusedOnThisSideFailsAlone() = runTest {
+        var sends = 0
+        val security = combined {
+            delay(1.seconds)
+            if (++sends == 1) throw CoapException("No place", CoapException.Reason.IDENTIFIERS_EXHAUSTED)
+            CoapResponse.changed()
+        }
+        val outcomes = List(3) { async { runCatching { security.protectRequest(request(1100), peer, 1152)!! } } }.map { it.await() }
+
+        val failure = assertIs<CoapException>(outcomes.first().exceptionOrNull())
+        assertEquals(CoapException.Reason.IDENTIFIERS_EXHAUSTED, failure.reason)
+        assertTrue(outcomes.drop(1).all { it.isSuccess }, "$outcomes")
+        assertEquals(2, sends)
+        assertFalse(security.isMessage3Pending())
     }
 
     /** A request the layer below sends in plaintext on purpose brings nothing and holds nobody. */

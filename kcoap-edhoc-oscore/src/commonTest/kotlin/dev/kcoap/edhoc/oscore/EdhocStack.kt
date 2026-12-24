@@ -95,6 +95,7 @@ internal class EdhocStack private constructor(
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             responseCache: ResponseCacheConfig? = null,
             requestTimeout: Duration? = null,
+            clientLimits: CoapEndpointConfig.Builder.() -> Unit = {},
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
             },
@@ -137,6 +138,7 @@ internal class EdhocStack private constructor(
             val received = mutableListOf<CoapMessage>()
             val clientSide = if (udp == null) link.client() else null
             val clientEndpointConfig = CoapEndpointConfig {
+                clientLimits()
                 timeSource = testScheduler.timeSource
                 random = Random(2)
                 interceptors = listOf(object : MessageInterceptor {

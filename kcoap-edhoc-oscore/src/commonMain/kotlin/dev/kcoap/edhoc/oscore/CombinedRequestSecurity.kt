@@ -14,6 +14,7 @@ import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.common.asException
 import dev.kcoap.edhoc.EdhocError
@@ -189,7 +190,7 @@ public class CombinedRequestSecurity internal constructor(
     /**
      * The sequential flow (RFC 9668 §3.2.2 step 3.1): `C_R, message_3` to the EDHOC resource, on its own. When that
      * fails, so do the requests that waited for it, rather than each trying in turn while the server is silent. A
-     * cancelled caller says nothing about the server, so then the next one tries.
+     * cancelled caller says nothing about the server, nor does a bound of this side, so then the next one tries.
      */
     private suspend fun sendAlone(attempt: Attempt, send: suspend (ByteArray) -> CoapResponse) {
         markSent()
@@ -198,6 +199,7 @@ public class CombinedRequestSecurity internal constructor(
         } catch (thrown: Throwable) {
             if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
             val e = thrown.asException()
+            if (e is CoapException && e.reason == CoapException.Reason.IDENTIFIERS_EXHAUSTED) throw e
             end(attempt, e)
             throw e
         }

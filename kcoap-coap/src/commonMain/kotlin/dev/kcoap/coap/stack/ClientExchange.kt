@@ -97,6 +97,9 @@ internal class ClientExchange(
     /** Set once by [CoapEndpoint.forget], under its lock. */
     var isForgotten: Boolean = false
 
+    /** Whether it has the place that [CoapEndpoint] keeps for a request of message security; under its lock. */
+    var hasReservedPlace: Boolean = false
+
     @Volatile
     var isOpen: Boolean = true
         private set

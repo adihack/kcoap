@@ -165,7 +165,8 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * holding or awaiting its NSTART slot. A request beyond it fails at once with
      * [CoapException.Reason.IDENTIFIERS_EXHAUSTED]; a separate response or notification beyond it is not
      * sent. It bounds the queue that a peer which never acknowledges, such as a spoofed one, can build up
-     * (§11.3).
+     * (§11.3). One request more may go to each peer for message security, which sends it while it protects another one
+     * and lets that one and those beside it wait, as EDHOC + OSCORE does with message_3 (RFC 9668 §3.2.2).
      */
     public val maxExchangesPerPeer: Int = builder.maxExchangesPerPeer
 

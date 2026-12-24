@@ -141,7 +141,9 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
 When message_3 on its own gets no answer, or an EDHOC error, the request that sent it and those that waited for it
 fail with `CoapException.Reason.SECURITY`, whose cause says what happened: a `CoapException` with its own reason, such
 as `TRANSMISSION_TIMEOUT` (`RESPONSE_TIMEOUT` under a `requestTimeout` of less than 93 s), after which the next request
-tries again, or an `EdhocPeerErrorException`.
+tries again, or an `EdhocPeerErrorException`. A bound of the client's own endpoint (`IDENTIFIERS_EXHAUSTED`) fails only
+the request that met it. The requests that wait never use up the places of `maxExchangesPerPeer` and `maxExchanges` for
+message_3: it has one of its own.
 
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
 `ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
@@ -210,7 +212,8 @@ the first request after it probes.
   bodies and probes, a client that protects the EDHOC resource's path as well; the size limit to the byte in
   each framing; and on the server a repeated combined request, processed as plain OSCORE. With a `requestTimeout` of 5 s:
   a message_3 of three blocks over a slow link (with ML-DSA-44 too), requests beside a first one that takes too long, a
-  silent server, and a sequence number store that hangs.
+  silent server, and a sequence number store that hangs. With as many requests as the endpoint allows, down to one,
+  message_3 still goes out.
 - The address check (`AddressCheckTest`): of 1000 message_1 from spoofed addresses 32 cost a key generation, and an
   honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of
   another server or sent to another address is refused; nothing is asked over connections and DTLS; the check works

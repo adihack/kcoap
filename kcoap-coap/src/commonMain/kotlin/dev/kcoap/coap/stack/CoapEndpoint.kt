@@ -104,8 +104,18 @@ public class CoapEndpoint private constructor(
     internal val lock = Mutex()
     private val exchanges = HashMap<ExchangeKey, ClientExchange>()
 
-    /** How many of [exchanges] each peer has, for [CoapEndpointConfig.maxExchangesPerPeer]; under [lock]. */
+    /**
+     * How many of [exchanges] each peer has, for [CoapEndpointConfig.maxExchangesPerPeer], without those in
+     * [reservedPlaces]; under [lock].
+     */
     private val exchangesPerPeer = HashMap<Endpoint, Int>()
+
+    /**
+     * The peers with an exchange of message security beyond the bounds: one a peer, for the request it sends while it
+     * protects another one, such as EDHOC message_3 on its own. The other one and those beside it have taken their
+     * places already and wait for it, so without a place of its own it might never go out. Under [lock].
+     */
+    private val reservedPlaces = HashSet<Endpoint>()
 
     /** The size of [exchanges], written under [lock] and read without it by [stats]. */
     @Volatile
@@ -273,6 +283,7 @@ public class CoapEndpoint private constructor(
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
      *   whose granted [BodyLease] towards [peer] holds the slot (RFC 9177 §7.2).
+     * @param isForSecurity whether message security sends [request] while it protects another one ([reservedPlaces]).
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
      *   transport for [peer], with [CoapException.Reason.CONNECTION_CLOSED] when its connection cannot be
      *   opened, with [CoapException.Reason.SECURITY] when [security] fails to protect the request, which is then
@@ -290,6 +301,7 @@ public class CoapEndpoint private constructor(
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS,
+        isForSecurity: Boolean = false,
     ): ClientExchange {
         attach()
         // On a connection the exchange is counted before it is registered, so its idle Release (RFC 8323 §5.5)
@@ -302,8 +314,9 @@ public class CoapEndpoint private constructor(
                 // Checked under the lock that the terminal transition takes, so no exchange is added after they
                 // were all failed: it fails at once instead of waiting for a response that never comes.
                 ensureOpen()
-                refusal = exchangeBound(peer, token)
-                if (refusal == null) register(link, token, mode, recognizedOptions, security != null) else null
+                val takesReserved = isForSecurity && peer !in reservedPlaces
+                refusal = if (takesReserved) null else exchangeBound(peer, token)
+                if (refusal == null) register(link, token, mode, recognizedOptions, security != null, takesReserved) else null
             } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }
@@ -365,7 +378,7 @@ public class CoapEndpoint private constructor(
     private fun exchangeBound(peer: Endpoint, token: ByteArray?): EndpointEvent.LimitReached.Limit? = when {
         token != null && ExchangeKey(peer, token.toHex()) in exchanges -> null
         (exchangesPerPeer[peer] ?: 0) >= config.maxExchangesPerPeer -> EndpointEvent.LimitReached.Limit.EXCHANGES_PER_PEER
-        exchanges.size >= config.maxExchanges -> EndpointEvent.LimitReached.Limit.EXCHANGES
+        exchanges.size - reservedPlaces.size >= config.maxExchanges -> EndpointEvent.LimitReached.Limit.EXCHANGES
         else -> null
     }
 
@@ -379,6 +392,7 @@ public class CoapEndpoint private constructor(
         mode: ResponseMode,
         recognizedOptions: Set<Int>,
         awaitsProtection: Boolean,
+        takesReserved: Boolean,
     ): ClientExchange {
         val peer = link.peer
         val chosen = token ?: allocateToken(peer)
@@ -386,8 +400,10 @@ public class CoapEndpoint private constructor(
         val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, awaitsProtection, logger)
         val previous = exchanges.put(exchange.key, exchange)
         if (previous == null) {
-            exchangesPerPeer[peer] = (exchangesPerPeer[peer] ?: 0) + 1
+            exchange.hasReservedPlace = takesReserved
+            if (takesReserved) reservedPlaces += peer else exchangesPerPeer[peer] = (exchangesPerPeer[peer] ?: 0) + 1
         } else if (previous !== exchange) {
+            exchange.hasReservedPlace = previous.hasReservedPlace
             previous.markReplaced()
         }
         exchangeCount = exchanges.size
@@ -398,6 +414,10 @@ public class CoapEndpoint private constructor(
     private fun unregister(exchange: ClientExchange) {
         exchanges.remove(exchange.key)
         exchangeCount = exchanges.size
+        if (exchange.hasReservedPlace) {
+            reservedPlaces -= exchange.peer
+            return
+        }
         val remaining = (exchangesPerPeer[exchange.peer] ?: 1) - 1
         if (remaining > 0) exchangesPerPeer[exchange.peer] = remaining else exchangesPerPeer.remove(exchange.peer)
     }
@@ -631,6 +651,7 @@ public class CoapEndpoint private constructor(
             if (closeCause != null) return@withContext
             closeCause = cause
             exchangesPerPeer.clear()
+            reservedPlaces.clear()
             exchangeCount = 0
             exchanges.values.toList().also { exchanges.clear() }
         }

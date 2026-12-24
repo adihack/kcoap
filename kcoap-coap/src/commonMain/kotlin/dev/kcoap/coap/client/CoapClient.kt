@@ -580,8 +580,11 @@ public class CoapClient private constructor(
     ): ClientExchange {
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
+        val isForSecurity = currentCoroutineContext()[SendLimit] != null
         val open = suspend {
-            opened = endpoint.openExchange(peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions)
+            opened = endpoint.openExchange(
+                peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions, isForSecurity,
+            )
         }
         try {
             if (config.security == null) withTimeoutOrNull(requestTimeout) { open() } else SendLimit(requestTimeout).run(open)
