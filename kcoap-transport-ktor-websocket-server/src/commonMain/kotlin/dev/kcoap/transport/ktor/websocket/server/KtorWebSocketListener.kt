@@ -76,7 +76,9 @@ public class KtorWebSocketListener(
     }
 
     internal val log = loggerFactory.logger(LogTags.TRANSPORT)
-    private val pending = Channel<Connection>(MAX_PENDING)
+
+    /** An accept() cancelled just as it gets a WebSocket drops it, and nobody else would ever close it. */
+    private val pending = Channel<Accepted>(MAX_PENDING) { it.over.complete(Unit) }
 
     /** The WebSockets handed to [accept] that nobody has closed yet. */
     private val open = MutableStateFlow(0)

@@ -26,6 +26,9 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -38,11 +41,14 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,7 +58,7 @@ import io.ktor.server.websocket.WebSockets.WebSocketOptions as WebSocketServerOp
 
 /** The WebSocket client and server adapters over real loopback sockets. */
 class KtorWebSocketTransportTest {
-    private fun real(block: suspend () -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(20.seconds) { block() } }
+    private fun real(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(20.seconds) { block() } }
 
     /** RFC 8323 §4.1: subprotocol coap at /.well-known/coap, then binary messages both ways. */
     @Test
@@ -85,6 +91,32 @@ class KtorWebSocketTransportTest {
         }
         assertNull(listener.accept())
         assertTrue(listener.toString().startsWith("KtorWebSocketListener("))
+    }
+
+    /** An accept() cancelled just as it gets a WebSocket never returns it, so nobody but the listener can close it. */
+    @Test
+    fun aWebSocketHandedToACancelledAcceptIsClosed() = real {
+        val held = LinkedBlockingQueue<Runnable>()
+        val holding = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held.add(block)
+            }
+        }
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val connector = KtorWebSocketConnector()
+        try {
+            val accepting = launch(holding) { listener.accept() }
+            assertNotNull(held.poll(5, TimeUnit.SECONDS)).run()
+            val client = assertIs<MessageConnection>(connector.connect(listener.localEndpoint!!))
+            val resumed = assertNotNull(held.poll(5, TimeUnit.SECONDS), "accept() has the WebSocket and waits for its thread")
+            accepting.cancel()
+            resumed.run()
+            assertNull(withTimeout(5.seconds) { client.receive() })
+            client.close()
+        } finally {
+            connector.close()
+            listener.close()
+        }
     }
 
     /** RFC 8323 §5.5: what a server sends before it closes, such as its Release, arrives, and the end is an orderly one. */
