@@ -100,6 +100,21 @@ class ProbeTest {
         assertTrue(Probe.keyType(busy, KeyType.X25519))
     }
 
+    /**
+     * A backend of the application's own over WebCrypto may let a DOMException through, which to Kotlin is neither an
+     * [Exception] nor an [Error]. It is an answer like any other failure; an Error is none.
+     */
+    @Test
+    fun anErrorOfJavaScriptMeansTheAlgorithmIsThereToo() = runTest {
+        class NativeError : Throwable("OperationError")
+
+        fun failing(error: Throwable) = object : CryptoBackend by Stub() {
+            override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead = throw error
+        }
+        assertTrue(Probe.aead(failing(NativeError()), AeadAlgorithm.A256GCM))
+        assertFailsWith<AssertionError> { Probe.aead(failing(AssertionError("a test failed")), AeadAlgorithm.A256GCM) }
+    }
+
     @Test
     fun cancellationLeavesTheProbe() = runTest {
         val cancelled = object : CryptoBackend by Stub() {

@@ -1,5 +1,6 @@
 package dev.kcoap.crypto
 
+import dev.kcoap.common.asException
 import dev.kcoap.common.wipe
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
@@ -60,7 +61,9 @@ internal object Probe {
         false
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (thrown: Throwable) {
+        // Not Exception: on js and wasmJs a rejection of WebCrypto is none. An Error passes.
+        thrown.asException()
         true
     }
 
