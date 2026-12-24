@@ -6,6 +6,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocError
@@ -178,8 +179,9 @@ public class EdhocClientHandshake(
                 exchange(EdhocOverCoap.continuationRequest(resource, responderId, errorMessage))
             }
             log.debug { "Told the server that session $responderId failed: ${response?.code ?: "no answer"}" }
-        } catch (e: Exception) {
-            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+        } catch (thrown: Throwable) {
+            if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
+            val e = thrown.asException()
             log.debug { "The server was not told that session $responderId failed: ${e.message}" }
         }
     }
@@ -195,8 +197,9 @@ public class EdhocClientHandshake(
             session.oscoreContext(crypto, sequenceStore ?: EphemeralSequenceNumberStore())
         } catch (e: KcoapException) {
             throw e
-        } catch (e: Exception) {
-            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+        } catch (thrown: Throwable) {
+            if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
+            val e = thrown.asException()
             log.warn(e) { "The OSCORE context of session ${session.ownConnectionIdentifier} was not derived" }
             throw EdhocClientFailure("${EdhocClientFailure.DIAGNOSTIC}: ${e.message}", e, isReply = !isMessage2Answered)
         }

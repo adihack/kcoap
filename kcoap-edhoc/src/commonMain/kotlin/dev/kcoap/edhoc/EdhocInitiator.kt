@@ -1,6 +1,7 @@
 package dev.kcoap.edhoc
 
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.log.LogTags
@@ -408,7 +409,8 @@ public class EdhocInitiator(
         abortWith(failure)
         log.warn { "$what failed: ${failure.message}" }
         throw failure
-    } catch (e: Exception) {
+    } catch (thrown: Throwable) {
+        val e = thrown.asException()
         val failure = EdhocException.unspecified("Processing $what failed", e).also { it.isReply = isReply }
         abortWith(failure)
         log.warn(e) { "$what failed" }

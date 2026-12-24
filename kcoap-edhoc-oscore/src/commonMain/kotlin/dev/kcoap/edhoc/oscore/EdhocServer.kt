@@ -6,6 +6,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
@@ -410,11 +411,11 @@ public class EdhocServer(
             session.destroy()
             throw when {
                 e is EdhocException || (e is CancellationException && !currentCoroutineContext().isActive) -> e
-                e is Exception -> {
-                    log.warn(e) { "Session ${session.responderConnectionIdentifier} failed after message_3" }
-                    EdhocServerFailure("$NOT_ESTABLISHED: ${e.message}", e)
+                else -> {
+                    val failure = e.asException()
+                    log.warn(failure) { "Session ${session.responderConnectionIdentifier} failed after message_3" }
+                    EdhocServerFailure("$NOT_ESTABLISHED: ${failure.message}", failure)
                 }
-                else -> e
             }
         }
     }
@@ -422,8 +423,8 @@ public class EdhocServer(
     private suspend fun removeAfterFailure(context: SecurityContext) {
         try {
             contexts.remove(context)
-        } catch (e: Exception) {
-            log.warn(e) { "Context $context of a failed session could not be removed" }
+        } catch (thrown: Throwable) {
+            log.warn(thrown.asException()) { "Context $context of a failed session could not be removed" }
         }
     }
 

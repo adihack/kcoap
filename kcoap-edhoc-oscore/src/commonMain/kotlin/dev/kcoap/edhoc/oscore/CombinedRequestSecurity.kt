@@ -13,6 +13,7 @@ import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.common.asException
 import dev.kcoap.edhoc.EdhocError
 import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.edhoc.EdhocPeerErrorException
@@ -186,8 +187,9 @@ public class CombinedRequestSecurity internal constructor(
         markSent()
         try {
             checkAnswer(attempt, send(attempt.message3))
-        } catch (e: Exception) {
-            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+        } catch (thrown: Throwable) {
+            if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
+            val e = thrown.asException()
             end(attempt, e)
             throw e
         }

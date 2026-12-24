@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocResponder
@@ -191,8 +192,8 @@ internal class PendingSessions(
         for (event in reported) {
             try {
                 events.onEvent(event)
-            } catch (e: Exception) {
-                log.error(e) { "Event listener failed on $event" }
+            } catch (thrown: Throwable) {
+                log.error(thrown.asException()) { "Event listener failed on $event" }
             }
         }
         return result

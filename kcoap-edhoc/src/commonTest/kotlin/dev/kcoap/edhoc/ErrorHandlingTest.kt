@@ -668,6 +668,38 @@ class ErrorHandlingTest {
         assertEquals(EdhocPhase.ABORTED, initiator.phase)
     }
 
+    /** Neither an Exception nor an Error, as what JavaScript throws is to Kotlin: a TypeError or a DOMException. */
+    private class NativeError : Throwable("the database is gone")
+
+    /** RFC 9528 §9.8: such an error of a resolver over IndexedDB, say, aborts the session and frees its secrets too. */
+    @Test
+    fun aNativeErrorOfWhatTheApplicationPluggedInAbortsTheSession() = runTest {
+        val failing = CredentialResolver { throw NativeError() }
+        val (i, r) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
+        val initiator = EdhocInitiator(EdhocInitiatorConfig(i.method, i.cipherSuites, i.credentials, failing), backend)
+        val responder = EdhocResponder(r, backend)
+        responder.processMessage1(initiator.createMessage1())
+        val onInitiator = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+        assertEquals(EdhocPhase.ABORTED, initiator.phase)
+
+        val honest = EdhocInitiator(i, backend)
+        val other = EdhocResponder(EdhocResponderConfig(r.methods, r.cipherSuites, r.credentials, failing), backend)
+        other.processMessage1(honest.createMessage1())
+        honest.processMessage2(other.createMessage2())
+        val (message3) = honest.createMessage3()
+        val onResponder = assertFailsWith<EdhocException> { other.processMessage3(message3) }
+        assertEquals(EdhocPhase.ABORTED, other.phase)
+        for (failure in listOf(onInitiator, onResponder)) {
+            assertNotNull(failure.errorMessage)
+            assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it is NativeError }, "${failure.cause}")
+        }
+
+        val noKeys = EphemeralKeySource { _, _ -> throw NativeError() }
+        val early = EdhocInitiator(EdhocInitiatorConfig(i.method, i.cipherSuites, i.credentials, i.credentialResolver, ephemeralKeys = noKeys), backend)
+        assertFailsWith<EdhocException> { early.createMessage1() }
+        assertEquals(EdhocPhase.ABORTED, early.phase)
+    }
+
     /** Checks that do not trust the backend: the all-zero DH output (RFC 9528 §9.2) and signature lengths. */
     @Test
     fun backendOutputIsChecked() = runTest {
