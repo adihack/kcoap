@@ -3,12 +3,17 @@ package dev.kcoap.transport.ktor
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
+import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /** KtorTlsConnector and KtorTlsListener over real sockets on the TLS of Android, each with the JDK's on the other side. */
 class AndroidTlsTest {
@@ -16,6 +21,34 @@ class AndroidTlsTest {
     private val server = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
     private val device = TestCertificates.issue(authority, "device 7", isClient = true)
     private val trust = TlsTrust.Anchors(listOf(authority.certificate))
+
+    /**
+     * On a thread that must not wait, as an application's main thread: the JDK's engine hands the work with certificates
+     * and keys over, and Android's does it in the call that gets the peer's record.
+     */
+    @Test
+    fun certificatesAreCheckedOnAnotherThreadThanTheCallers() = real {
+        for (tls in PlatformTls.entries) for (version in listOf("TLSv1.2", "TLSv1.3")) {
+            TlsEchoServer(listOf(server.certificate), server.keys.private, arrayOf(version)).use { echo ->
+                var checkedOn: Thread? = null
+                val connector = KtorTlsConnector(TlsClientConfig(trust, pinner = { _, _ -> true.also { checkedOn = Thread.currentThread() } }))
+                Executors.newSingleThreadExecutor { Thread(it, "main thread of an app") }.asCoroutineDispatcher().use { main ->
+                    withContext(main) {
+                        val caller = Thread.currentThread()
+                        val connection = tls.asPlatformWhile { connector.connect(Endpoint.Tcp("127.0.0.1", echo.port, usesTls = true)) }
+                        assertTrue(assertNotNull(checkedOn) !== caller, "$tls $version")
+                        assertEquals(caller, Thread.currentThread())
+                        assertIs<ByteStreamConnection>(connection).write(byteArrayOf(1, 2))
+                        assertContentEquals(byteArrayOf(1, 2), connection.readExactly(2))
+                        connection.close()
+                    }
+                }
+                eventually { assertEquals(version, echo.versions.single()) }
+                assertEquals(emptyList(), echo.failures.toList(), "$tls $version")
+                connector.close()
+            }
+        }
+    }
 
     /** RFC 8323 §9.1 in both roles: who the peer is, bytes, and an end that is no cut. */
     @Test

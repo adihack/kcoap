@@ -241,6 +241,8 @@ What the `coaps+tcp` client does, and what it does not:
   AOSP's sources, not tried on a device). A peer that insists on it takes the end of such a connection for a cut one. A
   CoAP endpoint has the Release message by then, which says that the end is orderly (RFC 8323 §5.5). A certificate that
   the app refuses reaches the server as an alert there as well.
+- **Certificates are checked, and the client's key signs, on `Dispatchers.IO`**, never on the thread that sends the
+  request, which in an app may be the main one.
 
 ktor-network-tls's own name check, which ktor's CIO client relies on, accepts a certificate that has no DNS name for
 any host name, and CIO checks an IP literal by the name a reverse DNS lookup gives for it

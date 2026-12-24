@@ -97,7 +97,8 @@ public class KtorTlsConnector(
         }
         val stream = TlsStream(connectTcp(peer), engine)
         try {
-            stream.handshake(config.handshakeTimeout)
+            // The certificate is checked in there, and the client's key signs: too much for the main thread of an app.
+            withContext(Dispatchers.IO) { stream.handshake(config.handshakeTimeout) }
             if (needsAlpn && !alpn.isCoap(engine)) {
                 throw SSLHandshakeException("$peer did not select the ALPN protocol `${CoapScheme.ALPN}`, which RFC 8323 §8.2 requires on this port")
             }
