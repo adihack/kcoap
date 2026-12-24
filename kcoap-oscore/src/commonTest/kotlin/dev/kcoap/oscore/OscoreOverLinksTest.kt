@@ -102,9 +102,11 @@ abstract class OscoreOverLinksTest {
         }
     }
 
-    private suspend fun TestScope.setup(restarted: Boolean = false): Setup {
+    private suspend fun TestScope.setup(restarted: Boolean = false): Setup =
+        setup(if (restarted) restoredContext(serverParameters, crypto) else ephemeralContext(serverParameters, crypto))
+
+    private suspend fun TestScope.setup(serverContext: SecurityContext): Setup {
         val link = link(InMemoryNetwork(backgroundScope, Random(1)), InMemoryConnections(chunkSize = 7))
-        val serverContext = if (restarted) restoredContext(serverParameters, crypto) else ephemeralContext(serverParameters, crypto)
         val repository = InMemoryContextRepository().apply { add(serverContext) }
         val config = CoapEndpointConfig { timeSource = testScheduler.timeSource; random = Random(1) }
         val side = link.server()
@@ -196,6 +198,35 @@ abstract class OscoreOverLinksTest {
         val requests = setup.wire.filter { it.isRequest }
         assertEquals(2, requests.size, "the request and its repeat")
         assertEquals(1, setup.seen.size, "the resource ran once")
+    }
+
+    /**
+     * RFC 8613 §7.2.1: a server that used its last Sender Sequence Number, here on a notification, sends nothing
+     * protected any more, and answers requests like a server without the context, so that the client gets a new one.
+     */
+    @Test
+    fun rfc8613Section7_2_1AServerWithoutSequenceNumbersStopsAnswering() = runTest {
+        val store = EphemeralSequenceNumberStore().apply { store(serverParameters.name, SecurityContext.MAX_SEQUENCE_NUMBER) }
+        val setup = setup(SecurityContext.derive(serverParameters, crypto, store, freshness = FreshnessPolicy.ASSUME_FRESH))
+        val client = protectedClient(setup)
+        val values = mutableListOf<String>()
+        val observation = backgroundScope.async { runCatching { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } } }
+        delay(1.seconds)
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("0", "1"), values, "the last number still protects a notification")
+
+        setup.wire.clear()
+        val failure = assertIs<CoapException>(runCatching { client.get(setup.uri("/lights")) }.exceptionOrNull())
+        setup.counter.change()
+        delay(1.seconds)
+
+        assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, failure.reason)
+        assertEquals(CoapCode.UNAUTHORIZED, assertNotNull(failure.response).code)
+        assertTrue(setup.seen.isEmpty(), "the resource did not run")
+        assertEquals(listOf("0", "1"), values)
+        assertTrue(setup.wire.none { it.isResponse && it.options.oscore != null }, "nothing is protected any more")
+        observation.cancel()
     }
 
     /** ADR 0008: a server with OSCORE refuses an unprotected request by default, before the resource runs. */

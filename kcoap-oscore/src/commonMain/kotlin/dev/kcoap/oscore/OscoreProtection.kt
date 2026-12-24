@@ -87,6 +87,8 @@ internal object OscoreProtection {
         if (request.payloadSize == 0) throw OscoreException(OscoreError.DECODE_FAILED, "request without ciphertext")
 
         val context = findContext(kid, optionValue.kidContext) ?: throw OscoreException(OscoreError.CONTEXT_NOT_FOUND)
+        // §7.2.1: this context processes no more messages, so to the client it is gone and a new one is due.
+        if (context.isExhausted) throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "sequence numbers of $context exhausted")
         val sequence = piv.readUnsigned()
         if (context.isReplay(sequence)) throw OscoreException(OscoreError.REPLAY)
 
@@ -123,6 +125,8 @@ internal object OscoreProtection {
             piv = encodePartialIv(context.takeSequenceNumber())
             nonce = context.nonce(context.senderId, piv)
         } else {
+            // §7.2.1 stops the context, not only its Partial IVs, also for a request it verified before.
+            if (context.isExhausted) throw OscoreException(OscoreError.SEQUENCE_EXHAUSTED)
             piv = null
             nonce = binding.requestNonce
         }

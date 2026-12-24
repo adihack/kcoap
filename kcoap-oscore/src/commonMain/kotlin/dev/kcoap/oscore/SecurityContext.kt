@@ -9,6 +9,7 @@ import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.Hkdf
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +47,15 @@ public class SecurityContext private constructor(
     /** Numbers below this limit are durable in [sequenceStore]; only those may be handed out. */
     private var persistedLimit: Long = nextSequenceNumber
     private val replayWindow = ReplayWindow(parameters.replayWindowSize)
+
+    /**
+     * Whether every Sender Sequence Number is used. RFC 8613 §7.2.1: from then on the endpoint processes no more
+     * messages with this context, a response that would reuse its request's nonce included. Read without
+     * [senderLock], which is held while [sequenceStore] writes, so that no request waits for storage.
+     */
+    @Volatile
+    internal var isExhausted: Boolean = nextSequenceNumber > MAX_SEQUENCE_NUMBER
+        private set
 
     /** The name the context is persisted and logged under: its identifiers, never a secret. */
     public val name: String = parameters.name
@@ -92,6 +102,7 @@ public class SecurityContext private constructor(
             persistedLimit = limit
         }
         nextSequenceNumber = number + 1
+        if (number == MAX_SEQUENCE_NUMBER) isExhausted = true
         number
     }
 

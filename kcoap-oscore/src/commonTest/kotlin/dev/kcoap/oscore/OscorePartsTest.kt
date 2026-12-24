@@ -1,6 +1,7 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.Aead
@@ -113,6 +114,69 @@ class OscorePartsTest {
         val error = assertFailsWith<OscoreException> { context.takeSequenceNumber() }
         assertEquals(OscoreError.SEQUENCE_EXHAUSTED, error.error)
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, error.toMessageSecurityException().responseCode)
+    }
+
+    /** The two contexts of a pair; one with `numbersLeft` has that many Sender Sequence Numbers left. */
+    private suspend fun contexts(clientNumbersLeft: Long? = null, serverNumbersLeft: Long? = null): Pair<SecurityContext, SecurityContext> {
+        suspend fun context(senderId: Byte, recipientId: Byte, numbersLeft: Long?): SecurityContext {
+            val parameters = SecurityContextParameters(secret, byteArrayOf(senderId), byteArrayOf(recipientId))
+            val store = EphemeralSequenceNumberStore()
+            if (numbersLeft != null) store.store(parameters.name, SecurityContext.MAX_SEQUENCE_NUMBER + 1 - numbersLeft)
+            return SecurityContext.derive(parameters, DefaultCryptoBackend(), store, freshness = FreshnessPolicy.ASSUME_FRESH)
+        }
+        return context(1, 2, clientNumbersLeft) to context(2, 1, serverNumbersLeft)
+    }
+
+    private val get = CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
+
+    private suspend fun assertRefused(expected: OscoreError, message: String, block: suspend () -> Unit) {
+        val error = assertFailsWith<OscoreException>(message) { block() }
+        assertEquals(expected, error.error, message)
+    }
+
+    /**
+     * RFC 8613 §7.2.1: once the last number is used, the endpoint processes no more messages with the context. That
+     * includes a response that would take the request's nonce, and a request, whose client is told to get a new
+     * context.
+     */
+    @Test
+    fun rfc8613Section7_2_1AnExhaustedContextStopsAnswering() = runTest {
+        val (client, server) = contexts(serverNumbersLeft = 1)
+        suspend fun receive() = OscoreProtection.unprotectRequest(OscoreProtection.protectRequest(client, get).first) { _, _ -> server }.binding
+        suspend fun answer(binding: RequestBinding, newPartialIv: Boolean) =
+            OscoreProtection.protectResponse(binding, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv)
+        val (first, second) = receive() to receive()
+
+        assertFalse(server.isExhausted)
+        val last = OscoreOptionValue.decode(answer(first, newPartialIv = true).options.oscore!!)
+        assertEquals("ffffffffff", last.partialIv?.toHex(), "the last number still protects a response")
+
+        assertTrue(server.isExhausted)
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "a request verified before, with its own nonce") { answer(second, newPartialIv = false) }
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "and with a new Partial IV") { answer(second, newPartialIv = true) }
+        assertRefused(OscoreError.CONTEXT_NOT_FOUND, "a new request") { receive() }
+    }
+
+    @Test
+    fun rfc8613Section7_2_1AContextRestoredWithoutNumbersIsExhaustedAtOnce() = runTest {
+        val (client, server) = contexts(serverNumbersLeft = 0)
+
+        assertTrue(server.isExhausted)
+        assertRefused(OscoreError.CONTEXT_NOT_FOUND, "request") {
+            OscoreProtection.unprotectRequest(OscoreProtection.protectRequest(client, get).first) { _, _ -> server }
+        }
+    }
+
+    /** The answer to a client's last request belongs to the Recipient Context, so it is still read (§7.2.1). */
+    @Test
+    fun rfc8613Section7_2_1TheLastRequestStillTakesItsResponse() = runTest {
+        val (client, server) = contexts(clientNumbersLeft = 1)
+        val (request, binding) = OscoreProtection.protectRequest(client, get)
+        val received = OscoreProtection.unprotectRequest(request) { _, _ -> server }.binding
+        val response = OscoreProtection.protectResponse(received, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv = false)
+
+        assertEquals(CoapCode.CONTENT, OscoreProtection.unprotectResponse(binding, response).first.code)
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "the next request") { OscoreProtection.protectRequest(client, get) }
     }
 
     @Test
@@ -232,7 +296,7 @@ class OscorePartsTest {
             val client = ephemeralContext(SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), aeadAlgorithm = algorithm), crypto)
             val server = ephemeralContext(SecurityContextParameters(secret, byteArrayOf(2), byteArrayOf(1), aeadAlgorithm = algorithm), crypto)
             assertEquals(algorithm, client.aeadAlgorithm)
-            val request = dev.kcoap.coap.CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
+            val request = CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
             val (protected, _) = OscoreProtection.protectRequest(client, request)
             val decrypted = OscoreProtection.unprotectRequest(protected) { _, _ -> server }.message
             assertEquals(request, decrypted, algorithm.name)
