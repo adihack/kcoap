@@ -12,11 +12,13 @@ import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.delay
@@ -87,9 +89,21 @@ internal class ClientObservation(
     @Volatile
     private var exchange: ClientExchange? = null
 
-    @Volatile
-    private var established = false
+    private enum class Phase {
+        /** The registration is on its way, or was not answered with a notification yet. */
+        REGISTERING,
+
+        /** The server has the client as an observer. */
+        ESTABLISHED,
+
+        /** The last collector left before that ([stop]). */
+        ABANDONED,
+    }
+
+    /** Leaves [Phase.REGISTERING] once, so an answer and a [stop] at the same time agree on who ends the observation. */
+    private val phase = AtomicReference(Phase.REGISTERING)
     private val order = NotificationOrder()
+
     /**
      * What the link to [peer] does: on an ordered one the Observe value is ignored (RFC 8323 §7.1), and without
      * a Reset the client must deregister, as a forgotten token ends nothing on the server (RFC 8323 §7.4).
@@ -118,7 +132,7 @@ internal class ClientObservation(
         override fun onEstablished(token: ByteArray, forgets: Boolean) {
             qBlockToken = token
             forgetsToken = forgets
-            established = true
+            establish()
         }
 
         override suspend fun onNotification(response: CoapResponse) {
@@ -171,9 +185,11 @@ internal class ClientObservation(
         if (first.options.observe == null || !first.code.isSuccess) {
             // §3.1: no Observe in the response means the server does not notify; §3.2 for errors.
             current.cancel()
+            // Nobody is left to download the rest of a large one for.
+            if (phase.load() == Phase.ABANDONED) return Event.Final(CoapResponse.from(first))
             return Event.Final(client.blockwise.complete(peer, registration, first, confirmable))
         }
-        established = true
+        if (!establish()) awaitCancellation()
         if (!capabilities.isOrdered) order.accept(first.options.observe!!, client.endpoint.now())
         return passOnAll(current, first)
     }
@@ -282,11 +298,14 @@ internal class ClientObservation(
         var request = registration
         var echoed = false
         while (true) {
+            // A registration that cannot be sent leaves nothing to deregister.
+            exchange = null
             val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream)
             exchange = current
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
             val echo = first.options.echo
-            if (first.code == CoapCode.UNAUTHORIZED && echo != null && client.config.echoRetry && !echoed) {
+            val isWanted = phase.load() != Phase.ABANDONED
+            if (first.code == CoapCode.UNAUTHORIZED && echo != null && client.config.echoRetry && !echoed && isWanted) {
                 current.cancel()
                 request = request.toBuilder().options { echo(echo) }.build()
                 echoed = true
@@ -304,13 +323,14 @@ internal class ClientObservation(
     /**
      * The endpoint rejected a response to the registration (RFC 7252 §5.4.1) when [cause] is
      * [CoapException.Reason.BAD_RESPONSE], which ended the exchange, or took one it could not verify
-     * ([CoapException.Reason.UNVERIFIED_RESPONSE], ADR 0008) in place of the server's answer. Over UDP the
+     * ([CoapException.Reason.UNVERIFIED_RESPONSE], ADR 0008) in place of the server's answer, or got none in time
+     * ([CoapException.Reason.RESPONSE_TIMEOUT]), which may still be on its way. Over UDP the
      * endpoint's Reset ends the observation on the server (RFC 7641 §3.6), or a later notification gets one,
      * its token being forgotten. A reliable transport has no Reset, so there the client MUST deregister
      * (RFC 8323 §7.4), or the server notifies for as long as the connection lasts; it does so at once, whatever
      * the collectors do. A rejected registration response may have registered the client as well, and so may
-     * the server's answer that an unverified error from a party on the path came ahead of; a deregistration that
-     * finds no observer is an ordinary GET, so it deregisters after those too.
+     * the server's answer that an unverified error from a party on the path came ahead of, or that comes too late; a
+     * deregistration that finds no observer is an ordinary GET, so it deregisters after those too.
      */
     private fun afterRejection(cause: Throwable) {
         if (capabilities.hasReset || cause !is CoapException || cause.reason !in DEREGISTERING_FAILURES) return
@@ -322,12 +342,32 @@ internal class ClientObservation(
     }
 
     /**
-     * The last collector left: stop, and deregister if the observation was established (§3.6). On a
-     * reliable transport the client MUST deregister (RFC 8323 §7.4), since there is no Reset to answer the
-     * next notification with, so [ObserveCancellation.FORGET] does not apply there. An exchange that ended
-     * already needs nothing: the server ended the observation, or [afterRejection] deregistered.
+     * The server answered the registration with a notification. False when the last collector left before: on a link
+     * without Reset [stop] left it to this to end the observation, and has cancelled this coroutine on any other.
+     */
+    private fun establish(): Boolean {
+        if (phase.compareAndSet(Phase.REGISTERING, Phase.ESTABLISHED)) return true
+        if (!capabilities.hasReset) end()
+        return false
+    }
+
+    /**
+     * The last collector left. On a link without Reset a registration that was not answered yet goes on alone until it
+     * is, for as long as requests wait, and ends then: the client must deregister (RFC 8323 §7.4), and before the
+     * server added the observer there may be nothing to deregister, so the token is kept until its answer came.
      */
     fun stop() {
+        val isAbandoned = phase.compareAndSet(Phase.REGISTERING, Phase.ABANDONED)
+        if (!isAbandoned || capabilities.hasReset) end()
+    }
+
+    /**
+     * Stops the observation, and deregisters if it was established (§3.6). On a reliable transport the client MUST
+     * deregister (RFC 8323 §7.4), since there is no Reset to answer the next notification with, so
+     * [ObserveCancellation.FORGET] does not apply there. An exchange that ended already needs nothing: the server
+     * ended the observation, or [afterRejection] deregistered.
+     */
+    private fun end() {
         val job = job
         job?.cancel()
         val qBlockToken = qBlockToken
@@ -346,7 +386,9 @@ internal class ClientObservation(
         client.endpoint.launchGuarded("deregister an observation") {
             withContext(NonCancellable) {
                 val forget = client.config.observeCancellation == ObserveCancellation.FORGET && capabilities.hasReset
-                if (!established || forget || !current.isOpen) {
+                // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
+                val isUnanswered = capabilities.hasReset && phase.load() != Phase.ESTABLISHED
+                if (isUnanswered || forget || !current.isOpen) {
                     current.cancel()
                     return@withContext
                 }
@@ -376,6 +418,10 @@ internal class ClientObservation(
         val RETRY_DELAY = 1.seconds
 
         /** The failures of a registration after which the server may still have the client as an observer. */
-        val DEREGISTERING_FAILURES = setOf(CoapException.Reason.BAD_RESPONSE, CoapException.Reason.UNVERIFIED_RESPONSE)
+        val DEREGISTERING_FAILURES = setOf(
+            CoapException.Reason.BAD_RESPONSE,
+            CoapException.Reason.UNVERIFIED_RESPONSE,
+            CoapException.Reason.RESPONSE_TIMEOUT,
+        )
     }
 }

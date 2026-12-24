@@ -1,6 +1,7 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.ObserveCancellation
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
@@ -9,10 +10,13 @@ import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.DatagramEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -21,7 +25,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What an observation outlives, a body that could not be downloaded, and what it never leaves behind on the server: an
@@ -176,6 +182,93 @@ class ObservationContinuityTest {
         assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
         delay(1.seconds)
         assertEquals(0, resource.observerCount)
+    }
+
+    // ---------------------------------------------------------------- a collector that leaves early
+
+    /** A collector on a connection that leaves after [patience], before the handler answered, then what is left. */
+    private suspend fun TestScope.leavesEarly(scheme: CoapScheme, patience: Duration) {
+        val fixture = ReliableFixture(this)
+        val resource = Letters(10, work = 700.milliseconds)
+        val server = fixture.server(scheme = scheme) { add(resource) }
+        val client = fixture.client(
+            CoapClientConfig { observeCancellation = ObserveCancellation.FORGET },
+            fixture.endpointConfig(ReliableTransportConfig(idleTimeout = 20.seconds)),
+        )
+
+        assertNull(withTimeoutOrNull(patience) { client.observe(fixture.uri("/letters", scheme = scheme)).first() })
+        delay(5.seconds)
+
+        assertEquals(0, resource.observerCount, "RFC 8323 §7.4: the client MUST deregister")
+        assertEquals(0, client.observationCount())
+        assertEquals(0, client.endpoint.exchangeCount())
+        repeat(3) {
+            resource.change('b')
+            delay(10.seconds)
+        }
+        delay(10.seconds)
+        assertTrue(fixture.events.any { it is EndpointEvent.ConnectionClosed }, "nothing keeps the idle connection open")
+        server.close()
+    }
+
+    @Test
+    fun rfc8323Section7_4ACollectorThatLeavesBeforeTheFirstResponseDeregistersOverTcp() = runTest {
+        leavesEarly(CoapScheme.COAP_TCP, 500.milliseconds)
+    }
+
+    @Test
+    fun rfc8323Section7_4ACollectorThatLeavesBeforeTheFirstResponseDeregistersOverWebSockets() = runTest {
+        leavesEarly(CoapScheme.COAP_WS, 500.milliseconds)
+    }
+
+    @Test
+    fun rfc8323Section7_4ARegistrationThatTimesOutDeregisters() = runTest {
+        val fixture = ReliableFixture(this)
+        val resource = Letters(10, work = 3.seconds)
+        val server = fixture.server { add(resource) }
+        val client = fixture.client(CoapClientConfig { requestTimeout = 2.seconds })
+
+        val failure = runCatching { client.observe(fixture.uri("/letters")).first() }.exceptionOrNull()
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
+        delay(20.seconds)
+
+        assertEquals(0, resource.observerCount, "its deregistration overtook it on the server, and still counts")
+        assertEquals(listOf(0L, 1L), fixture.sent(byServer = false).filter { it.isRequest }.map { it.options.observe })
+        assertEquals(0, client.endpoint.exchangeCount())
+        server.close()
+    }
+
+    @Test
+    fun aCollectorThatLeavesBeforeAnAnswerWithoutObserveSendsNothingMore() = runTest {
+        val fixture = ReliableFixture(this)
+        val server = fixture.server {
+            resource("plain") {
+                get {
+                    delay(700.milliseconds)
+                    CoapResponse.content("x")
+                }
+            }
+        }
+        val client = fixture.client()
+        assertNull(withTimeoutOrNull(500.milliseconds) { client.observe(fixture.uri("/plain")).first() })
+        delay(5.seconds)
+        assertEquals(1, fixture.sent(byServer = false).count { it.isRequest }, "nothing was registered")
+        assertEquals(0, client.endpoint.exchangeCount())
+        server.close()
+    }
+
+    @Test
+    fun rfc7641Section3_6OverUdpACollectorThatLeavesEarlyIsResetByItsNextNotification() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(10, work = 700.milliseconds)
+        val server = fixture.server { add(resource) }
+        val client = fixture.client()
+        assertNull(withTimeoutOrNull(500.milliseconds) { client.observe(fixture.uri(server, "/letters")).first() })
+        delay(5.seconds)
+        resource.change('b')
+        delay(5.seconds)
+        assertEquals(0, resource.observerCount)
+        assertEquals(0, client.endpoint.exchangeCount())
     }
 
     // ---------------------------------------------------------------- a deregistration that overtakes its registration
