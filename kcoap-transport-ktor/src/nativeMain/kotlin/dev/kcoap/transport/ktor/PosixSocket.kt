@@ -16,9 +16,13 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,8 +58,14 @@ internal class PosixSocket private constructor(
     override val descriptor: Int,
     private val selector: SelectorManager,
 ) : Selectable {
-    /** Guards [isClosed] and every use of [descriptor]; held only for calls that do not block. */
+    /** Guards [isClosed], [waits] and every use of [descriptor]; held only for calls that do not block. */
     private val lock = Mutex()
+
+    /** The last wait for each interest. Guarded by [lock]. */
+    private val waits = mutableMapOf<SelectInterest, Deferred<Unit>>()
+
+    /** Where [waits] run: they outlive the callers, and end when the socket is ready or the selector releases it. */
+    private val waiting = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     /** Read without the lock only after a call has failed, to tell why. */
     @Volatile
@@ -75,12 +85,20 @@ internal class PosixSocket private constructor(
             // Data that never runs out must not keep the dispatcher's thread from the coroutines that process it.
             yield()
             whileOpen { attempt(descriptor) }?.let { return it }
-            coroutineScope {
-                // Undispatched, so that it has registered when the lock is released.
-                whileOpen { launch(start = CoroutineStart.UNDISPATCHED) { selector.select(this@PosixSocket, interest) } }
-            }
+            whileOpen { waitFor(interest) }.await()
         }
     }
+
+    /**
+     * The one wait for [interest], which whoever needs it joins. ktor's selector keeps a wait whose coroutine was
+     * cancelled until the socket is ready or closed, so a wait of each caller's own would leave one behind for every
+     * timeout on a socket where nothing arrives, and the selector goes through all of them in each turn.
+     */
+    private fun waitFor(interest: SelectInterest): Deferred<Unit> =
+        waits[interest]?.takeIf { it.isActive }
+            // Undispatched, so that it has registered when the lock is released.
+            ?: waiting.async(start = CoroutineStart.UNDISPATCHED) { selector.select(this@PosixSocket, interest) }
+                .also { waits[interest] = it }
 
     private suspend inline fun <T> whileOpen(action: () -> T): T = lock.withLock {
         if (isClosed) throw IOException("The socket is closed")

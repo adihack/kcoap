@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalForeignApi::class)
+@file:OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class)
 
 package dev.kcoap.transport.ktor
 
@@ -9,15 +9,24 @@ import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogSink
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.DatagramEvent
+import io.ktor.network.selector.SelectInterest
+import io.ktor.network.selector.Selectable
 import io.ktor.network.selector.SelectorManager
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
@@ -25,6 +34,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import platform.posix.FD_SETSIZE
 import platform.posix.O_RDONLY
@@ -131,6 +141,68 @@ class PosixSocketTest {
         // The last selector may still be closing its own two; one leaked in every other round would make 25.
         val after = nextDescriptor()
         assertTrue(after < before + 10, "descriptor $before was the next before, $after after")
+    }
+
+    /** Counts what is waited for. */
+    private class CountingSelector(private val delegate: SelectorManager) : SelectorManager by delegate {
+        val waits = AtomicInt(0)
+
+        override suspend fun select(selectable: Selectable, interest: SelectInterest) {
+            if (interest != SelectInterest.CLOSE) waits.incrementAndFetch()
+            delegate.select(selectable, interest)
+        }
+    }
+
+    /**
+     * ktor's selector keeps a wait whose coroutine was cancelled until the socket is ready or closed, so a caller with
+     * a timeout of its own, on a socket where nothing arrives, must not start one each time.
+     */
+    @Test
+    fun waitsThatAreCancelledLeaveOneInTheSelector() = real {
+        val selector = CountingSelector(SelectorManager(Dispatchers.IO))
+        val udp = KtorUdpTransport.bind("127.0.0.1", selector = selector)
+        val listener = KtorTcpListener.bind("127.0.0.1", selector = selector)
+        val peer = connectRaw(listener.localEndpoint)
+        val connection = assertIs<ByteStreamConnection>(listener.accept())
+        try {
+            for (wait in listOf<suspend () -> Unit>({ udp.receive() }, { listener.accept() }, { connection.read(ByteArray(1), 0, 1) })) {
+                val before = selector.waits.load()
+                repeat(20) { assertNull(withTimeoutOrNull(5.milliseconds) { wait() }) }
+                assertEquals(before + 1, selector.waits.load())
+            }
+
+            // The wait that is left serves the next callers, and there is a new one after it.
+            repeat(3) {
+                coroutineScope {
+                    val received = async(start = CoroutineStart.UNDISPATCHED) { udp.receive() }
+                    udp.send(udp.localEndpoint, byteArrayOf(it.toByte()))
+                    assertEquals(it.toByte(), assertIs<DatagramEvent.Received>(received.await()).datagram.single())
+                }
+            }
+            peer.send(byteArrayOf(7))
+            assertEquals(7, connection.readExactly(1).single())
+        } finally {
+            peer.close()
+            connection.close()
+            listener.close()
+            udp.close()
+            selector.close()
+        }
+    }
+
+    /** Several may wait for one socket at a time, and closing it ends them all, with the wait nobody is left to. */
+    @Test
+    fun closingEndsAWaitThatWasCancelledAndThoseWhoJoinedIt() = real {
+        val selector = CountingSelector(SelectorManager(Dispatchers.IO))
+        val udp = KtorUdpTransport.bind("127.0.0.1", selector = selector)
+        assertNull(withTimeoutOrNull(5.milliseconds) { udp.receive() })
+        coroutineScope {
+            val waiting = List(3) { async(start = CoroutineStart.UNDISPATCHED) { runCatching { udp.receive() } } }
+            udp.close()
+            for (result in waiting.awaitAll()) assertIs<IOException>(result.exceptionOrNull())
+        }
+        assertEquals(1, selector.waits.load())
+        selector.close()
     }
 
     /** recv returns 0 for it, which is the end of the stream only when bytes were asked for. */
