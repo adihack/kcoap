@@ -1,6 +1,8 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.EchoValues
@@ -122,6 +124,53 @@ class ConcurrencyStressTest {
             })
             results.dropLast(1).forEach { result -> assertClosedOr(result) { } }
             assertEquals(0, client.observationCount())
+        }
+    }
+
+    /** A writer per resource, readers of all and clearCache() at once, on one client whose cache has room for four of the six. */
+    @Test
+    fun aResponseCacheServesNothingOlderThanAWriteAndStaysWithinItsBounds() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 15) {
+            val network = InMemoryNetwork()
+            val writes = List(6) { AtomicInt(0) }
+            val server = CoapServer(network.attach(), background, endpointConfig = quiet) {
+                writes.forEachIndexed { index, count ->
+                    resource("r$index") {
+                        get { CoapResponse.content("${count.load()}") }
+                        put {
+                            count.addAndFetch(1)
+                            CoapResponse.changed()
+                        }
+                    }
+                }
+            }
+            val config = CoapClientConfig { responseCache = ResponseCacheConfig(maxEntries = 4) }
+            val client = CoapClient(network.attach(), background, config, quiet)
+            val store = checkNotNull(client.caching).store
+            val writers = writes.indices.map { index ->
+                async {
+                    repeat(20) { round ->
+                        client.put(uriOf(server, "/r$index"))
+                        val seen = client.get(uriOf(server, "/r$index")).payloadAsText().toInt()
+                        assertEquals(round + 1, seen, "the one writer of r$index reads what it wrote")
+                    }
+                }
+            }
+            val others = List(4) { reader ->
+                async {
+                    repeat(40) { round ->
+                        client.get(uriOf(server, "/r${(reader + round) % writes.size}"))
+                        if (round % 10 == reader) client.clearCache()
+                        assertTrue(store.sizes().entries <= 4)
+                    }
+                }
+            }
+            (writers + others).awaitAll()
+
+            assertEquals(0, store.sizes().fills, "every request that is over left the list of those under way")
+            client.clearCache()
+            assertEquals(0 to 0L, store.sizes().let { it.entries to it.bytes })
+            client.close()
         }
     }
 
