@@ -22,12 +22,12 @@ context. What may need a change in your code or setup is marked *Migration*, in 
   request.
 - **Handlers of observed resources** must answer in one Content-Format always. A notification in another one now ends
   the observation with 4.06.
-- **Alerts that match log lines:** rejected OSCORE and EDHOC input is logged at DEBUG now, and several ERROR lines
-  have another text; see *Changed*.
 - **`coaps+tcp` on a port other than 5684:** a 0.1.0 client offers no ALPN, so the new `KtorTlsListener` refuses it
   there unless `TlsServerConfig.allowsAnyPortWithoutAlpn` is set.
 - **EDHOC credentials whose key has `key_ops`:** 0.1.0 ignored and dropped the field, 0.2.0 respects and keeps it.
   Give both sides the same encoded credential first, or the handshake fails.
+- **Alerts that match log lines:** rejected OSCORE and EDHOC input, and answers that a peer does not take, are logged
+  at DEBUG now, and several ERROR lines have another text; see *Security* and *Changed*.
 - **Clients that sleep on a TCP, TLS or WebSocket connection:** the server sends a Ping after ten minutes of silence,
   and drops a client that does not answer. Raise `ReliableTransportConfig.acceptedIdleTimeout` for them.
 - **ETags that your handlers set** must change whenever the representation does. The server now answers a request that
@@ -75,6 +75,12 @@ CoAP client and server:
   the policy was asked about the registration only. It is asked before each notification now, and the observation ends
   with a protected 4.03, or with a 4.01 where the client has no identity.
   *Migration:* a policy of your own runs once more for each notification and observer, so keep it quick.
+- **Servers, every target: a peer could fill the log**, at the default level and with a stack trace in each record:
+  over TCP, TLS or WebSockets by announcing a Max-Message-Size that no answer fits, and over UDP, where message
+  security is slow to refuse a request, by never acknowledging the errors. With Q-Block on, each block that could not
+  be sent for one of these reasons was a WARN line. All of them are DEBUG lines now.
+  *Migration:* where an alert matches "Could not send" or "Could not answer", count `EndpointEvent.LimitReached`,
+  which reports a peer that acknowledges nothing; `EndpointEvent.CsmReceived` has the size that a peer announced.
 - **Clients, every target: a server could keep a download going for ever** with empty Block2 blocks that announce
   more.
 - **Clients with OSCORE or EDHOC over `coaps+tcp` or `coaps+ws`: a proxy that terminates TLS could forge an answer.**
@@ -201,6 +207,11 @@ CoAP client and server:
 - **A FETCH never gets the answer to another query** (RFC 8132 §2). Two FETCH requests with different bodies shared an
   observation and the cached response, and one whose response came in blocks could run again without its body. Now the
   server answers 4.08 rather than do that, and a client that sent the body in blocks fails with `BLOCKWISE_FAILED`.
+  With Q-Block on, the same happened to a FETCH uploaded with Q-Block1 when the first block of its answer was lost
+  (RFC 9177 §4.7). The client now asks for the missing blocks only, and refuses the answer of a server that runs the
+  handler again without the body.
+  *Migration:* a FETCH uploaded with Q-Block1 fails with `BLOCKWISE_FAILED` when its answer changes halfway, where
+  0.1.0 started over; send it again. An observation waits for the next notification.
 - **A download goes on when its resource changes.** GET and FETCH start over, twice at most, when the server refuses a
   later block with 4.00, 4.02 or 4.08, or answers it with 2.03, as they did for a changed ETag. A resource that got
   shorter used to fail the request and to end an observation.
@@ -208,6 +219,12 @@ CoAP client and server:
   requests for the rest of a body leave the ETag out (RFC 9177 §4.4), and the server then took an older body of the
   resource, if it still had one. The client never mixed the two, but the old blocks went out for nothing, and a lost
   block made it start over. With 0.1.0 clients this happens only when the application sets an ETag itself.
+- **With Q-Block on, a client also falls back to RFC 7959 when the server acknowledges a request before it rejects
+  Q-Block with 4.02**, for uploads in blocks too. The caller got the 4.02 as the answer. It concerns
+  `QBlockMode.ASSUME_SUPPORTED`, and `PROBE` where the server takes no Q-Block for one resource, as kcoap's does not
+  for resources that ask for fresh requests, or none any more.
+- **With Q-Block on, a server notifies an observer whose registration asked for one block of the first response**
+  (RFC 9177 §4.4). It never did, and since nothing was sent to a client that had gone, its observer stayed over UDP.
 - **An observation outlives a large notification that cannot be downloaded.** It takes the newest one or asks again,
   after 1, 2, 4 and 8 seconds, and reports `PartialBodyDropped` each time. Only the fifth failure in a row ends it.
 - **A server no longer goes on notifying a client that has left:** over TCP and WebSockets a client deregisters also
@@ -584,6 +601,11 @@ For those who build, test or release kcoap; the published artifacts are not affe
   build. With plain Gradle, `-Pkcoap.interop=required` does that. Interop results never come from the build cache.
 - **The Q-Block soaks against libcoap run every night** (`nightly.yml`), 20 runs each. The short ones of a pull
   request now ask for a body each way that lost blocks and still completed.
+- **An endpoint fuzzer** runs real clients and a real server in virtual time while a network and attackers lose,
+  change, replay and forge messages, also with OSCORE and EDHOC. The unit tests run a few fixed seeds on every
+  target, and `-Pkcoap.fuzz=<rounds>` runs new ones on the JVM. `nightly.yml` has a job that does so for about 20
+  minutes; it has not run on GitHub yet
+  ([docs/testing.md](docs/testing.md#fuzzing-a-running-client-and-server)).
 - **A JVM test that hangs fails after five minutes** with its name, and every CI job has a time limit.
 - **A release that failed half way can be run again** ([docs/releasing.md](docs/releasing.md)). It first checks that
   its tag exists and points at the commit, and uploads to Maven Central before GitHub Packages.
