@@ -68,4 +68,7 @@ public object LogTags {
     public const val EDHOC: String = "edhoc"
     public const val DTLS: String = "dtls"
     public const val CRYPTO: String = "crypto"
+
+    /** The logging itself: a sink that throws ([CompositeSink]). */
+    public const val LOG: String = "log"
 }

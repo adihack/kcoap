@@ -35,6 +35,7 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
 | `edhoc` | handshake steps and failures |
 | `dtls` | DTLS sessions |
 | `crypto` | backend selection and failures |
+| `log` | the logging itself: a sink that throws, reported once to the other sinks (ERROR) |
 
 | Level | Used for |
 |---|---|
@@ -66,7 +67,9 @@ same rules in a later change ([checklist](checklist.md), architecture-3).
 
 A sink is called on the thread that logs, from inside the endpoint's processing, so it must be quick and must not
 block: hand the record to the platform's logger or a queue. With the rules above that happens under load only when
-DEBUG is switched on.
+DEBUG is switched on. It must not throw either. One that does loses its own record and nothing else: the endpoint
+goes on, and the other sinks of a `sink + other` get every record, and once an ERROR under `log` with what the
+sink threw.
 
 Key material, nonces and plaintexts are never logged. Payloads appear only as their length unless
 `payloadDumps` is switched on, and then as hex.
