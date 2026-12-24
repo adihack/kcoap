@@ -11,22 +11,22 @@
 # tests count for it.
 #
 # module                                  line  branch
-total                                        98       88
-kcoap-common                                 86       74
-kcoap-crypto                                 87       79
-kcoap-crypto-default                         95       77
+total                                        98       91
+kcoap-common                                 87       75
+kcoap-crypto                                 95       84
+kcoap-crypto-default                         96       81
 kcoap-crypto-bc                              96       87
-kcoap-crypto-testsuite                       78       60  test-support
-kcoap-cbor                                   98       86
-kcoap-cose                                   95       80
+kcoap-crypto-testsuite                       90       63  test-support
+kcoap-cbor                                   98       92
+kcoap-cose                                   97       84
 kcoap-transport                              98       91
 kcoap-testkit                                94       88  test-support
-kcoap-transport-ktor                         97       82
-kcoap-transport-ktor-websocket               95       86
-kcoap-transport-ktor-websocket-server        96       76  tested-by:kcoap-transport-ktor-websocket
+kcoap-transport-ktor                         97       90
+kcoap-transport-ktor-websocket               98       93
+kcoap-transport-ktor-websocket-server        97       83  tested-by:kcoap-transport-ktor-websocket
 kcoap-dtls                                   97       84
-kcoap-coap-message                           94       86
-kcoap-coap                                   97       88
-kcoap-oscore                                 98       92
-kcoap-edhoc                                  99       91
-kcoap-edhoc-oscore                           98       87
+kcoap-coap-message                           94       88
+kcoap-coap                                   98       91
+kcoap-oscore                                 98       94
+kcoap-edhoc                                  99       93
+kcoap-edhoc-oscore                           98       90
