@@ -212,7 +212,9 @@ public class CoapServer private constructor(
      * rarely change, which would stay in the list and count against [CoapServerConfig.maxObserversPerPeer] until then,
      * and for telling a client: withdraw its right in the policy, call this, and remove its context afterwards. The
      * call returns at once, also in a handler or a policy, and the observations end in the background, each with an
-     * [EndpointEvent.ObserverRemoved]: a context that goes before that leaves its client without the last message.
+     * [EndpointEvent.ObserverRemoved]: a context that goes before that leaves its client without the last message. A
+     * registration whose handler still runs is no observation yet, so one that was permitted just before is asked for
+     * at its first notification, or at the next call.
      */
     public fun recheckObservations() {
         observations.recheck()

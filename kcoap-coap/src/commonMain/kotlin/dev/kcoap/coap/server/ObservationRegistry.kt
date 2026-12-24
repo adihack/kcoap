@@ -194,11 +194,12 @@ internal class ObservationRegistry(private val server: CoapServer) {
             registered
         }
         observation.deactivate()
+        // Before anything suspends: a caller cancelled in between would leave the security context in use for good.
+        if (removed) observation.announce { onObservationRemoved() }
         // RFC 9177 §4.5: the rest of a Q-Block2 notification body would only be answered with Resets. After
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
         server.qBlock.stop(observation)
         if (!removed) return
-        observation.announce { onObservationRemoved() }
         server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
     }
 
