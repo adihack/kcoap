@@ -11,15 +11,23 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.coap.stack.ReliableTransportConfig
 import dev.kcoap.coap.stack.Signal
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.testkit.InMemoryConnection
+import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.CoapScheme
+import dev.kcoap.transport.Connection
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.test.Test
@@ -37,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -681,4 +690,41 @@ class ReliableTransportTest {
         dev.kcoap.coap.server.CoapServer(listeners, fixture.test.backgroundScope, endpointConfig = fixture.endpointConfig()) {
             resource("hello") { get { CoapResponse.content("Hello") } }
         }
+
+    /** RFC 8323 §5.3.1: nobody can log faults here by announcing that it takes no message at all. */
+    @Test
+    fun rfc8323Section5_3_1AnAnswerThatThePeerSaysItCannotTakeIsNoFaultOfTheServer() = runTest {
+        val fixture = ReliableFixture(this)
+        val records = mutableListOf<LogRecord>()
+        fixture.server(endpointConfig = recording(records)) { resource("a") { get { CoapResponse.content("hello") } } }
+
+        requestWithoutRoomForAnAnswer(fixture.connections.connector.connect(Endpoint.Tcp("127.0.0.1", 5683)), records)
+    }
+
+    @Test
+    fun rfc8323Section5_3_1A501ThatThePeerSaysItCannotTakeIsNoFaultOfTheClient() = runTest {
+        val fixture = ReliableFixture(this)
+        val records = mutableListOf<LogRecord>()
+        val listener = fixture.listen()
+        val client = fixture.client(endpointConfig = recording(records))
+        backgroundScope.launch { runCatching { client.get(fixture.uri("/a")) } }
+
+        requestWithoutRoomForAnAnswer(listener.accept(), records)
+    }
+
+    /** [peer] allows messages of 0 bytes and asks for something: the answer goes to the log at DEBUG, nothing above. */
+    private suspend fun requestWithoutRoomForAnAnswer(peer: Connection?, records: List<LogRecord>) {
+        peer as ByteStreamConnection
+        peer.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(maxMessageSize = 0, blockWiseTransfer = false).toMessage()))
+        peer.write(ReliableMessageCodec.Tcp.encode(CoapMessage.request(CoapCode.GET) { options { uriPath("a") } }))
+        delay(1.seconds)
+
+        assertTrue(records.any { "Max-Message-Size 0" in it.message }, "the answer did not fit: $records")
+        assertEquals(emptyList(), records.filter { it.level > LogLevel.DEBUG && it.level != LogLevel.INFO }.map { it.message })
+    }
+
+    private fun TestScope.recording(records: MutableList<LogRecord>) = CoapEndpointConfig {
+        timeSource = testScheduler.timeSource
+        loggerFactory = LoggerFactory(LogConfig.build { level = LogLevel.DEBUG; sink = LogSink { records += it } })
+    }
 }

@@ -714,7 +714,13 @@ public class CoapEndpoint private constructor(
             if (link.capabilities.hasReset) {
                 request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
             } else {
-                request.refuse(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
+                try {
+                    request.refuse(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
+                } catch (thrown: Throwable) {
+                    val e = failureOf(thrown)
+                    // Only a peer whose CSM allows no message at all does not take this one (RFC 8323 §5.3.1).
+                    log.debug { "Could not answer a request from ${request.peer} with 5.01: ${e.message}" }
+                }
             }
             return
         }

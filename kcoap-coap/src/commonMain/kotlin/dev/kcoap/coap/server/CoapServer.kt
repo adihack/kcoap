@@ -7,6 +7,7 @@ import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.OptionSet
+import dev.kcoap.coap.SignalingOptions
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
@@ -281,7 +282,7 @@ public class CoapServer private constructor(
                 Answer(challenge.code)
             } catch (thrown: Throwable) {
                 val e = failureOf(thrown)
-                log.error(e) { "Could not send the security challenge to ${inbound.peer}" }
+                logUnsent(inbound, e) { "Could not send the security challenge to ${inbound.peer}" }
                 answerUnprotected(inbound, internalError())
             }
             completed(inbound, request.code, null, unprotected.identity, answer, started)
@@ -358,9 +359,21 @@ public class CoapServer private constructor(
             return Answer(response.code)
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
-            log.error(e) { "Could not answer ${inbound.message.code} from ${inbound.peer}" }
+            logUnsent(inbound, e) { "Could not answer ${inbound.message.code} from ${inbound.peer}" }
             return Answer.NONE
         }
+    }
+
+    /**
+     * Logs that the answer to [inbound] was not sent because of [failure]: a fault of this side, unless the peer
+     * announced in its CSM that it takes less than any peer does before it sends one (RFC 8323 §5.3.1, 1152 bytes), and
+     * the answer is more. Any peer can do that, so it gets a DEBUG line (docs/logging.md).
+     */
+    private inline fun logUnsent(inbound: InboundRequest, failure: Exception, text: () -> String) {
+        val limits = inbound.link.limits
+        val isPeersDoing = failure is CoapException && failure.reason == CoapException.Reason.MESSAGE_TOO_LARGE &&
+            limits.isReliable && limits.maxMessageSize < SignalingOptions.BASE_MAX_MESSAGE_SIZE
+        if (isPeersDoing) log.debug { "${text()}: ${failure.message}" } else log.error(failure) { text() }
     }
 
     /**
@@ -852,7 +865,7 @@ public class CoapServer private constructor(
             if (bounded) {
                 log.debug { "Did not send ${response.code} for ${describe(request, unprotected)} to ${inbound.peer}: ${e.message}" }
             } else {
-                log.error(e) { "Could not send ${response.code} for ${describe(request, unprotected)} to ${inbound.peer}" }
+                logUnsent(inbound, e) { "Could not send ${response.code} for ${describe(request, unprotected)} to ${inbound.peer}" }
             }
             observation?.let { observations.remove(it, ObserverRemoved.Reason.FAILED, "registration: ${e.message}") }
             return if (bounded) Answer.NONE else answerUnprotected(inbound, internalError())
