@@ -569,9 +569,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   so even an event loop that resumes them late never finds it released. Every
   exchange, inbound request and server observation holds the link it came on, so responses and
   notifications go back on that connection and a closed connection fails exactly what was on it
-  (§3.4, §7.4). A registration whose connection closed before it was answered adds no observer: the registry
-  stores the observer first and then asks the link (`PeerLink.hasEnded`), which a link answers with yes before the
-  registry looks for what was bound to it. The same holds for a DTLS session.
+  (§3.4, §7.4). A registration whose connection closed before it was answered adds no observer: the registry asks the
+  link (`PeerLink.hasEnded`) under the lock that it also takes to drop the observers of a link that ended, and a link
+  says so before that. The same holds for a DTLS session.
 - **CSM first.** Each side sends its CSM at once, without waiting for the peer's (§3.3). The peer's CSM
   must be its first message (Empty excepted, §3.4), within `csmTimeout`, or the connection is aborted.
   A client sends its first request after the peer's CSM, so block sizes follow the peer's

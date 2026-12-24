@@ -287,7 +287,7 @@ class ConcurrencyStressTest {
         }
     }
 
-    /** A registration and the end of its connection, without a lock between them: one of the two sees the other. */
+    /** A registration and the end of its connection at the same time: one of the two sees the other. */
     @Test
     fun aConnectionThatClosesRacingItsRegistrationLeavesNoObserver() = runTest(timeout = 2.minutes) {
         Stress.run(iterations = 100) {

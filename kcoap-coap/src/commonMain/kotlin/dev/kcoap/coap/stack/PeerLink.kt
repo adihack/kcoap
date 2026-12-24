@@ -34,8 +34,10 @@ internal interface PeerLink {
 
     /**
      * Whether the link is over for good: its connection closed (RFC 8323 §7.4), or its DTLS session ended (RFC 7252
-     * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link, so
-     * whoever binds something to a link does that first and asks after it: then one of the two sees the other.
+     * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link
+     * ([RequestHandler.onSessionEnded]). Whoever binds something to a link asks under the lock under which that is
+     * dropped, or once it is bound: then one of the two sees the other. Known of the link that a request came on
+     * ([InboundRequest.link]); [DatagramLink.to] makes links that do not hear of the end of their session.
      */
     val hasEnded: Boolean
 

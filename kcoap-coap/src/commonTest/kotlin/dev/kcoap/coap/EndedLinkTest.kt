@@ -11,6 +11,9 @@ import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.Signal
 import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.testkit.InMemoryTransport
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Connection
+import dev.kcoap.transport.ConnectionListener
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
@@ -66,9 +69,7 @@ class EndedLinkTest {
         assertEquals(1, resource.runs, "the registration was handled")
         assertEquals(0, server.stats().observers)
         assertEquals(0, resource.observerCount)
-        val removals = events.filterIsInstance<EndpointEvent.ObserverRemoved>()
-        assertEquals(events.count { it is EndpointEvent.ObserverAdded }, removals.size)
-        assertEquals(removals.map { EndpointEvent.ObserverRemoved.Reason.SESSION_ENDED }, removals.map { it.reason })
+        assertEquals(emptyList(), events.filter { it is EndpointEvent.ObserverAdded || it is EndpointEvent.ObserverRemoved })
         resource.notifyObservers()
         delay(1.seconds)
         assertEquals(1, resource.runs)
@@ -140,6 +141,50 @@ class EndedLinkTest {
             runCurrent()
             assertNotRegistered(server, resource, fixture.events)
         }
+    }
+
+    /**
+     * A client that lost its connection comes back from the same port with the same token, and its new registration is
+     * answered before the old one: that one must neither replace the observer nor take it along.
+     */
+    @Test
+    fun rfc8323Section7_4ALateRegistrationOfAnEndedConnectionLeavesTheNextConnectionItsObserver() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val inner = fixture.listen()
+        val listener = object : ConnectionListener by inner {
+            override suspend fun accept(): Connection? = inner.accept()?.let { SameAddress(it as InMemoryByteStream) }
+        }
+        val first = CompletableDeferred<Unit>()
+        var runs = 0
+        val resource = object : ObservableResource("r") {
+            override suspend fun handleGet(context: RequestContext): CoapResponse {
+                if (++runs == 1) first.await()
+                return CoapResponse.content("$runs")
+            }
+        }
+        val server = CoapServer(listOf(listener), backgroundScope, endpointConfig = fixture.endpointConfig()) { add(resource) }
+        val lost = fixture.connect()
+        lost.write(encoded(Signal.Csm(null, true).toMessage(), registration(qBlock = false)))
+        runCurrent()
+        lost.close()
+        runCurrent()
+        fixture.connect().write(encoded(Signal.Csm(null, true).toMessage(), registration(qBlock = false)))
+        runCurrent()
+        assertEquals(1, server.stats().observers)
+
+        first.complete(Unit)
+        runCurrent()
+        assertEquals(1, server.stats().observers)
+        assertEquals(emptyList(), fixture.events.filterIsInstance<EndpointEvent.ObserverRemoved>())
+        resource.notifyObservers()
+        runCurrent()
+        assertEquals(3, runs)
+        assertEquals("3", fixture.sent(CoapCode.CONTENT).last().payload.decodeToString())
+    }
+
+    /** An accepted side whose client always has the same address. */
+    private class SameAddress(inner: InMemoryByteStream) : ByteStreamConnection by inner {
+        override val remote: Endpoint = Endpoint.Tcp("127.0.0.1", 40_999)
     }
 
     /** The end of one session says nothing about another one. */

@@ -113,6 +113,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val config = server.config
         val previous = lock.withLock {
             if (isClosed) return Registration.CLOSED
+            // Under the lock that [sessionEnded] takes to look for observations, once the link says that it has ended:
+            // either this sees the end, or [sessionEnded] comes later and finds the observation. Before anything is
+            // replaced, since a client that is back at the same address may have registered on its next connection.
+            if (observation.link.hasEnded) return Registration.LINK_ENDED
             if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             if (previous != null && previous.identity != observation.identity) return Registration.IDENTITY_CONFLICT
@@ -134,12 +138,6 @@ internal class ObservationRegistry(private val server: CoapServer) {
             server.qBlock.stop(it)
         }
         server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.resource.path))
-        // Only now that [sessionEnded] finds the observation: a link is marked as ended before that looks here, so
-        // whichever comes second sees the other, also when the link ended before the handler started.
-        if (observation.link.hasEnded) {
-            remove(observation, ObserverRemoved.Reason.SESSION_ENDED)
-            return Registration.LINK_ENDED
-        }
         return Registration.ADDED
     }
 
@@ -204,7 +202,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it.
-     * Those still being registered are not listed yet; [register] finds them.
+     * Those still being registered are not listed yet; [register] sees that their link is over.
      */
     suspend fun sessionEnded(peer: Endpoint) {
         val bound = lock.withLock { byKey.values.filter { it.peer == peer } }
