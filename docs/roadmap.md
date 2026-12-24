@@ -17,7 +17,7 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 | 5 | CoAP messages and codecs (UDP and RFC 8323 framing), options, URIs, link format | `kcoap-coap-message` | RFC 7252, 8323, RFC 8613 C, RFC 6690 §5; fuzzing | done |
 | 6 | EDHOC: methods 0–3, suites 0–6 and 24, the post-quantum suite -24 (KEM and ML-DSA), EAD, exporter | `kcoap-edhoc` | RFC 9529 traces (both roles, §4 invalid messages), libedhoc live (both roles, suites 0, 2, 4, 24, -24) | done; suite 25 and CWT credentials open |
 | 7 | OSCORE: context, protect/verify, replay window, Observe, B.1.1, B.1.2 | `kcoap-oscore` | RFC 8613 C, libcoap live | done; Outer Block-wise and B.2 open |
-| 8 | CoAP endpoint: messaging, exchanges, client and server API, block-wise, Observe, UDP transport | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-testkit` | unit tests on a simulated network, libcoap both ways | done; caching, proxying and multicast open |
+| 8 | CoAP endpoint: messaging, exchanges, client and server API, block-wise, Observe, UDP transport | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-testkit` | unit tests on a simulated network, libcoap both ways | done, with a response cache in the client ([ADR 0020](adr/0020-response-cache.md)); proxying and multicast open |
 | 9 | EDHOC over CoAP and the RFC 9668 combined request | `kcoap-edhoc-oscore` | RFC 9668 Figure 4, full-stack tests, the browser topology through libcoap's proxy | done for the forward flow, with the combined request's fallbacks; the reverse flow and Outer Block1 ahead of a combined request open |
 | 10 | Interop harness: libcoap and libedhoc in containers | `interop/` | CI | live harnesses done (libcoap CoAP, OSCORE, Q-Block, TLS; libedhoc EDHOC incl. post-quantum); byte-exact oracles planned |
 | 11 | TCP and WebSocket transports (RFC 8323), the browser targets (`js`, `wasmJs`) | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-transport-ktor-websocket(-server)`, build | RFC 8323 figures, in-memory and loopback tests, libcoap both ways over TCP and WebSockets; the common tests on Node.js; a headless browser | done |
@@ -45,7 +45,7 @@ In order, as far as the order is known:
    Then post-quantum on every target (E3, kcoap-crypto-pq: pure-Kotlin ML-KEM and ML-DSA, ML-DSA verification
    first), key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
    WebCrypto keys, PKCS#11), and message-level AES-CCM on WebCrypto only if a browser benchmark asks for it (E8).
-3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order: caching,
+3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
    proxying and multicast (RFC 7252), the companions' gaps, OSCORE's Outer Block-wise (also ahead of a combined
    request) and Appendix B.2, EDHOC's reverse flow, suite 25 and CWT credentials; each lands with its libcoap or
    libedhoc cross-test.

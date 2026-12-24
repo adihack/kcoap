@@ -313,6 +313,9 @@ page. It measures with `-Pkcoap.tests=unit`, so raise the floors from such a run
   the container running, and a `coap-client` in it goes on sending into the next test.
 - A test of what happens when a callback or a transport throws also throws an error of JavaScript itself, which is no
   `Exception` on `js` and `wasmJs` (`throwNativeError()` in `kcoap-coap`'s commonTest).
+- Code that can be wrong without failing, such as a cache that serves an old state, also gets a test with random
+  steps that compares every result with a model of what was allowed, and that fails when a run checked nothing
+  (`ResponseCacheRandomTest` in `kcoap-coap`).
 - Choose algorithms by capability, never by target, and keep regexes valid in JavaScript's Unicode
   mode (escape a literal `]`, `{` or `}`).
 - Keep fixed keys and randomness explicit, so a failure reproduces exactly.
