@@ -12,6 +12,7 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.ReliableTransportConfig
@@ -32,6 +33,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -84,6 +86,13 @@ class OscoreMessageSizeTest {
                     stored += payload
                     CoapResponse.changed()
                 }
+                resource("fresh") {
+                    freshness = RequestFreshness(within = 30.seconds)
+                    put {
+                        stored += payload
+                        CoapResponse.changed()
+                    }
+                }
             }
         }
         return Setup(connections, config, stored)
@@ -109,6 +118,21 @@ class OscoreMessageSizeTest {
                 assertContentEquals(body(size), client.get(URI).payload, "GET of $size bytes, $maxMessageSize")
             }
         }
+    }
+
+    /**
+     * RFC 9175 §2.3: the bytes kept free for OSCORE hold the Echo value of a repeated request too, so a body that just fits
+     * one message without it still does.
+     */
+    @Test
+    fun aFreshResourceTakesBodiesThatFillTheirMessage() = runTest {
+        val setup = setup(maxMessageSize = 1152)
+        val client = client(setup)
+        val sizes = (1040..1160).toList()
+
+        for (size in sizes) assertEquals(CoapCode.CHANGED, client.put("$URI/fresh", body(size)).code, "$size bytes")
+
+        assertEquals(sizes, setup.stored.map { it.size })
     }
 
     /** RFC 8613 §8.2 step 6: a ciphertext no AES-CCM-16-64-128 sender can have made is answered like any forgery. */
