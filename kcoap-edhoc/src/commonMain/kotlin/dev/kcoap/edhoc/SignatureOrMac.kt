@@ -93,12 +93,12 @@ internal class SignatureOrMac(private val keySchedule: KeySchedule, private val 
      * @param prkFor PRK_3e2m or PRK_4e3m for a candidate (static DH depends on its public key).
      * @throws EdhocException [EdhocException.authenticationFailed] when none verifies.
      */
-    suspend inline fun firstVerified(
+    suspend fun firstVerified(
         what: String,
         candidates: List<AuthenticationCredential>,
         kind: AuthenticationKind,
         received: ByteArray,
-        prkFor: (AuthenticationCredential) -> ByteArray,
+        prkFor: suspend (AuthenticationCredential) -> ByteArray,
         inputFor: (AuthenticationCredential) -> AuthenticationInput,
     ): VerifiedPeer {
         var invalidKey: Exception? = null
