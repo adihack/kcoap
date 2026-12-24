@@ -52,8 +52,13 @@ public class KtorUdpTransport private constructor(
             "A UDP socket on the IPv4 address ${socket.local.ip} cannot reach $address; bind to :: to reach both"
         }
         // Before sending: the answer may be there when send returns.
-        spellings.sent(to.host, address)
-        socket.send(datagram, SocketAddress(address, to.port))
+        val undo = spellings.sent(to.host, address)
+        try {
+            socket.send(datagram, SocketAddress(address, to.port))
+        } catch (e: Throwable) {
+            undo()
+            throw e
+        }
         log.trace { "Sent ${datagram.size} bytes to $to" }
     }
 

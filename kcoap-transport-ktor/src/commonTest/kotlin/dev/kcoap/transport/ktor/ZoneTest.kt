@@ -4,10 +4,12 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +79,67 @@ class ZoneTest {
         assertEquals("2001:db8::2", spellings.hostOf(parse("2001:db8::2")))
     }
 
+    /** RFC 7252 §5.3.2: a response comes from the endpoint the request went to, which is the one last sent to. */
+    @Test
+    fun theLastSpellingCountsInEveryOrder() = runTest {
+        val received = parse("fe80::1%1")
+        val spelled = listOf("fe80::1", "fe80::1%$loopback", "fe80::1%1")
+        for (first in spelled) for (second in spelled) {
+            val spellings = PeerSpellings()
+            for (host in listOf(first, second, first)) {
+                spellings.sent(host, parse(host))
+                assertEquals(host, spellings.hostOf(received), "$first, $second, $first")
+            }
+        }
+        val spellings = PeerSpellings()
+        for (host in listOf("2001:db8::1%1", "2001:db8::1", "2001:db8::1%$loopback")) {
+            spellings.sent(host, parse(host))
+            assertEquals(host, spellings.hostOf(parse("2001:db8::1")))
+        }
+    }
+
+    /** RFC 4007 §4: the same address on two links is two peers, until the application leaves the choice to the system. */
+    @Test
+    fun aSpellingReplacesOnlyThoseOfTheSamePeer() = runTest {
+        val spellings = PeerSpellings()
+        for (host in listOf("fe80::1%99998", "fe80::1%1", "fe80::11%1")) spellings.sent(host, parse(host))
+        assertEquals("fe80::1%99998", spellings.hostOf(parse("fe80::1%99998")))
+        assertEquals("fe80::1%1", spellings.hostOf(parse("fe80::1%1")))
+        spellings.sent("fe80::1", parse("fe80::1"))
+        assertEquals("fe80::1", spellings.hostOf(parse("fe80::1%99998")), "the system picked an interface")
+        assertEquals("fe80::1", spellings.hostOf(parse("fe80::1%1")))
+        assertEquals("fe80::11%1", spellings.hostOf(parse("fe80::11%1")), "another address")
+    }
+
+    /** A send that failed reached nobody, so the spelling before it counts, unless a later send chose another. */
+    @Test
+    fun aSpellingThatWasNotSentToIsTakenBack() = runTest {
+        val received = parse("fe80::1%1")
+        val spelled = listOf("fe80::1", "fe80::1%$loopback", "fe80::1%1")
+        for (before in spelled + null) for (failed in spelled) {
+            val spellings = PeerSpellings()
+            before?.let { spellings.sent(it, parse(it)) }
+            spellings.sent("fe80::1%99998", parse("fe80::1%99998"))
+            before?.let { spellings.sent(it, parse(it)) }
+            val undo = spellings.sent(failed, parse(failed))
+            assertEquals(failed, spellings.hostOf(received))
+            undo()
+            assertEquals(before ?: "fe80::1%$loopback", spellings.hostOf(received), "$before, then $failed failed")
+
+            for (later in spelled - failed) {
+                val undoTwice = spellings.sent(failed, parse(failed))
+                spellings.sent(later, parse(later))
+                undoTwice()
+                assertEquals(later, spellings.hostOf(received), "$later was sent to after $failed")
+            }
+        }
+        val spellings = PeerSpellings()
+        val undo = spellings.sent("2001:db8::1", parse("2001:db8::1"))
+        spellings.sent("2001:db8::1%1", parse("2001:db8::1%1"))
+        undo()
+        assertEquals("2001:db8::1%1", spellings.hostOf(parse("2001:db8::1")))
+    }
+
     /** What the application sends to is up to it, but not how much of it is kept. */
     @Test
     fun theSpellingsKeptAreBounded() = runTest {
@@ -85,6 +148,15 @@ class ZoneTest {
         assertEquals("fe80::1%$loopback", spellings.hostOf(parse("fe80::1%1")), "the oldest is gone")
         assertEquals("fe80::2%1", spellings.hostOf(parse("fe80::2%1")))
         assertEquals("fe80::101%1", spellings.hostOf(parse("fe80::101%1")))
+
+        // A send without a zone that fails gives back the zones it replaced, the latest of them where that is too many.
+        for (index in 90002..90256) spellings.sent("fe80::1%0$index", parse("fe80::1%$index"))
+        val undo = spellings.sent("fe80::1", parse("fe80::1"))
+        for (i in 1..10) spellings.sent("fe80::2:$i%1", parse("fe80::2:$i%1"))
+        undo()
+        assertEquals("fe80::1%90002", spellings.hostOf(parse("fe80::1%90002")), "the oldest is gone")
+        assertEquals("fe80::1%090256", spellings.hostOf(parse("fe80::1%90256")))
+        assertEquals("fe80::2:1%1", spellings.hostOf(parse("fe80::2:1%1")))
     }
 
     /** Runs [block] with a link-local address of this host. A host without one, such as a container, skips the test. */
@@ -126,6 +198,29 @@ class ZoneTest {
         } finally {
             server.close()
             scope.cancel()
+        }
+    }
+
+    /** Without a zone Linux sends nothing to a link-local peer: a request that goes nowhere must not rename the peer. */
+    @Test
+    fun aSendThatFailsLeavesThePeersNameAsItWas() = withLinkLocalAddress { address ->
+        val transport = KtorUdpTransport.bind("::")
+        val other = KtorUdpTransport.bind("::")
+        try {
+            val peer = Endpoint.Udp("${address.literal}%${address.scopeId}", other.localEndpoint.port)
+            val unzoned = Endpoint.Udp(address.literal, other.localEndpoint.port)
+            val zoned = Endpoint.Udp(address.text, transport.localEndpoint.port)
+            transport.send(peer, byteArrayOf(1))
+            val isSent = runCatching { transport.send(unzoned, byteArrayOf(2)) }.isSuccess
+            other.send(zoned, byteArrayOf(3))
+            assertEquals<Endpoint>(if (isSent) unzoned else peer, assertIs<DatagramEvent.Received>(transport.receive()).from)
+
+            transport.send(peer, byteArrayOf(4))
+            other.send(zoned, byteArrayOf(5))
+            assertEquals<Endpoint>(peer, assertIs<DatagramEvent.Received>(transport.receive()).from)
+        } finally {
+            transport.close()
+            other.close()
         }
     }
 
