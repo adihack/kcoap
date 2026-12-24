@@ -77,6 +77,13 @@ internal object Blockwise {
     /** Whether [message] fits a message within [limits] with [reserve] bytes to spare. */
     fun fits(message: CoapMessage, limits: MessageLimits, reserve: Int): Boolean = limits.fits(message, reserve)
 
+    /**
+     * [request] with the longest token, to measure it by: it gets its token only when it is sent, and how long that is, the
+     * endpoint's token generator decides.
+     */
+    fun withLongestToken(request: CoapMessage): CoapMessage =
+        request.toBuilder().apply { token = ByteArray(CoapMessage.MAX_TOKEN_LENGTH) }.build()
+
     /** The [length] bytes of [body] from [offset], and whether more follow. Null if beyond the end. */
     fun slice(body: ByteArray, offset: Long, length: Int): Pair<ByteArray, Boolean>? {
         if (offset > body.size || (offset == body.size.toLong() && offset > 0)) return null

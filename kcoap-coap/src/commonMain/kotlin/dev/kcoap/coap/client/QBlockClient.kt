@@ -373,8 +373,8 @@ internal class QBlockClient(private val client: CoapClient) {
             val reserve = client.securityReserve
             val single = request.toBuilder().options { qBlock2(BlockOption(0, true, downloadSizeExponent())) }.build()
             val limit = client.config.preferredBlockSize
-            if (limits.fits(single, reserve) && body.size <= (limit ?: Int.MAX_VALUE)) return null
-            val header = base.toBuilder().options {
+            if (limits.fits(Blockwise.withLongestToken(single), reserve) && body.size <= (limit ?: Int.MAX_VALUE)) return null
+            val header = Blockwise.withLongestToken(base).toBuilder().options {
                 qBlock1(BlockOption(BlockOption.MAX_NUMBER, true, MAX_EXPONENT))
                 size1(body.size.toLong())
                 requestTag(ByteArray(TAG_LENGTH))

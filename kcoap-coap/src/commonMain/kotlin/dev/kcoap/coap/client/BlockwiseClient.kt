@@ -45,7 +45,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         }
         val preferred = config.preferredBlockSize
         val needsBlock1 = request.payloadSize > 0 &&
-            (!Blockwise.fits(single, limits, reserve) || request.payloadSize > (preferred ?: Int.MAX_VALUE))
+            (!Blockwise.fits(Blockwise.withLongestToken(single), limits, reserve) || request.payloadSize > (preferred ?: Int.MAX_VALUE))
         if (!needsBlock1) {
             val response = client.exchange(peer, single, confirmable)
             // RFC 7959 §2.9.3: 4.13 to a request without Block1 is a hint to try Block1.
@@ -77,7 +77,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 payload = ByteArray(0)
                 options { tag?.let { requestTag(it) } }
             }.build()
-            val header = base.toBuilder().options {
+            val header = Blockwise.withLongestToken(base).toBuilder().options {
                 block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
                 size1(body.size.toLong())
             }.build()
