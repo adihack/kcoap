@@ -53,7 +53,6 @@ class EdhocClientFailureTest {
     private fun assertClientFailure(cause: Throwable, error: EdhocException) {
         assertSame(cause, error.cause)
         assertEquals(EdhocError.UNSPECIFIED_ERROR, error.errorCode)
-        assertNull(error.errorMessage, "the client answers no message of the server's here")
         assertTrue(cause.message.orEmpty() in error.message.orEmpty(), error.message)
     }
 
@@ -62,6 +61,7 @@ class EdhocClientFailureTest {
         val diskFull = IllegalStateException("No space left on device")
         val error = assertFailsWith<EdhocException> { handshake(FailingStore(diskFull)).run() }
         assertClientFailure(diskFull, error)
+        assertNull(error.errorMessage, "the server has completed its session")
     }
 
     @Test
@@ -69,6 +69,7 @@ class EdhocClientFailureTest {
         val diskFull = IllegalStateException("No space left on device")
         val error = assertFailsWith<EdhocException> { handshake(FailingStore(diskFull)).runCombined() }
         assertClientFailure(diskFull, error)
+        assertEquals("OSCORE context not derived", EdhocError.decode(error.errorMessage!!).diagnostic, "message_2 has no answer yet")
     }
 
     /**

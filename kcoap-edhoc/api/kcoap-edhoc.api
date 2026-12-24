@@ -219,6 +219,7 @@ public final class dev/kcoap/edhoc/EdhocInitiator {
 	public final fun createMessage3 (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCipherSuite ()Ldev/kcoap/edhoc/CipherSuite;
 	public final fun getFailure ()Ldev/kcoap/edhoc/EdhocException;
+	public final fun getPeerConnectionIdentifier ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public final fun getPeerCredential ()Ldev/kcoap/edhoc/AuthenticationCredential;
 	public final fun getPhase ()Ldev/kcoap/edhoc/EdhocPhase;
 	public final fun getSession ()Ldev/kcoap/edhoc/EdhocSession;

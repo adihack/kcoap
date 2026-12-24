@@ -30,7 +30,8 @@ val masterSecret = session.oscoreMasterSecret()            // EDHOC_Exporter(0, 
 
 Every failure is an `EdhocException` carrying the `EdhocError` of RFC 9528 §6; `errorMessage` is the
 error message to send, or null when none may be sent (the peer sent an error, or nothing was received
-yet). When the Responder answers message_1 with error code 2, `processMessage2` throws
+yet). `peerConnectionIdentifier` is the C_R or C_I to address it to, as soon as the peer's message was decoded,
+also when that message then failed. When the Responder answers message_1 with error code 2, `processMessage2` throws
 `EdhocPeerErrorException`. If SUITES_R names a suite the Initiator prefers and runs, the exception's
 `retryWith` is that suite and the Initiator is back at `EdhocPhase.START` with it selected: call
 `createMessage1()` again (RFC 9528 §6.3.1). Otherwise `retryWith` is null and the session is aborted.
@@ -171,8 +172,8 @@ No `CertificateValidator` implementation ships yet (see the X.509 item of the
 [roadmap](../docs/roadmap.md)); a stub that accepts everything makes every certificate authenticate.
 
 Not implemented: CWT (`kcwt`) and C509 credentials, `x5u`/`c5u` retrieval, EAD-specific security
-applications, and §7 deduplication (left to the transport). The Responder refuses a C_R equal to C_I,
-because with OSCORE both would become the same Recipient ID (§3.3.3).
+applications, and §7 deduplication (left to the transport). Both roles refuse a C_R equal to C_I
+(RFC 9668 §4.1), because with OSCORE both would become the same Recipient ID (§3.3.3).
 
 ## Verified by
 

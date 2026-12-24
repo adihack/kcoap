@@ -7,7 +7,9 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.common.KcoapException
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocError
+import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocInitiatorConfig
 import dev.kcoap.edhoc.EdhocPeerErrorException
@@ -19,8 +21,10 @@ import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SequenceNumberStore
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The client (EDHOC Initiator) side of EDHOC over CoAP, forward message flow (RFC 9528 Appendix A.2.1).
@@ -45,7 +49,7 @@ import kotlinx.coroutines.isActive
  * [config] are narrowed to those [crypto] runs on the first run, and [config] keeps the answer for every
  * later one (docs/adr/0001-crypto-capabilities.md).
  *
- * Every run fails with an [dev.kcoap.edhoc.EdhocException]: an [EdhocPeerErrorException] when the server
+ * Every run fails with an [EdhocException]: an [EdhocPeerErrorException] when the server
  * answered with an EDHOC error, an [EdhocTransferException] when it answered with something that is not
  * EDHOC, and the exception itself when a step of this side failed. When the OSCORE context cannot be derived
  * at the end (RFC 9528 Appendix A.1) because [sequenceStore] or [crypto] threw, the run fails with an
@@ -53,6 +57,12 @@ import kotlinx.coroutines.isActive
  * kcoap-coap's `CoapException` for a request that got no response, passes through as it is. A run that fails or
  * is cancelled at any step wipes what it holds (RFC 9528 §9.8): the Initiator's ephemeral key X while it waits
  * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out.
+ *
+ * When this side is what fails after message_2 arrived, because message_2 or message_4 does not verify or the context
+ * cannot be derived before message_3 is out, the server gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3), so it
+ * can free the session at once. That is best effort: the run waits at most 5 s for it and then fails with its own
+ * exception, whatever became of the message. Nothing is sent in reply to an error message, nor when the run is
+ * cancelled.
  *
  * [run] and [runCombined] list [KcoapException], the root of both, and `CancellationException` in `@Throws`, so on
  * Apple platforms Swift catches a failed handshake as an `NSError`, with the Kotlin exception in its `userInfo`
@@ -103,7 +113,7 @@ public class EdhocClientHandshake(
             // The server rejected message_3 with an EDHOC error message (RFC 9528 Appendix A.2.3).
             throw EdhocPeerErrorException(EdhocError.decode(response.payload))
         }
-        EdhocOscoreSession(session, deriveContext(session))
+        EdhocOscoreSession(session, deriveContext(session, isMessage2Answered = true))
     }
 
     /**
@@ -116,7 +126,7 @@ public class EdhocClientHandshake(
     public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator ->
         exchangeMessages1And2(initiator)
         val (message3, session) = initiator.createMessage3()
-        val context = deriveContext(session)
+        val context = deriveContext(session, isMessage2Answered = false)
         val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory) {
             exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))
         }
@@ -125,9 +135,10 @@ public class EdhocClientHandshake(
 
     /**
      * Runs [block] with a new Initiator. When it fails or is cancelled at any step, the Initiator is aborted,
-     * which wipes X or PRK_4e3m, whichever it holds, and its session is destroyed (RFC 9528 §9.8).
+     * which wipes X or PRK_4e3m, whichever it holds, its session is destroyed (RFC 9528 §9.8), and the server is
+     * told if the failure answers a message of its ([reportFailure]).
      */
-    private inline fun <T> wipingOnFailure(block: (EdhocInitiator) -> T): T {
+    private suspend inline fun <T> wipingOnFailure(block: (EdhocInitiator) -> T): T {
         val initiator = EdhocInitiator(config, crypto, loggerFactory).also(onInitiator)
         return try {
             block(initiator)
@@ -135,7 +146,26 @@ public class EdhocClientHandshake(
             val session: EdhocSession? = initiator.session
             initiator.abort(HANDSHAKE_FAILED)
             session?.destroy()
+            val responderId = initiator.peerConnectionIdentifier
+            val errorMessage = (e as? EdhocException)?.errorMessage
+            if (responderId != null && errorMessage != null) reportFailure(responderId, errorMessage)
             throw e
+        }
+    }
+
+    /**
+     * Sends the server [errorMessage] for its session [responderId] (RFC 9528 §6, Appendix A.2.1). It changes nothing
+     * for this side, so what becomes of it is only logged; the caller's cancellation passes.
+     */
+    private suspend fun reportFailure(responderId: ConnectionIdentifier, errorMessage: ByteArray) {
+        try {
+            val response = withTimeoutOrNull(ERROR_REPORT_TIME) {
+                exchange(EdhocOverCoap.continuationRequest(resource, responderId, errorMessage))
+            }
+            log.debug { "Told the server that session $responderId failed: ${response?.code ?: "no answer"}" }
+        } catch (e: Exception) {
+            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+            log.debug { "The server was not told that session $responderId failed: ${e.message}" }
         }
     }
 
@@ -143,9 +173,9 @@ public class EdhocClientHandshake(
      * The session's OSCORE context. A failure that is not kcoap's, of [sequenceStore] or of [crypto], becomes an
      * [EdhocClientFailure] with it as cause, as the server's becomes an [EdhocServerFailure]; so does a
      * cancellation of their own, such as a store's `withTimeout` expiring, while the caller is still active. The
-     * caller's cancellation passes unchanged.
+     * caller's cancellation passes unchanged. [isMessage2Answered]: message_3 is out, so the server waits no longer.
      */
-    private suspend fun deriveContext(session: EdhocSession): SecurityContext =
+    private suspend fun deriveContext(session: EdhocSession, isMessage2Answered: Boolean): SecurityContext =
         try {
             session.oscoreContext(crypto, sequenceStore ?: EphemeralSequenceNumberStore())
         } catch (e: KcoapException) {
@@ -153,7 +183,7 @@ public class EdhocClientHandshake(
         } catch (e: Exception) {
             if (e is CancellationException && !currentCoroutineContext().isActive) throw e
             log.warn(e) { "The OSCORE context of session ${session.ownConnectionIdentifier} was not derived" }
-            throw EdhocClientFailure("${EdhocClientFailure.DIAGNOSTIC}: ${e.message}", e)
+            throw EdhocClientFailure("${EdhocClientFailure.DIAGNOSTIC}: ${e.message}", e, isReply = !isMessage2Answered)
         }
 
     private suspend fun exchangeMessages1And2(initiator: EdhocInitiator) {
@@ -185,6 +215,9 @@ public class EdhocClientHandshake(
         private const val MAX_NEGOTIATION_ROUNDS = 4
 
         private const val HANDSHAKE_FAILED = "Handshake failed"
+
+        /** Room for a first transmission that is lost and one retransmission (ACK_TIMEOUT, RFC 7252 §4.8). */
+        private val ERROR_REPORT_TIME = 5.seconds
 
         /**
          * A handshake that [client] carries to the EDHOC resource [path] of [server] (scheme, host and port;

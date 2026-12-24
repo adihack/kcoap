@@ -78,6 +78,14 @@ public class EdhocInitiator(
             else -> session?.peerCredential
         }
 
+    /**
+     * C_R, once message_2 has been decrypted, also when it then failed: an error message in reply is addressed with it
+     * (RFC 9528 Appendix A.2.1). Null while it is unknown, which includes a message_2 that does not decode. Until
+     * message_2 is verified, nothing but the sender's word says that it is the Responder's.
+     */
+    public var peerConnectionIdentifier: ConnectionIdentifier? = null
+        private set
+
     /** The session, once message_3 has been created. */
     public val session: EdhocSession?
         get() = when (val current = state) {
@@ -98,6 +106,7 @@ public class EdhocInitiator(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun createMessage1(): ByteArray {
         val start = expect<State.Start>("createMessage1")
+        peerConnectionIdentifier = null
         return step("message_1", isReply = false) {
             val (suite, runnable) = start.runnable?.let { start.suite to it } ?: firstSelection()
             val suites = runnable.take(runnable.indexOf(suite) + 1).map { it.value }
@@ -135,7 +144,8 @@ public class EdhocInitiator(
 
     /**
      * Processes message_2 (RFC 9528 §5.3.3): decrypts PLAINTEXT_2, hands EAD_2 to the [EadHandler], resolves
-     * ID_CRED_R through the [CredentialResolver] and verifies Signature_or_MAC_2.
+     * ID_CRED_R through the [CredentialResolver] and verifies Signature_or_MAC_2. A C_R equal to C_I fails with error
+     * code 1 (RFC 9668 §4.1.3), as the two become the Sender IDs of an OSCORE context.
      *
      * An error message in reply to message_1 throws [EdhocPeerErrorException]. With error code 2 and a
      * SUITES_R naming a suite this Initiator prefers and runs, its [EdhocPeerErrorException.retryWith] is
@@ -170,6 +180,10 @@ public class EdhocInitiator(
 
             val received = AuthenticatedPlaintext.decode(plaintext2, withConnectionIdentifier = true, "PLAINTEXT_2")
             record("Signature_or_MAC_2", received.signatureOrMac)
+            val responderId = received.connectionIdentifier!!
+            peerConnectionIdentifier = responderId
+            // RFC 9668 §4.1.3. Both sides would get the same OSCORE Sender ID, and with it the same nonces.
+            if (responderId == waiting.connectionIdentifier) throw EdhocException.unspecified("C_R must differ from C_I")
             config.eadHandler.receive(EdhocMessage.MESSAGE_2, received.ead)
             val verified = verifyMessage2(waiting, received, th2, prk2e)
             wipeAll(prk2e)
@@ -178,7 +192,7 @@ public class EdhocInitiator(
             record("MAC_2", verified.mac)
             record("TH_3", th3)
             log.debug {
-                "message_2 verified: C_R ${received.connectionIdentifier}, " +
+                "message_2 verified: C_R $responderId, " +
                     "ID_CRED_R ${received.credentialIdentifier}, EAD_2 ${received.ead.describe()}"
             }
             waiting.share.privateKey.release(log)

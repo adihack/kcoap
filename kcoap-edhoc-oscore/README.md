@@ -134,6 +134,9 @@ which destructures into the session and the protection. A handshake fails with a
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
 run fails with an `EdhocException` (error code 1) with that failure as cause, as `EdhocServer` does on its side.
+When this side fails after message_2 arrived (message_2 or message_4 does not verify, a C_R equal to C_I), the server
+gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3) and frees the session at once; the run waits at most 5 s for
+that and fails with its own exception in any case.
 `PeerSecurity.install(client, uri, protection)` reports a lookup of the client's resolver that fails at runtime as
 the client's requests do, a `CoapException` with `UNRESOLVED_HOST` and the failure as cause.
 Both kinds are `KcoapException`s (kcoap-common), which `run`, `runCombined`, `EdhocServer.completeCombined`,
@@ -169,6 +172,9 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
   is cancelled or lost, concurrent first requests, a message_3 the server rejects; the size limit to the byte in
   each framing; and on the server a repeated combined request, processed as plain OSCORE.
+- Errors from the client (`InitiatorErrorsTest`): 20 attempts with a wrong trust anchor leave no session on the
+  server; message_4 that does not decrypt, a C_R equal to C_I and a context that cannot be derived are reported; a
+  report that fails or hangs changes nothing; nothing is sent in reply to an error or after cancellation.
 - The glue on its SPIs: `EdhocServer` on any `MutableSecurityContextRepository` (it checks C_R with `find`
   and adds with `addIfAbsent`), `CombinedRequestServer` around any `ServerMessageSecurity` (and a 4.00 when
   that layer does not take the rebuilt request), a handshake to a resource at another path, the crypto

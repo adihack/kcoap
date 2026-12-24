@@ -511,6 +511,56 @@ class ErrorHandlingTest {
         assertEquals("C_R must differ from C_I", diagnosticOf { responder.createMessage2() })
     }
 
+    /**
+     * RFC 9668 §4.1.3: the Initiator aborts on a C_R equal to its C_I with error code 1. A kcoap Responder never
+     * chooses one, so the test turns C_R 01 into 00, the first byte of CIPHERTEXT_2, as the check comes before the
+     * signature's.
+     */
+    @Test
+    fun rfc9668Section4_1_3ACrEqualToCiEndsTheSession() = runTest {
+        val (config, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0, cid("00"), cid("01"))
+        val keys = mutableListOf<PrivateKey>()
+        val recording = EphemeralKeySource { crypto, type -> crypto.generateKeyPair(type).also { keys += it.privateKey } }
+        val initiator = EdhocInitiator(config.withEphemeralKeys(recording), backend)
+        val responder = EdhocResponder(responderConfig, backend)
+        responder.processMessage1(initiator.createMessage1())
+        val message2 = responder.createMessage2()
+        message2.flip(BSTR_HEADER + G_Y_LENGTH)
+
+        val failure = assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+
+        assertEquals("C_R must differ from C_I", failure.message)
+        assertEquals(EdhocError.UNSPECIFIED_ERROR, failure.errorCode)
+        assertNotNull(failure.errorMessage, "the Responder is told")
+        assertEquals(cid("00"), initiator.peerConnectionIdentifier)
+        assertEquals(EdhocPhase.ABORTED, initiator.phase)
+        assertFailsWith<IllegalStateException>("X is wiped") { (keys.single() as SoftwarePrivateKey).encoded() }
+    }
+
+    /** RFC 9528 Appendix A.2.1: an error message to the Responder starts with C_R, so it outlives the failure. */
+    @Test
+    fun theInitiatorKnowsCrOnceMessage2Decodes() = runTest {
+        val (initiator, responder) = pair()
+        assertNull(initiator.peerConnectionIdentifier)
+        responder.processMessage1(initiator.createMessage1())
+        val message2 = responder.createMessage2()
+        assertNull(initiator.peerConnectionIdentifier)
+        message2.flip(message2.size - 1)
+        assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+        assertEquals(cid("18"), initiator.peerConnectionIdentifier, "message_2 did not verify")
+
+        val (unreadable, other) = pair()
+        other.processMessage1(unreadable.createMessage1())
+        val truncated = other.createMessage2().copyOf(1 + G_Y_LENGTH).also { it[0] = (0x58).toByte(); it[1] = (G_Y_LENGTH - 1).toByte() }
+        assertFailsWith<EdhocException> { unreadable.processMessage2(truncated) }
+        assertNull(unreadable.peerConnectionIdentifier, "message_2 did not decode")
+
+        val (refused, _) = pair()
+        refused.createMessage1()
+        assertFailsWith<EdhocPeerErrorException> { refused.processMessage2(EdhocError.unspecified("no").encode()) }
+        assertNull(refused.peerConnectionIdentifier, "an error in reply to message_1 names no session")
+    }
+
     @Test
     fun backendFailuresBecomeEdhocExceptions() = runTest {
         val failing = object : CryptoBackend by DefaultCryptoBackend() {
@@ -727,5 +777,11 @@ class ErrorHandlingTest {
 
     private fun ByteArray.flip(index: Int) {
         this[index] = (this[index].toInt() xor 1).toByte()
+    }
+
+    private companion object {
+        /** message_2 of the suites with X25519 or P-256: a byte string of 24 to 255 bytes that starts with G_Y. */
+        const val BSTR_HEADER = 2
+        const val G_Y_LENGTH = 32
     }
 }

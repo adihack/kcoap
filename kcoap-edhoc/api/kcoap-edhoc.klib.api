@@ -290,6 +290,9 @@ final class dev.kcoap.edhoc/EdhocInitiator { // dev.kcoap.edhoc/EdhocInitiator|n
     final val session // dev.kcoap.edhoc/EdhocInitiator.session|{}session[0]
         final fun <get-session>(): dev.kcoap.edhoc/EdhocSession? // dev.kcoap.edhoc/EdhocInitiator.session.<get-session>|<get-session>(){}[0]
 
+    final var peerConnectionIdentifier // dev.kcoap.edhoc/EdhocInitiator.peerConnectionIdentifier|{}peerConnectionIdentifier[0]
+        final fun <get-peerConnectionIdentifier>(): dev.kcoap.edhoc/ConnectionIdentifier? // dev.kcoap.edhoc/EdhocInitiator.peerConnectionIdentifier.<get-peerConnectionIdentifier>|<get-peerConnectionIdentifier>(){}[0]
+
     final fun abort(kotlin/String): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocInitiator.abort|abort(kotlin.String){}[0]
     final suspend fun createMessage1(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocInitiator.createMessage1|createMessage1(){}[0]
     final suspend fun createMessage3(): dev.kcoap.edhoc/Message3 // dev.kcoap.edhoc/EdhocInitiator.createMessage3|createMessage3(){}[0]
