@@ -189,7 +189,13 @@ class KtorWebSocketTransportTest {
             val waiting = connector.connect(endpoint) as MessageConnection
 
             listener.close()
-            assertNull(waiting.receive(), "one that nobody accepted is closed")
+            // Closed with 1000 out of the queue, or with 1001 when the server had not queued it yet: its client is through
+            // with the handshake a moment earlier.
+            try {
+                assertNull(waiting.receive(), "one that nobody accepted is closed")
+            } catch (e: WebSocketException) {
+                assertEquals("The peer closed the WebSocket with 1001 GOING_AWAY: not accepting", e.message)
+            }
             client.send(byteArrayOf(1))
             assertContentEquals(byteArrayOf(1), server.receive())
             server.send(byteArrayOf(2))
