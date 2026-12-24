@@ -16,7 +16,10 @@ import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.ReliableTransportConfig
 import dev.kcoap.common.hexToBytes
+import dev.kcoap.crypto.Aead
+import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.AesBlockCipher
+import dev.kcoap.crypto.AesCcm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.testkit.InMemoryConnections
@@ -38,8 +41,14 @@ import kotlinx.coroutines.test.runTest
  * payload. Whatever Max-Message-Size the two sides announce, bodies arrive, in blocks that fit.
  */
 class OscoreMessageSizeTest {
-    /** Real key derivation under a toy block cipher, since only sizes matter here and real AES is slow on WebCrypto. */
-    private val crypto: CryptoBackend = object : CryptoBackend by DefaultCryptoBackend() {
+    /**
+     * Real key derivation and AES-CCM over a toy block cipher, since only sizes matter here and WebCrypto takes a call
+     * per block. [aead] is overridden with it: the delegate's own would go on using the delegate's cipher.
+     */
+    private val crypto: CryptoBackend = InstantCrypto(object : CryptoBackend by DefaultCryptoBackend() {
+        override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead =
+            AesCcm(aesBlockCipher(key), tagLength = algorithm.tagLength, nonceLength = algorithm.nonceLength)
+
         override suspend fun aesBlockCipher(key: ByteArray): AesBlockCipher = AesBlockCipher { block ->
             var state = 17
             ByteArray(block.size) { i ->
@@ -47,7 +56,7 @@ class OscoreMessageSizeTest {
                 state.toByte()
             }
         }
-    }
+    })
     private val secret = "0102030405060708090a0b0c0d0e0f10".hexToBytes()
     private val clientParameters = SecurityContextParameters(secret, senderId = byteArrayOf(0x0a), recipientId = byteArrayOf(0x0b))
     private val serverParameters = SecurityContextParameters(secret, senderId = byteArrayOf(0x0b), recipientId = byteArrayOf(0x0a))

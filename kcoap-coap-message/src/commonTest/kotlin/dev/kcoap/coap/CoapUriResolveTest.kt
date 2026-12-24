@@ -111,7 +111,7 @@ class CoapUriResolveTest {
         val v6 = CoapUri.parse("coap://[2001:db8::1]/a")
         assertNull(v6.toOptions("2001:DB8:0::1", 5683).uriHost)
         val elsewhere = v6.toOptions("10.0.0.1", 61616)
-        assertEquals("[2001:db8::1]", elsewhere.uriHost, "§6.5 step 3 wants an IP-literal")
+        assertEquals("[2001:db8::1]", elsewhere.uriHost, "§6.5 step 2 wants an IP-literal")
         for (back in listOf(CoapUri.fromOptions(v6.scheme, "10.0.0.1", 61616, elsewhere), CoapUri.fromOptionsOrNull(v6.scheme, "10.0.0.1", 61616, elsewhere))) {
             assertEquals(v6, back)
         }

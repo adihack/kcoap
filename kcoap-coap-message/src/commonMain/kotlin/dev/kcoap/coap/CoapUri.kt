@@ -62,7 +62,7 @@ public class CoapUri(
      * The request options this URI turns into for a request sent to [destinationHost], an IP address, and
      * [destinationPort], for a resolver that maps the URI's authority to another endpoint, such as a gateway. Uri-Host
      * is left out only when the URI names that very address (RFC 7252 §6.4 step 5), and Uri-Port only when it names
-     * that port (step 6), so the server always sees the authority of this URI.
+     * that port (step 7), so the server always sees the authority of this URI.
      */
     public fun toOptions(destinationHost: String, destinationPort: Int): OptionSet = OptionSet.build {
         if (!isIpLiteral) {
@@ -152,7 +152,7 @@ public class CoapUri(
          * platforms Swift catches a malformed one as an `NSError` (`try CoapUri.Companion.shared.parse(text:)`),
          * with the Kotlin exception in its `userInfo` under `"KotlinException"`.
          *
-         * Dot segments are resolved first (RFC 3986 §5.2.4, RFC 7252 §6.4 step 1), so `/a/../b` is `/b`.
+         * Dot segments are resolved first (RFC 3986 §5.2.4, RFC 7252 §6.4 step 2), so `/a/../b` is `/b`.
          *
          * @throws IllegalArgumentException for relative URIs, other schemes, fragments (RFC 7252 §6.4
          *   step 4), user information, which §6.1 has no place for, missing hosts, ports that are no number in
@@ -239,7 +239,7 @@ public class CoapUri(
         public fun fromOptions(scheme: CoapScheme, destinationHost: String, destinationPort: Int, options: OptionSet): CoapUri =
             CoapUri(
                 scheme = scheme,
-                // An IPv6 address in Uri-Host is an IP-literal, brackets included (§6.5 step 3).
+                // An IPv6 address in Uri-Host is an IP-literal, brackets included (§6.5 step 2).
                 host = options.uriHost?.removeSurrounding("[", "]") ?: destinationHost,
                 port = options.uriPort ?: destinationPort,
                 pathSegments = options.uriPath,
