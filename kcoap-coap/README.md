@@ -258,7 +258,7 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   next request is served. A block of a Q-Block2 body that cannot be protected is asked for again, or ends its observation.
 - Isolation of what one read or timer tick brings (`EffectIsolationTest`), with a peer's Abort behind the message that
   fails; transports that fail with a cancellation (`TransportCancellationTest`), on every path: read, write, receive,
-  send, accept and close.
+  send, accept and close, and with a ktor selector closed under real sockets (`ClosedSelectorTest`, JVM).
 - Lifecycle, cancellation, failure boundaries and every resource bound per test class
   (`EndpointLifecycleTest`, `CancellationCleanupTest`, `FailureBoundaryTest`, `ResourceBoundsTest`,
   `TimeSourceContractTest`, `AmplificationTest`, `AddressVerificationTest`), on virtual time; floods from
