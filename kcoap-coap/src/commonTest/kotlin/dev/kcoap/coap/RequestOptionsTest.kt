@@ -1,0 +1,175 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.codec.ReliableMessageCodec
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.ResourceBuilder
+import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.Signal
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
+import dev.kcoap.testkit.ByteMutator
+import dev.kcoap.testkit.InMemoryByteStream
+import dev.kcoap.testkit.InMemoryTransport
+import dev.kcoap.transport.DatagramEvent
+import dev.kcoap.transport.Endpoint
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Requests whose options no client should send. RFC 7252 §5.4.3 treats a value outside the length range of its option
+ * like an unrecognized option: an elective one MUST be ignored (§5.4.1), so the request gets its ordinary answer, and
+ * a critical one gets 4.02. Whatever comes, a Confirmable request gets an answer or a Reset, and nothing in the server
+ * fails: a failure is an ERROR record with a stack trace, which a peer could then produce with every datagram.
+ *
+ * TRACE is on, since the messaging layers then print every message before anything has checked its options.
+ */
+class RequestOptionsTest {
+    private val records = mutableListOf<LogRecord>()
+    private val loggers = LoggerFactory(LogConfig.build { level = LogLevel.TRACE; sink = LogSink { records += it } })
+    private val errors: List<String> get() = records.filter { it.level == LogLevel.ERROR }.map { "${it.message}: ${it.error}" }
+
+    private fun CoapEndpointConfig.logged() = toBuilder().apply { loggerFactory = loggers }.build()
+
+    private class Gauge : ObservableResource("gauge") {
+        override suspend fun handleGet(context: RequestContext) = CoapResponse.content("1")
+    }
+
+    private val routes: ResourceBuilder.() -> Unit = {
+        resource("r") {
+            get { CoapResponse.content("ok") }
+            put { CoapResponse.changed() }
+            post { CoapResponse.changed() }
+        }
+        resource("big") { get { CoapResponse.content(ByteArray(300)) } }
+        add(Gauge())
+    }
+
+    private suspend fun assertOptionsOfABadLengthAreIgnored(client: CoapClient, uri: String, events: List<EndpointEvent>) {
+        val elective = CoapOptions.all.filter { !it.isCritical }
+        for (definition in elective) for (length in 0..9) {
+            val option = CoapOption(definition.number, ByteArray(length) { 0 })
+            if (option.hasRegisteredLength) continue
+            val before = events.count { it is EndpointEvent.RequestCompleted }
+            val response = client.get(uri) { options { add(option) } }
+            assertEquals(CoapCode.CONTENT, response.code, "$option")
+            assertEquals("ok", response.payloadAsText(), "$option")
+            assertEquals(1, events.count { it is EndpointEvent.RequestCompleted } - before, "$option: reported")
+        }
+        for (length in 4..9) {
+            val option = CoapOption(CoapOptions.BLOCK2.number, ByteArray(length) { 1 })
+            assertEquals(CoapCode.BAD_OPTION, client.get(uri) { options { add(option) } }.code, "critical: $option")
+        }
+        assertEquals(emptyList(), errors)
+        assertTrue(records.any { it.level == LogLevel.TRACE && "No-Response: 0000000000000000" in it.message }, "it was printed")
+    }
+
+    @Test
+    fun rfc7252Section5_4_3ElectiveOptionsOfABadLengthAreIgnoredOverUdp() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(endpointConfig = fixture.endpointConfig().logged(), routes = routes)
+        val client = fixture.client(endpointConfig = fixture.endpointConfig().logged())
+        assertOptionsOfABadLengthAreIgnored(client, fixture.uri(server, "/r"), fixture.events)
+    }
+
+    @Test
+    fun rfc7252Section5_4_3ElectiveOptionsOfABadLengthAreIgnoredOverAConnection() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server(endpointConfig = fixture.endpointConfig().logged(), routes = routes)
+        val client = fixture.client(endpointConfig = fixture.endpointConfig().logged())
+        assertOptionsOfABadLengthAreIgnored(client, fixture.uri("/r"), fixture.events)
+        assertEquals(1, fixture.events.count { it is EndpointEvent.ConnectionOpened && it.isInitiator }, "one connection for all")
+    }
+
+    /** Requests with an option of every kind a server reads, for the mutations to start from. */
+    private val seeds: List<CoapMessage> = listOf(
+        request(CoapCode.GET, "r") { accept(0); noResponse(8); etag(byteArrayOf(1)); hopLimit(4) },
+        request(CoapCode.PUT, "r") { block1(BlockOption(0, true, 2)); size1(200); contentFormat(0); ifNoneMatch() },
+        request(CoapCode.POST, "r") { requestTag(byteArrayOf(1)); echo(byteArrayOf(1, 2)); block1(BlockOption(0, false, 2)) },
+        request(CoapCode.GET, "big") { block2(BlockOption(0, false, 2)); size2(0) },
+        request(CoapCode.GET, "gauge") { observe(0); uriQuery("a=b") },
+        request(CoapCode.GET, ".well-known") { uriPath("core"); uriQuery("rt=x") },
+    )
+
+    private fun request(method: CoapCode, path: String, options: OptionSet.Builder.() -> Unit) = CoapMessage.request(method) {
+        type = CoapMessageType.CON
+        token = byteArrayOf(1, 2)
+        options {
+            uriPath(path)
+            options()
+        }
+        if (method != CoapCode.GET) payload(ByteArray(64) { 'a'.code.toByte() }.decodeToString())
+    }
+
+    @Test
+    fun aMutatedConfirmableRequestGetsAnAnswerOrAReset() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(endpointConfig = fixture.endpointConfig().logged(), routes = routes)
+        val peer = fixture.transport()
+        val random = Random(12)
+        repeat(3_000) { round ->
+            val messageId = round and 0xFFFF
+            val encoded = UdpMessageCodec.encode(seeds.random(random).toBuilder().apply { this.messageId = messageId }.build())
+            // The header stays, so the server knows that it got a Confirmable request, and which one it answers.
+            val datagram = encoded.copyOfRange(0, 4) + ByteMutator.mutate(encoded.copyOfRange(4, encoded.size), random)
+            peer.send(fixture.address(server.endpoint), datagram)
+            val answer = withTimeoutOrNull(3.seconds) { peer.replyTo(messageId) }
+            assertNotNull(answer, "round $round: ${runCatching { UdpMessageCodec.decode(datagram) }}")
+            assertEquals(emptyList(), errors, "round $round: ${runCatching { UdpMessageCodec.decode(datagram) }}")
+            records.clear()
+        }
+    }
+
+    /** The next ACK or Reset with [messageId]; a separate response or a notification of an earlier round is skipped. */
+    private suspend fun InMemoryTransport.replyTo(messageId: Int): CoapMessage {
+        while (true) {
+            val reply = UdpMessageCodec.decode((receive() as DatagramEvent.Received).datagram)
+            val isReply = reply.type == CoapMessageType.ACK || reply.type == CoapMessageType.RST
+            if (isReply && reply.messageId == messageId) return reply
+        }
+    }
+
+    /** RFC 8323 §3.3: on a connection every request is answered, unless it asks not to be (RFC 7967). */
+    @Test
+    fun aRequestWithMutatedOptionsIsAnsweredOnAConnection() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server(endpointConfig = fixture.endpointConfig().logged(), routes = routes)
+        val connection = fixture.connections.connector.connect(Endpoint.Tcp("127.0.0.1", 5683)) as InMemoryByteStream
+        connection.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, true).toMessage()))
+        delay(10.milliseconds)
+        val random = Random(34)
+        var answered = 0
+        repeat(3_000) { round ->
+            val encoded = UdpMessageCodec.encode(seeds.random(random))
+            val datagram = encoded.copyOfRange(0, 4) + ByteMutator.mutate(encoded.copyOfRange(4, encoded.size), random)
+            val request = runCatching { UdpMessageCodec.decode(datagram) }.getOrNull() ?: return@repeat
+            val before = fixture.sent(byServer = true).size
+            connection.write(ReliableMessageCodec.Tcp.encode(request))
+            runCurrent()
+            val answers = fixture.sent(byServer = true).drop(before)
+            if (request.options.noResponse == null) {
+                assertEquals(1, answers.count { it.isResponse && it.tokenHex == request.tokenHex }, "round $round: $request")
+                answered++
+            }
+            assertTrue(!connection.isClosed, "round $round: the connection stays")
+            assertEquals(emptyList(), errors, "round $round: $request")
+            records.clear()
+        }
+        assertTrue(answered > 1_000, "$answered requests that wanted an answer")
+    }
+}

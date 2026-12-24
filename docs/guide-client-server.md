@@ -86,7 +86,9 @@ fun ResourceBuilder.items(inventory: Inventory) = resource("items") {
   since an error response is an ordinary outcome. Thrown while a notification is produced, it ends the observation
   like any error notification (RFC 7641 §3.2).
 - Any other exception of a handler is answered with a bare 5.00 Internal Server Error, without the exception's
-  message, and logged at ERROR with its stack trace. To turn your own exceptions into responses in one place,
+  message, and logged at ERROR with its stack trace. A `withTimeout` of the handler's own that expires is one too:
+  catch the `TimeoutCancellationException`, or use `withTimeoutOrNull`, to answer something else, such as 5.03
+  with Max-Age. To turn your own exceptions into responses in one place,
   override `handle(context)` in a base class of your resources and catch them there.
 
 ## A client

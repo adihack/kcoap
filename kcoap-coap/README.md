@@ -162,7 +162,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   refuses fails at once with `TRANSPORT_FAILED`. The server pipeline is one failure boundary: whatever
   throws, the client gets an answer (5.00 with Max-Age 0 unless the security layer says otherwise), a
   failing notification removes its observer, and nothing escapes to the application's exception
-  handler. A request on a connection whose handler was cancelled, by `CoapServer.close()` for example,
+  handler. A callback whose own `withTimeout` expires has failed like any other; only a stopped server
+  counts as cancellation. A request on a connection whose handler was cancelled, by `CoapServer.close()` for example,
   gets 5.03 (RFC 8323 §3.3).
 - **Resource bounds, RFC 7252 §11.3**: everything a peer can make the endpoint keep is bounded, in total
   and per peer, and what a bound refuses is reported as `EndpointEvent.LimitReached`.
@@ -245,6 +246,12 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   malformed datagrams, invalid ACKs and Resets, datagrams from UDP source port 0 (`PeerInputLoggingTest`), responses
   that failed verification (`VerificationFailureTest`) and requests message security rejected
   (`MessageSecurityTest`).
+- Requests no client should send (`RequestOptionsTest`): every elective option with every bad length gets the
+  ordinary answer with TRACE logging on, over UDP and a connection, and of thousands of mutated requests every
+  Confirmable one gets an answer or a Reset and none makes the server log an error.
+- Failing callbacks (`CallbackFailureTest`), a table of every kind, each with an exception and with its own expired
+  `withTimeout`, over UDP and a connection: the caller gets an answer, one record or event says what happened, and the
+  next request is served.
 - Lifecycle, cancellation, failure boundaries and every resource bound per test class
   (`EndpointLifecycleTest`, `CancellationCleanupTest`, `FailureBoundaryTest`, `ResourceBoundsTest`,
   `TimeSourceContractTest`, `AmplificationTest`, `AddressVerificationTest`), on virtual time; floods from

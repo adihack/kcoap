@@ -2,11 +2,9 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.rethrowOwnCancellation
 import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.transport.Endpoint
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 
 /**
  * The peer for [uri] through this client's [CoapClientConfig.resolver], with the resolver's failures translated as
@@ -29,6 +27,6 @@ public suspend fun CoapClient.resolvePeer(uri: CoapUri): Endpoint =
     } catch (e: IllegalArgumentException) {
         throw e
     } catch (e: Exception) {
-        if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+        rethrowOwnCancellation(e)
         throw CoapException("Cannot resolve ${uri.host}: ${e.message}", CoapException.Reason.UNRESOLVED_HOST, e)
     }

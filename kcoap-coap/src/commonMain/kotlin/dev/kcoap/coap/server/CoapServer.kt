@@ -21,6 +21,7 @@ import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
 import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.RequestHandler
+import dev.kcoap.coap.stack.rethrowOwnCancellation
 import dev.kcoap.coap.stack.unrecognizedCritical
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.ConnectionListener
@@ -29,7 +30,6 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -224,8 +224,6 @@ public class CoapServer private constructor(
         } else {
             try {
                 security.unprotectRequest(inbound.message, inbound.peer)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: MessageSecurityException) {
                 // A peer's input that message security refused: logged once, at DEBUG, and reported.
                 log.debug { "Rejected a protected request from ${inbound.peer}: ${e.message}" }
@@ -237,6 +235,7 @@ public class CoapServer private constructor(
                 completed(inbound, inbound.message.code, null, null, answer, started)
                 return
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 // An application callback behind the security layer failed, such as a context repository.
                 log.error(e) { "The security layer failed on a request from ${inbound.peer}" }
                 inbound.isRepeatable = true
@@ -253,27 +252,33 @@ public class CoapServer private constructor(
             val answer = try {
                 inbound.respond(unprotected.protectResponse(challenge.toBuilder().apply { token = request.token }.build()))
                 Answer(challenge.code)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Could not send the security challenge to ${inbound.peer}" }
                 answerUnprotected(inbound, internalError())
             }
             completed(inbound, request.code, null, unprotected.identity, answer, started)
             return
         }
-        val target = lookUp(request.options.uriPath)
+        var resource: CoapResource? = null
         val reply = try {
+            val target = lookUp(request.options.uriPath)
+            resource = target.resource
             answer(inbound, request, unprotected, target)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.error(e) { "Failed to answer ${request.code} ${request.options.path}" }
             Reply.Single(CoapResponse(CoapCode.INTERNAL_SERVER_ERROR))
         }
-        // Null when the request was rejected without a response (RFC 7252 §5.4.1).
-        val answer = if (reply == null) Answer.NONE else send(inbound, request, unprotected, reply)
-        completed(inbound, request.code, request.options.uriPath.takeIf { target.resource != null }, unprotected?.identity, answer, started)
+        val answer = try {
+            // Null when the request was rejected without a response (RFC 7252 §5.4.1).
+            if (reply == null) Answer.NONE else send(inbound, request, unprotected, reply)
+        } catch (e: Exception) {
+            rethrowOwnCancellation(e)
+            log.error(e) { "Failed to answer ${request.code} ${request.options.path}" }
+            if (inbound.isAnswered) Answer.NONE else answerUnprotected(inbound, internalError())
+        }
+        completed(inbound, request.code, request.options.uriPath.takeIf { resource != null }, unprotected?.identity, answer, started)
     }
 
     /**
@@ -316,9 +321,8 @@ public class CoapServer private constructor(
         try {
             inbound.respond(response.toMessage(inbound.message.token))
             return Answer(response.code)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.error(e) { "Could not answer ${inbound.message.code} from ${inbound.peer}" }
             return Answer.NONE
         }
@@ -583,9 +587,8 @@ public class CoapServer private constructor(
         )
         return try {
             policy.permits(request)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.error(e) { "The access policy of ${resource.path} failed; /.well-known/core leaves it out" }
             false
         }
@@ -615,16 +618,16 @@ public class CoapServer private constructor(
 
     /**
      * The handler's response: what it returned, the response of a [CoapResponseException] it threw, an ordinary
-     * outcome logged at DEBUG, or for any other exception a bare 5.00, a failure logged at ERROR.
+     * outcome logged at DEBUG, or for any other exception a bare 5.00, a failure logged at ERROR. An expired
+     * `withTimeout` of the handler's own is such a failure; only the cancellation of the server's coroutine passes.
      */
     private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse = try {
         resource.handle(context)
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: CoapResponseException) {
         log.debug { "Handler of ${resource.path} answered ${context.method} with ${e.response}" }
         e.response
     } catch (e: Exception) {
+        rethrowOwnCancellation(e)
         log.error(e) { "Handler of ${resource.path} failed on ${context.method}" }
         CoapResponse(CoapCode.INTERNAL_SERVER_ERROR)
     }
@@ -676,9 +679,8 @@ public class CoapServer private constructor(
             val outgoing = unprotected?.protectResponse(message) ?: message
             log.debug { "${response.code} for ${request.code} ${request.options.path} from ${inbound.peer}" }
             inbound.respond(outgoing, owner = observation ?: reply.owner, confirmable = confirmable)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             // Protecting or sending failed, for example the protected response does not fit: no observer
             // stays registered for a registration that was never answered, and a plain 5.00 is tried, unless a
             // bound of the endpoint refused the response, which the 5.00 would need as well (RFC 7252 §11.3).

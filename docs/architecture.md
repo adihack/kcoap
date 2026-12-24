@@ -265,8 +265,10 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
 4. Cleanup in `catch` or `finally` that suspends (a lock, settling a transmission, deregistering, freeing
    a Request-Tag) runs in `withContext(NonCancellable)`, since cancellation is the normal way an
    application stops work and must leak nothing. Lock-guarded sections stay non-suspending.
-5. Every coroutine the endpoint launches is a failure boundary. As a last resort the endpoint's scope
-   gets a logging `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches
+5. Every coroutine the endpoint launches is a failure boundary. A `CancellationException` passes one only
+   when the coroutine itself was cancelled (`rethrowOwnCancellation`): thrown while it is active, by a
+   callback's expired `withTimeout` or a transport, it is a failure of what was called, handled and logged
+   like any other. As a last resort the endpoint's scope gets a logging `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches
    the platform's handler, which ends the process on Android and Kotlin/Native; one the application
    installed is kept.
 
@@ -412,7 +414,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | Any exception from `ClientMessageSecurity.protectRequest`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
-| `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler is a bare 5.00 |
+| `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
 | `CoapFormatException` | A Reset or a silent drop, or an Abort on a connection, and `EndpointEvent.MalformedMessage` |
 | A critical option a peer's message cannot have: unknown, of a length outside its range, or an illegal repeat (RFC 7252 §5.4.1, §5.4.3, §5.4.5) | In a response, `BAD_RESPONSE` and a Reset; in a request, 4.02 or a Reset. One check (`unrecognizedCritical`) serves both, before anything reads a critical option. An elective option of a bad length is ignored |
 | A lookup the `EndpointResolver` could not make at runtime | `UNRESOLVED_HOST` |
@@ -423,7 +425,9 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 
 A `CancellationException` passes unchanged only when the calling coroutine was cancelled: a resolver or
 security layer that cancels itself, as its own `withTimeout` does, while the caller is active fails like any
-other exception of that layer. A call after `close()`, or racing it, fails with `CLOSED` at once: the closed
+other exception of that layer. The server's callbacks follow the same rule: a handler, an access policy or a
+security layer whose own timeout expired is answered with 5.00 and logged at ERROR, and only the server's own
+stop counts as cancellation. A call after `close()`, or racing it, fails with `CLOSED` at once: the closed
 state is checked under the lock that registers the exchange, so no exchange is added after the terminal
 transition failed the others, and a ping whose connection the terminal transition ended reports that rather
 than a peer that did not answer. URIs, request options and link-format documents a peer sends are read with

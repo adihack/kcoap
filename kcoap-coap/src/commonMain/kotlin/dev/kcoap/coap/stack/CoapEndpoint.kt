@@ -25,8 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -346,7 +344,7 @@ public class CoapEndpoint private constructor(
         try {
             return security.protectRequest(request, peer)
         } catch (e: Exception) {
-            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+            rethrowOwnCancellation(e)
             log.debug { "Message security did not protect ${request.code} to $peer: ${e.message}" }
             throw CoapException(
                 "Message security could not protect ${request.code} to $peer: ${e.message}",
@@ -558,7 +556,8 @@ public class CoapEndpoint private constructor(
 
     /**
      * Launches [block] in the endpoint's scope as a failure boundary: an exception is logged and handed to
-     * [onFailure], and never escapes to the scope's exception handler.
+     * [onFailure], and never escapes to the scope's exception handler. A cancellation that is not this coroutine's
+     * own is such an exception ([rethrowOwnCancellation]).
      */
     internal fun launchGuarded(
         name: String,
@@ -567,15 +566,13 @@ public class CoapEndpoint private constructor(
     ): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.error(e) { "Failed to $name" }
             try {
                 withContext(NonCancellable) { onFailure(e) }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Cleaning up after a failure to $name failed" }
             }
         }
@@ -638,9 +635,8 @@ public class CoapEndpoint private constructor(
     private suspend fun closingStep(name: String, step: suspend () -> Unit) {
         try {
             step()
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // Under [shutdown]'s NonCancellable a CancellationException is the step's own, and ends only the step.
             log.error(e) { "Failed to $name while closing" }
         }
     }
@@ -694,9 +690,8 @@ public class CoapEndpoint private constructor(
             ran = true
             try {
                 handler.handle(request)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 log.error(e) { "Request handler failed on ${request.message} from ${request.peer}" }
             } finally {
                 withContext(NonCancellable) { answerAbandoned(request) }
@@ -721,9 +716,8 @@ public class CoapEndpoint private constructor(
         log.debug { "Answering an abandoned request from ${request.peer} with 5.03" }
         try {
             request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE))
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.debug { "Could not answer an abandoned request from ${request.peer}: ${e.message}" }
         }
     }
@@ -742,9 +736,8 @@ public class CoapEndpoint private constructor(
         if (!request.isConfirmable) return request.leaveUnanswered()
         try {
             request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.debug { "Could not refuse a request from ${request.peer}: ${e.message}" }
         }
     }
