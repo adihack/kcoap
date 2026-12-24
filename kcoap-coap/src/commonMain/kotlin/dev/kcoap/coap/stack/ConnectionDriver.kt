@@ -10,7 +10,6 @@ import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.PeerIdentity
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -353,7 +352,8 @@ internal class ConnectionDriver(
      * get to run before the next read on a dispatcher of one thread: a peer that writes many requests back to
      * back, such as the blocks of a Q-Block1 body (RFC 9177 Appendix B), then does not run the endpoint into
      * [CoapEndpointConfig.maxConcurrentRequests] while every request is waiting to start. The reader still never
-     * waits for a handler.
+     * waits for a handler. A read that the transport cancels, while nobody cancelled the reader, has failed: the
+     * connection is over, and only [ReliableMessaging.onTransportClosed] frees its place.
      */
     private suspend fun readLoop() {
         val reason = try {
@@ -376,9 +376,8 @@ internal class ConnectionDriver(
                 }
             }
             "closed by the peer"
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             if (!closed.isCompleted) log.debug { "Reading failed: ${e.message}" }
             "reading failed: ${e.message}"
         }
@@ -394,9 +393,8 @@ internal class ConnectionDriver(
                 }
                 queuedBytes.update { it - bytes.size }
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.debug { "Writing failed: ${e.message}" }
             withMessaging { onTransportClosed("writing failed: ${e.message}") }
         } finally {

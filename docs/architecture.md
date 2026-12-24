@@ -413,7 +413,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | A peer that does not acknowledge, answer or accept (RFC 7252 §4.2) | `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT`, `RESET` |
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
 | Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
-| `SessionEndedException`, a closed connection | `SESSION_ENDED`, `CONNECTION_CLOSED` |
+| `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
 | Any exception from `ClientMessageSecurity.protectRequest`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
@@ -430,12 +430,14 @@ A `CancellationException` passes unchanged only when the calling coroutine was c
 security layer that cancels itself, as its own `withTimeout` does, while the caller is active fails like any
 other exception of that layer. The server's callbacks follow the same rule: a handler, an access policy or a
 security layer whose own timeout expired is answered with 5.00 and logged at ERROR, and only the server's own
-stop counts as cancellation. A call after `close()`, or racing it, fails with `CLOSED` at once: the closed
-state is checked under the lock that registers the exchange, so no exchange is added after the terminal
-transition failed the others, and a ping whose connection the terminal transition ended reports that rather
-than a peer that did not answer. URIs, request options and link-format documents a peer sends are read with
-`CoapUri.parseOrNull`, `CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of
-the `IllegalArgumentException` that `parse` and `fromOptions` keep for the caller's own input.
+stop counts as cancellation. A transport that reports its failure as a cancellation, as ktor does when its
+selector closes, has failed: its connection closes, or, for datagrams, its endpoint does. A call after
+`close()`, or racing it, fails with `CLOSED` at once: the closed state is checked under the lock that
+registers the exchange, so no exchange is added after the terminal transition failed the others, and a
+ping whose connection the terminal transition ended reports that rather than a peer that did not answer.
+URIs, request options and link-format documents a peer sends are read with `CoapUri.parseOrNull`,
+`CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of the
+`IllegalArgumentException` that `parse` and `fromOptions` keep for the caller's own input.
 
 The exception of every protocol facade extends `KcoapException` (kcoap-common), so one `catch` handles the
 runtime failures of any kcoap call, and the subtype says which protocol failed

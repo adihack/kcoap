@@ -12,7 +12,6 @@ import dev.kcoap.transport.SessionEndedException
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.NonCancellable
@@ -343,7 +342,7 @@ internal class DatagramLink(
      * as an endpoint type it does not serve: a local error that no retransmission fixes, so the message
      * fails at once with [CoapException.Reason.TRANSPORT_FAILED] instead of looking like a silent peer
      * after MAX_TRANSMIT_WAIT. Any other failure is transient, and retransmission covers it, as it covers a
-     * datagram the network lost.
+     * datagram the network lost; that includes a CancellationException of the transport ([execute]).
      */
     private suspend fun transmit(effect: MessagingEffect.Transmit) {
         val to = effect.to
@@ -351,8 +350,6 @@ internal class DatagramLink(
             transport.send(to, effect.bytes)
         } catch (e: SessionEndedException) {
             onSessionEnded(e.endpoint)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: IllegalArgumentException) {
             log.error(e) { "The transport refused to send ${effect.bytes.size} bytes to $to" }
             val transmission = effect.transmission ?: return
@@ -379,9 +376,8 @@ internal class DatagramLink(
         while (true) {
             val event = try {
                 transport.receive()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 if (endpoint.isClosed) return null
                 log.error(e) { "The datagram transport failed; the endpoint closes" }
                 return CoapException("The datagram transport failed: ${e.message}", CoapException.Reason.TRANSPORT_FAILED, e)

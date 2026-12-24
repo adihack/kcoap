@@ -250,9 +250,8 @@ internal class ReliableConnections(
         while (true) {
             val connection = try {
                 listener.accept()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 if (!isClosed) log.error(e) { "Accepting ${listener.scheme.scheme} connections failed; the listener stops" }
                 return
             } ?: return
@@ -334,9 +333,8 @@ internal class ReliableConnections(
     private suspend fun closeQuietly(connection: Connection) {
         try {
             connection.close()
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowOwnCancellation(e)
             log.debug { "Closing a refused connection failed: ${e.message}" }
         }
     }
@@ -353,9 +351,8 @@ internal class ReliableConnections(
         for (driver in open) {
             try {
                 driver.shutdown("endpoint closed", SHUTDOWN_FLUSH_TIMEOUT)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowOwnCancellation(e)
                 // One connection's cleanup failing must not keep the others open.
                 log.error(e) { "Closing the connection to ${driver.peer} failed" }
             }

@@ -165,7 +165,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   handler. A callback whose own `withTimeout` expires has failed like any other; only a stopped server
   counts as cancellation. A request on a connection whose handler was cancelled, by `CoapServer.close()` for example,
   gets 5.03 (RFC 8323 §3.3). What fails while one message of a read, or one timer of a tick, is handled fails that one
-  only; the connection and the endpoint go on.
+  only; the connection and the endpoint go on. A transport whose failure is a `CancellationException` nobody asked
+  for has failed as well: its connection closes, or its datagram endpoint does.
 - **Resource bounds, RFC 7252 §11.3**: everything a peer can make the endpoint keep is bounded, in total
   and per peer, and what a bound refuses is reported as `EndpointEvent.LimitReached`.
   `CoapEndpointConfig.maxDeduplicationEntries` and `maxDeduplicationEntriesPerPeer` (50 000 and 10 000; the
@@ -254,7 +255,8 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   `withTimeout`, over UDP and a connection: the caller gets an answer, one record or event says what happened, and the
   next request is served.
 - Isolation of what one read or timer tick brings (`EffectIsolationTest`), with a peer's Abort behind the message that
-  fails.
+  fails; transports that fail with a cancellation (`TransportCancellationTest`), on every path: read, write, receive,
+  send, accept and close.
 - Lifecycle, cancellation, failure boundaries and every resource bound per test class
   (`EndpointLifecycleTest`, `CancellationCleanupTest`, `FailureBoundaryTest`, `ResourceBoundsTest`,
   `TimeSourceContractTest`, `AmplificationTest`, `AddressVerificationTest`), on virtual time; floods from
