@@ -74,8 +74,8 @@ HttpClient(CIO) {
 }
 ```
 
-**OkHttp and Js** cannot make the server wait, and ktor refuses `maxFrameSize` and a queue that waits: every `connect`
-fails. Give them a queue that ends the connection when it is full:
+**OkHttp and Js** cannot make the server wait, and ktor refuses `maxFrameSize` and an `incoming` queue that waits when
+it is full: every `connect` fails. Give them an `incoming` queue that ends the connection when it is full:
 
 ```kotlin
 HttpClient(OkHttp) {
