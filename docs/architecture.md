@@ -155,6 +155,7 @@ message-security SPI, like the message model and the codecs, is in `kcoap-coap-m
 
 ```
 CoapClient / CoapServer       client.*, server.*: suspend calls, Flow for Observe, resource tree + DSL
+Response cache, opt-in        CachingClient over ResponseStore; on the server EntityTags answers 2.03 (RFC 7252 §5.6)
 Block-wise, Observe           BlockwiseClient / BlockwiseServer, ClientObservation / ObservationRegistry
 Q-Block (RFC 9177), opt-in    QBlockClient / QBlockServer driving the sans-IO cores QBlock1Sender,
                               QBlock1Receiver, QBlock2Sender, QBlock2Receiver (stack.*)
@@ -262,6 +263,31 @@ the in-memory network at 10 % and 30 % loss (`QBlockTest`), on real threads (`QB
 OSCORE (`OscoreQBlockEndToEndTest`), and against libcoap both ways, with a soak of 20 runs every
 night ([testing.md](testing.md#nightly-soak)).
 
+**The response cache** (RFC 7252 §5.6; [ADR 0020](adr/0020-response-cache.md)). `CoapClientConfig.responseCache`,
+off by default, puts `CachingClient` between `CoapClient.request` and block-wise transfer, so it keeps whole bodies and
+only what message security verified. `ResponseStore` holds the rules: 2.05 responses to GET and FETCH under a key of
+method, peer, options, body and `CacheScope`; age counted from just before the request went out; a stale response with
+an ETag validated by a 2.03, whose options update it (§5.9.1.3). Three things make what is kept doubtful:
+
+- **A write of the client's own.** Its path, and the Location of the answer, are marked before it goes out and when it is
+  over, also after a timeout or a cancellation.
+- **A notification.** `ClientObservation` marks the resource before it emits (RFC 7641 §3.3.1). It does not store the
+  notification.
+- **A request under way.** Each has a `Fill`, which a mark spoils: nobody can tell whether its response is from before or
+  after the change, so the caller gets it and the store does not.
+
+Message security may pick another context for each message, so what the lookup was told is not enough: `ScopeWitness`,
+an element of the call's coroutine context, sees the `CacheScope` every exchange of the call really had, and a
+response is stored, or a 2.03 believed, only when all had the one looked up. Requests the security layer sends
+through the same client while it protects one, such as EDHOC's message_3, have a witness of their own. The tests of that
+separation are `ResponseCacheSecurityTest`, `OscoreCacheScopeTest` and `EdhocCacheScopeTest`; `ResponseCacheRandomTest`
+compares the answers of a caching client with the states its server had.
+
+The server's half needs no cache. After the handler, `EntityTags` turns a 2.05 whose ETag the request names into a
+2.03 without a body, for GET, FETCH and notifications (§5.10.6.2; RFC 7641 §4.3.2). Where a handler sets no ETag, one is
+derived for block-wise bodies and for requests that name one: SipHash-2-4 under a random key of the server, so nobody
+who can write part of a representation can steer its ETag back to an old value.
+
 **Concurrency rules.** Every stateful component follows them, and `ConcurrencyStressTest` checks them on
 real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` helper:
 
@@ -327,6 +353,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
+| `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 
 An observer that neither message nor channel security authenticated gets at most eight Non-confirmable
 notifications in a row, then a Confirmable one, whose ACK shows it still wants them (RFC 7641 §7).
@@ -491,7 +518,7 @@ EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run`
 `EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
 `EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
 typed in.
-The four operations of the message-security SPI, OSCORE's protection and verification among them, list
+The five operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
@@ -932,7 +959,9 @@ benchmarks and deployments ask for them.
   not have and whose answer decides where a request goes; the application chooses `DnsEndpointResolver`
   (`kcoap-transport-ktor`) or a resolver of its own.
 - **Message security**: `ClientMessageSecurity` and `ServerMessageSecurity` (kcoap-coap-message), which OSCORE
-  implements and RFC 9668 decorates.
+  implements and RFC 9668 decorates. A client layer that wants its responses cached gives one `CacheScope` per security
+  context, in `ClientMessageSecurity.cacheScope` and `ProtectedRequest.cacheScope`, and a decorator passes both on
+  ([ADR 0020](adr/0020-response-cache.md)); without them nothing is cached.
 - **Authorization**: an `AccessPolicy` per resource, which sees the method, the path, both identities and the peer
   ([ADR 0008](adr/0008-fail-closed-message-security.md)).
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where

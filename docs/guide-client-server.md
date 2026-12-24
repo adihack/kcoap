@@ -61,6 +61,9 @@ suspend fun startServer(scope: CoroutineScope): CoapServer {
 - Large responses and request bodies go block-wise automatically, in blocks that fit the transport's
   datagram size. `/.well-known/core` lists every resource with handlers that the caller may use (see
   [Message security](#message-security)), with `obs` for observable ones.
+- A GET or FETCH that names the ETag its response would have gets a short 2.03 Valid instead of the body (RFC 7252
+  §5.10.6.2), and so do notifications to a registration that named it (RFC 7641 §4.3.2). That is the server's work: a
+  handler answers as always, but an ETag it sets must change whenever the representation does.
 - An `ObservableResource` (or `observable()` in the DSL) is observed through GET or FETCH with Observe;
   call `notifyObservers()` whenever its state changes.
 
@@ -178,6 +181,47 @@ and then requests can catch `KcoapException` once. From Swift, the requests, `pi
 `NSError` whose `userInfo["KotlinException"]` is the `CoapException`, and `CoapUri.parse` throws one for a
 malformed URI; a mistake of the caller ends the process, as a failed precondition does in Swift, so parse a URI
 that is typed in before passing it.
+
+### Caching responses
+
+`CoapClientConfig.responseCache` lets a client keep 2.05 responses to GET and FETCH in memory and answer equal requests
+from them (RFC 7252 §5.6). It is off by default, since such a response may be as old as its Max-Age:
+
+```kotlin
+val caching = CoapClientConfig { responseCache = ResponseCacheConfig(maxEntries = 100) } // off by default
+
+suspend fun readForecast(client: CoapClient, uri: String) {
+    println(client.get(uri).payloadAsText()) // asks the server
+    println(client.get(uri).payloadAsText()) // still fresh: from the cache, without a message
+    println(client.get(uri) { bypassesCache = true }.payloadAsText()) // asks the server all the same
+    client.clearCache() // forgets everything
+}
+
+fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
+    get {
+        val text = read()
+        CoapResponse.content(text).withOptions { maxAge(600).etag(etagOf(text.encodeToByteArray())) }
+    }
+}
+```
+
+- **The server decides how long** a response stays fresh with Max-Age: 60 seconds when it sets none, not at all with 0.
+  A response from the cache has the seconds that are left. One that is no longer fresh but has an ETag is validated: the
+  server answers 2.03 Valid without the body, and the caller gets the whole 2.05. `etagOf` makes an ETag from the body
+  for a handler that has no version to use. Its ETags are those of one running server: replicas behind one address, and a
+  server whose clients should keep what they have over a restart, use a version.
+- **What the client knows of, it takes into account.** A PUT, POST, DELETE, PATCH or iPATCH of its own makes it validate or
+  forget what it keeps of that path, and of the Location in the answer, before the request goes out and when it is over;
+  a notification does so before `observe` emits it, so a GET made on one never gets an older state. A change made by
+  others shows once Max-Age is over, a new resource in the answer to `discover` as well.
+- **Whose responses.** The cache belongs to one `CoapClient`. Under message security every security context has its own
+  responses, and a new EDHOC session starts with none ([ADR 0020](adr/0020-response-cache.md)). What came protected lies
+  in memory in plaintext until it is evicted, so call `clearCache()` when a user signs out.
+- **Bounds.** `maxEntries` (256) and `maxBytes` (4 MiB, with options and bookkeeping counted) bound it; the response used
+  longest ago goes first, and a larger one is not kept.
+- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), with a block or an observation of their
+  own, or to a proxy. A body that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so
+  validating it brings the whole body again.
 
 ## Client and server on one port
 
@@ -521,7 +565,7 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
   repeat the request with the Echo value.
 - **Parameters.** `TransmissionParameters` holds MAX_PAYLOADS, NON_TIMEOUT, NON_RECEIVE_TIMEOUT and
   NON_MAX_RETRANSMIT (Table 3); MAX_PAYLOADS must be the same on both peers. Each body gets an ETag of its
-  own, which replaces the resource's ETag on Q-Block2 bodies.
+  own, which replaces the resource's ETag on Q-Block2 bodies, so a client's cache cannot validate one.
 - **Events.** `EndpointEvent.QBlockFallback` reports a server found not to take Q-Block,
   `QBlockRecovery` blocks asked for again, and `PartialBodyDropped` a body given up, which a client also reports for
   a large notification without Q-Block.

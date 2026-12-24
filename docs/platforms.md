@@ -352,12 +352,16 @@ application-driven rebind when a datagram transport fails) are not built yet.
   that sent message_1). OSCORE contexts are not bound to addresses and keep working; until DTLS Connection IDs
   (RFC 9146, with E1) there is no rebinding below OSCORE.
 - **Q-Block bodies** in flight end with their exchange; a body is not resumed across endpoints.
+- **A response cache may think too little time has passed.** A client with `CoapClientConfig.responseCache` ages what it
+  keeps by the endpoint's monotonic clock, which on Android stands still in deep sleep and may elsewhere, so what was
+  fresh before a long sleep can still look fresh after it.
 
 **What the app must do.**
 
 - **Give the endpoint a scope that matches its lifetime**: the process (an `Application`-level scope on Android, the
   app's on iOS) for contexts and endpoints that outlive a screen, not an Activity's or a view's. Cancelling the scope
   closes the endpoint.
+- **Call `CoapClient.clearCache()` on resume** when the client has a response cache, for the reason above.
 - **Keep OSCORE sequence numbers durable.** The process can be killed at any moment, so a pre-shared context's
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
   `SecurityContext` per process ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);

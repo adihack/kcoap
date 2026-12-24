@@ -54,6 +54,12 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   and its critical options checked: one with an unknown critical option gets a Reset and fails the
   request (§5.4.1). For Q-Block (RFC 9177) exchanges can take several responses on one token into a
   per-body inbox, and a body lease holds one NSTART slot for a whole Non-confirmable body.
+- **Response cache, RFC 7252 §5.6** (off by default, `CoapClientConfig.responseCache`,
+  [ADR 0020](../docs/adr/0020-response-cache.md)): 2.05 responses to GET and FETCH kept in memory and served while
+  Max-Age lasts, then validated by ETag with a 2.03; the client's own writes and the notifications it gets make what is
+  kept of a resource doubtful; a cache per security context; bounded in number and bytes. Per request,
+  `CoapRequest.bypassesCache`; for all, `CoapClient.clearCache()`. How to use it:
+  [guide](../docs/guide-client-server.md#caching-responses).
 - **Q-Block client, RFC 9177** (off by default, `CoapClientConfig.qBlock`): a probe of
   `/.well-known/core` per server, kept by the endpoint for all its clients, or `ASSUME_SUPPORTED`;
   Q-Block1 uploads and Q-Block2 downloads in NON bursts of MAX_PAYLOADS with 2.31, Continue, 4.08 lists
@@ -219,7 +225,7 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 
 DTLS (`coaps`, last on the roadmap; the endpoint already follows the rules in `docs/architecture.md`),
 a TLS listener and a `coaps+tcp` client off the JVM (docs/platforms.md; `coaps+ws` works on the ktor engine's TLS where it
-authenticates the server), multicast, proxying and caching, Hop-Limit, client
+authenticates the server), multicast, proxying (and with it a cache that several clients share), Hop-Limit, client
 re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), an Echo value kept for the client's next request
 (RFC 9175 §2.3), a per-client rate limiter that answers 4.29 by itself (RFC 8516 §3 leaves it to the
 application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules

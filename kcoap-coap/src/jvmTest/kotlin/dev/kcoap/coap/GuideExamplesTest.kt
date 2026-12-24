@@ -4,6 +4,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.client.RetryAfter
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResponseException
@@ -268,6 +269,22 @@ class GuideExamplesTest {
         }
     }
 
+    val caching = CoapClientConfig { responseCache = ResponseCacheConfig(maxEntries = 100) } // off by default
+
+    suspend fun readForecast(client: CoapClient, uri: String) {
+        println(client.get(uri).payloadAsText()) // asks the server
+        println(client.get(uri).payloadAsText()) // still fresh: from the cache, without a message
+        println(client.get(uri) { bypassesCache = true }.payloadAsText()) // asks the server all the same
+        client.clearCache() // forgets everything
+    }
+
+    fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
+        get {
+            val text = read()
+            CoapResponse.content(text).withOptions { maxAge(600).etag(etagOf(text.encodeToByteArray())) }
+        }
+    }
+
     fun report(server: CoapServer) {
         println(server.endpoint.stats())
         println(server.stats())
@@ -313,6 +330,24 @@ class GuideExamplesTest {
         )
         assertTrue(output[3].startsWith("EndpointStats(exchanges=0, runningHandlers="), output[3])
         assertTrue(output[4].startsWith("ServerStats(observers=0"), output[4])
+    }
+
+    @Test
+    fun theCachingExampleWorks() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val config = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val serverTransport = network.attach()
+        var reads = 0
+        val server = CoapServer(serverTransport, backgroundScope, endpointConfig = config) { forecast { "rain ${++reads}" } }
+        val client = CoapClient(network.attach(), backgroundScope, caching, config)
+        val uri = "coap://${serverTransport.localEndpoint.host}:${serverTransport.localEndpoint.port}/forecast"
+
+        readForecast(client, uri)
+        assertEquals(listOf("rain 1", "rain 1", "rain 2"), output)
+
+        assertEquals("rain 3", client.get(uri).payloadAsText(), "nothing is left after clearCache")
+        client.close()
+        server.close()
     }
 
     @Test
