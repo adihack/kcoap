@@ -101,7 +101,7 @@ Two plugins are added on top of the tiers:
  ADAPTERS (never a main dependency of a core)
          kcoap-crypto-default ──► kcoap-crypto, impl kcoap-common, impl cryptography-kotlin   UNIVERSAL
          kcoap-crypto-bc      ──► kcoap-crypto, impl kcoap-common, impl bcprov                JVM_LIBRARY
-         kcoap-transport-ktor ──► kcoap-transport, kcoap-common, ktor-network(-tls)           SOCKETS
+         kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, kcoap-common, ktor-network(-tls)  SOCKETS
          kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core;
                impl engine: Darwin on Apple, CIO on jvm/linux, JS engine on web               UNIVERSAL
          kcoap-transport-ktor-websocket-server ──► ...-websocket, ktor-server-core (no engine) SOCKETS

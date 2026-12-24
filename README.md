@@ -198,7 +198,7 @@ More in the [client and server guide](docs/guide-client-server.md).
 | [`kcoap-cbor`](kcoap-cbor/README.md) | Deterministic CBOR and CBOR sequences |
 | [`kcoap-cose`](kcoap-cose/README.md) | COSE structures, COSE_Key, CWT Claims Sets |
 | [`kcoap-transport`](kcoap-transport/README.md) | Transport interfaces, endpoints, peer identities, URI schemes |
-| [`kcoap-transport-ktor`](kcoap-transport-ktor/README.md) | UDP and TCP on ktor-network (JVM, Apple, Linux; not the web), and a `coaps+tcp` TLS client on the JVM |
+| [`kcoap-transport-ktor`](kcoap-transport-ktor/README.md) | UDP and TCP on ktor-network (JVM, Apple, Linux; not the web), DNS lookup of `coap` host names, and a `coaps+tcp` TLS client on the JVM |
 | [`kcoap-transport-ktor-websocket`](kcoap-transport-ktor-websocket/README.md) | WebSocket client on the ktor client, any engine, browsers included |
 | [`kcoap-transport-ktor-websocket-server`](kcoap-transport-ktor-websocket-server/README.md) | WebSocket server on the ktor server, standalone or mounted |
 | [`kcoap-testkit`](kcoap-testkit/README.md) | Simulated network with loss, duplication and reordering, and in-memory TCP/WebSocket connections, for tests |

@@ -33,7 +33,7 @@ below.
 
  adapters  kcoap-crypto-default ──► kcoap-crypto, impl cryptography-kotlin, impl kotlinx-coroutines   UNIVERSAL
            kcoap-crypto-bc ──► kcoap-crypto, impl Bouncy Castle                                 JVM_LIBRARY
-           kcoap-transport-ktor ──► kcoap-transport, ktor-network, kotlinx-coroutines,
+           kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines,
                                     impl ktor-network-tls                                       SOCKETS
            kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core, kotlinx-coroutines;
                                     impl the default engine: Darwin on Apple, CIO on JVM and Linux, Js on the web
@@ -600,7 +600,8 @@ equal `Endpoint`, so `ws://h/.well-known/coap` and `ws://h:80/.well-known/coap` 
 Everything above the messaging layer sees exchanges and links, never sockets. There is no URI scheme
 registry ([ADR 0004](adr/0004-no-scheme-registry.md)): the client's `EndpointResolver` turns a URI into an
 `Endpoint` (`EndpointResolver.Default` takes IP literals for every scheme, `localhost` for datagrams, and
-leaves host names of RFC 8323 schemes to the connector), `CoapScheme` maps each scheme to a `TransportKind`
+leaves host names of RFC 8323 schemes to the connector; `DnsEndpointResolver` of `kcoap-transport-ktor` also looks
+up those of `coap`), `CoapScheme` maps each scheme to a `TransportKind`
 and a channel security, and the endpoint picks the link by the kind of `Endpoint`: its datagram transport for
 `coap` (and `coaps` once DTLS exists), the `Connector` whose `schemes` include `coap+tcp`, `coaps+tcp`,
 `coap+ws` or `coaps+ws`. A scheme nothing serves fails with `CoapException(TRANSPORT_UNAVAILABLE)`. A connector
@@ -781,8 +782,8 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 |---|---|---|---|---|---|---|
 | JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | client: `KtorTlsConnector`; server: a reverse proxy | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
 | Android | as on the JVM | as on the JVM | client: `KtorTlsConnector` | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
-| iOS, macOS | `KtorUdpTransport` (BSD sockets) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
-| Linux | `KtorUdpTransport` | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Browser (js, wasmJs) | **no** | **no** | **no** | `KtorWebSocketConnector` on the browser's WebSocket | no | **no** |
 | Node.js (js, wasmJs) | no adapter (ruled out, §3.10 of the plan) | no adapter | no | `KtorWebSocketConnector` on Node's WebSocket | no | no |
 
@@ -881,8 +882,9 @@ benchmarks and deployments ask for them.
   ([ADR 0015](adr/0015-randomness-by-layer.md)).
 - **Transports**: `DatagramTransport`, `Connector` and `ConnectionListener` (kcoap-transport); an application's own
   transport, a BLE or LoRa link say, is a `DatagramTransport` with `Endpoint.Opaque` peers.
-- **Resolution**: `EndpointResolver` turns a URI into an `Endpoint`; DNS for datagram host names is the
-  application's resolver.
+- **Resolution**: `EndpointResolver` turns a URI into an `Endpoint`. The default knows no DNS, which common code does
+  not have and whose answer decides where a request goes; the application chooses `DnsEndpointResolver`
+  (`kcoap-transport-ktor`) or a resolver of its own.
 - **Message security**: `ClientMessageSecurity` and `ServerMessageSecurity` (kcoap-coap-message), which OSCORE
   implements and RFC 9668 decorates.
 - **Authorization**: an `AccessPolicy` per resource, which sees the method, the path, both identities and the peer
@@ -959,7 +961,7 @@ benchmarks and deployments ask for them.
 | `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; Outer Block-wise, protected signaling and Appendix B.2 open |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
-| `kcoap-transport-ktor` | UDP and TCP on ktor-network, and a TLS client for `coaps+tcp` on ktor-network-tls (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and the JVM TLS client done (WP-T1); server-side TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)) |
+| `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and a TLS client for `coaps+tcp` on ktor-network-tls (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and the JVM TLS client done (WP-T1); server-side TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |
 | `kcoap-transport-ktor-websocket-server` | WebSocket server on the ktor server: standalone on the engine the application passes (no engine dependency) or mounted in an application; JVM, Apple and Linux (SOCKETS tier, no web targets: a browser cannot accept connections) | done |
 | `kcoap-testkit` | In-memory datagram network and in-memory TCP/WebSocket connections with fault injection, the stress helper, for tests | done |

@@ -1,8 +1,8 @@
 # Platforms
 
 What kcoap offers on each runtime, where the runtimes differ: the targets and the minimum versions the build sets,
-which modules build where, which algorithms and EDHOC suites each target runs, the TLS each runtime has, and what
-mobile apps must handle, and what a browser bundle weighs. The protocol code is the same everywhere: every core
+which modules build where, which algorithms and EDHOC suites each target runs, how the UDP and TCP sockets behave,
+the TLS each runtime has, what mobile apps must handle, and what a browser bundle weighs. The protocol code is the same everywhere: every core
 module is common Kotlin, and only the adapters around runtime-bound libraries build for fewer targets
 ([target-architecture.md](target-architecture.md) §3.10). Which modules a use case needs is in
 [getting started](getting-started.md#which-modules-to-add).
@@ -124,6 +124,35 @@ a Responder that cannot run the selected suite answers with error code 2 and the
 ([ADR 0001](adr/0001-crypto-capabilities.md)). An application asks the same way, `crypto.supports(algorithm)` and
 `CipherSuite.isSupportedBy(crypto, method)`, before it offers a suite or provisions a key type; the Android sample
 prints its device's answers ([samples/android-consumer](../samples/android-consumer/README.md)).
+
+## UDP and TCP sockets per target
+
+`kcoap-transport-ktor` offers the same transports on every target that has sockets, and the same tests run on the
+JVM, on `linuxX64` and, in the macOS CI job, on `macosArm64` and the iOS simulator. Underneath they differ:
+
+| | JVM, Android | Linux native, Apple |
+|---|---|---|
+| Socket calls | ktor-network 3.6.1 on Java NIO | kcoap's own calls to the operating system, waiting on ktor's selector, because of two bugs in ktor's native sockets ([why](../kcoap-transport-ktor/README.md#why-ktor-network-and-where-not)) |
+| Bound to `0.0.0.0`, the default | IPv4 and IPv6 peers, unless `java.net.preferIPv4Stack` is set | IPv4 peers only; an IPv6 peer is refused with `IllegalArgumentException` |
+| Bound to `::` | IPv4 and IPv6 peers | IPv4 and IPv6 peers |
+| Sockets a process can have | as many as it may have open files | only those with a **descriptor below 1024**, whatever `ulimit -n` says; files count too |
+| Binding a TCP port again after a restart | at once (`SO_REUSEADDR`, which the JDK leaves out on Windows) | at once (`SO_REUSEADDR`) |
+| Largest UDP datagram sent | 65 507 bytes | Linux 65 507 bytes; Apple 9216 bytes unless the system is set up otherwise |
+
+**The limit of 1024 on the native targets.** ktor's selector waits with `pselect`, whose sets hold no greater
+descriptor, and it ends the process when it gets one. kcoap therefore refuses such a socket: `KtorTcpListener` closes
+the connection at once and logs a warning, and `KtorTcpConnector.connect` and both `bind` functions throw an
+`IOException`. Connections and transports there are go on. A gateway for more clients runs on the JVM or in several
+processes; `ReliableTransportConfig.maxConnections`, 1024 by default, is best set to what leaves room for the
+process's other files, so that a client is refused with a reason.
+
+**IPv6 link-local addresses** need the interface that leads to the peer: `fe80::1%eth0`, or its index as in
+`fe80::1%2`. Peers are reported with the interface's name, or as the application wrote it. In a URI the `%` is
+written `%25`, which `DnsEndpointResolver` reads: `coap://[fe80::1%25eth0]/`.
+
+**Host names.** The TCP connectors look the host of a `coap+tcp` or `coaps+tcp` URI up themselves. For `coap` the
+application chooses `DnsEndpointResolver` ([guide](guide-client-server.md#a-client)). Both ask the platform
+(`InetAddress` or `getaddrinfo`) on threads of their own, at most 16 lookups at a time.
 
 ## TLS support per runtime
 

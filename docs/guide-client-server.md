@@ -121,11 +121,13 @@ suspend fun useServer(scope: CoroutineScope) {
 - `CoapClientConfig { ... }` sets the request timeout, a `preferredBlockSize`, which turns on early negotiation
   (RFC 7959 §2.4), a size limit for downloads (`maxResponseBodySize`) and the `EndpointResolver`:
   `EndpointResolver.Default` takes IP literals for every scheme and `localhost`, and leaves host names of
-  `coap+tcp` and `coap+ws` to the connector; a `coap://` host name needs a resolver of your own. A resolver
-  throws `CoapException` with `UNRESOLVED_HOST` when a lookup fails at runtime, and
-  `IllegalArgumentException` only for a host it cannot resolve by design. A lookup that times out in its own
-  `withTimeout` is reported as `UNRESOLVED_HOST` too, so a `CancellationException` from a call always means
-  that the calling coroutine was cancelled.
+  `coap+tcp` and `coap+ws` to the connector. For the host names of `coap://` URIs, set
+  `resolver = DnsEndpointResolver()` (kcoap-transport-ktor), which asks the platform, and so DNS, off the caller's
+  thread and for 5 seconds at most; it takes an IPv4 address first, since a `KtorUdpTransport` bound with the
+  defaults reaches only those on the native targets. A resolver of your own throws `CoapException` with
+  `UNRESOLVED_HOST` when a lookup fails at runtime, and `IllegalArgumentException` only for a host it cannot resolve
+  by design. A lookup that times out in its own `withTimeout` is reported as `UNRESOLVED_HOST` too, so a
+  `CancellationException` from a call always means that the calling coroutine was cancelled.
 - `discover` reads the server's `/.well-known/core`; a malformed document is `BAD_RESPONSE`, saying where it
   broke. The link targets it returns are the server's text, so parse an absolute one with
   `CoapUri.parseOrNull`, which returns null instead of throwing.
