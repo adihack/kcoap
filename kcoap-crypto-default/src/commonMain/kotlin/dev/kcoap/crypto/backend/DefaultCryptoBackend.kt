@@ -153,13 +153,15 @@ public class DefaultCryptoBackend internal constructor(
      * This backend cannot use ML-KEM and ML-DSA keys and so cannot check them either: a pair is kept as it is, for a
      * decorator that adds these algorithms and imports through this one.
      *
+     * @throws IllegalArgumentException when the halves do not belong together, or when the platform fails at comparing
+     *   them; the cause is then what it said.
      * @throws UnsupportedAlgorithmException when the platform lacks [type], such as X25519 in a browser that predates
      *   it, since the pair could be neither checked nor used.
      */
     override suspend fun importKeyPair(type: KeyType, privateKey: ByteArray, publicKey: ByteArray): KeyPair {
         val pair = super.importKeyPair(type, privateKey, publicKey)
         try {
-            require(belongTogether(pair)) { "The $type private key does not belong to the public key" }
+            checkBelongTogether(pair)
             return pair
         } catch (e: Throwable) {
             pair.privateKey.destroy()
@@ -167,18 +169,22 @@ public class DefaultCryptoBackend internal constructor(
         }
     }
 
-    private suspend fun belongTogether(pair: KeyPair): Boolean = try {
-        when (pair.type) {
-            KeyType.ED25519 -> signsFor(SignatureAlgorithm.EDDSA, pair)
-            KeyType.P256 -> signsFor(SignatureAlgorithm.ES256, pair)
-            KeyType.P384 -> signsFor(SignatureAlgorithm.ES384, pair)
-            KeyType.X25519, KeyType.X448 -> agreesFor(pair)
-            else -> true
+    private suspend fun checkBelongTogether(pair: KeyPair) {
+        val belongTogether = try {
+            when (pair.type) {
+                KeyType.ED25519 -> signsFor(SignatureAlgorithm.EDDSA, pair)
+                KeyType.P256 -> signsFor(SignatureAlgorithm.ES256, pair)
+                KeyType.P384 -> signsFor(SignatureAlgorithm.ES384, pair)
+                KeyType.X25519, KeyType.X448 -> agreesFor(pair)
+                else -> true
+            }
+        } catch (e: Throwable) {
+            if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
+            // One of the halves is no key, such as an Ed25519 one that encodes no point, or the platform was busy: only
+            // what it said can tell.
+            throw IllegalArgumentException("The platform refused the ${pair.type} key pair: ${e.message}", e)
         }
-    } catch (e: Throwable) {
-        if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
-        // The platform refuses one of the halves, such as an Ed25519 key that encodes no point.
-        false
+        require(belongTogether) { "The ${pair.type} private key does not belong to the public key" }
     }
 
     private suspend fun signsFor(algorithm: SignatureAlgorithm, pair: KeyPair): Boolean {
@@ -244,8 +250,15 @@ public class DefaultCryptoBackend internal constructor(
         } catch (e: Throwable) {
             if (!isPlatformFailure(e)) throw e
             if (!runs(operation)) throw UnsupportedAlgorithmException(algorithm.name, e)
-            // Some platforms report a structurally invalid signature (say, R not on the curve) by throwing.
-            false
+            // Some platforms report a structurally invalid signature (say, R not on the curve) by throwing, and do so
+            // every time. One that was busy for a moment answers now: a false cannot say why, and would call a valid
+            // signature a forgery.
+            try {
+                verifier.tryVerifySignature(data, signature)
+            } catch (again: Throwable) {
+                if (!isPlatformFailure(again)) throw again
+                false
+            }
         }
     }
 

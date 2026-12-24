@@ -111,6 +111,35 @@ class MissingEngineTest {
         assertEquals(KeyType.X25519, busy.generateKeyPair(KeyType.X25519).type)
     }
 
+    /** `verify` has no room for a reason, so a platform that fails once must not make a valid signature a forgery. */
+    @Test
+    fun aFailureThatPassesDoesNotForgeASignature() = runTest {
+        val whole = DefaultCryptoBackend()
+        val pair = whole.generateKeyPair(KeyType.ED25519)
+        val message = byteArrayOf(1)
+        val signature = whole.sign(SignatureAlgorithm.EDDSA, pair.privateKey, message)
+        val forged = signature.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+        suspend fun verifiesWhenBusyOnce(signature: ByteArray): Boolean =
+            failing("Signature.EdDSA", times = 1).verify(SignatureAlgorithm.EDDSA, pair.publicKey, message, signature)
+
+        assertTrue(verifiesWhenBusyOnce(signature))
+        assertFalse(verifiesWhenBusyOnce(forged))
+    }
+
+    /** A pair that could not be checked is refused, and the platform's reason says that the pair may be a good one. */
+    @Test
+    fun anImportThePlatformFailsAtKeepsTheReason() = runTest {
+        val pair = DefaultCryptoBackend().generateKeyPair(KeyType.ED25519)
+        val raw = (pair.privateKey as SoftwarePrivateKey).encoded()
+        val busy = failing("Signature.EdDSA", times = 1)
+        suspend fun import(): KeyPair = busy.importKeyPair(KeyType.ED25519, raw, pair.publicKey)
+
+        val refused = assertFailsWith<IllegalArgumentException> { import() }
+
+        assertEquals("device busy", assertIs<ProviderException>(refused.cause).message)
+        assertContentEquals(pair.publicKey, import().publicKey)
+    }
+
     @Test
     fun aFailureThatStaysIsAMissingAlgorithmWithItsCause() = runTest {
         val backend = failing("KeyPairGenerator.X25519", times = Int.MAX_VALUE)

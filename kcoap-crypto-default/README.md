@@ -103,7 +103,7 @@ values.
 | `MatchingKeyPairTest` | an imported private key belongs to its public key, for every key type the target has |
 | `RawPrivateKeysTest` | the copies of a private key handed to the provider or taken from it are wiped, also when the provider fails, and keys stay usable after |
 | `SupportsMemoTest` | a provider that counts lookups is reached only by the first question about an algorithm, also when callers race on real threads (the testkit's `Stress`); the KEM and SHAKE256 answers, which never reach the provider, come from the memo too |
-| `MissingEngineTest` (JVM) | a JCA provider that hides or breaks one engine at a time: the capability contract holds, nothing missing is taken for a forgery, and a failure that passes is not remembered |
+| `MissingEngineTest` (JVM) | a JCA provider that hides or breaks one engine at a time: the capability contract holds, nothing missing is taken for a forgery, and a failure that passes is neither remembered nor taken for a wrong signature |
 | `BouncyCastleDifferentialTest` (JVM) | CCM for every tag and nonce length, GCM and ChaCha20/Poly1305 against Bouncy Castle |
 | `ConsumerRulesTest` (JVM) | the jar's R8 rules cover every Bouncy Castle class cryptography-kotlin's JDK provider refers to (below) |
 
