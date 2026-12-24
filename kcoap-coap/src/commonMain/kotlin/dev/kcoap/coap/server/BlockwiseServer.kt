@@ -82,9 +82,7 @@ internal class BlockwiseServer(
         locked {
             val payload = request.payload
             val options = request.options
-            // §2.3: with M set, the payload size MUST match SZX; RFC 8323 §6: a non-final BERT block is a multiple of 1024.
-            val sizeMatches = if (block.isBert) payload.isNotEmpty() && payload.size % block.size == 0 else payload.size == block.size
-            if (block.more && !sizeMatches) {
+            if (!Blockwise.fills(block, payload.size)) {
                 return@locked reject(CoapCode.BAD_REQUEST, "Block1 payload of ${payload.size} bytes does not match ${block.size}")
             }
             options.size1?.let { announced ->

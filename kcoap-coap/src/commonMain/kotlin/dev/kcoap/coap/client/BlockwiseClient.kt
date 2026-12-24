@@ -131,57 +131,67 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * Completes a response that may be the first block of a Block2 transfer (RFC 7959 §2.4): fetches the
      * remaining blocks with the same request options and checks that their ETags match. [request] is the
      * request whose options the follow-ups repeat, without Block1 and payload for those after a Block1
-     * upload (§2.7). A GET or FETCH whose representation changed midway starts over once.
+     * upload (§2.7). A GET or FETCH whose representation changed midway starts over, [MAX_RESTARTS] times at most.
+     *
+     * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when the representation keeps changing, the
+     *   body is larger than [CoapClientConfig.maxResponseBodySize], or a block breaks RFC 7959: every follow-up is
+     *   then sure to bring the body forward, so a peer cannot keep the client asking.
      */
     suspend fun complete(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): CoapResponse {
-        val firstBlock = first.options.block2
-        if (firstBlock == null || !firstBlock.more) return withoutBlockOptions(first, first.payload)
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH
         var restarts = 0
         var head = first
         while (true) {
-            val result = download(peer, request, head, confirmable)
-            if (result != null) return result
-            if (!canRestart || restarts++ >= MAX_RESTARTS) {
-                throw CoapException("The representation changed during a Block2 transfer", CoapException.Reason.BLOCKWISE_FAILED)
-            }
-            val again = head.options.block2?.let { BlockOption(0, false, it.sizeExponent) } ?: Blockwise.block(0, false, Blockwise.MAX_BLOCK_SIZE)
-            head = client.exchange(peer, followUp(request, again), confirmable)
-            if (head.options.block2?.more != true) return withoutBlockOptions(head, head.payload)
+            val block = head.options.block2
+            if (block == null || !block.more) return withoutBlockOptions(head, head.payload)
+            download(peer, request, head, block, confirmable)?.let { return it }
+            if (!canRestart || restarts++ >= MAX_RESTARTS) throw failed("The representation changed during a Block2 transfer")
+            head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
         }
     }
 
     /**
-     * The whole body following [head], or null when an ETag changed. Each follow-up asks for the next block
-     * in the size of the last one; after a BERT block that is BERT again, at the block number the payload
-     * so far reaches in 1024-byte units (RFC 8323 §6).
+     * The whole body that starts with [head], its block [first], or null when an ETag changed. Each follow-up asks
+     * for the next block in the size of the last one; after a BERT block that is BERT again, at the block number the
+     * payload so far reaches in 1024-byte units (RFC 8323 §6).
      */
-    private suspend fun download(peer: Endpoint, request: CoapMessage, head: CoapMessage, confirmable: Boolean): CoapResponse? {
+    private suspend fun download(
+        peer: Endpoint,
+        request: CoapMessage,
+        head: CoapMessage,
+        first: BlockOption,
+        confirmable: Boolean,
+    ): CoapResponse? {
+        checkBlock(first, head)
         val announced = head.options.size2
         if (announced != null && announced > config.maxResponseBodySize) throw tooLarge(announced)
         val etag = head.options.etags.firstOrNull()?.toHex()
         val body = ByteArrayBuilder(maxOf(head.payloadSize, (announced ?: 0).toInt()))
         body.append(head.payload)
-        var last = head.options.block2!!
+        var last = first
         while (true) {
             // At least one byte more follows.
             Blockwise.checkNumbered(body.size + 1L, last.size)
             val next = BlockOption(body.size.toLong() / last.size, false, last.sizeExponent)
             val response = client.exchange(peer, followUp(request, next), confirmable)
             if (!response.isResponse || !response.code.isSuccess) {
-                throw CoapException("Block2 transfer failed with ${response.code}", CoapException.Reason.BLOCKWISE_FAILED)
+                throw failed("Block2 transfer failed with ${response.code}")
             }
-            val block = response.options.block2
-                ?: throw CoapException("A follow-up response lacks Block2", CoapException.Reason.BLOCKWISE_FAILED)
+            val block = response.options.block2 ?: throw failed("A follow-up response lacks Block2")
             if (response.options.etags.firstOrNull()?.toHex() != etag) return null
-            if (block.offset != body.size.toLong()) {
-                throw CoapException("Block ${block.number} does not continue at ${body.size}", CoapException.Reason.BLOCKWISE_FAILED)
-            }
+            if (block.offset != body.size.toLong()) throw failed("Block ${block.number} does not continue at ${body.size}")
+            checkBlock(block, response)
             body.append(response.payload)
             if (body.size > config.maxResponseBodySize) throw tooLarge(body.size.toLong())
             if (!block.more) return withoutBlockOptions(head, body.toByteArray())
             last = block
         }
+    }
+
+    /** An empty block with more to follow would have the client ask for the same block for ever ([Blockwise.fills]). */
+    private fun checkBlock(block: BlockOption, response: CoapMessage) {
+        if (Blockwise.fills(block, response.payloadSize)) return
+        throw failed("Block ${block.number} of ${block.size} bytes, which more follow, has ${response.payloadSize}")
     }
 
     private fun followUp(request: CoapMessage, control: BlockOption): CoapMessage = request.toBuilder().apply {
@@ -203,10 +213,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
         return CoapResponse(response.code, options, body)
     }
 
-    private fun tooLarge(size: Long) = CoapException(
-        "Response body of $size bytes exceeds ${config.maxResponseBodySize}",
-        CoapException.Reason.BLOCKWISE_FAILED,
-    )
+    private fun tooLarge(size: Long) = failed("Response body of $size bytes exceeds ${config.maxResponseBodySize}")
+
+    private fun failed(message: String) = CoapException(message, CoapException.Reason.BLOCKWISE_FAILED)
 
     /**
      * RFC 9175 §3.5.2: a Block1 operation matchable to one in progress gets a Request-Tag not used by it;

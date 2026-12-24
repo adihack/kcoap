@@ -96,6 +96,17 @@ internal object Blockwise {
         throw CoapException("A body of $bodySize bytes needs more than 2^20 blocks of $blockSize bytes", CoapException.Reason.BLOCKWISE_FAILED)
     }
 
+    /**
+     * Whether [payloadSize] bytes may be [block] of a body: one that more blocks follow must fill its size (RFC 7959
+     * §2.3), and a BERT block one or more units of 1024 bytes (RFC 8323 §6). The last block may even be empty, which a
+     * sender that learns too late that nothing follows has no other way to say.
+     */
+    fun fills(block: BlockOption, payloadSize: Int): Boolean = when {
+        !block.more -> true
+        block.isBert -> payloadSize > 0 && payloadSize % block.size == 0
+        else -> payloadSize == block.size
+    }
+
     fun block(number: Long, more: Boolean, size: Int): BlockOption =
         BlockOption(number, more, BlockOption.sizeExponentFor(size))
 
