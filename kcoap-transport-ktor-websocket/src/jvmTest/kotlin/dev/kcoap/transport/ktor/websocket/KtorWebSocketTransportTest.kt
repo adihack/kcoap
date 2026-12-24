@@ -198,6 +198,23 @@ class KtorWebSocketTransportTest {
         }
     }
 
+    /** RFC 6455 §7.1.5: a TCP connection that ends without a Close frame is a failure, and told from an orderly end. */
+    @Test
+    fun aConnectionThatBreaksIsNoOrderlyEnd() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        try {
+            for (end in listOf(RawWebSocket::reset, RawWebSocket::close)) {
+                val raw = RawWebSocket(listener.localEndpoint!!)
+                val server = listener.accept() as MessageConnection
+                end(raw)
+                val lost = assertFailsWith<WebSocketException> { server.receive() }
+                assertTrue(lost.message.orEmpty().startsWith("The WebSocket was lost"), "${lost.message}")
+            }
+        } finally {
+            listener.close()
+        }
+    }
+
     /** ktor's own defaults have no limit, and one client could fill the heap of the application. */
     @Test
     fun aPluginWithoutLimitsIsLoggedWhereTheEndpointIsMounted() = real {

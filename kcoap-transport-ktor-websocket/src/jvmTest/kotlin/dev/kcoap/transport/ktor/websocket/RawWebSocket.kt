@@ -3,6 +3,7 @@ package dev.kcoap.transport.ktor.websocket
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import java.io.DataInputStream
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 
@@ -13,7 +14,7 @@ internal class RawWebSocket(server: Endpoint.WebSocket) : AutoCloseable {
     // A small receive buffer, so that a client that does not read is felt soon.
     private val socket = Socket().apply {
         receiveBufferSize = 4096
-        connect(java.net.InetSocketAddress(uri.host, uri.port))
+        connect(InetSocketAddress(uri.host, uri.port))
     }
     val input = DataInputStream(socket.getInputStream())
 
@@ -42,6 +43,12 @@ internal class RawWebSocket(server: Endpoint.WebSocket) : AutoCloseable {
     fun frame(message: ByteArray): ByteArray {
         require(message.size < 126)
         return byteArrayOf(0x82.toByte(), (0x80 or message.size).toByte(), 0, 0, 0, 0) + message
+    }
+
+    /** Ends the TCP connection with a reset, as a peer that lost its state does. */
+    fun reset() {
+        socket.setSoLinger(true, 0)
+        socket.close()
     }
 
     override fun close(): Unit = socket.close()
