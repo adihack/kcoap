@@ -267,22 +267,31 @@ class ErrorHandlingTest {
     fun aMissingAlgorithmIsNoInvalidKey() = runTest {
         var agreements = 0
         val failing = object : CryptoBackend by backend {
-            // The first is G_XY, the second G_RX with the candidate's key.
+            // The last is with the candidate's key, after G_XY and, for the Responder, its own static key.
             override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray =
-                if (++agreements > 1) throw UnsupportedAlgorithmException("P256") else backend.keyAgreement(privateKey, peerPublicKey)
+                if (agreements-- == 0) throw UnsupportedAlgorithmException("P256") else backend.keyAgreement(privateKey, peerPublicKey)
 
             override suspend fun verify(algorithm: SignatureAlgorithm, publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean =
                 throw UnsupportedAlgorithmException(algorithm.name)
         }
         for ((method, missing) in listOf(EdhocMethod.STATIC_DH_STATIC_DH to "P_256", method0 to "ES256")) {
-            agreements = 0
-            val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
-            val initiator = EdhocInitiator(initiatorConfig, failing)
-            val responder = EdhocResponder(responderConfig, backend)
-            responder.processMessage1(initiator.createMessage1())
-            val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
-            assertIs<UnsupportedAlgorithmException>(failure.cause)
-            assertTrue(missing in failure.error.diagnostic!!, failure.error.diagnostic)
+            for (isInitiator in listOf(true, false)) {
+                agreements = if (isInitiator) 1 else 2
+                val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
+                val initiator = EdhocInitiator(initiatorConfig, if (isInitiator) failing else backend)
+                val responder = EdhocResponder(responderConfig, if (isInitiator) backend else failing)
+                responder.processMessage1(initiator.createMessage1())
+                val message2 = responder.createMessage2()
+                val failure = if (isInitiator) {
+                    assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+                } else {
+                    initiator.processMessage2(message2)
+                    val message3 = initiator.createMessage3().bytes
+                    assertFailsWith<EdhocException> { responder.processMessage3(message3) }
+                }
+                assertIs<UnsupportedAlgorithmException>(failure.cause)
+                assertTrue(missing in failure.error.diagnostic!!, "$method, $isInitiator: ${failure.error.diagnostic}")
+            }
         }
     }
 

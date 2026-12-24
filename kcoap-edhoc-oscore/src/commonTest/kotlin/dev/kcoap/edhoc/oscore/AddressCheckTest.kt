@@ -146,6 +146,24 @@ class AddressCheckTest {
         assertEquals(CoapCode.UNAUTHORIZED, server.handle(message1, alice, echo).code, "94 s old")
     }
 
+    /** A server asks no peer on a connection, but a value is bound to one all the same, and to the kind of its link. */
+    @Test
+    fun aValueForOnePeerIsNoneForAnyOther() = runTest {
+        val check = AddressCheck(crypto, TestTimeSource())
+        val peers = listOf(
+            alice,
+            Endpoint.Opaque("udp", "5683 ${alice.host}"),
+            Endpoint.Opaque("udp5683", " ${alice.host}"),
+            Endpoint.Tcp(alice.host, alice.port),
+            Endpoint.WebSocket("ws://192.0.2.7/.well-known/coap"),
+            Endpoint.Secure(SessionId(1), 1, alice, PeerIdentity.None),
+        )
+        for (peer in peers) {
+            val echo = check.challenge(peer)
+            assertEquals(listOf(peer), peers.filter { check.isVerified(it, echo) })
+        }
+    }
+
     /** Two clients that are the first to be asked, at the same time, get values under the same key. */
     @Test
     fun theFirstChallengesShareOneKey() = runTest {

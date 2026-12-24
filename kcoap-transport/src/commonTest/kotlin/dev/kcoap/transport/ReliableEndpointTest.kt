@@ -71,5 +71,6 @@ class ReliableEndpointTest {
         assertEquals(connector.schemes.single().kind, kind)
         assertNull(listener.accept())
         assertNull((connected as MessageConnection).receive())
+        connected.limitMessageSize(1152)
     }
 }

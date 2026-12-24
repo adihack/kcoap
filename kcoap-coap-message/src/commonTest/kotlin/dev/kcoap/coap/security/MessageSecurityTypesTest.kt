@@ -60,15 +60,31 @@ class MessageSecurityTypesTest {
         request.onObservationRemoved()
     }
 
+    /** A security layer with only what it has to have, as one written for kcoap 0.1.0. */
+    private val minimal = object : ClientMessageSecurity {
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint) = object : ProtectedRequest {
+            override val message = request
+            override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+        }
+    }
+
+    /** The stack passes the limit of the link and says when an exchange ends, whether a layer cares or not. */
+    @Test
+    fun aSecurityLayerThatSendsNothingOfItsOwnNeedsNeitherTheLimitNorTheEndOfAnExchange() = runTest {
+        val security: ClientMessageSecurity = minimal
+        val request = CoapMessage.request(CoapCode.GET)
+
+        val protected = security.protectRequest(request, Endpoint.Udp("192.0.2.1", 5683), maxMessageSize = 1)!!
+        assertSame(request, protected.message)
+        repeat(2) { protected.onExchangeEnded() }
+        val response = CoapMessage.response(request, CoapCode.CONTENT)
+        assertSame(response, protected.unprotectResponse(response).message)
+    }
+
     /** A security layer written before there was a response cache: nothing it protects may be cached. */
     @Test
     fun aSecurityLayerThatSaysNothingAboutCachingIsNotCached() = runTest {
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint) = object : ProtectedRequest {
-                override val message = request
-                override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
-            }
-        }
+        val security = minimal
         val request = CoapMessage.request(CoapCode.GET)
         val peer = Endpoint.Udp("192.0.2.1", 5683)
 
