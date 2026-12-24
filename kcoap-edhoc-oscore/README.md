@@ -74,6 +74,10 @@ make it keep (RFC 9528 §9.7):
   reported (`EdhocServerEvent.SessionEvicted`). Only when every waiting session is within its grace
   period is the new message_1 refused as above. A client that answers message_2 within the grace period
   is never evicted. A grace period of at least `pendingSessionLifetime` turns eviction off.
+- **Size.** A request body of more than `maxRequestBodySize` bytes (32 KiB, room for a chain of post-quantum
+  certificates) is refused unread with 4.13 and the limit in Size1, and a session it names keeps waiting. The
+  CoAP server has assembled it by then, up to its own `CoapServerConfig.maxRequestBodySize`. Where
+  credentials go by `kid` or `x5t`, without post-quantum algorithms and large EAD items, 1 KiB is enough.
 - **Expiry.** A session without message_3 after `pendingSessionLifetime` (MAX_TRANSMIT_WAIT, 93 s) is
   dropped on the injected `timeSource`, its ephemeral key and PRK_3e2m wiped
   (`EdhocServerEvent.SessionExpired`). A client's error message, and a handler cancelled mid-handshake,

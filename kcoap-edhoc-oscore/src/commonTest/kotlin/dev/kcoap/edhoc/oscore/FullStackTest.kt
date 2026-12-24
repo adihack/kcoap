@@ -189,6 +189,34 @@ class FullStackTest {
     }
 
     /**
+     * The EDHOC resource takes requests from anyone, so its bodies are bounded far below what the CoAP server
+     * assembles for other resources: 4.13 with Size1 says how far (RFC 7959 §2.9.3).
+     */
+    @Test
+    fun theEdhocResourceRefusesLargeBodies() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(5))
+        val endpointConfig = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val edhoc = EdhocServer(
+            Peers.create(crypto).responderConfig(), crypto, InMemoryContextRepository(), maxRequestBodySize = 2048,
+        )
+        val serverTransport = network.attach()
+        val server = CoapServer(serverTransport, backgroundScope, endpointConfig = endpointConfig) {
+            resource(".well-known") { add(EdhocResource(edhoc)) }
+        }
+        val client = CoapClient(network.attach(), backgroundScope, endpointConfig = endpointConfig)
+        val address = serverTransport.localEndpoint
+        val uri = CoapUri.parse("coap://${address.host}:${address.port}/.well-known/edhoc")
+        val refused = client.request(EdhocOverCoap.message1Request(uri, ByteArray(2048)))
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, refused.code)
+        assertEquals(2048, refused.options.size1)
+        val read = client.request(EdhocOverCoap.message1Request(uri, ByteArray(2047)))
+        assertEquals(CoapCode.BAD_REQUEST, read.code, "within the limit it is read, and is no message_1")
+        assertEquals(ContentFormat.EDHOC_CBOR_SEQ, read.contentFormat)
+        client.close()
+        server.close()
+    }
+
+    /**
      * A client that probes for Q-Block under message security (RFC 9177 §4.1) asks before every request whose
      * server it knows nothing about, the EDHOC request included. Before the protection is installed,
      * `PeerSecurity` will not send the probe (ADR 0008), so the EDHOC request goes in the clear with RFC 7959 and

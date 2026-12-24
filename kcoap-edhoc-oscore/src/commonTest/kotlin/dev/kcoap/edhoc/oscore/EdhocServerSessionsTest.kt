@@ -502,6 +502,48 @@ class EdhocServerSessionsTest {
         assertFailsWith<IllegalStateException>("Y is wiped") { (ephemeralKeys.last() as SoftwarePrivateKey).encoded() }
     }
 
+    /**
+     * A request body comes from anyone, as large as the CoAP server assembles, so what is beyond the EDHOC limit is
+     * refused unread with 4.13 and Size1 (RFC 7959 §2.9.3). It costs a waiting session nothing: whoever can send
+     * from its address, or knows its C_R, must not be able to end it with a large body.
+     */
+    @Test
+    fun bodiesBeyondTheLimitAreRefusedUnread() = runTest {
+        val peers = Peers.create(crypto)
+        val counting = CountingCrypto(crypto)
+        fun server(limit: Int) =
+            EdhocServer(peers.responderConfig(), counting, InMemoryContextRepository(), maxRequestBodySize = limit)
+        fun assertTooLarge(limit: Long, response: CoapResponse) {
+            assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, response.code)
+            assertEquals(limit, response.options.size1)
+            assertEquals(0, response.payload.size)
+        }
+
+        // message_1 with its prefix fits exactly, or is a byte too long.
+        val initiator = initiator(peers)
+        val message1 = EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload
+        val tight = server(message1.size - 1)
+        assertTooLarge(message1.size - 1L, tight.handle(message1, alice))
+        assertEquals(0, tight.pendingSessions())
+        assertEquals(0, counting.operations, "no cryptography for it")
+        assertEquals(CoapCode.CHANGED, server(message1.size).handle(message1, alice).code)
+
+        // The default: 32 KiB, for certificate chains.
+        val server = EdhocServer(peers.responderConfig(), counting, InMemoryContextRepository())
+        assertTooLarge(32 * 1024, server.handle(byteArrayOf(0xF5.toByte()) + ByteArray(32 * 1024), alice))
+        initiator.processMessage2(server.handle(message1, alice).payload)
+        val (message3, session) = initiator.createMessage3()
+        val responderId = session.responderConnectionIdentifier
+        assertTooLarge(32 * 1024, server.continueWith(alice, responderId, ByteArray(32 * 1024)))
+        // The combined request has no answer of its own but an EDHOC error (RFC 9668 §3.3.1).
+        val large = assertFailsWith<EdhocException> {
+            server.completeCombined(responderId, ByteArray(32 * 1024 + 1), alice)
+        }
+        assertEquals(EdhocError.unspecified("message_3 too large"), large.error)
+        assertEquals(1, server.pendingSessions(), "the session still waits")
+        assertContentEquals(responderId.bytes, server.completeCombined(responderId, message3, alice).recipientId)
+    }
+
     @Test
     fun configurationIsValidated() = runTest {
         val peers = Peers.create(crypto)
@@ -514,6 +556,9 @@ class EdhocServerSessionsTest {
         }
         assertFailsWith<IllegalArgumentException> {
             EdhocServer(peers.responderConfig(), crypto, contexts, pendingSessionGracePeriod = (-1).seconds)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            EdhocServer(peers.responderConfig(), crypto, contexts, maxRequestBodySize = 0)
         }
     }
 

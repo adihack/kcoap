@@ -2,6 +2,7 @@ package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.cbor.CborReader
 import dev.kcoap.cbor.CborType
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.common.KcoapException
@@ -74,6 +75,7 @@ import kotlin.time.TimeSource
  *   one refused as above. A client whose message_3 arrives within the grace period is never evicted.
  * - A session that has not received message_3 within [pendingSessionLifetime] expires; its secrets are
  *   wiped and [EdhocServerEvent.SessionExpired] reported.
+ * - A request body of more than [maxRequestBodySize] bytes is refused unread, with 4.13 and the limit in Size1.
  *
  * These bounds do not stop a flood of message_1 from spoofed addresses: each costs a key generation, a
  * Diffie-Hellman and a signature, and [maxPendingSessions] of them per [pendingSessionGracePeriod]
@@ -99,6 +101,11 @@ import kotlin.time.TimeSource
  * @param timeSource the clock of [pendingSessionLifetime] and [pendingSessionGracePeriod].
  * @param listener told of every session that completes, with its context.
  * @param eventListener receives the [EdhocServerEvent]s.
+ * @param maxRequestBodySize the longest request body [handle] reads, and the longest message_3 of a combined
+ *   request: by default 32 KiB, which has room for a message_3 with a chain of three ML-DSA-87 certificates, the
+ *   largest kcoap knows. Where credentials go by reference (`kid`, `x5t`), without post-quantum algorithms and
+ *   large EAD items, 1 KiB is enough. The CoAP server assembles a body before this limit sees it, up to its own
+ *   `maxRequestBodySize`.
  * @param loggerFactory where the server's logger comes from, under [LogTags.EDHOC].
  */
 public class EdhocServer(
@@ -114,13 +121,38 @@ public class EdhocServer(
     timeSource: TimeSource = TimeSource.Monotonic,
     private val listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
     eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
+    // Not last: on the JVM a last Int would clash with the default mask of the 0.1.0 constructor below.
+    private val maxRequestBodySize: Int = DEFAULT_MAX_REQUEST_BODY_SIZE,
     private val loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) {
+    /** The constructor of 0.1.0, for code compiled against it. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        config: EdhocResponderConfig,
+        crypto: CryptoBackend,
+        contexts: MutableSecurityContextRepository,
+        sendMessage4: Boolean = false,
+        maxPendingSessions: Int = 64,
+        maxPendingSessionsPerPeer: Int = 8,
+        pendingSessionLifetime: Duration = TransmissionParameters.Default.maxTransmitWait,
+        pendingSessionGracePeriod: Duration = 10.seconds,
+        sequenceStore: SequenceNumberStore? = null,
+        timeSource: TimeSource = TimeSource.Monotonic,
+        listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
+        eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
+        loggerFactory: LoggerFactory = LoggerFactory.Global,
+    ) : this(
+        config, crypto, contexts, sendMessage4, maxPendingSessions, maxPendingSessionsPerPeer, pendingSessionLifetime,
+        pendingSessionGracePeriod, sequenceStore, timeSource, listener, eventListener, DEFAULT_MAX_REQUEST_BODY_SIZE,
+        loggerFactory,
+    )
+
     init {
         require(maxPendingSessions > 0) { "maxPendingSessions must be positive" }
         require(maxPendingSessionsPerPeer > 0) { "maxPendingSessionsPerPeer must be positive" }
         require(pendingSessionLifetime.isPositive()) { "pendingSessionLifetime must be positive" }
         require(!pendingSessionGracePeriod.isNegative()) { "pendingSessionGracePeriod must not be negative" }
+        require(maxRequestBodySize > 0) { "maxRequestBodySize must be positive" }
     }
 
     private val log = loggerFactory.logger(LogTags.EDHOC).child("server")
@@ -145,9 +177,16 @@ public class EdhocServer(
      * It never throws for anything the peer sent: a malformed payload ([EdhocOverCoap.parseRequest]) and every
      * failed EDHOC step become the EDHOC error response of RFC 9528 Appendix A.2.3, a 4.00, or a 5.00 for a
      * message_1 refused over the bounds on pending sessions and for a failure of this server after message_3
-     * (its context repository, sequence number store or [listener] throwing). Only cancellation passes through.
+     * (its context repository, sequence number store or [listener] throwing). A payload of more than
+     * [maxRequestBodySize] bytes is not read: it gets a plain 4.13 with Size1 (RFC 7959 §2.9.3), and a session
+     * it may have been meant for keeps waiting. Only cancellation passes through.
      */
     public suspend fun handle(payload: ByteArray, peer: Endpoint): CoapResponse {
+        if (payload.size > maxRequestBodySize) {
+            log.debug { "Rejected a request of ${payload.size} bytes from $peer: the limit is $maxRequestBodySize" }
+            return CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE)
+                .withOptions { size1(maxRequestBodySize.toLong()) }
+        }
         val parsed = try {
             EdhocOverCoap.parseRequest(payload)
         } catch (e: EdhocException) {
@@ -164,9 +203,10 @@ public class EdhocServer(
      * Processes the message_3 of an RFC 9668 EDHOC + OSCORE request from [peer] for the session
      * [responderId] (the 'kid' of the request) and returns the new OSCORE context.
      *
-     * @throws EdhocException when [peer] has no such session, message_3 does not verify, or this server fails
-     *   to establish the context; its [EdhocException.errorMessage] is the error to send, which
-     *   [CombinedRequestServer] sends in a 5.00 for a failure of this server, as for [handle].
+     * @throws EdhocException when [peer] has no such session, message_3 is longer than [maxRequestBodySize] (the
+     *   session keeps waiting) or does not verify, or this server fails to establish the context; its
+     *   [EdhocException.errorMessage] is the error to send, which [CombinedRequestServer] sends in a 5.00 for a
+     *   failure of this server, as for [handle].
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun completeCombined(
@@ -174,6 +214,8 @@ public class EdhocServer(
         message3: ByteArray,
         peer: Endpoint,
     ): SecurityContext {
+        // Before the session is taken: the sender is not authenticated and must not be able to end it with this.
+        if (message3.size > maxRequestBodySize) throw EdhocException(MESSAGE_3_TOO_LARGE)
         val taken = pending.take(responderId, peer) ?: throw EdhocException(UNKNOWN_SESSION)
         try {
             if (sendMessage4) {
@@ -316,6 +358,7 @@ public class EdhocServer(
     }
 
     private companion object {
+        const val DEFAULT_MAX_REQUEST_BODY_SIZE = 32 * 1024
         const val MAX_IDENTIFIER_LENGTH = 7
         const val ATTEMPTS_PER_LENGTH = 8
         const val MESSAGE_4_REQUIRED = "This EDHOC profile requires message_4"
@@ -324,6 +367,7 @@ public class EdhocServer(
 
         /** Also the answer to a continuation from a peer other than the session's (RFC 9528 §9.7). */
         val UNKNOWN_SESSION = EdhocError.unspecified("No EDHOC session for C_R")
+        val MESSAGE_3_TOO_LARGE = EdhocError.unspecified("message_3 too large")
         val TOO_MANY_SESSIONS = EdhocError.unspecified("Too many pending EDHOC sessions")
 
         /** An EDHOC error message starts with an integer ERR_CODE; message_3 is a byte string. */
