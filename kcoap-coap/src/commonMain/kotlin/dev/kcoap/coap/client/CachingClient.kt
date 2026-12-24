@@ -34,7 +34,7 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
             log.debug { "Cache for $peer: not used" }
             return witnessed(peer, message, confirmable).first
         }
-        val key = OperationKey.of(peer, scope, message.toBuilder().options { remove(CoapOptions.ETAG.number) }.build())
+        val key = OperationKey.of(peer, scope, message).withoutETags()
         // An application that names an ETag has a representation of its own, and wants to hear about that one.
         var mayServe = !bypasses && CoapOptions.ETAG.number !in message.options
         while (true) {

@@ -354,7 +354,7 @@ internal class QBlockServer(
         if (etag != null && (registered == null || observation != null)) {
             val now = endpoint.now()
             val again = locked {
-                val body = served.get(key, now)?.takeIf { !it.isDropped && it.etag.contentEquals(etag) } ?: return@locked null
+                val body = served.get(key.withoutETags(), now)?.takeIf { !it.isDropped && it.etag.contentEquals(etag) } ?: return@locked null
                 Reply.Body(body, body.sender.restart(now, target).also { schedule(body) }, isNew = false)
             }
             if (again != null) return again
@@ -463,7 +463,7 @@ internal class QBlockServer(
         if (isFollowUp) {
             val now = endpoint.now()
             val reply = locked {
-                when (val lookup = find(key, now, bare = !hasPayload)) {
+                when (val lookup = find(key.withoutETags(), now, bare = !hasPayload)) {
                     is Lookup.Found -> {
                         val body = lookup.body
                         Reply.Body(body, body.sender.onRequest(now, request, ref).also { schedule(body) }, isNew = false)
@@ -553,7 +553,7 @@ internal class QBlockServer(
         val evicted = ArrayList<Pair<Endpoint, Limit>>()
         val reply = locked {
             val sender = QBlock2Sender<QBlockTarget>(response.payloadSize, size, mode, timing, timing.drawNonTimeoutRandom(random))
-            val body = ServedBody(key, response, nextETag(), sender, now, observation)
+            val body = ServedBody(key.withoutETags(), response, nextETag(), sender, now, observation)
             observation?.let { follow(body, it) }
             // A GET or FETCH body of one block is not kept: asking for it again runs the handler, as cheaply.
             val keeps = !isSafe(ref.request.code) || sender.count > 1
@@ -888,7 +888,7 @@ internal class QBlockServer(
                 val sender = QBlock2Sender<QBlockTarget>(
                     response.payloadSize, size, mode, timing, nonTimeoutRandom, firstBlockPiggybacked = false,
                 )
-                val body = ServedBody(observation.operationKey, response, nextETag(), sender, now, observation, target)
+                val body = ServedBody(observation.operationKey.withoutETags(), response, nextETag(), sender, now, observation, target)
                 bodiesOf(observation).forEach { older -> end(older, now) }
                 follow(body, observation)
                 // A body of one block is not kept: asking for it again runs the handler, as cheaply.
@@ -969,7 +969,7 @@ internal class QBlockServer(
 
     /** Under [lock]: the body of [observation] cached for its client's follow-ups, if one is. */
     private fun cachedOf(observation: ServerObservation, now: Duration): ServedBody? =
-        served.peek(observation.operationKey, now)?.takeIf { it.observation === observation }
+        served.peek(observation.operationKey.withoutETags(), now)?.takeIf { it.observation === observation }
 
     /** Under [lock]: [body] sends nothing more by itself, but stays cached for what its client asks. */
     private fun end(body: ServedBody, now: Duration) {

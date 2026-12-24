@@ -64,6 +64,19 @@ class OperationKeyTest {
     }
 
     @Test
+    fun rfc9177Section4_4ABodyIsFoundWhicheverETagsItsRequestNamed() {
+        val plain = key(CoapCode.FETCH, "a") { accept(60) }
+        val validating = key(CoapCode.FETCH, "a") {
+            accept(60)
+            etag(byteArrayOf(1)).etag(byteArrayOf(2))
+        }
+        assertNotEquals(plain, validating, "RFC 7252 §5.4.2: ETag is no NoCacheKey option")
+        assertSame(plain, validating.withoutETags())
+        assertSame(plain, plain.withoutETags())
+        assertNotEquals(plain, key(CoapCode.FETCH, "b") { accept(60).etag(byteArrayOf(1)) }.withoutETags())
+    }
+
+    @Test
     fun rfc7959Section2_10IfNoneMatchOfAnUploadIsNotInTheKey() {
         assertSame(key(CoapCode.PUT), key(CoapCode.PUT) { ifNoneMatch() })
         assertSame(OperationKey.ofUpload(peer, request(CoapCode.PUT, "a")), OperationKey.ofUpload(peer, request(CoapCode.PUT, "a") { ifNoneMatch() }))

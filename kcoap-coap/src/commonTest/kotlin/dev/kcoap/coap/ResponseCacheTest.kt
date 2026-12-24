@@ -5,6 +5,7 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -253,6 +254,49 @@ class ResponseCacheTest {
         assertContentEquals(large, setup.client.get(setup.uri) { nonConfirmable() }.payload)
         assertEquals(true, setup.fixture.traffic.any { it.message?.options?.qBlock2 != null })
         assertEquals(0, setup.asking { assertContentEquals(large, setup.client.get(setup.uri).payload) }, "the probe had the same scope")
+    }
+
+    /**
+     * The request that validates a body names its ETag, and those for the rest of the new body leave it out (RFC 9177 §4.4).
+     * They must not get the rest of the old one, which the server still has.
+     */
+    @Test
+    fun rfc9177Section4_4AQBlockBodyThatChangedComesOnceAndUnmixed() = runTest {
+        for (isConfirmable in listOf(false, true)) {
+            var body = Random(4).nextBytes(30_000)
+            var runs = 0
+            val setup = setup(
+                CoapServerConfig(amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true)),
+                configure = { qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED) },
+            ) {
+                resource("r") {
+                    get {
+                        runs++
+                        CoapResponse.content(body).withOptions { maxAge(10) }
+                    }
+                }
+            }
+            suspend fun get() = setup.client.get(setup.uri) { this.isConfirmable = isConfirmable }.payload
+            assertContentEquals(body, get())
+
+            body = Random(5).nextBytes(30_000)
+            delay(11.seconds)
+            val before = setup.fixture.traffic.size
+            // One block is lost, so that the client asks for it, besides the Continues of a Non-confirmable body.
+            var isLost = false
+            setup.fixture.network.filter = { datagram ->
+                val isIt = !isLost && UdpMessageCodec.decode(datagram.bytes).options.qBlock2?.number == 5L
+                if (isIt) isLost = true
+                !isIt
+            }
+
+            assertContentEquals(body, get(), "Confirmable: $isConfirmable")
+
+            assertEquals(2, runs, "one body for each request, Confirmable: $isConfirmable")
+            val blocks = setup.fixture.traffic.drop(before).mapNotNull { it.message }.filter { it.isResponse }
+            assertEquals(1, blocks.map { it.options.etags.single().toList() }.toSet().size, "blocks of one body, Confirmable: $isConfirmable")
+            assertEquals(30 + 1, blocks.size, "and only the lost one twice, Confirmable: $isConfirmable")
+        }
     }
 
     @Test

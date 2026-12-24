@@ -48,6 +48,19 @@ internal class OperationKey private constructor(
     fun mayContinue(other: OperationKey): Boolean = body == null && peer == other.peer && identity == other.identity && method == other.method &&
         (options == other.options || options == other.options.filter { it.number != CoapOptions.REQUEST_TAG.number })
 
+    /**
+     * This key without the ETags the request named. They say what the client already has, not what it asks for, so two
+     * requests that differ in them alone are answered with the same representation. A server finds the body of a response
+     * by this one, since the requests for the rest of the body leave the ETags out (RFC 9177 §4.4): by the full key they would
+     * get the rest of an older body, whose request had named none.
+     */
+    fun withoutETags(): OperationKey =
+        if (options.none { it.number == CoapOptions.ETAG.number }) {
+            this
+        } else {
+            OperationKey(peer, identity, method, options.filter { it.number != CoapOptions.ETAG.number }, body)
+        }
+
     override fun equals(other: Any?): Boolean = this === other || other is OperationKey && hash == other.hash &&
         peer == other.peer && identity == other.identity && method == other.method && options == other.options &&
         body.contentEquals(other.body)
