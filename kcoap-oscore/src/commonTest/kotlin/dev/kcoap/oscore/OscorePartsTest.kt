@@ -2,6 +2,8 @@ package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOption
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.Aead
@@ -177,6 +179,49 @@ class OscorePartsTest {
 
         assertEquals(CoapCode.CONTENT, OscoreProtection.unprotectResponse(binding, response).first.code)
         assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "the next request") { OscoreProtection.protectRequest(client, get) }
+    }
+
+    /**
+     * RFC 8613 §4.1.3.7: a message that has an OSCORE option already is not protected again, whatever put the
+     * option there, and no Sender Sequence Number is spent on it.
+     */
+    @Test
+    fun rfc8613Section4_1_3_7AMessageWithAnOscoreOptionIsNotProtected() = runTest {
+        val (client, server) = contexts()
+        val (request, _) = OscoreProtection.protectRequest(client, get)
+        val binding = OscoreProtection.unprotectRequest(request) { _, _ -> server }.binding
+        val response = OscoreProtection.protectResponse(binding, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv = false)
+        val (clientNext, serverNext) = client.peekSequenceNumber() to server.peekSequenceNumber()
+
+        assertRefused(OscoreError.ALREADY_PROTECTED, "a protected request") { OscoreProtection.protectRequest(client, request) }
+        assertRefused(OscoreError.ALREADY_PROTECTED, "a protected response") { OscoreProtection.protectResponse(binding, response, newPartialIv = true) }
+
+        assertEquals(clientNext to serverNext, client.peekSequenceNumber() to server.peekSequenceNumber(), "no number is spent")
+        val error = OscoreException(OscoreError.ALREADY_PROTECTED).toMessageSecurityException()
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, error.responseCode)
+    }
+
+    /**
+     * RFC 8613 Figure 5 (RFC 9175 §2.2.1 for Echo): options in both classes go inside, because this endpoint is not
+     * a proxy, so nobody on the way reads or changes them.
+     */
+    @Test
+    fun rfc8613Section4_1OptionsInBothClassesGoInside() = runTest {
+        val (client, server) = contexts()
+        val both = listOf(CoapOptions.SIZE1, CoapOptions.SIZE2, CoapOptions.NO_RESPONSE, CoapOptions.ECHO).map { CoapOption(it.number, byteArrayOf(2)) }
+        fun CoapMessage.withBoth() = toBuilder().options { addAll(both) }.build()
+
+        val request = get.withBoth()
+        val (protectedRequest, clientBinding) = OscoreProtection.protectRequest(client, request)
+        val verified = OscoreProtection.unprotectRequest(protectedRequest) { _, _ -> server }
+        val response = CoapMessage.response(request, CoapCode.CONTENT).withBoth()
+        val protectedResponse = OscoreProtection.protectResponse(verified.binding, response, newPartialIv = false)
+
+        for (outer in listOf(protectedRequest, protectedResponse)) {
+            assertEquals(listOf(CoapOptions.OSCORE.number), outer.options.map { it.number }, "nothing else is outside")
+        }
+        assertEquals(request, verified.message)
+        assertEquals(response, OscoreProtection.unprotectResponse(clientBinding, protectedResponse).first)
     }
 
     @Test

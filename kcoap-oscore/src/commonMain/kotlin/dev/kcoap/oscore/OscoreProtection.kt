@@ -271,8 +271,12 @@ internal object OscoreProtection {
         return SplitOptions(inner.build(), outer.build())
     }
 
+    /**
+     * §4.1.3.7: a message that has an OSCORE option already is not protected again. Leaving the option out would
+     * hand the other layer's ciphertext to the receiver as a verified payload.
+     */
     private fun placeByClass(option: CoapOption, inner: OptionSet.Builder, outer: OptionSet.Builder) {
-        if (option.number == CoapOptions.OSCORE.number) return
+        if (option.number == CoapOptions.OSCORE.number) throw OscoreException(OscoreError.ALREADY_PROTECTED)
         if (OscoreClass.E in CoapOptions.oscoreClasses(option.number)) inner.add(option) else outer.add(option)
     }
 

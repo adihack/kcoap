@@ -36,6 +36,9 @@ public enum class OscoreError(public val responseCode: CoapCode, public val diag
      * `securityReserve` was set to 0 or the message security SPI is used directly.
      */
     MESSAGE_TOO_LARGE(CoapCode.INTERNAL_SERVER_ERROR, "Message too large to protect"),
+
+    /** §4.1.3.7: the message to protect has an OSCORE option already, so its processing stops. */
+    ALREADY_PROTECTED(CoapCode.INTERNAL_SERVER_ERROR, "Message already has an OSCORE option"),
 }
 
 /**

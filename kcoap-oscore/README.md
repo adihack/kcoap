@@ -186,6 +186,7 @@ B.2 once it is implemented.
 | §4 | Inner/Outer option split from the option registry; unknown options are Class E |
 | §4.1.3.3 | Proxy-Uri decomposition |
 | §4.1.3.5 | Observe: Inner and Outer, FETCH / 2.05 outer codes, notification Partial IVs, freshness and replay of notifications. Without Inner Q-Block notifications are taken in strictly increasing Partial IV order. With it, freshness is per body (§4.1.3.5.2): the body whose block holds the highest Partial IV is the freshest, and its other blocks are taken in any order. The notification without a Partial IV counts as the oldest, so once a later one was taken it is dropped |
+| §4.1.3.7 | A message that has an OSCORE option already is not protected again (`OscoreError.ALREADY_PROTECTED`) |
 | §4.2 | Outer Code POST / 2.04 |
 | §5 | COSE_Encrypt0, nonce construction, AAD (Enc_structure over aad_array) |
 | §6 | OSCORE option compression ('kid', 'kid context', Partial IV) |
