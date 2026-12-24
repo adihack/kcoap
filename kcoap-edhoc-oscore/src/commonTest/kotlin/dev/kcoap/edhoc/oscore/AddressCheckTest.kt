@@ -165,6 +165,32 @@ class AddressCheckTest {
         assertFailsWith<IllegalArgumentException> { server(peers, threshold = -1) }
     }
 
+    /**
+     * The threshold counts the sessions in progress. One of all places asks once they are taken, before the oldest
+     * session has to make room; only a higher one never asks.
+     */
+    @Test
+    fun aThresholdOfAllPlacesAsksWhenTheyAreTakenAndAHigherOneNeverAsks() = runTest {
+        val peers = Peers.create(crypto)
+        val message1 = message1(peers)
+        for ((threshold, whenFull) in listOf(2 to CoapCode.UNAUTHORIZED, 3 to CoapCode.CHANGED)) {
+            val time = TestTimeSource()
+            val events = mutableListOf<EdhocServerEvent>()
+            val server = EdhocServer(
+                peers.responderConfig(), crypto, CountingContexts(), maxPendingSessions = 2, timeSource = time,
+                eventListener = { events += it }, addressVerificationThreshold = threshold,
+            )
+            repeat(2) { assertEquals(CoapCode.CHANGED, server.handle(message1, alice, null).code) }
+            time += 11.seconds
+            assertEquals(whenFull, server.handle(message1, alice, null).code, "threshold $threshold")
+            assertEquals(if (threshold == 2) 0 else 1, events.count { it is EdhocServerEvent.SessionEvicted })
+        }
+        // The default of a server with one place: half of it, rounded up.
+        val single = EdhocServer(peers.responderConfig(), crypto, CountingContexts(), maxPendingSessions = 1)
+        assertEquals(CoapCode.CHANGED, single.handle(message1, alice, null).code)
+        assertChallenge(single.handle(message1, alice, null))
+    }
+
     /** Through the stack: over a connection the handshake takes its two requests, however busy the server is. */
     @Test
     fun aHandshakeOverAConnectionTakesNoExtraRoundTrip() = runTest {
