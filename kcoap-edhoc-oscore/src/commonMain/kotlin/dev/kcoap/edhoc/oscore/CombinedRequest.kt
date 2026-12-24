@@ -7,10 +7,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.ContentFormat
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
-import dev.kcoap.coap.security.ProtectedRequest
-import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.edhoc.ConnectionIdentifier
@@ -19,44 +16,6 @@ import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.oscore.OscoreException
 import dev.kcoap.oscore.OscoreOptionValue
 import dev.kcoap.transport.Endpoint
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-
-/**
- * The client side of the EDHOC + OSCORE request (RFC 9668 §3.2): the first request protected with the
- * new OSCORE context also carries EDHOC message_3, saving a round trip. Later requests are plain OSCORE.
- *
- * [oscore] protects requests with the context derived from the session; [message3] is the Initiator's
- * message_3, sent once.
- */
-public class CombinedRequestSecurity(
-    private val oscore: ClientMessageSecurity,
-    message3: ByteArray,
-) : ClientMessageSecurity {
-    private val lock = Mutex()
-    private var pendingMessage3: ByteArray? = message3.copyOf()
-
-    /** Whether message_3 still waits for a request to travel with. */
-    public suspend fun isMessage3Pending(): Boolean = lock.withLock { pendingMessage3 != null }
-
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
-        val protected = oscore.protectRequest(request, peer) ?: return null
-        // §3.2.2 step 2.1: only the first inner block may carry message_3.
-        if ((request.options.block1?.number ?: 0L) != 0L) return protected
-        val message3 = lock.withLock { pendingMessage3.also { pendingMessage3 = null } } ?: return protected
-        return Combined(protected, message3)
-    }
-
-    private class Combined(private val protected: ProtectedRequest, message3: ByteArray) : ProtectedRequest {
-        // §3.2.1 steps 3 to 5: COMB_PAYLOAD = EDHOC_MSG_3 | OSCORE_PAYLOAD, plus the empty EDHOC option.
-        override val message: CoapMessage = protected.message.toBuilder().apply {
-            payload = message3 + payload
-            options { edhoc() }
-        }.build()
-
-        override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification = protected.unprotectResponse(response)
-    }
-}
 
 /**
  * The server side of the EDHOC + OSCORE request (RFC 9668 §3.3), a decorator of the server's OSCORE layer: a
@@ -72,6 +31,11 @@ public class CombinedRequestSecurity(
  * val edhoc = EdhocServer(responderConfig, crypto, contexts)
  * val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
  * ```
+ *
+ * A client that got no answer to its first request sends it again, with message_3 and as a new message. When the
+ * session is complete by then, its context is in [edhoc]'s repository: message_3 is dropped unread, since EDHOC
+ * processes a message once (RFC 9528 §7), and the rest is verified as any OSCORE request, replay protection included
+ * (RFC 9668 §7).
  *
  * Errors follow the RFC: a malformed combined request is answered with 4.00, a failed EDHOC step with
  * an EDHOC error message (Content-Format application/edhoc+cbor-seq) in a 4.00, or in a 5.00 when [edhoc]
@@ -89,17 +53,18 @@ public class CombinedRequestServer(
 
         // Step 1: the request needs the OSCORE option and a payload of EDHOC_MSG_3 | OSCORE_PAYLOAD.
         val optionValue = request.options.oscore ?: throw badRequest("EDHOC option without OSCORE option")
-        val kid = try {
-            OscoreOptionValue.decode(optionValue).kid
+        val option = try {
+            OscoreOptionValue.decode(optionValue)
         } catch (e: OscoreException) {
             throw badRequest("Malformed OSCORE option")
-        } ?: throw badRequest("EDHOC + OSCORE request without kid")
+        }
+        val kid = option.kid ?: throw badRequest("EDHOC + OSCORE request without kid")
         val payload = request.payload
         val (message3, ciphertext) = split(payload) ?: throw badRequest("Malformed EDHOC + OSCORE payload")
 
-        // Steps 2 to 5: kid is C_R; complete the EDHOC session and add its OSCORE context.
+        // Steps 2 to 5: kid is C_R; complete the EDHOC session and add its OSCORE context, unless that is done.
         try {
-            edhoc.completeCombined(ConnectionIdentifier(kid), message3, peer)
+            edhoc.completeCombinedOnce(ConnectionIdentifier(kid), option.kidContext, message3, peer)
         } catch (e: EdhocException) {
             val error = e.errorMessage ?: EdhocError.unspecified(EdhocServerFailure.DIAGNOSTIC).encode()
             throw MessageSecurityException(

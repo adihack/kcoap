@@ -1,0 +1,156 @@
+package dev.kcoap.edhoc.oscore
+
+import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.MessageInterceptor
+import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.edhoc.EdhocInitiatorConfig
+import dev.kcoap.oscore.InMemoryContextRepository
+import dev.kcoap.oscore.MutableSecurityContextRepository
+import dev.kcoap.oscore.OscoreServer
+import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.testkit.InMemoryLink
+import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.TestScope
+import kotlin.random.Random
+
+/**
+ * A CoAP server with the EDHOC resource and protected resources, and a client that runs EDHOC with it and sends its
+ * other requests under [security]: both real, on [link], in virtual time.
+ *
+ * - `/lights` answers "on"; `/slow` answers once [slowGate] opens; `/firmware` keeps what is PUT to it in [stored].
+ * - [sent] holds the client's messages as it sends them, before anything the network does to them.
+ */
+internal class EdhocStack private constructor(
+    val peers: Peers,
+    val contexts: CountingContexts,
+    val edhoc: EdhocServer,
+    val link: InMemoryLink,
+    val server: CoapServer,
+    val client: CoapClient,
+    val security: PeerSecurity,
+    val sent: List<CoapMessage>,
+    val received: List<CoapMessage>,
+    val stored: List<ByteArray>,
+    val handled: List<String>,
+    val slowGate: CompletableDeferred<Unit>,
+    private val crypto: CryptoBackend,
+) {
+    val base: CoapUri = CoapUri.parse(link.uri)
+
+    fun uri(path: String): String = link.uri + path
+
+    fun handshake(config: EdhocInitiatorConfig = peers.initiatorConfig(), path: String = EdhocOverCoap.WELL_KNOWN_PATH) =
+        EdhocClientHandshake.over(client, base, config, crypto, path)
+
+    /** Runs message_1 and message_2 and installs the protection, whose first request brings message_3. */
+    suspend fun startCombined(config: EdhocInitiatorConfig = peers.initiatorConfig()): CombinedRequestSecurity {
+        val (_, protection) = handshake(config).runCombined()
+        security.install(client, base, protection)
+        return protection
+    }
+
+    /** The client's requests in the order of their first transmission, retransmissions left out. */
+    fun requests(): List<CoapMessage> = sent.filter { it.isRequest }.distinctBy { it.messageId to it.tokenHex() }
+
+    /** The POSTs to the EDHOC resource that carry message_3 or an error, not message_1, by their first block. */
+    fun continuations(): List<CoapMessage> = requests().filter {
+        it.options.path.endsWith("/edhoc") && (it.options.block1?.number ?: 0L) == 0L && it.payload.firstOrNull() != 0xF5.toByte()
+    }
+
+    suspend fun close() {
+        client.close()
+        server.close()
+    }
+
+    companion object {
+        private fun CoapMessage.tokenHex() = token.joinToString(",")
+
+        suspend fun TestScope.edhocStack(
+            crypto: CryptoBackend = InstantCrypto(DefaultCryptoBackend()),
+            link: InMemoryLink = InMemoryLink.Datagrams(InMemoryNetwork(backgroundScope, Random(1))),
+            peers: Peers? = null,
+            edhocName: String = "edhoc",
+            unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
+            serverSecurity: (EdhocServer, OscoreServer) -> ServerMessageSecurity = ::CombinedRequestServer,
+            edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
+                EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
+            },
+        ): EdhocStack {
+            val credentials = peers ?: Peers.create(crypto)
+            val contexts = CountingContexts()
+            val edhocServer = edhoc(credentials, contexts)
+            val stored = mutableListOf<ByteArray>()
+            val handled = mutableListOf<String>()
+            val slowGate = CompletableDeferred<Unit>()
+            val serverSide = link.server()
+            val serverEndpoint = CoapEndpoint(
+                backgroundScope,
+                CoapEndpointConfig { timeSource = testScheduler.timeSource; random = Random(1) },
+                serverSide.transport, serverSide.connectors, serverSide.listeners,
+            )
+            val serverConfig = CoapServerConfig(security = serverSecurity(edhocServer, OscoreServer(contexts)))
+            val server = CoapServer(serverEndpoint, serverConfig) {
+                resource(".well-known") { add(EdhocResource(edhocServer, edhocName)) }
+                resource("lights") { get { handled += "lights"; CoapResponse.content("on") } }
+                resource("slow") {
+                    get {
+                        handled += "slow"
+                        slowGate.await()
+                        CoapResponse.content("done")
+                    }
+                }
+                resource("firmware") {
+                    put {
+                        stored += payload
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val sent = mutableListOf<CoapMessage>()
+            val received = mutableListOf<CoapMessage>()
+            val clientSide = link.client()
+            val clientEndpointConfig = CoapEndpointConfig {
+                timeSource = testScheduler.timeSource
+                random = Random(2)
+                interceptors = listOf(object : MessageInterceptor {
+                    override fun onSend(to: Endpoint, message: CoapMessage) = message.also { sent += it }
+                    override fun onReceive(from: Endpoint, message: CoapMessage) = message.also { received += it }
+                })
+            }
+            val security = PeerSecurity(unprotectedPaths)
+            val client = CoapClient(
+                CoapEndpoint(backgroundScope, clientEndpointConfig, clientSide.transport, clientSide.connectors, clientSide.listeners),
+                CoapClientConfig {
+                    this.security = security
+                    resolver = EndpointResolver { uri -> clientSide.peer(EndpointResolver.Default.resolve(uri)) }
+                },
+            )
+            return EdhocStack(
+                credentials, contexts, edhocServer, link, server, client, security, sent, received, stored, handled, slowGate, crypto,
+            )
+        }
+    }
+}
+
+/** A context repository that counts the contexts EDHOC [added], one per completed session. */
+internal class CountingContexts(
+    private val delegate: InMemoryContextRepository = InMemoryContextRepository(),
+) : MutableSecurityContextRepository by delegate {
+    var added = 0
+        private set
+
+    override suspend fun addIfAbsent(context: SecurityContext): Boolean = delegate.addIfAbsent(context).also { if (it) added++ }
+}

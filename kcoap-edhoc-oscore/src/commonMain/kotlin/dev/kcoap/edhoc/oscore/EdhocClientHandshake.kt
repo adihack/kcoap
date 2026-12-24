@@ -4,7 +4,6 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
-import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.common.KcoapException
 import dev.kcoap.crypto.CryptoBackend
@@ -109,14 +108,18 @@ public class EdhocClientHandshake(
 
     /**
      * The RFC 9668 flow: message_1 and message_2 are exchanged here; message_3 is held back and sent
-     * with the first request protected by the returned [CombinedHandshake.security].
+     * with the first request protected by the returned [CombinedHandshake.security]. When it does not fit there, or
+     * that request gets no verified answer, `security` sends message_3 through this handshake's `exchange` instead,
+     * before the request ([CombinedRequestSecurity]).
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator ->
         exchangeMessages1And2(initiator)
         val (message3, session) = initiator.createMessage3()
         val context = deriveContext(session)
-        val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3)
+        val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory) {
+            exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))
+        }
         CombinedHandshake(EdhocOscoreSession(session, context), security)
     }
 
@@ -171,8 +174,7 @@ public class EdhocClientHandshake(
 
     /** A 2.04 or an EDHOC error response; the latter is handed to EDHOC, which raises the error. */
     private fun checkResponse(response: CoapResponse, after: String) {
-        val isEdhocError = response.code.isClientError || response.code.isServerError
-        if (isEdhocError && response.contentFormat == ContentFormat.EDHOC_CBOR_SEQ) return
+        if (isEdhocError(response)) return
         if (response.code != CoapCode.CHANGED) {
             throw EdhocTransferException("Unexpected ${response.code} after $after", response)
         }

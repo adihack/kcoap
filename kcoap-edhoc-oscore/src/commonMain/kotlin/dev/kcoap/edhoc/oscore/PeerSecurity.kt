@@ -45,7 +45,10 @@ import kotlinx.coroutines.sync.withLock
  *
  * @param unprotectedPaths Uri-Paths always sent unprotected, by default the EDHOC resource.
  * @param allowUnprotected whether requests to a server without a protection go out unprotected; false by
- *   default, which fails them.
+ *   default, which fails them. **Take care with host names:** a protection covers one address, and a client whose
+ *   resolver looks names up, such as kcoap-transport-ktor's `DnsEndpointResolver`, sends a request to whatever address
+ *   the name has then. When that changes, this setting lets requests to the same URI go out in plaintext, without an
+ *   error, until a handshake with the new address; with the default they fail.
  */
 public class PeerSecurity(
     private val unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
@@ -97,13 +100,18 @@ public class PeerSecurity(
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
      */
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
+        protectionFor(request, peer)?.protectRequest(request, peer)
+
+    /** As the other [protectRequest], with the link's limit for the installed protection. */
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
+        protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
+
+    /** The protection [request] goes through, or null when it goes unprotected on purpose. */
+    private suspend fun protectionFor(request: CoapMessage, peer: Endpoint): ClientMessageSecurity? {
         if (request.options.path in unprotectedPaths) return null
         val security = lock.withLock { protections[peer] }
-        if (security == null) {
-            if (allowUnprotected) return null
-            throw MessageSecurityException("No message security installed for $peer")
-        }
-        return security.protectRequest(request, peer)
+        if (security == null && !allowUnprotected) throw MessageSecurityException("No message security installed for $peer")
+        return security
     }
 }

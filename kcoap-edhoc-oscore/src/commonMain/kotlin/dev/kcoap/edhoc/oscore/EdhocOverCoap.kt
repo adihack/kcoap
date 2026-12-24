@@ -130,3 +130,7 @@ public object EdhocOverCoap {
 
     private const val MALFORMED_REQUEST = "Malformed EDHOC request"
 }
+
+/** Whether [response] carries an EDHOC error message (RFC 9528 Appendix A.2.3). */
+internal fun isEdhocError(response: CoapResponse): Boolean =
+    (response.code.isClientError || response.code.isServerError) && response.contentFormat == ContentFormat.EDHOC_CBOR_SEQ

@@ -96,6 +96,7 @@ final class dev.kcoap.edhoc.oscore/CombinedRequestSecurity : dev.kcoap.coap.secu
 
     final suspend fun isMessage3Pending(): kotlin/Boolean // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.isMessage3Pending|isMessage3Pending(){}[0]
     final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 final class dev.kcoap.edhoc.oscore/CombinedRequestServer : dev.kcoap.coap.security/ServerMessageSecurity { // dev.kcoap.edhoc.oscore/CombinedRequestServer|null[0]
@@ -177,6 +178,7 @@ final class dev.kcoap.edhoc.oscore/PeerSecurity : dev.kcoap.coap.security/Client
     final suspend fun install(dev.kcoap.transport/Endpoint, dev.kcoap.coap.security/ClientMessageSecurity) // dev.kcoap.edhoc.oscore/PeerSecurity.install|install(dev.kcoap.transport.Endpoint;dev.kcoap.coap.security.ClientMessageSecurity){}[0]
     final suspend fun isProtected(dev.kcoap.transport/Endpoint): kotlin/Boolean // dev.kcoap.edhoc.oscore/PeerSecurity.isProtected|isProtected(dev.kcoap.transport.Endpoint){}[0]
     final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/PeerSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/PeerSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
     final suspend fun remove(dev.kcoap.transport/Endpoint) // dev.kcoap.edhoc.oscore/PeerSecurity.remove|remove(dev.kcoap.transport.Endpoint){}[0]
 }
 

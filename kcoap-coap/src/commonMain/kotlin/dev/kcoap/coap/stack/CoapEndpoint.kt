@@ -310,8 +310,10 @@ public class CoapEndpoint private constructor(
         }
         try {
             val plain = link.address(request, exchange.token, confirmable)
-            val protected = security?.let { protect(it, plain, peer) }
+            val protected = security?.let { protect(it, plain, peer, link.limits.maxMessageSize) }
             exchange.install(protected)
+            // The exchange may have ended while the request was being protected, when there was nothing to tell yet.
+            if (!exchange.isOpen) protected?.let { exchangeEnded(it, peer) }
             val wire = protected?.message?.toBuilder()?.apply {
                 type = plain.type
                 messageId = plain.messageId
@@ -340,9 +342,10 @@ public class CoapEndpoint private constructor(
         security: ClientMessageSecurity,
         request: CoapMessage,
         peer: Endpoint,
+        maxMessageSize: Int,
     ): ProtectedRequest? {
         try {
-            return security.protectRequest(request, peer)
+            return security.protectRequest(request, peer, maxMessageSize)
         } catch (e: Exception) {
             rethrowOwnCancellation(e)
             log.debug { "Message security did not protect ${request.code} to $peer: ${e.message}" }
@@ -481,7 +484,19 @@ public class CoapEndpoint private constructor(
             exchange.isForgotten = true
             (exchanges[exchange.key] === exchange).also { if (it) unregister(exchange) }
         }
-        if (first) exchange.link.exchangeClosed(exchange.key.token.takeIf { registered })
+        if (!first) return@withContext
+        exchange.link.exchangeClosed(exchange.key.token.takeIf { registered })
+        exchange.protectedRequest?.let { exchangeEnded(it, exchange.peer) }
+    }
+
+    /** Tells the security layer that [request] gets no further response ([ProtectedRequest.onExchangeEnded]). */
+    private suspend fun exchangeEnded(request: ProtectedRequest, peer: Endpoint): Unit = withContext(NonCancellable) {
+        try {
+            request.onExchangeEnded()
+        } catch (e: Exception) {
+            rethrowOwnCancellation(e)
+            log.error(e) { "The security layer failed as an exchange with $peer ended" }
+        }
     }
 
     /**

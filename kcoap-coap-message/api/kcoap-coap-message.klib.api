@@ -56,6 +56,7 @@ abstract interface dev.kcoap.coap.codec/MessageCodec { // dev.kcoap.coap.codec/M
 
 abstract interface dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.coap.security/ClientMessageSecurity|null[0]
     abstract suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    open suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.security/ProtectedRequest|null[0]
@@ -63,6 +64,7 @@ abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.
         abstract fun <get-message>(): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/ProtectedRequest.message.<get-message>|<get-message>(){}[0]
 
     abstract suspend fun unprotectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap.security/ResponseVerification // dev.kcoap.coap.security/ProtectedRequest.unprotectResponse|unprotectResponse(dev.kcoap.coap.CoapMessage){}[0]
+    open suspend fun onExchangeEnded() // dev.kcoap.coap.security/ProtectedRequest.onExchangeEnded|onExchangeEnded(){}[0]
 }
 
 abstract interface dev.kcoap.coap.security/SecurityIdentity { // dev.kcoap.coap.security/SecurityIdentity|null[0]

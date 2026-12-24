@@ -1,0 +1,249 @@
+package dev.kcoap.edhoc.oscore
+
+import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.codec.ReliableMessageCodec
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.coap.security.MessageSecurityException
+import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.security.ResponseVerification
+import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.edhoc.EdhocError
+import dev.kcoap.edhoc.EdhocException
+import dev.kcoap.edhoc.EdhocPeerErrorException
+import dev.kcoap.log.LogTags
+import dev.kcoap.log.LoggerFactory
+import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The client side of the EDHOC + OSCORE request (RFC 9668 §3.2): the first request protected with the new OSCORE
+ * context also carries EDHOC message_3, saving a round trip. Later requests are plain OSCORE.
+ *
+ * The server has the context only once it processed message_3, so message_3 is kept until a verified response shows
+ * that it did:
+ *
+ * - **One at a time.** While a request with message_3 waits for its answer, the other requests wait in
+ *   [protectRequest] (§3.2.1: a client SHOULD NOT have simultaneous combined requests). They go on as soon as it is
+ *   answered, or when it ends without a verified response: it failed, timed out or was cancelled. So the first
+ *   request is best a short one. A request that is never reported as ended
+ *   ([ProtectedRequest.onExchangeEnded]) holds the others for MAX_TRANSMIT_WAIT (93 s, RFC 7252 §4.8.2) at most.
+ * - **When it does not fit.** A combined request larger than the link carries in one message is not sent (§3.2.2
+ *   step 3.1). The handshake sends message_3 alone to the EDHOC resource, as in the sequential flow, and then the
+ *   request as plain OSCORE. The first Block1 block may carry message_3, a later one never does (step 2.1).
+ * - **When the first try got no verified response**, nobody knows whether message_3 arrived. The next request
+ *   sends it alone first. If the server answers that with EDHOC error code 1, it has no session waiting, so it
+ *   either completed the session the first time or lost it: message_3 is dropped, and the request goes as
+ *   plain OSCORE, once. If the server has no context either, its OSCORE error says so, and the application
+ *   runs EDHOC again.
+ *
+ * [oscore] protects requests with the context derived from the session; [message3] is the Initiator's message_3.
+ * [EdhocClientHandshake.runCombined] makes one that can send message_3 alone. One made with this constructor cannot:
+ * it attaches message_3 to the next request again instead, until a response verifies or a repeated one is answered
+ * with EDHOC error code 1, and fails a request that does not fit with it, so that a smaller one can go first.
+ * So does either for a request with Q-Block (RFC 9177), whose body may hold the only NSTART slot to the server.
+ */
+public class CombinedRequestSecurity internal constructor(
+    private val oscore: ClientMessageSecurity,
+    message3: ByteArray,
+    loggerFactory: LoggerFactory,
+    private val sendAlone: (suspend (message3: ByteArray) -> CoapResponse)?,
+) : ClientMessageSecurity {
+    public constructor(oscore: ClientMessageSecurity, message3: ByteArray) :
+        this(oscore, message3, LoggerFactory.Global, sendAlone = null)
+
+    private val log = loggerFactory.logger(LogTags.EDHOC).child("client")
+    private val lock = Mutex()
+
+    /** message_3 until the server is known to have processed it, or not to wait for it any more. */
+    private var pendingMessage3: ByteArray? = message3.copyOf()
+
+    /** The one request under way with message_3, or message_3 under way alone. */
+    private var attempt: Attempt? = null
+
+    /** Whether an attempt left before the current one, so the server may have processed message_3 already. */
+    private var mayHaveArrived = false
+
+    /**
+     * One try to bring [message3] to the server. [ended] completes when it is over: with null when the requests that
+     * waited for it look again how things stand, or with the failure they share.
+     */
+    private class Attempt(val message3: ByteArray, val isRepeat: Boolean) {
+        val ended = CompletableDeferred<Exception?>()
+    }
+
+    /** Whether the server is not known to have processed message_3 yet, so a request may still have to bring it. */
+    public suspend fun isMessage3Pending(): Boolean = lock.withLock { pendingMessage3 != null }
+
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
+        protectRequest(request, peer, DEFAULT_MAX_MESSAGE_SIZE)
+
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
+        val mayCarry = isFirstBlock(request)
+        val sendAlone = sendAlone.takeUnless { usesQBlock(request) }
+        // A later block that nothing can send message_3 ahead of. It follows a first block that carried it.
+        if (!mayCarry && sendAlone == null) return oscore.protectRequest(request, peer, maxMessageSize)
+        val attempt = awaitTurn() ?: return oscore.protectRequest(request, peer, maxMessageSize)
+        try {
+            val protected = oscore.protectRequest(request, peer, maxMessageSize)
+            if (protected == null) {
+                end(attempt)
+                return null
+            }
+            if (mayCarry && (sendAlone == null || !attempt.isRepeat)) {
+                val combined = combine(protected.message, attempt.message3)
+                if (encodedSize(combined, peer) <= maxMessageSize) {
+                    markSent()
+                    return Combined(protected, combined, attempt)
+                }
+                log.debug { "message_3 of ${attempt.message3.size} bytes does not fit a request to $peer" }
+            }
+            if (sendAlone == null) {
+                throw MessageSecurityException(
+                    "The request and EDHOC message_3 exceed the $maxMessageSize bytes of one message; send a smaller request first",
+                )
+            }
+            sendAlone(attempt, sendAlone)
+            return protected
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { end(attempt) }
+            throw e
+        }
+    }
+
+    /**
+     * Waits until no other request is under way with message_3. Returns the attempt that this caller has to make, or
+     * null when message_3 needs none any more.
+     */
+    private suspend fun awaitTurn(): Attempt? {
+        while (true) {
+            val current = lock.withLock {
+                val message3 = pendingMessage3 ?: return null
+                attempt ?: return Attempt(message3, isRepeat = mayHaveArrived).also { attempt = it }
+            }
+            val isOver = withTimeoutOrNull(MAX_HOLD) {
+                current.ended.await()?.let { throw it }
+                true
+            }
+            if (isOver == null) end(current)
+        }
+    }
+
+    private suspend fun markSent() = lock.withLock { mayHaveArrived = true }
+
+    /** [attempt] is over and settled nothing: the next request tries, unless those that waited fail with [failure]. */
+    private suspend fun end(attempt: Attempt, failure: Exception? = null) {
+        lock.withLock { if (this.attempt === attempt) this.attempt = null }
+        attempt.ended.complete(failure)
+    }
+
+    /** message_3 is not needed any more, as [attempt] found out: all requests go as plain OSCORE from now on. */
+    private suspend fun settle(attempt: Attempt) = withContext(NonCancellable) {
+        val current = lock.withLock {
+            pendingMessage3 = null
+            this@CombinedRequestSecurity.attempt.also { this@CombinedRequestSecurity.attempt = null }
+        }
+        attempt.ended.complete(null)
+        current?.ended?.complete(null)
+    }
+
+    /**
+     * The sequential flow (RFC 9668 §3.2.2 step 3.1): `C_R, message_3` to the EDHOC resource, on its own. When that
+     * fails, so do the requests that waited for it, rather than each trying in turn while the server is silent. A
+     * cancelled caller says nothing about the server, so then the next one tries.
+     */
+    private suspend fun sendAlone(attempt: Attempt, send: suspend (ByteArray) -> CoapResponse) {
+        markSent()
+        try {
+            checkAnswer(attempt, send(attempt.message3))
+        } catch (e: Exception) {
+            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+            end(attempt, e)
+            throw e
+        }
+        settle(attempt)
+    }
+
+    /** Returns when the server has processed message_3, now or earlier, or waits for it no longer. */
+    private fun checkAnswer(attempt: Attempt, response: CoapResponse) {
+        if (!isEdhocError(response)) {
+            if (!response.code.isSuccess) throw EdhocTransferException("Unexpected ${response.code} after message_3", response)
+        } else {
+            val error = EdhocError.decode(response.payload)
+            if (!attempt.isRepeat || error.code != EdhocError.UNSPECIFIED_ERROR) throw EdhocPeerErrorException(error)
+            log.debug { "The server has no session for message_3 any more: $error" }
+        }
+    }
+
+    private inner class Combined(
+        private val protected: ProtectedRequest,
+        override val message: CoapMessage,
+        private val attempt: Attempt,
+    ) : ProtectedRequest {
+        override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
+            val verification = protected.unprotectResponse(response)
+            when (verification) {
+                is ResponseVerification.Verified -> settle(attempt)
+                // Not authenticated, so the stack repeats nothing (ADR 0008); the next request goes without message_3.
+                is ResponseVerification.Unverified -> if (attempt.isRepeat && isNoSession(verification.message)) settle(attempt)
+            }
+            return verification
+        }
+
+        override suspend fun onExchangeEnded(): Unit = withContext(NonCancellable) {
+            end(attempt)
+            protected.onExchangeEnded()
+        }
+    }
+
+    private companion object {
+        /** RFC 7252 §4.6: the message size to assume when nothing is known about the link. */
+        const val DEFAULT_MAX_MESSAGE_SIZE = 1152
+
+        /**
+         * After this long the server has given up on the session as well (`EdhocServer(pendingSessionLifetime)`), so a
+         * request that nobody reported as ended holds the others no longer.
+         */
+        val MAX_HOLD = TransmissionParameters.Default.maxTransmitWait
+
+        /** RFC 9668 §3.2.2 step 2.1: only a request without Block1, or its first block, may carry message_3. */
+        fun isFirstBlock(request: CoapMessage): Boolean =
+            (request.options.block1?.number ?: 0L) == 0L && (request.options.qBlock1?.number ?: 0L) == 0L
+
+        fun usesQBlock(request: CoapMessage): Boolean =
+            CoapOptions.Q_BLOCK1.number in request.options || CoapOptions.Q_BLOCK2.number in request.options
+
+        /** RFC 9668 §3.2.1 steps 3 to 5: COMB_PAYLOAD = EDHOC_MSG_3 | OSCORE_PAYLOAD, plus the empty EDHOC option. */
+        fun combine(protected: CoapMessage, message3: ByteArray): CoapMessage = protected.toBuilder().apply {
+            payload = message3 + payload
+            options { edhoc() }
+        }.build()
+
+        /** The bytes of [message] in the framing of the link to [peer]. */
+        fun encodedSize(message: CoapMessage, peer: Endpoint): Int = when (peer) {
+            is Endpoint.Tcp -> ReliableMessageCodec.Tcp
+            is Endpoint.WebSocket -> ReliableMessageCodec.WebSocket
+            is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> UdpMessageCodec
+        }.encode(message).size
+
+        fun isNoSession(response: CoapMessage): Boolean {
+            val answer = CoapResponse.from(response)
+            if (!isEdhocError(answer)) return false
+            return try {
+                EdhocError.decode(answer.payload).code == EdhocError.UNSPECIFIED_ERROR
+            } catch (_: EdhocException) {
+                false
+            }
+        }
+    }
+}

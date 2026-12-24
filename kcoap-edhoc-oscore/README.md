@@ -6,7 +6,7 @@ EDHOC as the key establishment for OSCORE, over CoAP:
 |---|---|---|
 | RFC 9528 App. A.1 | OSCORE context from an EDHOC session: exporter-derived Master Secret and Salt, application AEAD and HKDF, Sender/Recipient IDs from C_R/C_I (Table 14) | `EdhocSession.oscoreParameters()`, `oscoreContext()` |
 | RFC 9528 App. A.2 | EDHOC over CoAP, forward flow: POST to `/.well-known/edhoc`, `true`/C_R prefixes, Content-Formats 64/65, error responses (A.2.3), in the application model of kcoap-coap-message (`CoapRequest`, `CoapResponse`) | `EdhocOverCoap`, `EdhocServer.handle()`, `EdhocResource`, `EdhocClientHandshake.run()` |
-| RFC 9668 §3 | EDHOC + OSCORE combined request: message_3 on the first OSCORE request, the EDHOC option, server processing order and errors | `CombinedRequestSecurity`, `CombinedRequestServer`, `EdhocClientHandshake.runCombined()` |
+| RFC 9668 §3 | EDHOC + OSCORE combined request: message_3 on the first OSCORE request, the EDHOC option, one at a time, the sequential flow when it does not fit, server processing order and errors | `CombinedRequestSecurity`, `CombinedRequestServer`, `EdhocClientHandshake.runCombined()` |
 | RFC 9668 §4 | Connection identifiers usable as OSCORE IDs: C_R unique among sessions and Recipient IDs, never C_I, also under concurrent handshakes | `EdhocServer` |
 | RFC 9528 §9.7 | Pending server sessions bound to the peer that sent message_1, bounded in total and per peer, the oldest evicted past a grace period, expired after MAX_TRANSMIT_WAIT, secrets wiped | `EdhocServer`, `EdhocServerEvent` |
 
@@ -109,6 +109,23 @@ security.install(client, server, protection)
 client.get("coap://192.0.2.1/lights")
 ```
 
+The server has no context before it processed message_3, so the protection keeps message_3 until a response
+verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
+
+- **One request at a time.** While the first request waits for its answer, the others wait too (RFC 9668
+  §3.2.1), in `protectRequest`, so their own `requestTimeout` runs only once they are sent. Make the first request a
+  short one: an observation or a slow resource holds the others until its first response.
+- **A request that does not fit** one message of the link together with message_3 (a 1024-byte Block1 with an
+  `x5t` credential, any request of a post-quantum suite) is sent after message_3, which goes alone to the EDHOC
+  resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved.
+- **A first request that got no verified response** (lost, timed out, cancelled) leaves open whether the server has
+  message_3. The next request sends it alone first. When the server answers that there is no session for it (EDHOC
+  error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
+  repeated for this, because the server may have acted on it.
+
+A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
+`ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
+
 `EdhocClientHandshake` takes a `suspend (CoapRequest) -> CoapResponse` function, the shape of
 `CoapClient.request`, which `over` passes; any other carrier, or a test double such as
 `{ edhocServer.handle(it.payload, peer) }`, fits as well. `runCombined()` returns a `CombinedHandshake`,
@@ -147,6 +164,11 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   waiting for message_2 (the exchange throws, a 4.04, cancellation) or after message_3 (rejected, a sequence
   number store failing) aborts its Initiator, wipes X and destroys its session
   (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`).
+- The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
+  virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
+  a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
+  is cancelled or lost, concurrent first requests, a message_3 the server rejects; the size limit to the byte in
+  each framing; and on the server a repeated combined request, processed as plain OSCORE.
 - The glue on its SPIs: `EdhocServer` on any `MutableSecurityContextRepository` (it checks C_R with `find`
   and adds with `addIfAbsent`), `CombinedRequestServer` around any `ServerMessageSecurity` (and a 4.00 when
   that layer does not take the rebuilt request), a handshake to a resource at another path, the crypto
@@ -168,5 +190,5 @@ runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the fir
   listener, and get "EDHOC failed" in a 5.00, also through `CombinedRequestServer`; a repository that cannot
   remove the context either still gets that answer, and an `Error` passes through after the same cleanup.
 
-Not yet: the reverse message flow (A.2.2), Block-wise of the combined request beyond the first-block
-rule, and live interop of the combined flow (planned with libedhoc and aiocoap).
+Not yet: the reverse message flow (A.2.2), and live interop of the combined flow with another implementation
+(planned with libedhoc and aiocoap).

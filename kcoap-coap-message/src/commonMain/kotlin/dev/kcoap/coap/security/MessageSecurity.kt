@@ -48,6 +48,19 @@ public interface ClientMessageSecurity {
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest?
+
+    /**
+     * [protectRequest] with the limit of the link to [peer]: [maxMessageSize] is the size in bytes, header, token
+     * and options included, of the largest message it carries unfragmented (the datagram size, RFC 7252 §4.6, or the
+     * peer's Max-Message-Size, RFC 8323 §5.3.1). The stack calls this one. The default leaves the limit out, which
+     * suits an implementation that sends nothing of its own along with the request; EDHOC + OSCORE needs it
+     * (RFC 9668 §3.2.2 step 3.1). A decorator passes it on.
+     *
+     * @throws MessageSecurityException when the request must be protected and cannot be.
+     */
+    @Throws(MessageSecurityException::class, CancellationException::class)
+    public suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
+        protectRequest(request, peer)
 }
 
 /** A request on its way out, with what is needed to read the answers to it. */
@@ -80,6 +93,15 @@ public interface ProtectedRequest {
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun unprotectResponse(response: CoapMessage): ResponseVerification
+
+    /**
+     * The exchange of this request ended, so [unprotectResponse] gets no further response: it was answered, it
+     * failed or timed out, its caller was cancelled, or it was never sent. The stack calls it whatever ended the
+     * exchange, also when the caller is cancelled, which does not interrupt it; a second call must change nothing.
+     * It is for a layer whose other requests wait for the answer to this one, as EDHOC + OSCORE's do (RFC 9668
+     * §3.2.1). A decorator that wraps the request passes the call on. An exception is logged and changes nothing.
+     */
+    public suspend fun onExchangeEnded() {}
 }
 
 public interface ServerMessageSecurity {

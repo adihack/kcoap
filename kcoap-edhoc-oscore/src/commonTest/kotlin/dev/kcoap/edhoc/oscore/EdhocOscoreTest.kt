@@ -289,7 +289,10 @@ class EdhocOscoreTest {
         val (_, security) = handshake(peers, edhoc).runCombined()
         val combined = CombinedRequestServer(edhoc, counting)
 
-        assertEquals(listOf("x"), combined.unprotectRequest(security.protectRequest(request("x"), peer)!!.message, peer)!!.message.options.uriPath)
+        val first = security.protectRequest(request("x"), peer)!!
+        val verified = combined.unprotectRequest(first.message, peer)!!
+        assertEquals(listOf("x"), verified.message.options.uriPath)
+        first.verified(verified.protectResponse(CoapMessage.response(verified.message, CoapCode.CONTENT)))
         assertEquals(listOf("y"), combined.unprotectRequest(security.protectRequest(request("y"), peer)!!.message, peer)!!.message.options.uriPath)
         assertEquals(listOf(false, false), seen, "the rebuilt combined request, then a plain one; never the EDHOC option")
     }
@@ -386,7 +389,8 @@ class EdhocOscoreTest {
         val (_, security) = handshake(peers, edhoc).runCombined()
         val secondBlock = request("big").toBuilder().options { block1(dev.kcoap.coap.BlockOption(1, true, 2)) }.build()
         assertFalse(security.protectRequest(secondBlock, peer)!!.message.options.edhoc, "RFC 9668 §3.2.2 step 2.1")
-        assertTrue(security.isMessage3Pending())
+        assertFalse(security.isMessage3Pending(), "the server got it alone, ahead of the block")
+        assertEquals(0, edhoc.pendingSessions())
     }
 
     /**

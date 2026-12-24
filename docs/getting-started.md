@@ -298,9 +298,9 @@ val postQuantum = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 
 Pass `postQuantum` wherever `crypto` goes above, list `CipherSuite.SUITE_PQC_1` in the configurations, and give each
 side an ML-DSA-44 credential (a `CoseKey` of type `AKP` with `SignatureAlgorithm.ML_DSA_44`). Its message_2 and
-message_3 exceed a UDP datagram and travel block-wise, and the combined request does not yet fall back to the
-sequential flow when message_3 is too large to combine (RFC 9668 §3.2.2 step 3.1), so the client takes `run()`
-rather than `runCombined()` and installs the context it returns:
+message_3 exceed a UDP datagram and travel block-wise. So message_3 never fits a combined request:
+`runCombined()` finds that out at the first request and sends message_3 alone ahead of it (RFC 9668 §3.2.2 step
+3.1). The client here takes `run()`, which does the same before it returns, and installs the context:
 
 ```kotlin
 val session = EdhocClientHandshake.over(client, server, config, postQuantum).run() // message_1 to message_3

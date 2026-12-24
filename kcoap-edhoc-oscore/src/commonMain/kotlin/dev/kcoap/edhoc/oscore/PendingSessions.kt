@@ -6,6 +6,7 @@ import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.edhoc.oscore.EdhocServerEvent.LimitReached.Limit
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
@@ -61,6 +62,9 @@ internal class PendingSessions(
         var responder: EdhocResponder? = null
         var deadline: TimeMark? = null
         var evictableAt: TimeMark? = null
+
+        /** Completes once the session is released. */
+        val released = CompletableDeferred<Unit>()
     }
 
     internal enum class Stage { ADMITTED, WAITING, COMPLETING, RELEASED }
@@ -140,8 +144,22 @@ internal class PendingSessions(
         Taken(session, session.responder!!)
     }
 
+    /**
+     * Waits while the session [responderId] of [peer] is being completed, so that its OSCORE context is in place, or
+     * known not to come, when the client sends message_3 again in the middle. Returns at once for any other session,
+     * and for another peer, which learns nothing from it.
+     */
+    suspend fun awaitCompletion(responderId: ConnectionIdentifier, peer: Endpoint) {
+        locked {
+            reserved[responderId]?.takeIf { it.stage == Stage.COMPLETING && it.peer.origin() == peer.origin() }
+        }?.released?.await()
+    }
+
     /** Ends [session]: frees its C_R and its place under the bounds. Calling it again does nothing. */
-    suspend fun release(session: Session): Unit = locked { remove(session) }
+    suspend fun release(session: Session) {
+        locked { remove(session) }
+        session.released.complete(Unit)
+    }
 
     /**
      * Runs [block] under the lock after dropping expired sessions, then hands the events it reported, and

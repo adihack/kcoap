@@ -25,6 +25,8 @@ The security layer only verifies and reports, so a caller that skips one of thes
 4. Assign the token and the Message ID before `protectRequest`, and keep them.
 5. Use one `UnprotectedRequest` for every response to its request, notifications and Q-Block blocks
    included, and one `ProtectedRequest` for every response it verifies.
+6. Give `protectRequest` the largest message the link carries, and call `ProtectedRequest.onExchangeEnded()` once no
+   further response can come, whatever ended the exchange (EDHOC + OSCORE needs both, RFC 9668 §3.2).
 
 ## Packages
 

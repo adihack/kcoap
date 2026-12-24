@@ -34,11 +34,14 @@ internal class Peers private constructor(
         suites: List<CipherSuite> = listOf(CipherSuite.SUITE_0),
         connectionIdentifiers: ConnectionIdentifierProvider = ConnectionIdentifierProvider.Random,
         ephemeralKeys: EphemeralKeySource = EphemeralKeySource.Random,
+        eadHandler: EadHandler = EadHandler.None,
+        credentialResolver: CredentialResolver = trusting(server),
     ) = EdhocInitiatorConfig(
         method = method,
         cipherSuites = suites,
         credentials = listOf(client),
-        credentialResolver = TrustedCredentials(backend, listOf(server.credential)),
+        credentialResolver = credentialResolver,
+        eadHandler = eadHandler,
         connectionIdentifiers = connectionIdentifiers,
         ephemeralKeys = ephemeralKeys,
     )
@@ -58,7 +61,13 @@ internal class Peers private constructor(
     )
 
     /** What the server trusts: the client's credential. */
-    fun trustingClient(): CredentialResolver = TrustedCredentials(backend, listOf(client.credential))
+    fun trustingClient(): CredentialResolver = trusting(client)
+
+    /** Trusts [peer]'s credential, under the identifier it sends. */
+    private fun trusting(peer: LocalCredential): CredentialResolver {
+        if (peer.identifier is CredentialIdentifier.KeyId) return TrustedCredentials(backend, listOf(peer.credential))
+        return CredentialResolver { if (it == peer.identifier) listOf(peer.credential) else emptyList() }
+    }
 
     companion object {
         suspend fun create(backend: CryptoBackend): Peers = Peers(
@@ -67,6 +76,22 @@ internal class Peers private constructor(
             EdhocMethod.SIGNATURE_SIGNATURE,
             backend,
         )
+
+        /**
+         * As [create], with credentials named by a thumbprint (`x5t`), which makes a message_3 of 90 bytes instead of
+         * 77, as in RFC 9529 §2.3. The credentials are CCSs all the same: only the size counts here.
+         */
+        suspend fun withThumbprints(backend: CryptoBackend): Peers {
+            fun LocalCredential.named(fill: Byte) = LocalCredential.signature(
+                credential, CredentialIdentifier.X509Thumbprint(CredentialIdentifier.SHA_256_64, ByteArray(8) { fill }), privateKey,
+            )
+            val peers = create(backend)
+            return Peers(peers.client.named(1), peers.server.named(2), EdhocMethod.SIGNATURE_SIGNATURE, backend)
+        }
+
+        /** Peers with the given credentials that sign, for suites [create]'s do not fit. */
+        fun of(client: LocalCredential, server: LocalCredential, backend: CryptoBackend): Peers =
+            Peers(client, server, EdhocMethod.SIGNATURE_SIGNATURE, backend)
 
         /** Method 3: the Responder keeps its ephemeral key Y until message_3, for G_IY (RFC 9528 §4.1.1.3). */
         suspend fun staticDiffieHellman(backend: CryptoBackend): Peers = Peers(

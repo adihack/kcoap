@@ -217,6 +217,33 @@ public class EdhocServer(
         // Before the session is taken: the sender is not authenticated and must not be able to end it with this.
         if (message3.size > maxRequestBodySize) throw EdhocException(MESSAGE_3_TOO_LARGE)
         val taken = pending.take(responderId, peer) ?: throw EdhocException(UNKNOWN_SESSION)
+        return complete(taken, message3)
+    }
+
+    /**
+     * [completeCombined] for [CombinedRequestServer], which verifies the OSCORE part of the request next: when no
+     * session waits for [message3] but [contexts] holds a context for [responderId] and [idContext], the session
+     * completed earlier, and message_3 is not processed again. That a context is there proves nothing about [peer],
+     * which only OSCORE does, so [completeCombined] itself does not say so to its caller.
+     */
+    internal suspend fun completeCombinedOnce(
+        responderId: ConnectionIdentifier,
+        idContext: ByteArray?,
+        message3: ByteArray,
+        peer: Endpoint,
+    ) {
+        if (message3.size > maxRequestBodySize) throw EdhocException(MESSAGE_3_TOO_LARGE)
+        val taken = pending.take(responderId, peer)
+        if (taken != null) {
+            complete(taken, message3)
+            return
+        }
+        pending.awaitCompletion(responderId, peer)
+        if (contexts.find(responderId.bytes, idContext) == null) throw EdhocException(UNKNOWN_SESSION)
+        log.debug { "Session ${responderId.bytes.toHex()} is complete; ignored message_3 from $peer" }
+    }
+
+    private suspend fun complete(taken: PendingSessions.Taken, message3: ByteArray): SecurityContext {
         try {
             if (sendMessage4) {
                 // RFC 9668 §3.3.1 step 4: the combined request cannot carry message_4.
@@ -262,7 +289,11 @@ public class EdhocServer(
 
     private suspend fun continueSession(responderId: ConnectionIdentifier, message: ByteArray, peer: Endpoint): CoapResponse {
         val taken = pending.take(responderId, peer)
-            ?: return EdhocOverCoap.errorResponse(UNKNOWN_SESSION.encode())
+        if (taken == null) {
+            // A client that sent message_3 before takes this answer as "it arrived": it is true only afterwards.
+            pending.awaitCompletion(responderId, peer)
+            return EdhocOverCoap.errorResponse(UNKNOWN_SESSION.encode())
+        }
         try {
             if (isErrorMessage(message)) {
                 // The client gave up (RFC 9528 §6); error messages are never answered with another one.

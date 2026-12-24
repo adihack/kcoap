@@ -197,8 +197,8 @@ class GettingStartedExamplesTest {
     // ---------------------------------------------------------------- what the document says in words
 
     // "Pass postQuantum wherever crypto goes above, list CipherSuite.SUITE_PQC_1 in the configurations, give each
-    // side an ML-DSA-44 credential", and "take run() rather than runCombined()": credential, the two
-    // configurations, edhocServer and edhocClient so changed.
+    // side an ML-DSA-44 credential", and "takes run()": credential, the two configurations, edhocServer and
+    // edhocClient so changed.
 
     suspend fun postQuantumCredential(subject: String, kid: Byte): LocalCredential {
         val keys = postQuantum.generateKeyPair(KeyType.ML_DSA_44)
