@@ -15,7 +15,7 @@ implemented. New records take the next number.
 | [0007](0007-build-governance.md) | The build guards the architecture: common-only cores, ABI dumps, opt-in markers | Accepted |
 | [0008](0008-fail-closed-message-security.md) | Fail-closed message security: resource access policies on the server, only verified responses acted on by the client | Accepted |
 | [0009](0009-browser-topology-interop.md) | The browser topology is cross-tested through libcoap's own forward-proxy, with the device on the default port | Accepted |
-| [0010](0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy now, a JVM SSLEngine listener later | Accepted |
+| [0010](0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy now, a JVM SSLEngine listener later | Accepted; the listener is 0018 |
 | [0011](0011-error-model.md) | One exception type per facade, under `KcoapException`; SPI signals translated at each layer's boundary; `@Throws` for Swift | Accepted |
 | [0012](0012-configuration-shapes.md) | Builders for the two configurations that grow, named-argument constructors elsewhere, no endpoint DSL, explicit `Endpoint` classes | Accepted |
 | [0013](0013-durable-state-is-the-applications.md) | Durable state is an SPI the application supplies: no default sequence-number store, recipes instead of store modules | Accepted |
@@ -23,8 +23,9 @@ implemented. New records take the next number.
 | [0015](0015-randomness-by-layer.md) | Randomness by layer: the CoAP stack's own CSPRNG, the security layers' `CryptoBackend.randomBytes`; no public `SecureRandom` | Accepted |
 | [0016](0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them | Accepted |
 | [0017](0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads | Accepted |
+| [0018](0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
 a record (§4.1); 0011 to 0015 write down decisions that work packages A1 to D2 settled in code, and 0016 the BOM of
-WP-C3. 0017 answers a question of the 0.2.0 review.
+WP-C3. 0017 and 0018 come from the 0.2.0 review.

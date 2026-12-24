@@ -3,7 +3,8 @@
 UDP and TCP transports on [ktor-network](https://ktor.io/docs/server-sockets.html) for the targets that have
 sockets (the SOCKETS tier): JVM (and so Android), Apple and Linux; not the web. Browsers have no UDP or
 TCP; they use `kcoap-transport-ktor-websocket` and reach devices through a proxy (see
-`docs/architecture.md`). A TLS client for `coaps+tcp` is on the JVM only, where ktor-network-tls has one.
+`docs/architecture.md`). TLS for `coaps+tcp`, client and server, is on the JVM and Android, with the
+platform's own TLS.
 
 This is the ktor adapter, so ktor's types are part of its API: `bind()` and the TCP connector take an
 optional `SelectorManager` from ktor-network, and every entry point an optional `LoggerFactory` from
@@ -66,17 +67,9 @@ the process for a greater one. The transports refuse such a socket instead
 
 ## TLS: `coaps+tcp` on the JVM
 
-`KtorTlsConnector` opens `coaps+tcp` connections (RFC 8323 §8.2, §9.1) on ktor-network-tls, on the JVM and
-Android. It authenticates the server by certificate: the chain must be valid under `TlsClientConfig.trust`, the
-platform trust store by default or `TlsTrust.Anchors` for a private CA or a device's self-signed certificate, and
-must name the host of the URI by its subjectAltName (RFC 9525 §6, IP literals by their octets, never the Common
-Name). The connector checks names itself: ktor-network-tls's own check accepts a certificate without DNS names for
-any host name (`CioWebSocketNameCheckTest`). On Android, `TlsTrust.Platform` is checked with the host through
-`android.net.http.X509TrustManagerExtensions`, so the app's network security configuration applies per domain,
-`<pin-set>` included; without the host, a configuration with a `<domain-config>` would refuse every chain. That
-path has not run on Android yet. A `CertificatePinner` then checks the validated path on top, for example against SPKI SHA-256 pins
-(`CertificatePinner.publicKeySha256`, RFC 7469 §2.4). The connection reports that path, end-entity first and
-trust anchor last, as its `PeerIdentity.Certificate`, which a server's handlers see as `peerIdentity`.
+`KtorTlsConnector` and `KtorTlsListener` run `coaps+tcp` (RFC 8323 §8.2, §9.1) on the JVM and Android, over the same TCP
+connections as above and with the platform's own TLS, JSSE's `SSLEngine`
+([ADR 0018](../docs/adr/0018-tls-from-the-platform.md)). No library comes with it.
 
 ```kotlin
 val tls = KtorTlsConnector(TlsClientConfig(trust = TlsTrust.Anchors(listOf(deviceCa))))
@@ -84,26 +77,46 @@ val client = CoapClient(listOf(KtorTcpConnector(), tls), scope)
 client.get("coaps+tcp://gateway.example.org/sensors/temp")
 ```
 
-What ktor-network-tls 3.6.1 allows, and so what the connector does not do:
+```kotlin
+val config = TlsServerConfig(
+    identity = TlsIdentity(keyStore, password),
+    clientCertificates = TlsClientCertificates.Required(TlsTrust.Anchors(listOf(clientCa))),
+)
+val server = CoapServer(listOf(KtorTlsListener.bind(config, port = 5684)), scope) { ... }
+```
 
-- **TLS 1.2 only**, ktor's own implementation of it, with the ECDHE suites over AES-GCM (RFC 9325 §4.2); ktor's
-  RSA key transport and CBC suites are not offered. No TLS 1.3, no session resumption, no RFC 7925 CCM_8 suite.
-- **No extended master secret (RFC 7627) and no renegotiation indication (RFC 5746)**, neither the extension nor
-  the signaling suite, which RFC 9325 §3.5 requires of TLS 1.2 implementations: ktor-network-tls sends neither.
-  The triple-handshake and renegotiation attacks they prevent need a renegotiation, a resumed session or a client
-  certificate, and the connector uses none of them, so the risk is low. The JSSE client that ADR 0010 plans
-  would close the gap.
-- **No ALPN.** RFC 8323 §8.2 has the client offer `coap` on every port but 5684, so a port other than 5684 is
-  refused before connecting unless `TlsClientConfig(allowsAnyPortWithoutAlpn = true)` is set, for a server known
-  to accept clients without ALPN (libcoap's does).
-- **Certificates only**: no PreSharedKey or RawPublicKey mode, no client certificate.
-- **JVM only.** On Linux native and Apple platforms ktor-network-tls compiles, but its handshake throws "TLS
-  sessions are not supported on Native platform." `NativeTlsUnavailableTest` pins that, so the connector is in
-  `jvmMain` and the klib API does not have it.
+**The connector authenticates the server by certificate.** The chain must be valid under `TlsClientConfig.trust`, the
+platform trust store by default or `TlsTrust.Anchors` for a private CA or a device's self-signed certificate, and must
+name the host of the URI by its subjectAltName (RFC 9525 §6, IP literals by their octets, never the Common Name). A
+`CertificatePinner` then checks the validated path on top, for example against SPKI SHA-256 pins
+(`CertificatePinner.publicKeySha256`, RFC 7469 §2.4). The connection reports that path, end-entity first and trust
+anchor last, as its `PeerIdentity.Certificate`. On Android, `TlsTrust.Platform` is checked with the host through
+`android.net.http.X509TrustManagerExtensions`, so the app's network security configuration applies per domain,
+`<pin-set>` included; without the host, a configuration with a `<domain-config>` would refuse every chain. That path has
+not run on Android yet.
 
-Servers: kcoap has no TLS listener. Terminate TLS at a reverse proxy in front of `KtorTcpListener`, which keeps
-the scheme `coap+tcp` ([ADR 0010](../docs/adr/0010-server-side-tls.md)). Per runtime:
-[docs/platforms.md](../docs/platforms.md#tls-support-per-runtime).
+**The listener shows a certificate**, and asks clients for theirs if `TlsClientCertificates` says so. Handlers and
+access policies see it as `peerIdentity`. Handshakes run beside each other, 128 at a time and for 10 seconds each by
+default, so clients that stall hold nobody up. One that fails is logged at DEBUG.
+
+On both sides:
+
+- **TLS 1.3 and 1.2**, with the three suites of TLS 1.3 and the ECDHE suites over AES-GCM for 1.2 (RFC 9325 §4.2). No
+  RFC 7925 CCM_8 suite, which JSSE does not have.
+- **ALPN `coap`.** RFC 8323 §8.2 requires it on every port but 5684, so a peer that does not negotiate it there is
+  refused unless `allowsAnyPortWithoutAlpn` is set. Android has ALPN from API level 29 on; below it, ports other than
+  5684 are refused with an error that says so, unless that is set.
+- **An end without close_notify is an error**, not the end of the stream (RFC 8446 §6.1): someone on the path may have
+  cut the connection. A fatal alert is named in the exception, and a renegotiation ends the connection.
+- **Closing** a connection sends close_notify after what was written, and then closes the TCP connection as above, so a
+  peer that does not read holds it for about 6 seconds at most. Closing the connector or the listener leaves its
+  connections open.
+- **Certificates only**: no PreSharedKey or RawPublicKey mode.
+- **The JVM and Android only.** On Linux native and Apple platforms there is no TLS yet: servers there terminate it at a
+  reverse proxy in front of `KtorTcpListener`, which keeps the scheme `coap+tcp`
+  ([ADR 0010](../docs/adr/0010-server-side-tls.md)). `NativeTlsUnavailableTest` watches whether ktor brings some.
+
+Per runtime: [docs/platforms.md](../docs/platforms.md#tls-support-per-runtime).
 
 ## Not here
 
@@ -113,21 +126,24 @@ WebSockets are in `kcoap-transport-ktor-websocket`. Planned: multicast, which ne
 ## Verification
 
 The UDP and TCP tests are common and use real sockets on IPv4 and IPv6 loopback, on the JVM, `linuxX64`, `macosArm64`
-and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases;
-`AwkwardUdpPeersTest` and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the
-middle of a message, half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` and
-`ListenerCloseTest` connections that outlive their connector or listener; `StalledPeerCloseTest` (JVM) peers that read
-slowly or never while a connection closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of the host if it has one with such an address;
-`HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host names, mostly on virtual time;
-`EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native targets `PosixSocketTest` fills
-the process's descriptors up to the selector's limit, and `UpstreamKtorNativeSocketsTest` pins the bugs of ktor's
-native sockets, so that a fix is noticed.
-`KtorTlsConnectorTest` runs the TLS connector against a JSSE server with certificates the test writes in DER:
-the validated path, the negotiated suite and SNI, intermediates and anchors that are not roots, untrusted
-authorities, certificates for another host, the pinner, the ALPN port rule (on port 5684 itself when the test can
-listen there) and a TLS 1.3-only server. A recorder of the ClientHello shows the four ECDHE and AES-GCM suites
-offered where ktor's default list adds RSA key transport and CBC, and pins what ktor-network-tls leaves out: ALPN,
-the extended master secret and the renegotiation indication. `ServerIdentityTest` has RFC 9525's name rules,
-`HostAwareTrustTest` the host-aware check with a stand-in for Android's wrapper, and `CioWebSocketNameCheckTest`
-pins ktor's weaker name check through its CIO WebSocket client. The libcoap interop tests in `kcoap-coap/src/jvmTest` cover UDP, TCP and, in
-`KcoapClientAgainstLibcoapTlsTest`, `coaps+tcp` against libcoap 4.3.5b on OpenSSL with a throwaway CA.
+and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases; `AwkwardUdpPeersTest`
+and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the middle of a message,
+half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` and `ListenerCloseTest` connections that
+outlive their connector or listener; `StalledPeerCloseTest` (JVM) peers that read slowly or never while a connection
+closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of
+the host if it has one with such an address; `HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host
+names, mostly on virtual time; `EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native
+targets `PosixSocketTest` fills the process's descriptors up to the selector's limit, and
+`UpstreamKtorNativeSocketsTest` pins the bugs of ktor's native sockets, so that a fix is noticed.
+
+The TLS tests are on the JVM, with certificates the test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
+each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
+that stalls. `KtorTlsConnectorTest` has the connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and RSA,
+the validated path, untrusted, expired and misnamed certificates, the pinner, client certificates, the ALPN rule (on
+port 5684 itself when the test can listen there, and on a platform without ALPN), and what the ClientHello offers.
+`KtorTlsListenerTest` has the listener: client certificates, stalled handshakes, 50 connections at once, peers that read
+slowly or never. `CoapOverTlsTest` runs CoAP over both. `ServerIdentityTest` has RFC 9525's name rules,
+`HostAwareTrustTest` the host-aware check with a stand-in for Android's wrapper, and `CioWebSocketNameCheckTest` pins
+ktor's weaker name check through its CIO WebSocket client. The libcoap interop tests in `kcoap-coap/src/jvmTest` cover
+UDP and TCP and, in `KcoapClientAgainstLibcoapTlsTest` and `LibcoapClientAgainstKcoapTlsTest`, `coaps+tcp` in both roles
+against libcoap 4.3.5b on OpenSSL.

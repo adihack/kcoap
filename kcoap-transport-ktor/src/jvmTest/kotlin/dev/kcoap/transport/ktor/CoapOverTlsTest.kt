@@ -10,6 +10,7 @@ import dev.kcoap.transport.PeerIdentity
 import java.io.ByteArrayInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLException
@@ -67,6 +68,52 @@ class CoapOverTlsTest {
         assertEquals(CoapCode.UNAUTHORIZED, anonymous.get("$uri/me").code)
         known.close()
         anonymous.close()
+        coap.close()
+    }
+
+    // The example of docs/guide-client-server.md, "coaps+tcp on the JVM".
+
+    suspend fun secureServer(scope: CoroutineScope, keyStore: KeyStore, password: CharArray, clientCa: X509Certificate, port: Int = 5684): CoapServer {
+        val config = TlsServerConfig(
+            identity = TlsIdentity(keyStore, password), // the certificate that names this host, its chain and its key
+            clientCertificates = TlsClientCertificates.Optional(TlsTrust.Anchors(listOf(clientCa))),
+        )
+        return CoapServer(listOf(KtorTlsListener.bind(config, port = port)), scope) {
+            resource("time") { get { CoapResponse.content("12:00") } } // for everybody
+            resource("door") {
+                access = AccessPolicy { subjectOf(it.peerIdentity) == "CN=gate" } // for one client
+                put { CoapResponse.changed() }
+            }
+        }
+    }
+
+    fun subjectOf(identity: PeerIdentity): String? = (identity as? PeerIdentity.Certificate)?.let {
+        val certificate = CertificateFactory.getInstance("X.509").generateCertificate(it.chain[0].inputStream())
+        (certificate as X509Certificate).subjectX500Principal.name
+    }
+
+    fun secureClient(scope: CoroutineScope, serverCa: X509Certificate, keyStore: KeyStore, password: CharArray): CoapClient {
+        val config = TlsClientConfig(
+            trust = TlsTrust.Anchors(listOf(serverCa)), // without it, the platform's trust store
+            identity = TlsIdentity(keyStore, password), // for servers that ask for a certificate
+        )
+        return CoapClient(listOf(KtorTlsConnector(config)), scope)
+    }
+
+    @Test
+    fun theGuidesExampleWorks() = withScope { scope ->
+        val password = "secret".toCharArray()
+        fun client(name: String) =
+            secureClient(scope, authority.certificate, TestCertificates.issue(authority, name, isClient = true).keyStore(password), password)
+        val port = ServerSocket(0).use { it.localPort }
+        val coap = secureServer(scope, server.keyStore(password), password, authority.certificate, port)
+        val gate = client("gate")
+        val other = client("window")
+        assertEquals("12:00", other.get("coaps+tcp://localhost:$port/time").payloadAsText())
+        assertEquals(CoapCode.CHANGED, gate.put("coaps+tcp://localhost:$port/door", "open".encodeToByteArray()).code)
+        assertEquals(CoapCode.UNAUTHORIZED, other.put("coaps+tcp://localhost:$port/door", "open".encodeToByteArray()).code)
+        gate.close()
+        other.close()
         coap.close()
     }
 

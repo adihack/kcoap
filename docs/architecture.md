@@ -1,14 +1,15 @@
 # Architecture
 
-Status: **built for UDP, TCP and WebSockets, on every target**. The CoAP endpoint with client and
-server APIs, Block-wise, Observe and Q-Block, OSCORE, EDHOC (including the post-quantum suite), the
-EDHOC→OSCORE glue, the crypto backends, the UDP transport and CoAP over TCP and WebSockets (RFC 8323) exist and
-are cross-tested; the protocol modules build for the JVM, Apple, Linux and the web (`js`, `wasmJs`) and pass the
-same common tests on each. TLS exists as a client only: `coaps+tcp` on the JVM (WP-T1) and `coaps+ws` on the
-WebSocket engine's TLS; servers terminate TLS at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)). DTLS is
-designed here and comes last. This records how kcoap stays one protocol core while running in mobile apps, browsers
-and server applications, as built; [target-architecture.md](target-architecture.md) says where it is going, the
-[ADRs](adr/README.md) why, and [rfc-compliance.md](rfc-compliance.md) what of each RFC is implemented.
+Status: **built for UDP, TCP and WebSockets, on every target**. The CoAP endpoint with client and server APIs,
+Block-wise, Observe and Q-Block, OSCORE, EDHOC (including the post-quantum suite), the EDHOC→OSCORE glue, the crypto
+backends, the UDP transport and CoAP over TCP and WebSockets (RFC 8323) exist and are cross-tested; the protocol modules
+build for the JVM, Apple, Linux and the web (`js`, `wasmJs`) and pass the same common tests on each. TLS is each
+platform's own: `coaps+tcp` clients and servers on the JVM ([ADR 0018](adr/0018-tls-from-the-platform.md)) and
+`coaps+ws` clients on the WebSocket engine's TLS; other servers terminate TLS at a reverse proxy
+([ADR 0010](adr/0010-server-side-tls.md)). DTLS is designed here and comes last. This records how kcoap stays one
+protocol core while running in mobile apps, browsers and server applications, as built;
+[target-architecture.md](target-architecture.md) says where it is going, the [ADRs](adr/README.md) why, and
+[rfc-compliance.md](rfc-compliance.md) what of each RFC is implemented.
 
 ## Module dependencies
 
@@ -33,8 +34,7 @@ below.
 
  adapters  kcoap-crypto-default ──► kcoap-crypto, impl cryptography-kotlin, impl kotlinx-coroutines   UNIVERSAL
            kcoap-crypto-bc ──► kcoap-crypto, impl Bouncy Castle                                 JVM_LIBRARY
-           kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines,
-                                    impl ktor-network-tls                                       SOCKETS
+           kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines    SOCKETS
            kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core, kotlinx-coroutines;
                                     impl the default engine: Darwin on Apple, CIO on JVM and Linux, Js on the web
                                                                                                 UNIVERSAL
@@ -608,8 +608,7 @@ and a channel security, and the endpoint picks the link by the kind of `Endpoint
 `coap+ws` or `coaps+ws`. A scheme nothing serves fails with `CoapException(TRANSPORT_UNAVAILABLE)`. A connector
 that lists `coaps+tcp` or `coaps+ws`, or a listener that reports one, says by that that it runs TLS for it: the
 client sends such a URI only then, and only to a peer the resolver maps to TLS, so nothing meant for TLS goes out
-in plaintext. Which runtime has which TLS is in [platforms.md](platforms.md#tls-support-per-runtime); servers
-terminate TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)).
+in plaintext. Which runtime has which TLS is in [platforms.md](platforms.md#tls-support-per-runtime).
 
 ## DTLS
 
@@ -736,14 +735,16 @@ and RFC 7525 recommendations for less constrained deployments. TLS lives in the 
 runtime ([ADR 0003](adr/0003-tls-in-connectors.md)); what exists per runtime is in
 [platforms.md](platforms.md#tls-support-per-runtime).
 
-- **Built: Certificate mode, clients.** `KtorTlsConnector` (kcoap-transport-ktor, JVM and Android) runs `coaps+tcp`
-  on ktor-network-tls, TLS 1.2 in ktor's own implementation, validates the server's chain against the platform trust
-  store or given anchors, checks the host name itself (RFC 9525 §6) and takes a pinning hook. `coaps+ws` runs on the
-  WebSocket engine's TLS where that engine authenticates the server (URLSession on Apple, the browser's `wss`), or
-  on an `HttpClient` the application passes.
-- **Servers: a TLS-terminating reverse proxy** in front of the plain listeners, for every runtime
-  ([ADR 0010](adr/0010-server-side-tls.md)); a JVM listener on JSSE's `SSLEngine` (ALPN, TLS 1.3, client
-  certificates) is the later option, and a Network.framework adapter would bring TLS to Apple servers (E10).
+- **Built: Certificate mode.** `KtorTlsConnector` and `KtorTlsListener` (kcoap-transport-ktor, JVM and Android) run
+  `coaps+tcp` on the platform's TLS, JSSE: TLS 1.3 and 1.2, ALPN `coap`, certificates for either side
+  ([ADR 0018](adr/0018-tls-from-the-platform.md)). `TlsStream` drives an `SSLEngine` over the byte streams of the TCP
+  transport and holds one record at a time each way. The connector validates the server's chain against the platform
+  trust store or given anchors, checks the host name itself (RFC 9525 §6) and takes a pinning hook; the listener reports
+  a client's certificate as its `PeerIdentity`. `coaps+ws` runs on the WebSocket engine's TLS where that engine
+  authenticates the server (URLSession on Apple, the browser's `wss`), or on an `HttpClient` the application passes.
+- **Other servers: a TLS-terminating reverse proxy** in front of the plain listeners
+  ([ADR 0010](adr/0010-server-side-tls.md)): `coaps+ws`, and `coaps+tcp` on the native targets. A Network.framework
+  adapter would bring TLS to Apple platforms (E10).
 - **Planned: PSK and RawPublicKey over TCP** need kcoap's own engine in stream mode, inside a `coaps+tcp` connector
   and listener like any other TLS. The TLS 1.2 handshake is the same as DTLS 1.2 minus cookies, fragmentation and
   retransmission, so this follows the DTLS engine.
@@ -781,7 +782,7 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 
 | Runtime | UDP (`coap`) | TCP (`coap+tcp`) | TLS (`coaps+tcp`) | WebSocket client (`coap+ws`, `coaps+ws`) | WebSocket server | DTLS (`coaps`) |
 |---|---|---|---|---|---|---|
-| JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | client: `KtorTlsConnector`; server: a reverse proxy | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
+| JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | `KtorTlsConnector`, `KtorTlsListener` (JSSE) | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
 | Android | as on the JVM | as on the JVM | client: `KtorTlsConnector` | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
 | iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
@@ -793,7 +794,7 @@ pooling or retry, which the endpoint does for every transport. In tests, `kcoap-
 `InMemoryConnections` stand in for all of them on virtual time.
 
 Planned, each as an adapter of its own: a Network.framework adapter for Apple platforms (UDP, TCP and TLS with the
-system's policies: cellular, VPN On Demand, multicast; E10), a JVM listener on JSSE's `SSLEngine` (ADR 0010), JVM
+system's policies: cellular, VPN On Demand, multicast; E10), JVM
 server adapters for epoll and `SO_REUSEPORT` if benchmarks ask for them, and OSCORE over HTTP (RFC 8613 §11) when
 there are users for it. Multicast needs native APIs: NIO `join()` on the JVM, Network.framework plus Apple's
 multicast entitlement on iOS. iOS also needs the Local Network permission for LAN peers.
@@ -962,7 +963,7 @@ benchmarks and deployments ask for them.
 | `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; Outer Block-wise, protected signaling and Appendix B.2 open |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
-| `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and a TLS client for `coaps+tcp` on ktor-network-tls (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and the JVM TLS client done (WP-T1); server-side TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)) |
+| `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |
 | `kcoap-transport-ktor-websocket-server` | WebSocket server on the ktor server: standalone on the engine the application passes (no engine dependency) or mounted in an application; JVM, Apple and Linux (SOCKETS tier, no web targets: a browser cannot accept connections) | done |
 | `kcoap-testkit` | In-memory datagram network and in-memory TCP/WebSocket connections with fault injection, the stress helper, for tests | done |
@@ -977,5 +978,4 @@ Planned modules, none of which exists yet ([target-architecture.md](target-archi
 | kcoap-apple | A curated Swift facade and an XCFramework as a SwiftPM binary target | E4, after the first publish |
 | Key-store adapters | Android KeyStore, Secure Enclave and Keychain, non-extractable WebCrypto keys, PKCS#11, as `CryptoBackend` decorators | E7 |
 | A Network.framework adapter | UDP, TCP, TLS and multicast on Apple platforms with the system's network policies | E10 |
-| A JVM TLS listener | `coaps+tcp` servers on JSSE's `SSLEngine`, with ALPN and client certificates | when ADR 0010's triggers occur |
 | A Bouncy Castle `DtlsEngine` | An optional JVM engine, and a differential oracle for kcoap's own | with or after E1 |

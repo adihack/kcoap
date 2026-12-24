@@ -202,7 +202,7 @@ kcoap = [
           <tbody>
             <tr><th scope="row"><code>kcoap-coap</code></th><td><code>CoapClient</code> and <code>CoapServer</code>; brings the message model, the transport interfaces and kotlinx.coroutines</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-crypto-default</code></th><td>The platform’s cryptography. No other module brings it: every app adds it, or a classical backend of its own</td><td data-label="Targets">all</td></tr>
-            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets on ktor-network; on the JVM, also a TLS client (<code>coaps+tcp</code>)</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
+            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets on ktor-network; on the JVM, also TLS (<code>coaps+tcp</code>), client and server</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket</code></th><td>The WebSocket client (<code>coap+ws</code>; <code>coaps+ws</code> on Apple platforms and the web, or on an HTTP client you pass whose engine checks host names, such as OkHttp, not CIO)</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket-server</code></th><td>The WebSocket server, with a ktor server engine you add, such as <code>io.ktor:ktor-server-cio</code></td><td data-label="Targets">JVM, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-oscore</code></th><td>OSCORE with pre-shared keys; add <code>kcoap-coap</code> too to run it through the client and server</td><td data-label="Targets">all</td></tr>
@@ -240,7 +240,7 @@ kcoap = [
           </tbody>
         </table>
       </div>
-      <p class="muted">Servers terminate TLS at a reverse proxy on every platform: kcoap has no TLS listener of its own (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#tls-support-per-runtime">TLS per runtime</a>). EDHOC asks the backend which suites it can run and offers only those, so a suite that a platform lacks is never offered there. The algorithms each target reports, and the suites that follow, are in <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">algorithms and EDHOC suites per target</a>.</p>
+      <p class="muted">On the JVM kcoap serves <code>coaps+tcp</code> itself; everywhere else servers terminate TLS at a reverse proxy (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#tls-support-per-runtime">TLS per runtime</a>). EDHOC asks the backend which suites it can run and offers only those, so a suite that a platform lacks is never offered there. The algorithms each target reports, and the suites that follow, are in <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">algorithms and EDHOC suites per target</a>.</p>
     </div>
   </section>
 

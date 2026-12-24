@@ -85,7 +85,7 @@ as dependencies of these. Every artifact below is in `kcoap-bom`.
 |---|---|---|---|---|
 | `coap` (UDP, RFC 7252) | `kcoap-transport-ktor` | `KtorUdpTransport` | `KtorUdpTransport` | JVM, Android, Apple, Linux |
 | `coap+tcp` (RFC 8323) | `kcoap-transport-ktor` | `KtorTcpConnector` | `KtorTcpListener` | JVM, Android, Apple, Linux |
-| `coaps+tcp` (TLS) | `kcoap-transport-ktor` | `KtorTlsConnector` (JVM and Android only) | none in kcoap: a TLS-terminating reverse proxy in front of `KtorTcpListener` ([ADR 0010](adr/0010-server-side-tls.md)) | client on JVM and Android |
+| `coaps+tcp` (TLS) | `kcoap-transport-ktor` | `KtorTlsConnector` | `KtorTlsListener`; on other platforms a TLS-terminating reverse proxy in front of `KtorTcpListener` ([ADR 0010](adr/0010-server-side-tls.md)) | JVM and Android |
 | `coap+ws` (RFC 8323) | `kcoap-transport-ktor-websocket`; server: `kcoap-transport-ktor-websocket-server` and a ktor server engine you choose | `KtorWebSocketConnector` | `KtorWebSocketListener` | client everywhere, browsers and Node.js included; server on the JVM, Apple and Linux |
 | `coaps+ws` (TLS) | as `coap+ws` | `KtorWebSocketConnector()` on Apple, js and wasmJs; on the JVM and Android, `KtorWebSocketConnector(client)` with an `HttpClient` whose engine checks host names (OkHttp, or the Java engine on the JVM), not CIO ([why](platforms.md#clients)) | none in kcoap: a ktor engine that runs TLS (Netty, Jetty) or a TLS-terminating proxy | see [platforms](platforms.md#tls-support-per-runtime) |
 | `coaps` (DTLS) | none yet | — | — | DTLS comes last (roadmap E1); a `coaps` request fails with `CoapException(TRANSPORT_UNAVAILABLE)` before anything is sent |
@@ -99,7 +99,7 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 
 | Platform | Modules | What to know |
 |---|---|---|
-| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp` and `coap+ws` servers; TLS at a reverse proxy. Supply a bounded `MutableSecurityContextRepository` to an `EdhocServer` and durable sequence-number stores ([sample application](../samples/jvm-consumer/README.md)) |
+| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. Supply a bounded `MutableSecurityContextRepository` to an `EdhocServer` and durable sequence-number stores ([sample application](../samples/jvm-consumer/README.md)) |
 | **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). Which algorithms exist depends on the device's providers, and EDHOC offers only what runs |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
 | **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
@@ -328,8 +328,8 @@ Node.js. On the JVM and Android, give the connector an `HttpClient` whose engine
 or (on the JVM) the Java engine, for `coaps+ws`; not CIO, whose name check falls short of RFC 9525 §6
 ([platforms](platforms.md#clients)). A request whose scheme the endpoint cannot serve, `coaps` included, fails with
 `CoapException(TRANSPORT_UNAVAILABLE)` before anything is sent. Servers over TCP and WebSockets are in the
-[guide](guide-client-server.md#over-tcp-and-websockets); TLS for servers ends at a reverse proxy
-([platforms](platforms.md#servers)).
+[guide](guide-client-server.md#over-tcp-and-websockets); `coaps+tcp` servers have `KtorTlsListener` on the JVM and a
+reverse proxy elsewhere ([platforms](platforms.md#servers)).
 
 ## Next steps
 

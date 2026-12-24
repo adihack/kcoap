@@ -180,8 +180,8 @@ against a TLS server.
 
 | Runtime | `coaps+tcp` (RFC 8323 §8.2) | `coaps+ws` (RFC 8323 §8.4) |
 |---|---|---|
-| JVM | `KtorTlsConnector` (kcoap-transport-ktor) on ktor-network-tls. Tested against a JSSE server (`KtorTlsConnectorTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`KcoapClientAgainstLibcoapTlsTest`) | Not on the default client: `KtorWebSocketConnector()` does not list `coaps+ws`, since its CIO engine's TLS, ktor-network-tls, does not check names fully (below; `DefaultConnectorCoapsWsTest`). A connector on an `HttpClient` the application passes serves it, on that client's TLS and trust (for CIO, `https { trustManager }`). Cross-tested with libcoap 4.3.5b on a CIO client that trusts the test authority (`KcoapClientAgainstLibcoapTlsTest`) |
-| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain; not run on Android yet | As on the JVM; not run on Android yet |
+| JVM | `KtorTlsConnector` (kcoap-transport-ktor) on the JDK's TLS, JSSE ([ADR 0018](adr/0018-tls-from-the-platform.md)). Tested against a JSSE server (`KtorTlsConnectorTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`KcoapClientAgainstLibcoapTlsTest`) | Not on the default client: `KtorWebSocketConnector()` does not list `coaps+ws`, since its CIO engine's TLS, ktor-network-tls, does not check names fully (below; `DefaultConnectorCoapsWsTest`). A connector on an `HttpClient` the application passes serves it, on that client's TLS and trust (for CIO, `https { trustManager }`). Cross-tested with libcoap 4.3.5b on a CIO client that trusts the test authority (`KcoapClientAgainstLibcoapTlsTest`) |
+| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain. TLS is Android's own: ALPN from API level 29 on, so below it only port 5684 is reached (below), and TLS 1.3 where the system has it, also from 29 on. Not run on Android yet | As on the JVM; not run on Android yet |
 | Linux native | None: ktor-network-tls has no TLS there, its handshake throws "TLS sessions are not supported on Native platform." (`NativeTlsUnavailableTest`) | None: the default client's CIO engine fails the same way, so `KtorWebSocketConnector()` does not list `coaps+ws` and a CoAP client refuses it before resolving the host (`LinuxSecureWebSocketTest`) |
 | Apple (iOS, macOS) | None, for the same reason: the 3.6.1 klibs for `macosArm64` and `iosArm64` hold the same stub, and `NativeTlsUnavailableTest` checks it in the macOS CI job (`scripts/test apple`) | The Darwin engine, on URLSession's TLS and the system's trust store; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |
 | Browsers | None: no sockets | The browser's own `wss`; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |
@@ -196,17 +196,20 @@ What the `coaps+tcp` client does, and what it does not:
   gives (`TlsTrust.Anchors`), and must name the host by its subjectAltName (RFC 9525 §6: DNS names with a wildcard
   only as the whole left-most label, IP addresses by their octets, never the Common Name).
 - **A pinning hook** (`CertificatePinner`) on top of that, with SPKI SHA-256 pins built in (RFC 7469 §2.4).
-- **TLS 1.2 only**, in ktor's own implementation, with the ECDHE suites over AES-GCM (RFC 9325 §4.2). No TLS 1.3, no
-  session resumption, no RFC 7925 CCM_8 suite.
-- **No extended master secret (RFC 7627) and no renegotiation indication (RFC 5746)**, which RFC 9325 §3.5 requires
-  of TLS 1.2 implementations; ktor-network-tls sends neither (`upstreamKtorNetworkTlsOffersNoAlpnExtendedMasterSecretOrRenegotiationInfo`).
-  The attacks they prevent need a renegotiation, a resumed session or a client certificate, none of which the
-  connector uses, so the risk is low; the JSSE client of [ADR 0010](adr/0010-server-side-tls.md) would close the gap.
-- **No ALPN**, which ktor-network-tls cannot send. RFC 8323 §8.2 has the client offer `coap` on every port but
-  5684, so the connector refuses other ports unless `TlsClientConfig.allowsAnyPortWithoutAlpn` is set for a server
-  known to accept clients without it (libcoap's does).
-- **No PreSharedKey or RawPublicKey mode, and no client certificate.**
-- **Server Name Indication** for host names, never for IP literals (RFC 6066 §3).
+- **TLS 1.3 and 1.2**, with the three suites of TLS 1.3 and ECDHE with AES-GCM for 1.2 (RFC 9325 §4.2). The extended
+  master secret (RFC 7627) and the renegotiation indication (RFC 5746) are sent, as RFC 9325 §3.5 requires. No RFC 7925
+  CCM_8 suite, which JSSE does not have.
+- **ALPN `coap`** (RFC 8323 §8.2), offered always. On a port other than 5684 the server has to select it, or the
+  connection fails; `TlsClientConfig.allowsAnyPortWithoutAlpn` lets a server through that does not. Android has ALPN
+  from API level 29 on: below it, a port other than 5684 is refused before connecting unless that is set.
+- **A client certificate** for a server that asks for one (`TlsClientConfig.identity`). No PreSharedKey or RawPublicKey
+  mode.
+- **Server Name Indication** for host names, never for IP literals (RFC 6066 §3). A host name JSSE does not accept, such
+  as one with an underscore, is sent without it.
+- **A full handshake every time**, 10 seconds at most (`handshakeTimeout`). No session is resumed, and a server that
+  asks for a renegotiation is refused.
+- **A stream that ends without the server's close_notify fails** (RFC 8446 §6.1), since anybody on the path could have
+  cut it. A fatal alert is in the exception, with its name.
 
 ktor-network-tls's own name check, which ktor's CIO client relies on, accepts a certificate that has no DNS name for
 any host name, and CIO checks an IP literal by the name a reverse DNS lookup gives for it
@@ -217,21 +220,37 @@ for it should trust only an authority that issues DNS names alone for its server
 
 ### Servers
 
-kcoap has no server-side TLS of its own ([ADR 0010](adr/0010-server-side-tls.md)).
+kcoap serves `coaps+tcp` itself on the JVM ([ADR 0018](adr/0018-tls-from-the-platform.md)); everything else ends TLS in
+front of kcoap ([ADR 0010](adr/0010-server-side-tls.md)).
 
 | Runtime | `coaps+tcp` | `coaps+ws` |
 |---|---|---|
-| JVM, Android | A TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
+| JVM, Android | `KtorTlsListener` (kcoap-transport-ktor) on JSSE. Tested against JSSE clients (`KtorTlsListenerTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`LibcoapClientAgainstKcoapTlsTest`); not run on Android. Or a TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
 | Linux native, Apple | A TLS-terminating reverse proxy in front of `KtorTcpListener`, the recommended way for native gateways | A TLS-terminating proxy: the CIO server engine has no TLS |
 | Browsers, Node.js | No listeners | No listeners |
+
+What the `coaps+tcp` listener does:
+
+- **Its certificate** comes from a key store or a `X509ExtendedKeyManager` (`TlsIdentity`), so the private key can stay
+  in hardware and a key manager can choose among several.
+- **Client certificates** are not asked for, optional or required (`TlsClientCertificates`), and are checked against the
+  trust given with that. The certificate is the client's `peerIdentity`, a `PeerIdentity.Certificate`, for access
+  policies and handlers. TLS checks that the authority vouches for it, not who it is: what a client may do is for the
+  application to decide.
+- **ALPN `coap`** is selected when a client offers it. One that does not is refused on ports other than 5684, unless
+  `TlsServerConfig.allowsAnyPortWithoutAlpn` is set, as for a listener behind a port mapping from 5684.
+- **Handshakes run beside each other**, 128 at a time and 10 seconds each by default, so clients that stall do not keep
+  others waiting. What `ReliableTransportConfig` limits comes after that. A failed handshake is logged at DEBUG.
+- **Closing the listener** leaves its connections open, as with plain TCP.
 
 Behind a proxy the listener keeps the plain scheme it speaks (`coap+tcp`, `coap+ws`), listens only where the proxy
 reaches it, and sees every client as `PeerIdentity.None`, so servers authorize by OSCORE or EDHOC identity.
 
 ### Terminating TLS in front of kcoap
 
-kcoap has no TLS listener of its own, so a `coaps+tcp` or `coaps+ws` server terminates TLS in front of kcoap
-([ADR 0010](adr/0010-server-side-tls.md)). The options, for every runtime the listeners build for:
+A `coaps+tcp` server on a native target, and a `coaps+ws` server anywhere, terminates TLS in front of kcoap
+([ADR 0010](adr/0010-server-side-tls.md)); on the JVM it is the other way to serve `coaps+tcp`, for example where
+certificates are managed at the proxy. The options, for every runtime the listeners build for:
 
 - **`coaps+tcp`: a TCP proxy that terminates TLS**, such as HAProxy, nginx's `stream` module, stunnel or Envoy,
   configured to offer ALPN `coap` (RFC 8323 §8.2), forwarding plain `coap+tcp` to a `KtorTcpListener`.
@@ -244,9 +263,8 @@ kcoap has no TLS listener of its own, so a `coaps+tcp` or `coaps+ws` server term
   table above says. Authorize by OSCORE or EDHOC identity (`AccessPolicy.MessageSecurityRequired`, the default with
   message security), which reaches kcoap end to end; the client's TLS identity ends at the proxy.
 
-A JVM listener on JSSE's `SSLEngine`, with ALPN, TLS 1.3 and client certificates, is the planned alternative for JVM
-servers; it is not scheduled, and ADR 0010 names what would trigger it. DTLS (`coaps`) is kcoap's own engine,
-which comes last (roadmap E1); no runtime offers a `coaps` server or client in kcoap until then.
+DTLS (`coaps`) is kcoap's own engine, which comes last (roadmap E1); no runtime offers a `coaps` server or client in
+kcoap until then.
 
 ## Bundle size
 

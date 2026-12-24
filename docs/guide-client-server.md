@@ -369,7 +369,8 @@ suspend fun reliableClient(scope: CoroutineScope, tcpPort: Int, webSocketPort: I
 - A request or ping to a scheme the endpoint has no transport for, such as `coap://` on a client made from
   connectors only, fails at once with `CoapException.Reason.TRANSPORT_UNAVAILABLE`, naming the scheme.
 - `coaps+tcp` goes over `KtorTlsConnector` (kcoap-transport-ktor, on the JVM), which checks the server's
-  certificate against the platform trust store or given anchors and takes a pinning hook; `coaps+ws` over `wss://`
+  certificate against the platform trust store or given anchors and takes a pinning hook, and is served by
+  `KtorTlsListener` ([below](#coapstcp-on-the-jvm)); `coaps+ws` over `wss://`
   on the engine's TLS, where it authenticates the server: `KtorWebSocketConnector()` serves it on Apple and the
   web, not on the JVM and Android, whose CIO engine does not check host names fully, so there pass an `HttpClient`
   of your own. Which runtime has which TLS, and how servers terminate it, is in
@@ -404,6 +405,53 @@ fun overConnections() = runTest {
     assertEquals("Hello", client.get("coap+tcp://127.0.0.1:5683/hello").payloadAsText())
 }
 ```
+
+### `coaps+tcp` on the JVM
+
+`KtorTlsListener` and `KtorTlsConnector` run CoAP over TLS on the JVM and Android, with the platform's own TLS. The
+server needs a key store with its private key and certificate, and may ask clients for theirs:
+
+```kotlin
+suspend fun secureServer(scope: CoroutineScope, keyStore: KeyStore, password: CharArray, clientCa: X509Certificate, port: Int = 5684): CoapServer {
+    val config = TlsServerConfig(
+        identity = TlsIdentity(keyStore, password), // the certificate that names this host, its chain and its key
+        clientCertificates = TlsClientCertificates.Optional(TlsTrust.Anchors(listOf(clientCa))),
+    )
+    return CoapServer(listOf(KtorTlsListener.bind(config, port = port)), scope) {
+        resource("time") { get { CoapResponse.content("12:00") } } // for everybody
+        resource("door") {
+            access = AccessPolicy { subjectOf(it.peerIdentity) == "CN=gate" } // for one client
+            put { CoapResponse.changed() }
+        }
+    }
+}
+
+fun subjectOf(identity: PeerIdentity): String? = (identity as? PeerIdentity.Certificate)?.let {
+    val certificate = CertificateFactory.getInstance("X.509").generateCertificate(it.chain[0].inputStream())
+    (certificate as X509Certificate).subjectX500Principal.name
+}
+
+fun secureClient(scope: CoroutineScope, serverCa: X509Certificate, keyStore: KeyStore, password: CharArray): CoapClient {
+    val config = TlsClientConfig(
+        trust = TlsTrust.Anchors(listOf(serverCa)), // without it, the platform's trust store
+        identity = TlsIdentity(keyStore, password), // for servers that ask for a certificate
+    )
+    return CoapClient(listOf(KtorTlsConnector(config)), scope)
+}
+```
+
+- **The server's certificate must name the host in the URI**, by a DNS name or IP address in its subjectAltName (RFC
+  9525 §6). The Common Name does not count.
+- **A client's certificate says who it is, not what it may do.** `AccessPolicy.Authenticated` admits every client whose
+  certificate the authority vouches for; a policy like the one above picks. Trust the authority that issues your
+  clients' certificates: with `TlsTrust.Platform`, anybody with a certificate from a public authority would be let in.
+- **Ports other than 5684** need the ALPN protocol `coap` (RFC 8323 §8.2), which kcoap and libcoap negotiate by
+  themselves. `allowsAnyPortWithoutAlpn` on either configuration is for a peer that does not. Android has ALPN from API
+  level 29 on.
+- **What went wrong** in a handshake is in the causes of the client's `CoapException`: the certificate and why it was
+  refused, or the alert the server sent. On the server, the logger of the transport says it at DEBUG.
+
+What TLS each runtime has is in [platforms.md](platforms.md#tls-support-per-runtime).
 
 ## Q-Block (RFC 9177)
 

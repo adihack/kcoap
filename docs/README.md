@@ -57,6 +57,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0015](adr/0015-randomness-by-layer.md) | Randomness by layer: the CoAP stack's own CSPRNG, the security layers' `CryptoBackend.randomBytes`; no public `SecureRandom` |
 | [ADR 0016](adr/0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them |
 | [ADR 0017](adr/0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads |
+| [ADR 0018](adr/0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor |
 
 ## Protocol compliance and interop
 
