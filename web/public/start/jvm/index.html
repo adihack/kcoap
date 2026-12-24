@@ -322,7 +322,7 @@ on</code></pre></div>
         <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows an OSCORE server and client, then EDHOC with the combined request, two round trips in all. On a JVM server, three things matter more than elsewhere:</p>
         <ul>
           <li><strong>Sequence numbers must survive restarts.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>; kcoap ships none on purpose. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The JVM recipe</a> writes a temporary file, forces it to disk and moves it into place.</li>
-          <li><strong>Bound the contexts.</strong> <code>InMemoryContextRepository</code> never evicts. A production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>.</li>
+          <li><strong>Bound the contexts.</strong> In 0.1.0 <code>InMemoryContextRepository</code> never evicts, so a production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>. From 0.2.0 on it keeps at most 20&nbsp;000 contexts from EDHOC unless you set another bound.</li>
           <li><strong>Post-quantum EDHOC</strong> runs here. <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> adds ML-KEM and ML-DSA to the classical backend you pass, here the one of <code>kcoap-crypto-default</code>; configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
 

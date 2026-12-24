@@ -33,8 +33,8 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
 | `transport` | sockets and connections |
 | `oscore` (`oscore.client`, `oscore.server`) | protection, verification, rejected messages, freshness challenges; nothing above DEBUG |
 | `edhoc` | handshake steps and failures |
-| `dtls` | DTLS sessions |
-| `crypto` | backend selection and failures |
+| `dtls` | nothing yet; meant for DTLS sessions |
+| `crypto` | nothing yet; meant for the choice of a backend and its failures |
 | `log` | the logging itself: a sink that throws, reported once to the other sinks (ERROR) |
 
 | Level | Used for |
