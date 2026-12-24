@@ -75,8 +75,9 @@ import kotlinx.coroutines.withContext
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next
  *   set; Confirmable blocks one after the other as each is acknowledged, the first piggybacked; on a
  *   connection all at once. The body stays for its Continues and requests of missing blocks. A GET or FETCH
- *   asking for `0/M=1` runs the handler again. For other methods only a request without payload continues a
- *   cached body: a Continue, a request of missing blocks (4.08 when nothing is cached), or `0/M=1` with the
+ *   asking for `0/M=1` runs the handler again, except a FETCH uploaded with Q-Block1, whose follow-ups carry its
+ *   Request-Tag instead of its body: it gets the cached body again. For other methods only a request without
+ *   payload continues a cached body: a Continue, a request of missing blocks (4.08 when nothing is cached), or `0/M=1` with the
  *   body's Request-Tag. Every other request of theirs is a new one whose handler runs, also one with a
  *   payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the response to a payload); a
  *   payload next to a later Q-Block2 block gets 4.00.
@@ -447,13 +448,16 @@ internal class QBlockServer(
         val isWholeBody = single != null && single.number == 0L && single.more
         val isSafe = isSafe(request.code)
         val hasPayload = request.payloadSize > 0
+        // §4.7: the follow-ups of a FETCH uploaded with Q-Block1 name it by its Request-Tag and leave its body out,
+        // without which the handler would answer another request (RFC 8132 §2).
+        val lacksBody = request.code == CoapCode.FETCH && !hasPayload && request.options.requestTags.isNotEmpty()
         if (!isSafe && hasPayload && single?.number != 0L) {
             // §4.1, §4.4: a payload makes it a new request, which asks for the start of its response body.
             return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "A request with a payload asks for Q-Block2 block 0"))
         }
         val isFollowUp = when {
             // §4.4: 0/M=1 runs a GET or FETCH again; everything else of theirs continues the cached body.
-            isSafe -> !isWholeBody
+            isSafe -> !isWholeBody || lacksBody
             // A payload is a new request of an unsafe method, never a follow-up (§4.4, §4.7: those carry none).
             hasPayload -> false
             // 0/M=1 asks for an unsafe method's body again from the cache only with that body's Request-Tag.
@@ -473,7 +477,7 @@ internal class QBlockServer(
                     )
                     // §4.4: a body that is no longer cached cannot be continued without running an unsafe method
                     // again, or a FETCH without its body; an unsafe 0/M=1 whose body is gone is a new request.
-                    Lookup.Missing -> if (isWholeBody || server.canRunAgain(request)) {
+                    Lookup.Missing -> if (isWholeBody && !lacksBody || server.canRunAgain(request)) {
                         null
                     } else {
                         Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))

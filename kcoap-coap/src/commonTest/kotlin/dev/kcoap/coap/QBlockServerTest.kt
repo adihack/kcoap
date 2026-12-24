@@ -649,6 +649,25 @@ class QBlockServerTest {
     }
 
     @Test
+    fun rfc9177Section4_7AskingAgainForTheWholeAnswerToAnUploadedFetchNeverRunsItWithoutItsBody() = runTest {
+        val f = fixture()
+        val query = big.copyOf(200)
+        (0L..3L).forEach { f.peer.send(upload(f.peer, it, query, code = CoapCode.FETCH)) }
+        val answer = f.peer.drain()
+        assertEquals((0L..3L).toList(), answer.numbers())
+
+        // The follow-up names the upload by its Request-Tag and has no payload; 0/M=1 asks for the whole answer.
+        f.peer.send(get(f.peer, block(0, true), path = "store", code = CoapCode.FETCH) { requestTag(tag) })
+        val again = f.peer.drain()
+        assertEquals((0L..3L).toList(), again.numbers())
+        assertContentEquals(query.reversedArray(), again.fold(byteArrayOf()) { body, block -> body + block.payload })
+
+        f.peer.drain(5.minutes)
+        f.peer.send(get(f.peer, block(0, true), path = "store", code = CoapCode.FETCH) { requestTag(tag) })
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, f.peer.next()?.code, "the answer is no longer kept")
+    }
+
+    @Test
     fun rfc9177Section4_5AFetchUploadedWithQBlock1RegistersOnTheTokenThatCompletedIt() = runTest {
         val resource = object : ObservableResource("query") {
             var version = 0

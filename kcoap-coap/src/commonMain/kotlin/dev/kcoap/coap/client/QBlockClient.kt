@@ -299,6 +299,9 @@ internal class QBlockClient(private val client: CoapClient) {
         private var sender: QBlock1Sender? = null
         private var generation = 0
         private var requestTag = ByteArray(0)
+
+        /** Whether follow-ups say all the request does: not when its body was uploaded with Q-Block1 (§4.7). */
+        private val carriesBody: Boolean get() = requestTag.isEmpty()
         private val sequences = HashMap<Int, String>()
 
         // Download (Q-Block2).
@@ -499,6 +502,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 restartable = method == CoapCode.GET || method == CoapCode.FETCH,
                 missingBlockMBit = config.missingBlockMBit,
                 allowsBert = limits.allowsBert,
+                carriesBody = carriesBody,
             )
         }
 
@@ -930,6 +934,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 restartable = true,
                 missingBlockMBit = config.missingBlockMBit,
                 allowsBert = limits.allowsBert,
+                carriesBody = carriesBody,
             )
             val next = Notification(etag, receiver)
             carried?.let { next.requests += it }
