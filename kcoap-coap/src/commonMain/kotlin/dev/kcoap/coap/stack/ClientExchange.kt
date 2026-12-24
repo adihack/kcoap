@@ -186,8 +186,8 @@ internal class ClientExchange(
                 security.unprotectResponse(outer)
             } catch (e: MessageSecurityException) {
                 return drop(e)
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "The security layer failed on a response, which counts as unverified" }
                 return drop(e)
             }

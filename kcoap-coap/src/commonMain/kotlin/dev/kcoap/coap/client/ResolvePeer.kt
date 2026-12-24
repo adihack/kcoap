@@ -2,7 +2,7 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.stack.CoapException
-import dev.kcoap.coap.stack.rethrowOwnCancellation
+import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.transport.Endpoint
 
@@ -26,7 +26,7 @@ public suspend fun CoapClient.resolvePeer(uri: CoapUri): Endpoint =
         throw e
     } catch (e: IllegalArgumentException) {
         throw e
-    } catch (e: Exception) {
-        rethrowOwnCancellation(e)
+    } catch (thrown: Throwable) {
+        val e = failureOf(thrown)
         throw CoapException("Cannot resolve ${uri.host}: ${e.message}", CoapException.Reason.UNRESOLVED_HOST, e)
     }

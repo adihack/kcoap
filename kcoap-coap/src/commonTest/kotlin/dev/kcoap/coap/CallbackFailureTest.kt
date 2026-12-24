@@ -54,11 +54,12 @@ import kotlinx.coroutines.withTimeout
 /**
  * One failure boundary for every callback of the application: whatever a callback throws, the caller gets an answer,
  * an event or a log record says what happened, and the endpoint serves the next request. Each case runs with an
- * exception and with an expired `withTimeout` of the callback's own, which is a [CancellationException] although nobody
- * cancelled the coroutine that ran it, over datagrams and over a connection.
+ * exception, with an expired `withTimeout` of the callback's own, which is a [CancellationException] although nobody
+ * cancelled the coroutine that ran it, and with an error of JavaScript itself, which is no exception to Kotlin
+ * ([throwNativeError]), over datagrams and over a connection.
  */
 class CallbackFailureTest {
-    private enum class Failure { EXCEPTION, TIMEOUT }
+    private enum class Failure { EXCEPTION, TIMEOUT, NATIVE }
 
     private enum class Transport { UDP, CONNECTION }
 
@@ -75,6 +76,7 @@ class CallbackFailureTest {
             when (failure) {
                 Failure.EXCEPTION -> error(MESSAGE)
                 Failure.TIMEOUT -> withTimeout(TIMEOUT) { awaitCancellation() }
+                Failure.NATIVE -> throwNativeError()
             }
         }
 
@@ -89,11 +91,18 @@ class CallbackFailureTest {
         fun strikeNow() {
             if (!isOn) return
             strikes++
-            if (failure == Failure.EXCEPTION) error(MESSAGE) else throw checkNotNull(timeout)
+            when (failure) {
+                Failure.EXCEPTION -> error(MESSAGE)
+                Failure.TIMEOUT -> throw checkNotNull(timeout)
+                Failure.NATIVE -> throwNativeError()
+            }
         }
 
-        fun caused(error: Throwable?): Boolean =
-            if (failure == Failure.EXCEPTION) error?.message == MESSAGE else error is TimeoutCancellationException
+        fun caused(error: Throwable?): Boolean = when (failure) {
+            Failure.EXCEPTION -> error?.message == MESSAGE
+            Failure.TIMEOUT -> error is TimeoutCancellationException
+            Failure.NATIVE -> error is Exception && error.cause.let { it != null && it !is Exception }
+        }
 
         private companion object {
             const val MESSAGE = "the callback failed"

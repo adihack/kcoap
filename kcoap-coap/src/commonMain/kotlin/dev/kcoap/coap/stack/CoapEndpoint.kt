@@ -6,6 +6,7 @@ import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.CoapScheme
@@ -346,8 +347,8 @@ public class CoapEndpoint private constructor(
     ): ProtectedRequest? {
         try {
             return security.protectRequest(request, peer, maxMessageSize)
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Message security did not protect ${request.code} to $peer: ${e.message}" }
             throw CoapException(
                 "Message security could not protect ${request.code} to $peer: ${e.message}",
@@ -493,8 +494,8 @@ public class CoapEndpoint private constructor(
     private suspend fun exchangeEnded(request: ProtectedRequest, peer: Endpoint): Unit = withContext(NonCancellable) {
         try {
             request.onExchangeEnded()
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.error(e) { "The security layer failed as an exchange with $peer ended" }
         }
     }
@@ -572,7 +573,7 @@ public class CoapEndpoint private constructor(
     /**
      * Launches [block] in the endpoint's scope as a failure boundary: an exception is logged and handed to
      * [onFailure], and never escapes to the scope's exception handler. A cancellation that is not this coroutine's
-     * own is such an exception ([rethrowOwnCancellation]).
+     * own is such an exception, and an error of JavaScript becomes one ([failureOf]).
      */
     internal fun launchGuarded(
         name: String,
@@ -581,13 +582,13 @@ public class CoapEndpoint private constructor(
     ): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.error(e) { "Failed to $name" }
             try {
                 withContext(NonCancellable) { onFailure(e) }
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Cleaning up after a failure to $name failed" }
             }
         }
@@ -650,9 +651,9 @@ public class CoapEndpoint private constructor(
     private suspend fun closingStep(name: String, step: suspend () -> Unit) {
         try {
             step()
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
             // Under [shutdown]'s NonCancellable a CancellationException is the step's own, and ends only the step.
-            log.error(e) { "Failed to $name while closing" }
+            log.error(thrown.asException()) { "Failed to $name while closing" }
         }
     }
 
@@ -714,8 +715,8 @@ public class CoapEndpoint private constructor(
             ran = true
             try {
                 handler.handle(request)
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Request handler failed on ${request.message} from ${request.peer}" }
             } finally {
                 withContext(NonCancellable) { answerAbandoned(request) }
@@ -741,8 +742,8 @@ public class CoapEndpoint private constructor(
         log.debug { "Answering an abandoned request from ${request.peer} with 5.03" }
         try {
             request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE))
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Could not answer an abandoned request from ${request.peer}: ${e.message}" }
         }
     }
@@ -761,8 +762,8 @@ public class CoapEndpoint private constructor(
         if (!request.isConfirmable) return request.leaveUnanswered()
         try {
             request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Could not refuse a request from ${request.peer}: ${e.message}" }
         }
     }
@@ -865,8 +866,8 @@ public class CoapEndpoint private constructor(
     private fun emit(event: EndpointEvent) {
         try {
             config.eventListener.onEvent(event)
-        } catch (e: Exception) {
-            log.error(e) { "Event listener failed on $event" }
+        } catch (thrown: Throwable) {
+            log.error(thrown.asException()) { "Event listener failed on $event" }
         }
     }
 

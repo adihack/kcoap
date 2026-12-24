@@ -10,6 +10,7 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.ResponseMode
+import dev.kcoap.common.asException
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
@@ -155,8 +156,8 @@ internal class ClientObservation(
             terminate(observe())
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            terminate(Event.Failure(e))
+        } catch (thrown: Throwable) {
+            terminate(Event.Failure(thrown.asException()))
         } finally {
             withContext(NonCancellable) { client.observationEnded(this@ClientObservation) }
         }
@@ -413,7 +414,8 @@ internal class ClientObservation(
         try {
             val exchange = client.openExchange(peer, deregistration, confirmable, ResponseMode.Single, token = token)
             client.endpoint.awaitResponse(exchange, client.requestTimeout)
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = thrown.asException()
             log.debug { "Deregistration got no response: ${e.message}" }
         }
     }

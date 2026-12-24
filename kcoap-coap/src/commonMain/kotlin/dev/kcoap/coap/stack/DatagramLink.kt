@@ -3,6 +3,7 @@ package dev.kcoap.coap.stack
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.common.asException
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.DatagramTransport
@@ -262,7 +263,8 @@ internal class DatagramLink(
     suspend fun closeTransport() {
         try {
             transport.close()
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = thrown.asException()
             log.debug { "Closing the transport failed: ${e.message}" }
         }
     }
@@ -307,8 +309,8 @@ internal class DatagramLink(
         for (effect in effects) {
             try {
                 execute(effect)
-            } catch (e: Exception) {
-                log.error(e) { "Failed to ${effect.purpose}" }
+            } catch (thrown: Throwable) {
+                log.error(thrown.asException()) { "Failed to ${effect.purpose}" }
             }
         }
     }
@@ -355,7 +357,8 @@ internal class DatagramLink(
             val transmission = effect.transmission ?: return
             val cause = CoapException("The transport cannot send to $to: ${e.message}", CoapException.Reason.TRANSPORT_FAILED, e)
             withMessaging { now -> abandon(now, transmission, cause) }
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = thrown.asException()
             // UDP gives no delivery guarantee anyway; retransmission covers a failed send. A network error's
             // stack trace says nothing its message does not, so the line carries the message only.
             log.warn { "Sending ${effect.bytes.size} bytes to $to failed: ${e.message}" }
@@ -376,8 +379,8 @@ internal class DatagramLink(
         while (true) {
             val event = try {
                 transport.receive()
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 if (endpoint.isClosed) return null
                 log.error(e) { "The datagram transport failed; the endpoint closes" }
                 return CoapException("The datagram transport failed: ${e.message}", CoapException.Reason.TRANSPORT_FAILED, e)
@@ -387,8 +390,8 @@ internal class DatagramLink(
                     is DatagramEvent.Received -> withMessaging { now -> onDatagram(now, event.from, event.datagram) }
                     is DatagramEvent.SessionEnded -> onSessionEnded(event.endpoint)
                 }
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Failed to process a datagram" }
             }
         }
@@ -415,8 +418,8 @@ internal class DatagramLink(
             }
             try {
                 withMessaging(signal = false) { now -> onTimer(now) }
-            } catch (e: Exception) {
-                rethrowOwnCancellation(e)
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Timer processing failed" }
             }
         }

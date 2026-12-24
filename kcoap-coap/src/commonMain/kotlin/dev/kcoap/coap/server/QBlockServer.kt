@@ -30,7 +30,7 @@ import dev.kcoap.coap.stack.QBlock2Sender
 import dev.kcoap.coap.stack.QBlockAction
 import dev.kcoap.coap.stack.QBlockCheck
 import dev.kcoap.coap.stack.QBlockTiming
-import dev.kcoap.coap.stack.rethrowOwnCancellation
+import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlin.math.ceil
@@ -397,7 +397,7 @@ internal class QBlockServer(
             body.timerAt = null
             val next = try {
                 body.receiver.onTimer(endpoint.now())
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // A body whose timer cannot run would stay for good: it goes, and the failure is logged.
                 removePartial(body)
                 throw e
@@ -928,8 +928,8 @@ internal class QBlockServer(
             // client may still ask for what it misses (§4.4), and the observer stays for the next body.
             locked { stop(body, endpoint.now()) }
             observation.refused(e)
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             failed(body, observation, num, e)
         }
     }
@@ -1124,8 +1124,8 @@ internal class QBlockServer(
         try {
             ref.inbound.respond(ref.unprotected?.protectResponse(message) ?: message, owner)
             return true
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.warn { "Could not send ${message.code} to ${ref.inbound.peer}: ${e.message}" }
             return false
         }
@@ -1134,8 +1134,8 @@ internal class QBlockServer(
     private fun launch(name: String, block: suspend () -> Unit): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.error(e) { "Q-Block: failed to $name" }
         }
     }
