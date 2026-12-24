@@ -40,7 +40,8 @@ decorator of it.
 
 `EdhocServer.handle` answers everything a peer sends with a response, never an exception: a malformed
 payload (`EdhocOverCoap.parseRequest` throws `EdhocException`) and every failed EDHOC step become the
-EDHOC error response of RFC 9528 Appendix A.2.3.
+EDHOC error response of RFC 9528 Appendix A.2.3. A malformed payload includes a connection identifier in any
+encoding but the one RFC 9528 §3.3.2 gives it, such as `18 05` or `41 05` for `05`.
 
 `EdhocResource` is `AccessPolicy.Public` of its own, so clients run EDHOC before they have OSCORE; every
 other resource of a server with message security refuses requests without it (ADR 0008). A request

@@ -414,22 +414,41 @@ class EdhocOscoreTest {
         val cases = mapOf(
             "" to "empty payload",
             "f5" to "no message_1 after true",
-            "18" to "no CBOR item for a connection identifier",
+            "18" to "unreadable connection identifier: Unexpected end of input (at byte 1)",
             "1818" to "connection identifiers as integers are -24..23",
             "3818" to "connection identifiers as integers are -24..23",
             "f6" to "a connection identifier is an integer or a byte string, got an item of type SIMPLE",
-            "41" to "no CBOR item for a connection identifier",
-            "4100" to "no EDHOC message after the connection identifier",
+            "41" to "unreadable connection identifier: Length 1 exceeds the input (at byte 0)",
+            "4118" to "no EDHOC message after the connection identifier",
             "0a" to "no EDHOC message after the connection identifier",
             // The peer's text and bytes stay out: only the type of the item is named.
             "620a41" + "00" to "a connection identifier is an integer or a byte string, got an item of type TEXT",
             "8142cafe" + "00" to "a connection identifier is an integer or a byte string, got an item of type ARRAY",
+            // RFC 9528 §3.3.2: h'05' is sent as the integer 5, and that in one byte. Accepted, these would name an
+            // identifier the peer does not mean, and be answered as an unknown session.
+            "180540" to "unreadable connection identifier: Not the shortest encoding (at byte 0)",
+            "1900054140" to "unreadable connection identifier: Not the shortest encoding (at byte 0)",
+            "58020102" + "40" to "unreadable connection identifier: Not the shortest encoding (at byte 0)",
+            "410540" to "a one-byte connection identifier that encodes an integer must be sent as it",
+            "413740" to "a one-byte connection identifier that encodes an integer must be sent as it",
         )
         for ((hex, detail) in cases) {
             val failure = assertFailsWith<EdhocException>(hex) { EdhocOverCoap.parseRequest(hex.hexToBytes()) }
             assertEquals(EdhocError.unspecified("Malformed EDHOC request"), failure.error, hex)
             assertContentEquals(failure.error.encode(), failure.errorMessage, "an error to answer with")
             assertEquals("Malformed EDHOC request: $detail", failure.message, hex)
+        }
+    }
+
+    /** RFC 9528 §3.3.2 and its examples: an identifier that is the encoding of -24..23 is sent as that integer. */
+    @Test
+    fun rfc9528Section3_3_2ConnectionIdentifiersArePrefixes() {
+        val prefixes = listOf("05" to "05", "37" to "37", "4118" to "18", "40" to "", "42cafe" to "cafe")
+        for ((prefix, identifier) in prefixes) {
+            val parsed = EdhocOverCoap.parseRequest((prefix + "4140").hexToBytes())
+            val continuation = assertIs<EdhocOverCoap.ServerRequest.Continuation>(parsed, prefix)
+            assertEquals(identifier, continuation.responderId.bytes.toHex())
+            assertEquals("4140", continuation.message.toHex())
         }
     }
 
