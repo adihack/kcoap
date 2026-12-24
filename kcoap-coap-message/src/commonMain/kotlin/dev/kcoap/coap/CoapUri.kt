@@ -133,6 +133,9 @@ public class CoapUri(
         // RFC 3986 appendix B, with the delimiters inside the groups: an empty group is an absent component.
         private val REFERENCE = Regex("""^([^:/?#]+:)?(//[^/?#]*)?([^?#]*)(\?[^#]*)?(#[\s\S]*)?$""")
 
+        // RFC 3986 §3.2.1: what precedes an "@" in the authority, often a name and a password.
+        private val USER_INFORMATION = Regex("""^[^/?#]*//[^/?#]*@""")
+
         /** The longest Uri-Host, Uri-Path and Uri-Query, in bytes (RFC 7252 §5.10, table 4). */
         private const val MAX_OPTION_LENGTH = 255
 
@@ -175,12 +178,12 @@ public class CoapUri(
 
         /** RFC 7252 §6.4 steps 1–8; throws only [MalformedUri]. */
         private fun decompose(text: String): CoapUri {
+            // First, because the other messages quote the text, and exceptions end up in logs (RFC 3986 §7.5).
+            if (USER_INFORMATION.containsMatchIn(text)) throw MalformedUri("CoAP URIs must not have user information")
             val match = URI.matchEntire(text) ?: throw MalformedUri("Not an absolute URI: $text")
             val (schemeText, hostText, portText, pathText, queryText, fragment) = match.destructured
             val scheme = CoapScheme.fromScheme(schemeText) ?: throw MalformedUri("Not a CoAP scheme: $schemeText")
             if (fragment.isNotEmpty()) throw MalformedUri("CoAP URIs must not have a fragment: $text")
-
-            if ('@' in hostText) throw MalformedUri("CoAP URIs must not have user information")
 
             val host = if (hostText.startsWith("[")) {
                 hostText.removeSurrounding("[", "]").lowercase()

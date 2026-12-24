@@ -79,6 +79,21 @@ class CoapUriTest {
         assertEquals("a@b", CoapUri.parse("coap://a%40b/").host)
     }
 
+    /** An exception's message ends up in logs, where a password has no place, so it names the fault alone. */
+    @Test
+    fun rfc3986Section7_5ThePasswordOfAUriIsNotRepeated() {
+        val base = CoapUri.parse("coap://h/")
+        for (rest in listOf("h/", "h:80x/", "h/#a", "h")) {
+            for (text in listOf("coap://user:secret@$rest", "http://user:secret@$rest", "//user:secret@$rest")) {
+                val failure = assertFailsWith<IllegalArgumentException>(text) { base.resolve(text) }
+                val message = failure.message.orEmpty()
+                assertTrue("user information" in message && "secret" !in message, message)
+            }
+        }
+        assertEquals(listOf("a@b"), CoapUri.parse("coap://h/a@b?c@d").pathSegments)
+        assertEquals(listOf("", "a@b"), CoapUri.parse("coap://h//a@b").pathSegments)
+    }
+
     @Test
     fun rfc3986Section3_2_3APortIsDigitsUpToTheSlash() {
         for (text in listOf("coap://h:80x/", "coap://h:x", "coap://[::1]x/", "coap://h:-1/", "coap://h:0x50/")) assertRefused(text)
