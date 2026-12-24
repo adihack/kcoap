@@ -203,6 +203,9 @@ Use the pattern that matches the need; do not add abstraction a second implement
   (`MessageSecurityException`, `CoapFormatException`, `EdhocException`, `CoapResponseException`) is never attached
   to a record; a stack trace is for a fault on this side, at ERROR.
 - Never log keys, nonces derived from keys, or plaintext; use `log.payload(bytes)` for message bodies.
+- **A line about a protected message never shows its path or query**, which OSCORE encrypts (RFC 8613 §4.1.3.3). It
+  names the peer, the method and `identity.description`. A line that shows a path of this server's own names neither a
+  peer nor an identity ([logging.md](logging.md#what-the-levels-follow)).
 
 ## Tests
 

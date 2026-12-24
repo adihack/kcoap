@@ -520,7 +520,7 @@ internal class ServerObservation(
         val wait = server.endpoint.parameters.ackTimeout * (1 shl minOf(refusals, MAX_BACKOFF_DOUBLINGS))
         refusals++
         retryAt = now + wait
-        server.log.debug { "Notification of ${resource.path} to $peer not sent, again in $wait: ${error.message}" }
+        server.log.debug { "Notification to $peer not sent, again in $wait: ${error.message}" }
         server.endpoint.launchGuarded("notify $path again") {
             delay(wait)
             schedule()
@@ -601,7 +601,8 @@ internal class ServerObservation(
     private fun formatOf(response: CoapResponse): Int? =
         if (response.code == CoapCode.VALID) null else response.contentFormat ?: NO_FORMAT
 
-    override fun toString(): String = "ServerObservation(${resource.path}, $peer, token=${key.token})"
+    /** For log lines, and so without the path, which message security may have hidden on the wire. */
+    override fun toString(): String = "ServerObservation($peer, token=${key.token})"
 
     private companion object {
         /** The back-off of a refused notification grows to ACK_TIMEOUT × 2⁵, about a minute, and no further. */

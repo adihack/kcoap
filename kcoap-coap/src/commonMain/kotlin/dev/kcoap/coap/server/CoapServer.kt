@@ -292,7 +292,7 @@ public class CoapServer private constructor(
             answer(inbound, request, unprotected, target)
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
-            log.error(e) { "Failed to answer ${request.code} ${request.options.path}" }
+            log.error(e) { "Failed to answer ${describe(request, unprotected)}" }
             Reply.Single(CoapResponse(CoapCode.INTERNAL_SERVER_ERROR))
         }
         val answer = try {
@@ -335,6 +335,13 @@ public class CoapServer private constructor(
         val path = resourceSegments?.joinToString("/", prefix = "/")
         endpoint.report(EndpointEvent.RequestCompleted(inbound.peer, method, path, answer.code, answer.isSuppressed, identity, duration))
     }
+
+    /**
+     * [request] in a log line. The path of a protected one is encrypted on the wire (RFC 8613 §4.1), so a log, which
+     * often leaves the device, names who sent it instead.
+     */
+    private fun describe(request: CoapMessage, unprotected: UnprotectedRequest?): String =
+        if (unprotected == null) "${request.code} ${request.options.path}" else "protected ${request.code} by ${unprotected.identity.description}"
 
     /** 5.00 with Max-Age 0, the shape of [securityError]: the answer when the pipeline itself failed. */
     private fun internalError(): CoapResponse = CoapResponse(CoapCode.INTERNAL_SERVER_ERROR, OptionSet.build { maxAge(0) })
@@ -654,7 +661,7 @@ public class CoapServer private constructor(
         val policy = target.access
         val refusal = refusalBy(policy, access) ?: return null
         // A peer's request the policy refused: logged once, at DEBUG; its RequestCompleted counts it.
-        log.debug { "Refused ${request.code} ${request.options.path} from ${inbound.peer} (${identity?.description ?: "no message security"}): $policy" }
+        log.debug { "Refused ${describe(request, unprotected)} from ${inbound.peer}: $policy" }
         return refusal
     }
 
@@ -777,7 +784,7 @@ public class CoapServer private constructor(
     private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse = try {
         resource.handle(context)
     } catch (e: CoapResponseException) {
-        log.debug { "Handler of ${resource.path} answered ${context.method} with ${e.response}" }
+        log.debug { "Handler of ${resource.path} answered ${context.method} with ${e.response.code}" }
         e.response
     } catch (thrown: Throwable) {
         val e = failureOf(thrown)
@@ -830,7 +837,7 @@ public class CoapServer private constructor(
         val confirmable = isSeparateConfirmable(inbound, request, unprotected, reply)
         val delivery = try {
             val outgoing = unprotected?.protectResponse(message) ?: message
-            log.debug { "${response.code} for ${request.code} ${request.options.path} from ${inbound.peer}" }
+            log.debug { "${response.code} for ${describe(request, unprotected)} from ${inbound.peer}" }
             inbound.respond(outgoing, owner = observation ?: reply.owner, confirmable = confirmable)
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
@@ -839,9 +846,9 @@ public class CoapServer private constructor(
             // bound of the endpoint refused the response, which the 5.00 would need as well (RFC 7252 §11.3).
             val bounded = e is CoapException && e.reason == CoapException.Reason.IDENTIFIERS_EXHAUSTED
             if (bounded) {
-                log.debug { "Did not send ${response.code} for ${request.code} ${request.options.path} to ${inbound.peer}: ${e.message}" }
+                log.debug { "Did not send ${response.code} for ${describe(request, unprotected)} to ${inbound.peer}: ${e.message}" }
             } else {
-                log.error(e) { "Could not send ${response.code} for ${request.code} ${request.options.path} to ${inbound.peer}" }
+                log.error(e) { "Could not send ${response.code} for ${describe(request, unprotected)} to ${inbound.peer}" }
             }
             observation?.let { observations.remove(it, ObserverRemoved.Reason.FAILED, "registration: ${e.message}") }
             return if (bounded) Answer.NONE else answerUnprotected(inbound, internalError())

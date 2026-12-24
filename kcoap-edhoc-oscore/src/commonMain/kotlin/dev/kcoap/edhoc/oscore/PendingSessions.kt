@@ -106,7 +106,7 @@ internal class PendingSessions(
             else -> Limit.PENDING_SESSIONS
         }
         if (limit != null) {
-            log.warn { "Refused message_1 from $peer: $limit reached" }
+            log.debug { "Refused message_1 from $peer: $limit reached" }
             report(EdhocServerEvent.LimitReached(peer, limit))
             return@locked Admission.Refused
         }
@@ -152,7 +152,7 @@ internal class PendingSessions(
     suspend fun take(responderId: ConnectionIdentifier, peer: Endpoint): Taken? = locked { report ->
         val session = reserved[responderId]?.takeIf { it.stage == Stage.WAITING } ?: return@locked null
         if (session.peer.origin() != peer.origin()) {
-            log.warn { "Ignored a continuation of session ${responderId.hex()} from $peer, started by ${session.peer}" }
+            log.debug { "Ignored a continuation of session ${responderId.hex()} from $peer, started by ${session.peer}" }
             report(EdhocServerEvent.ContinuationFromAnotherPeer(peer, responderId))
             return@locked null
         }
@@ -204,7 +204,7 @@ internal class PendingSessions(
             val oldest = waiting.firstOrNull() ?: return
             if (!oldest.deadline!!.hasPassedNow()) return
             val responderId = drop(oldest, "EDHOC session expired")
-            log.info { "Session ${responderId.hex()} of ${oldest.peer} expired before message_3" }
+            log.debug { "Session ${responderId.hex()} of ${oldest.peer} expired before message_3" }
             reported += EdhocServerEvent.SessionExpired(oldest.peer, responderId)
         }
     }
@@ -218,7 +218,7 @@ internal class PendingSessions(
     private fun evictOldest(report: (EdhocServerEvent) -> Unit): Boolean {
         val oldest = waiting.firstOrNull()?.takeIf { it.evictableAt!!.hasPassedNow() } ?: return false
         val responderId = drop(oldest, "EDHOC session evicted")
-        log.warn { "Evicted session ${responderId.hex()} of ${oldest.peer}: $maxSessions sessions pending" }
+        log.debug { "Evicted session ${responderId.hex()} of ${oldest.peer}: $maxSessions sessions pending" }
         report(EdhocServerEvent.SessionEvicted(oldest.peer, responderId))
         return true
     }

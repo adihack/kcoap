@@ -229,7 +229,7 @@ public class EdhocServer(
         val parsed = try {
             EdhocOverCoap.parseRequest(payload)
         } catch (e: EdhocException) {
-            log.warn { "Rejected a request of ${log.payload(payload)} from $peer: ${e.message}" }
+            log.debug { "Rejected a request of ${log.payload(payload)} from $peer: ${e.message}" }
             return errorResponse(e)
         }
         return when (parsed) {
@@ -325,7 +325,7 @@ public class EdhocServer(
             log.debug { "Sent message_2 for C_R ${chosen?.bytes?.toHex()} to $peer" }
             return EdhocOverCoap.messageResponse(message2)
         } catch (e: EdhocException) {
-            log.warn { "Rejected message_1 from $peer: ${e.message}" }
+            log.debug { "Rejected message_1 from $peer: ${e.message}" }
             return errorResponse(e)
         } finally {
             if (!isWaiting) {
@@ -347,13 +347,13 @@ public class EdhocServer(
             if (isErrorMessage(message)) {
                 // The client gave up (RFC 9528 §6); error messages are never answered with another one.
                 taken.responder.abort("The client aborted the session")
-                log.info { "The client $peer aborted session ${responderId.bytes.toHex()}" }
+                log.debug { "The client $peer aborted session ${responderId.bytes.toHex()}" }
                 return EdhocOverCoap.completedResponse()
             }
             val (_, message4) = establish(taken.responder, processMessage3(taken.responder, message))
             return message4?.let(EdhocOverCoap::messageResponse) ?: EdhocOverCoap.completedResponse()
         } catch (e: EdhocException) {
-            log.warn { "Rejected message_3 from $peer: ${e.message}" }
+            log.debug { "Rejected message_3 from $peer: ${e.message}" }
             return errorResponse(e)
         } finally {
             withContext(NonCancellable) { pending.release(taken.session) }

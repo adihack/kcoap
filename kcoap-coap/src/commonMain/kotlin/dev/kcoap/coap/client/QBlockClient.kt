@@ -155,7 +155,7 @@ internal class QBlockClient(private val client: CoapClient) {
     suspend fun observe(peer: Endpoint, registration: CoapMessage, confirmable: Boolean, observer: Observer): CoapResponse? {
         val capabilities = endpoint.capabilities(peer)
         rfc7959Reason(registration, capabilities, isObservation = true)?.let { reason ->
-            log.debug { "RFC 7959 for the observation of ${registration.options.path}: $reason" }
+            client.loggerFor(peer, registration).debug { "RFC 7959 for the observation: $reason" }
             return null
         }
         val isProtected = client.config.security != null
@@ -178,7 +178,7 @@ internal class QBlockClient(private val client: CoapClient) {
     suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse? {
         val capabilities = endpoint.capabilities(peer)
         rfc7959Reason(request, capabilities)?.let { reason ->
-            log.debug { "RFC 7959 for ${request.code} ${request.options.path}: $reason" }
+            client.loggerFor(peer, request).debug { "RFC 7959 for ${request.code}: $reason" }
             return null
         }
         val isProtected = client.config.security != null
@@ -268,7 +268,7 @@ internal class QBlockClient(private val client: CoapClient) {
         } else {
             ExchangeInbox.forBody(endpoint.parameters)
         }
-        private val logger = log.with("peer" to peer, "path" to request.options.path)
+        private val logger = client.loggerFor(peer, request)
         private var lease: BodyLease? = null
 
         /** Whether the lease is left to expire: a Non-confirmable body that got no response at all (§7.2). */

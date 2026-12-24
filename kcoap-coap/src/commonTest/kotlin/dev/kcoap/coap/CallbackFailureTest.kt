@@ -200,7 +200,7 @@ class CallbackFailureTest {
         Case("verification of a request", answers5_00, "The security layer failed on a request") {
             start(server = CoapServerConfig(security = ServerSecurity(onRequest = { fault.strike() })))
         },
-        Case("protection of a response", answers5_00, "Could not send 2.05 Content for 0.01 GET /r") {
+        Case("protection of a response", answers5_00, "Could not send 2.05 Content for protected 0.01 GET by ") {
             start(server = CoapServerConfig(security = ServerSecurity(onResponse = { fault.strike() })))
         },
         Case("protection of a challenge", answers5_00, "Could not send the security challenge") {

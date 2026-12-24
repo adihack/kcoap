@@ -340,7 +340,9 @@ public class CoapEndpoint private constructor(
             exchange.request = wire
             link.sendRequest(wire, pacing, exchange) { exchange.delivery = it }
             log.with("peer" to peer, "token" to exchange.key.token).debug {
-                "Request ${plain.code} ${plain.options.path}" + if (link.capabilities.hasMessageTypes) " as ${plain.type}" else ""
+                // The path of a protected request is encrypted on the wire (RFC 8613 §4.1).
+                (if (protected == null) "Request ${plain.code} ${plain.options.path}" else "Protected request ${plain.code}") +
+                    if (link.capabilities.hasMessageTypes) " as ${plain.type}" else ""
             }
         } catch (e: Throwable) {
             withContext(NonCancellable) { exchange.cancel() }
@@ -892,7 +894,8 @@ public class CoapEndpoint private constructor(
         try {
             config.eventListener.onEvent(event)
         } catch (thrown: Throwable) {
-            log.error(thrown.asException()) { "Event listener failed on $event" }
+            // The name only: an event may carry the path of a protected request.
+            log.error(thrown.asException()) { "Event listener failed on ${event::class.simpleName}" }
         }
     }
 

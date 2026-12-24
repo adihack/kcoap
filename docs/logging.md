@@ -31,7 +31,7 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
 | `coap.exchange` | requests, responses, retransmissions, timeouts |
 | `coap.client`, `coap.server` | client and server API events |
 | `transport` | sockets and connections |
-| `oscore` (`oscore.client`, `oscore.server`) | protection, verification, rejected messages, freshness challenges |
+| `oscore` (`oscore.client`, `oscore.server`) | protection, verification, rejected messages, freshness challenges; nothing above DEBUG |
 | `edhoc` | handshake steps and failures |
 | `dtls` | DTLS sessions |
 | `crypto` | backend selection and failures |
@@ -61,9 +61,16 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
 - **A stack trace means a fault on this side**: an exception of a handler, listener, interceptor or callback, or a
   bug, logged at ERROR with its exception.
 
-kcoap-coap follows these rules. kcoap-oscore and kcoap-edhoc-oscore still log some rejected input at WARN, such as a
-request or response that failed OSCORE verification, a second time next to kcoap-coap's DEBUG line; they move to the
-same rules in a later change ([checklist](checklist.md), architecture-3).
+- **What message security hides stays out of the log.** OSCORE encrypts the path and the query of a request on the wire
+  (RFC 8613 §4.1.3.3), and a log often leaves the device. So a line about a protected message names the peer, the method
+  and the peer's identity (`protected 0.01 GET by OSCORE rid=0a`), and never the path or the query, at any level. A
+  line about a request that came in clear shows its path; that includes a request over DTLS or TLS without OSCORE, whose
+  path the channel did hide. A line about a resource of this server, such as `Handler of /lights failed`, shows its path
+  and names no peer. Events are different: `RequestCompleted`, `ObserverAdded` and `ObserverRemoved` carry the
+  resource's path, since they go to the application only. An application that writes them to a log decides that itself.
+
+kcoap-coap, kcoap-oscore and kcoap-edhoc-oscore follow these rules. For rejected OSCORE input there are two DEBUG lines,
+one under `oscore` with what was wrong and one of kcoap-coap with what became of the message.
 
 A sink is called on the thread that logs, from inside the endpoint's processing, so it must be quick and must not
 block: hand the record to the platform's logger or a queue. With the rules above that happens under load only when

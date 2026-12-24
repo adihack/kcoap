@@ -373,7 +373,6 @@ public class EdhocInitiator(
         }
         val failure = EdhocPeerErrorException(error)
         abortWith(failure)
-        log.warn { "message_2 failed: ${failure.message}" }
         throw failure
     }
 
@@ -399,7 +398,6 @@ public class EdhocInitiator(
     } catch (e: EdhocException) {
         if (!isReply) e.isReply = false
         abortWith(e)
-        log.warn { "$what failed: ${e.message}" }
         throw e
     } catch (e: CancellationException) {
         abortWith(EdhocException.unspecified("Cancelled while processing $what", e))
@@ -407,7 +405,6 @@ public class EdhocInitiator(
     } catch (e: UnsupportedAlgorithmException) {
         val failure = EdhocException.unavailable(e.algorithm, e).also { it.isReply = isReply }
         abortWith(failure)
-        log.warn { "$what failed: ${failure.message}" }
         throw failure
     } catch (thrown: Throwable) {
         val e = thrown.asException()

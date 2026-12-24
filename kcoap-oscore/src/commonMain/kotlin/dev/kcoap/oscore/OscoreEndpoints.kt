@@ -147,7 +147,8 @@ public class OscoreClient(
             log.debug { "No OSCORE context for ${request.code} ${request.options.path} to $peer; sent unprotected" }
             return null
         }
-        log.warn { "No OSCORE context for ${request.code} ${request.options.path} to $peer; not sent" }
+        // Without the path, which the request was to hide; the caller gets the exception.
+        log.debug { "No OSCORE context for ${request.code} to $peer; not sent" }
         throw MessageSecurityException("No OSCORE context for $peer")
     }
 
@@ -186,7 +187,7 @@ public class OscoreClient(
                 // and acts on nothing in them (UnprotectedResponses).
                 val unverified = UnprotectedResponses.classify(response)
                 if (unverified == null) {
-                    log.warn { "Dropped an unprotected ${response.code} to an OSCORE request" }
+                    log.debug { "Dropped an unprotected ${response.code} to an OSCORE request" }
                     throw MessageSecurityException("Unprotected ${response.code} to an OSCORE request")
                 }
                 log.debug { "Unverified ${response.code}: ${unverified.reason}" }
@@ -195,7 +196,7 @@ public class OscoreClient(
             val (decrypted, piv) = try {
                 OscoreProtection.unprotectResponse(binding, response)
             } catch (e: OscoreException) {
-                log.warn { "Dropped a response: ${e.message}" }
+                log.debug { "Dropped a response: ${e.message}" }
                 throw e.toMessageSecurityException()
             }
             return ResponseVerification.Verified(lock.withLock { checkFreshness(decrypted, piv) })
@@ -333,16 +334,16 @@ public class OscoreServer(
                 contexts.find(kid, kidContext)
             }
         } catch (e: OscoreException) {
-            log.warn { "Rejected a request from $peer: ${e.message}" }
+            log.debug { "Rejected a request from $peer: ${e.message}" }
             throw e.toMessageSecurityException()
         }
         val decrypted = verified.message
         val challenge = verified.challengeEcho?.let { echo ->
-            log.info { "Challenging $peer to prove freshness for ${verified.binding.context} (RFC 8613 B.1.2)" }
+            log.debug { "Challenging $peer to prove freshness for ${verified.binding.context} (RFC 8613 B.1.2)" }
             // Appendix B.1.2: a protected 4.01 containing only the Echo option and no diagnostic payload.
             CoapMessage.response(decrypted, CoapCode.UNAUTHORIZED) { options { echo(echo) } }
         }
-        if (challenge == null) log.debug { "Verified ${decrypted.code} ${decrypted.options.path} from $peer with ${verified.binding.context}" }
+        if (challenge == null) log.debug { "Verified ${decrypted.code} from $peer with ${verified.binding.context}" }
         return ServerExchange(decrypted, verified.binding, requestKidContext, challenge)
     }
 

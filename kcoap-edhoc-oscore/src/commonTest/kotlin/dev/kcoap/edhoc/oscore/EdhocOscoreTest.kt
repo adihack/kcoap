@@ -473,11 +473,53 @@ class EdhocOscoreTest {
         for (payload in listOf(forged, dumped)) {
             assertEquals(CoapCode.BAD_REQUEST, edhoc.handle(payload, peer).code)
             val rejected = logs.snapshot().last()
-            assertEquals(LogLevel.WARN, rejected.level)
+            assertEquals(LogLevel.DEBUG, rejected.level)
             assertTrue("${payload.size} bytes" in rejected.message, rejected.message)
         }
         val messages = logs.snapshot().map { it.message }
         assertTrue(messages.none { '\n' in it || "forged" in it || "c0ffee" in it.lowercase() }, "$messages")
+    }
+
+    /**
+     * docs/logging.md: anybody can send garbage, a forged message or somebody else's message_3 at network rate, so
+     * the server logs what it makes of them at DEBUG. Forged here is every message with one byte changed, so each
+     * check of RFC 9528 §5.2.2 and §5.4.3 has its turn, the decoder's included.
+     */
+    @Test
+    fun whatAnAttackerSendsIsLoggedAtDebug() = runTest {
+        val peers = Peers.create(crypto)
+        val logs = RingBufferSink(5_000)
+        val loggerFactory = LoggerFactory(LogConfig.build { level = LogLevel.TRACE; sink = logs })
+        val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository(), loggerFactory = loggerFactory)
+        fun ByteArray.forgedAt(index: Int) = copyOf().also { it[index] = (it[index].toInt() xor 0x55).toByte() }
+        val answers = mutableSetOf<CoapCode>()
+
+        for (garbage in listOf("", "f5", "ff", "f500", "00", "f503004101", "4100", "a0a0a0")) {
+            answers += edhoc.handle(garbage.hexToBytes(), peer).code
+        }
+        val message1 = EdhocOverCoap.message1Request(resource, EdhocInitiator(peers.initiatorConfig(), crypto).createMessage1()).payload
+        for (index in message1.indices) answers += edhoc.handle(message1.forgedAt(index), peer).code
+
+        // Each message_3 from an address of its own: the forged message_1 above have used up the first one's places.
+        val attacker = Endpoint.Udp("192.0.2.66", 5683)
+        var index = 0
+        do {
+            val client = Endpoint.Udp("192.0.2.8", 6000 + index)
+            val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
+            initiator.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, client).payload)
+            val (message3, session) = initiator.createMessage3()
+            val continuation = EdhocOverCoap.continuationRequest(resource, session.responderConnectionIdentifier, message3).payload
+            answers += edhoc.handle(continuation, attacker).code
+            answers += edhoc.handle(continuation.forgedAt(continuation.lastIndex - index), client).code
+            index += 9
+        } while (index < continuation.size)
+
+        assertTrue(CoapCode.BAD_REQUEST in answers && CoapCode.CHANGED in answers, "$answers")
+        val records = logs.snapshot()
+        for (line in listOf("Rejected a request of", "Rejected message_1", "Rejected message_3", "Refused message_1", "Ignored a continuation")) {
+            assertTrue(records.any { it.message.startsWith(line) }, line)
+        }
+        assertEquals(emptyList(), records.filter { it.level > LogLevel.DEBUG })
     }
 
     @Test

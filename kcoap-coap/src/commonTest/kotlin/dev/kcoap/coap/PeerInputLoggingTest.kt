@@ -8,6 +8,7 @@ import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.MessageRejected
+import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
@@ -122,5 +123,19 @@ class PeerInputLoggingTest {
         assertEquals(3, events.size, "$events")
         assertEquals(3, records.size, "one line per input: $records")
         assertTrue(records.all { it.level == LogLevel.DEBUG && it.error == null }, "$records")
+    }
+
+    /** An event may carry the path of a request that message security hid on the wire (RFC 8613 §4.1). */
+    @Test
+    fun aListenerThatThrowsIsLoggedWithTheNameOfTheEventOnly() = runTest {
+        val fixture = StackFixture(this)
+        val config = fixture.logged().toBuilder().apply {
+            eventListener = EndpointEventListener { if (it is EndpointEvent.RequestCompleted) error("no metrics") }
+        }.build()
+        val server = fixture.server(endpointConfig = config) { resource("vault-door") { get { CoapResponse.content("ok") } } }
+
+        assertEquals("ok", fixture.client().get(fixture.uri(server, "/vault-door")).payloadAsText())
+
+        assertEquals("Event listener failed on RequestCompleted", records.single { it.level == LogLevel.ERROR }.message)
     }
 }

@@ -18,6 +18,7 @@ import dev.kcoap.coap.stack.Pacing
 import dev.kcoap.coap.stack.ResponseMode
 import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
+import dev.kcoap.log.Logger
 import dev.kcoap.transport.ChannelSecurityKind
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.DatagramTransport
@@ -154,6 +155,14 @@ public class CoapClient private constructor(
     private val observations = HashMap<OperationKey, ClientObservation>()
 
     internal val requestTimeout: Duration get() = config.requestTimeout ?: endpoint.parameters.exchangeLifetime
+
+    /**
+     * A logger for what follows on [request] to [peer]. Its path is a field only when the request goes out in clear:
+     * message security encrypts it on the wire (RFC 8613 §4.1).
+     */
+    internal fun loggerFor(peer: Endpoint, request: CoapMessage): Logger =
+        if (config.security == null) log.with("peer" to peer, "path" to request.options.path) else log.with("peer" to peer)
+
     internal val securityReserve: Int get() = if (config.security != null) config.securityReserve else 0
 
     /**
@@ -191,7 +200,7 @@ public class CoapClient private constructor(
 
     private suspend fun resolveAndSend(request: CoapRequest): CoapResponse {
         val peer = resolve(request.uri)
-        log.debug { "$request to $peer" }
+        log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer" }
         val message = message(request, peer)
         return caching?.send(peer, message, request.isConfirmable, request.bypassesCache) ?: send(peer, message, request.isConfirmable)
     }
@@ -609,7 +618,7 @@ public class CoapClient private constructor(
         val key = OperationKey.of(peer, identity = null, registration)
         return observationLock.withLock {
             val observation = observations.getOrPut(key) {
-                ClientObservation(this, peer, key, registration, confirmable, log.with("peer" to peer, "path" to registration.options.path))
+                ClientObservation(this, peer, key, registration, confirmable, loggerFor(peer, registration))
                     .also { it.start() }
             }
             observation.subscribers++
