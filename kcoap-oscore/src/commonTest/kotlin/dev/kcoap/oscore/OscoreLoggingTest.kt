@@ -81,6 +81,8 @@ class OscoreLoggingTest {
         override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content(RESPONSE_BODY)
 
         override suspend fun handlePut(context: RequestContext): CoapResponse = CoapResponse.changed()
+
+        override suspend fun handleDelete(context: RequestContext): CoapResponse = error("the lock is stuck")
     }
 
     private inner class Setup(
@@ -213,6 +215,19 @@ class OscoreLoggingTest {
         val failure = records.single { it.level == LogLevel.ERROR }
         assertEquals("Failed to answer protected 0.01 GET by OSCORE rid=0a", failure.message)
         assertEquals(emptyList(), leaks())
+    }
+
+    /** Which handler failed is what an operator must know: the path of this server's own resource, and not who asked. */
+    @Test
+    fun aHandlerThatThrowsIsLoggedWithItsOwnPathButNoPeer() = runTest {
+        val setup = setup()
+
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, setup.protectedClient().request(CoapRequest(CoapCode.DELETE, setup.uri)).code)
+
+        val failure = records.single { it.level == LogLevel.ERROR }
+        assertEquals("Handler of /$PATH failed on 0.04 DELETE", failure.message)
+        assertEquals(emptyMap(), failure.fields)
+        assertEquals(listOf(failure), leaks())
     }
 
     @Test
