@@ -94,14 +94,16 @@ class HostLookupTest {
     }
 
     @Test
-    fun thePlatformKnowsLocalhostAndNoInvalidName() = real {
+    fun thePlatformKnowsLocalhostAndRefusesAnImpossibleName() = real {
         val addresses = HostLookup().addressesOf("localhost").map { it.text }
         assertTrue("127.0.0.1" in addresses || "::1" in addresses, "$addresses")
         assertEquals("127.0.0.1", HostLookup().bindAddressOf("localhost").text)
-        // RFC 6761 §6.4: the name never has an address.
-        val failure = assertFailsWith<CoapException> { HostLookup().addressesOf("nosuch.invalid") }
+        // RFC 1035 §2.3.4: a label has 63 octets at most, so the platform fails without asking a DNS server, which
+        // may be slow or missing where the tests run.
+        val name = "a".repeat(64) + ".example"
+        val failure = assertFailsWith<CoapException> { HostLookup().addressesOf(name) }
         assertEquals(CoapException.Reason.UNRESOLVED_HOST, failure.reason)
-        assertTrue(failure.message.orEmpty().startsWith("Cannot resolve 'nosuch.invalid': "), failure.message)
+        assertTrue(failure.message.orEmpty().startsWith("Cannot resolve '$name': "), failure.message)
     }
 
     @Test
