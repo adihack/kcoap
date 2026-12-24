@@ -76,7 +76,8 @@ internal class EdhocStack private constructor(
 
     /** The POSTs to the EDHOC resource that carry message_3 or an error, not message_1, by their first block. */
     fun continuations(): List<CoapMessage> = requests().filter {
-        it.options.path.endsWith("/edhoc") && (it.options.block1?.number ?: 0L) == 0L && it.payload.firstOrNull() != 0xF5.toByte()
+        val block = it.options.block1 ?: it.options.qBlock1
+        it.options.path.endsWith("/edhoc") && (block?.number ?: 0L) == 0L && it.payload.firstOrNull() != 0xF5.toByte()
     }
 
     suspend fun close() {

@@ -311,7 +311,11 @@ class CombinedFlowTest {
     fun message3FindsAPlaceHoweverManyRequestsWaitForIt() = runTest {
         val perPeer = listOf(1, 5).map { n -> n to edhocStack(crypto, clientLimits = { maxExchangesPerPeer = n }) }
         val inTotal = listOf(1, 5).map { n -> n to edhocStack(crypto, clientLimits = { maxExchanges = n }) }
-        for ((n, stack) in perPeer + inTotal) {
+        val qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
+        val inQBlocks = listOf(1, 5).map { n ->
+            n to edhocStack(crypto, qBlock = qBlock, clientLimits = { maxExchangesPerPeer = n })
+        }
+        for ((n, stack) in perPeer + inTotal + inQBlocks) {
             val protection = stack.startCombined(stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400)))
             val answers = List(n) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }
             assertEquals(List(n) { "on" }, answers.map { it.await() })

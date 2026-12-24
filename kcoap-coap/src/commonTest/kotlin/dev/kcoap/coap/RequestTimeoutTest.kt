@@ -46,7 +46,10 @@ internal class BusySecurity(private val before: suspend () -> Unit) : ClientMess
  * message security sends itself meanwhile.
  */
 class RequestTimeoutTest {
-    private suspend fun TestScope.stalledPuts(qBlock: QBlockClientConfig): List<Pair<CoapException.Reason?, Boolean>> {
+    private suspend fun TestScope.stalledPuts(
+        qBlock: QBlockClientConfig = QBlockClientConfig(),
+        security: ClientMessageSecurity? = null,
+    ): List<Pair<CoapException.Reason?, Boolean>> {
         val fixture = ReliableFixture(this, chunkSize = 100_000)
         val large = ReliableTransportConfig(maxMessageSize = 1_000_000)
         val server = fixture.server(endpointConfig = fixture.endpointConfig(large)) { resource("r") { put { CoapResponse.changed() } } }
@@ -56,13 +59,15 @@ class RequestTimeoutTest {
             CoapClientConfig {
                 requestTimeout = 5.seconds
                 this.qBlock = qBlock
+                this.security = security
             },
         )
         assertEquals(CoapCode.CHANGED, client.put(fixture.uri("/r"), ByteArray(10)).code)
         connector.isStalled = true
 
         val started = fixture.now
-        val outcomes = List(4) {
+        // Enough to fill the connection's queue for a server that does not read, also under message security.
+        val outcomes = List(CALLS) {
             async {
                 val error = runCatching { client.put(fixture.uri("/r"), ByteArray(200_000)) }.exceptionOrNull() as? CoapException
                 error?.reason to (fixture.now - started <= 11.seconds)
@@ -76,8 +81,10 @@ class RequestTimeoutTest {
 
     @Test
     fun aServerThatStopsReadingEndsEveryCallWithAResponseTimeout() = runTest(timeout = 60.seconds) {
-        val outcomes = stalledPuts(QBlockClientConfig())
-        assertEquals(List(4) { CoapException.Reason.RESPONSE_TIMEOUT to true }, outcomes)
+        for (security in listOf(null, BusySecurity {})) {
+            val outcomes = stalledPuts(security = security)
+            assertEquals(List(CALLS) { CoapException.Reason.RESPONSE_TIMEOUT to true }, outcomes)
+        }
     }
 
     @Test
@@ -161,5 +168,9 @@ class RequestTimeoutTest {
             assertEquals(requests * 1.8.seconds + 5.seconds, busy.fixture.now)
             assertEquals(0, busy.client.endpoint.exchangeCount())
         }
+    }
+
+    private companion object {
+        const val CALLS = 10
     }
 }
