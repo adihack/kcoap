@@ -113,8 +113,9 @@ class StalledWebSocketPeerTest {
         endpoint.close()
         slow.await().onSuccess { assertEquals(CoapCode.SERVICE_UNAVAILABLE, it.code) }.onFailure { assertIs<CoapException>(it) }
         while (events.none { it is EndpointEvent.ConnectionClosed }) delay(10.milliseconds)
-        val reason = events.filterIsInstance<EndpointEvent.ConnectionClosed>().single().reason
-        assertTrue(reason.startsWith("released by the peer"), reason)
+        // Which of the two depends on whether the 5.03 for /slow went out before the Release.
+        val reasons = setOf("released by the peer", "released by the peer before every request was answered")
+        assertTrue(events.filterIsInstance<EndpointEvent.ConnectionClosed>().single().reason in reasons, "$events")
         client.endpoint.close()
     }
 }

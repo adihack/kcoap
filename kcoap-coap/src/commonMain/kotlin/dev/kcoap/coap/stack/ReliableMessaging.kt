@@ -187,8 +187,8 @@ internal class ReliableMessaging(
 
     /** The transport reported the end of the connection, or failed. */
     fun onTransportClosed(reason: String) {
-        // Announced: a peer that releases the connection closes it itself (§5.5).
-        close(if (releaseReceived != null) "released by the peer; ${unanswered.size} requests unanswered" else reason)
+        // Announced (§5.5), so the Release is the reason; with every request answered it would be closed already.
+        close(if (releaseReceived != null) "released by the peer before every request was answered" else reason)
     }
 
     // ---------------------------------------------------------------- receiving

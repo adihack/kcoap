@@ -465,6 +465,18 @@ class ReliableMessagingTest {
         messaging.answered(after.sequence)
     }
 
+    /** §5.5: a peer that shuts down closes at once after its Release, which says more than the end of the stream. */
+    @Test
+    fun aConnectionThatEndsAfterAReleaseWasReleased() {
+        val messaging = established()
+        messaging.receive(1.seconds, request())
+        messaging.receive(1.seconds, signal(CoapCode.RELEASE))
+        messaging.takeEffects()
+        messaging.onTransportClosed("closed by the peer")
+        val reason = messaging.takeEffects().only<ConnectionEffect.Closed>().reason
+        assertEquals("released by the peer before every request was answered", reason)
+    }
+
     @Test
     fun aReleaseThatDoesNotDrainClosesAfterTheReleaseTimeout() {
         val messaging = established(ReliableTransportConfig(releaseTimeout = 3.seconds), isInitiator = false)
