@@ -85,9 +85,9 @@ OSCORE, EDHOC and cryptography:
 - **OSCORE and EDHOC, every target: keys stayed in memory after their last use.** HKDF and both EDHOC roles now wipe
   what they derive, after a failure too (RFC 9528 §9.8), on `js` and `wasmJs` also after an error that JavaScript
   threw in a credential resolver or a key source.
-  *Migration:* whoever takes an `EdhocSession`, from an `EdhocSessionListener`, `run()` or `runCombined()`, calls its
-  `destroy()` when it needs no more keys from it. An `EdhocServer` without a listener does that itself. The OSCORE
-  context has its own keys.
+  *Migration:* whoever takes an `EdhocSession` calls its `destroy()` when it needs no more keys from it:
+  `session.edhoc.destroy()` for what `run()` and `runCombined()` return, as every example does now, and the same in an
+  `EdhocSessionListener`. An `EdhocServer` without a listener does that itself. The OSCORE context has its own keys.
 - **OSCORE, every target: a context that had used up its sequence numbers went on answering requests**; only
   notifications failed. It stops for good now (RFC 8613 §7.2.1): the server answers 4.01, as for an unknown context,
   so the client learns that a new one is due.
@@ -247,8 +247,10 @@ OSCORE, EDHOC and cryptography:
   lost, cancelled, overtaken by a second one or too large for a datagram, as every one with suite -24 is, all later
   requests got 4.01. Now message_3 is kept until a response verifies, and goes alone first where it has to.
   *Migration:* make the first request a short, Confirmable one, not an observation or a slow resource, since the
-  client's other requests to that server wait for its answer. `isMessage3Pending()` stays true until then, and a
-  client made only for the handshake must stay open as long.
+  client's other requests to that server wait for its answer. Neither that wait nor message_3 on its own way counts
+  towards `requestTimeout`, so these calls may take longer than it: put a `withTimeout` around one that must end in
+  time. `isMessage3Pending()` stays true until the answer has come, and a client made only for the handshake must stay
+  open as long.
 - **OSCORE works at every message size.** With a Max-Message-Size above 64 KiB, as in the guide's example, a body of
   64 KiB or more failed with an `IllegalArgumentException`, since AES-CCM ends there. Messages under message security
   now stay below that. Each side cuts what it sends, so uploads need the new client and downloads the new server.
@@ -293,6 +295,8 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   that says so. It never returned, and a request of a `CoapClient` ended with a timeout that pointed at the network. A
   client that is cancelled during the handshake gives that exception too, not a `CancellationException`, which looked
   like one of the caller's own.
+- **A WebSocket is no longer lost when `KtorWebSocketListener.accept` is cancelled just as it gets one**, as when the
+  endpoint closes at that moment. It stayed open until its client left or its ktor server stopped.
 - **Closing a `KtorTcpConnector`, `KtorTlsConnector`, `KtorTcpListener` or `KtorWebSocketListener` leaves its
   connections open**, so a client that closes no longer loses its last messages. The server that
   `KtorWebSocketListener.start` started stops with the last of them. `close()` of `KtorUdpTransport` and
@@ -430,9 +434,11 @@ CoAP client and server:
   (RFC 7959 §2.4). It was the body from there to its end.
   *Migration:* ask for the blocks after it too, or leave the option out to get the whole body.
 - **`requestTimeout` also bounds the opening of a connection and the sending of a request**, each with
-  `RESPONSE_TIMEOUT`; a server that stopped reading made a request hang.
-  *Migration:* sending includes the wait for earlier requests to the same peer (NSTART, 1 by default), so raise a
-  short timeout if you start many requests to one peer at once.
+  `RESPONSE_TIMEOUT`. A server that stopped reading, or a sequence number store that did not answer, made a request
+  hang. What message security sends itself, or waits for as EDHOC + OSCORE does, is not counted.
+  *Migration:* raise a short timeout if your connections take longer than that to open. A `ClientMessageSecurity` of
+  your own needs a longer one too if it takes that long for anything but requests through a `CoapClient`, such as
+  waiting for a lock while another call runs a handshake.
 
 Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 
