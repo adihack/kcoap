@@ -33,8 +33,10 @@ class EntityTagValidationTest {
 
     /** An observable resource with a version as its ETag. */
     private class Versioned(var version: Int = 1, private val body: ByteArray = "state".encodeToByteArray()) : ObservableResource("r") {
+        var format = ContentFormat.TEXT_PLAIN
+
         override suspend fun handleGet(context: RequestContext): CoapResponse =
-            CoapResponse.content(body, ContentFormat.TEXT_PLAIN).withOptions {
+            CoapResponse.content(body, format).withOptions {
                 etag(byteArrayOf(version.toByte()))
                 maxAge(30)
             }
@@ -243,6 +245,34 @@ class EntityTagValidationTest {
         resource.change(1)
 
         assertEquals(listOf(CoapCode.VALID, CoapCode.CONTENT), received.await().map { it.code })
+    }
+
+    /**
+     * RFC 7641 §4.2: a 2.03 in place of the registration's representation leaves its Content-Format out, but the
+     * notifications keep to that format all the same, since the client has the representation (§3.2).
+     */
+    @Test
+    fun rfc7641Section4_2AChangedFormatEndsAnObservationThatWasValidated() = runTest {
+        val qBlock = CoapServerConfig(amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true))
+        val clients = listOf(
+            config to CoapClientConfig {},
+            qBlock to CoapClientConfig { this.qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED) },
+        )
+        for ((serverConfig, clientConfig) in clients) {
+            val fixture = StackFixture(this)
+            val resource = Versioned()
+            val server = fixture.server(serverConfig) { add(resource) }
+            val client = fixture.client(clientConfig)
+
+            val received = async { client.observe(fixture.uri(server, "/r")) { options { etag(v1) } }.take(2).toList() }
+            delay(1.seconds)
+            assertEquals(1, resource.observerCount)
+            resource.format = ContentFormat.CBOR
+            resource.change(2)
+
+            assertEquals(listOf(CoapCode.VALID, CoapCode.NOT_ACCEPTABLE), received.await().map { it.code })
+            assertEquals(0, resource.observerCount)
+        }
     }
 
     @Test

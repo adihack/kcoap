@@ -492,11 +492,12 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
         var response = try {
-            var answer = entityTags.validated(effective, acceptable(options, invoke(resource, context)))
+            val handled = acceptable(options, invoke(resource, context))
+            var answer = entityTags.validated(effective, handled)
             if (pending != null && observable != null && answer.isSuccess) {
                 observation = ServerObservation(
                     this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
-                    changesSeen = changesSeen, registered = answer,
+                    changesSeen = changesSeen, registered = handled,
                 )
                 val registration = observations.register(observation, pending)
                 if (registration == ObservationRegistry.Registration.ADDED) {
@@ -559,11 +560,12 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(inbound.peer, request.token, unprotected?.identity) else null
         val response = try {
-            val answer = entityTags.validated(request, acceptable(options, invoke(resource, context)))
+            val handled = acceptable(options, invoke(resource, context))
+            val answer = entityTags.validated(request, handled)
             if (pending != null && observable != null && answer.isSuccess) {
                 val observation = ServerObservation(
                     this, observable, inbound.link, request.token, request, unprotected, unprotected?.identity, null, key,
-                    endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen, registered = answer,
+                    endpoint.now(), qBlockSize = blockSize, changesSeen = changesSeen, registered = handled,
                 )
                 val registration = observations.register(observation, pending)
                 if (registration == ObservationRegistry.Registration.ADDED) {

@@ -333,7 +333,10 @@ internal class ServerObservation(
     val blockSize: Int?,
     val operationKey: OperationKey,
     registeredAt: Duration,
-    /** The handler's 2.xx response to the registration, whose Content-Format the notifications keep ([keepsFormat]). */
+    /**
+     * The handler's 2.xx response to the registration, whose Content-Format the notifications keep ([keepsFormat]): the
+     * one from before a 2.03, which has none, took its place because the client named its ETag (RFC 7252 §5.10.6.2).
+     */
     registered: CoapResponse,
     /**
      * For a registration that carried Q-Block1 or Q-Block2 (RFC 9177 §4.5): the most bytes a block of its
