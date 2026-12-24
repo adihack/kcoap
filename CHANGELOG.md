@@ -11,31 +11,44 @@ Linux native and Apple, connections whose peer stalls, floods or vanishes, block
 EDHOC and OSCORE sessions, the cryptography, and the decoding of URIs, CBOR, COSE and CoAP options. On the JVM and
 Android, `coaps+tcp` now runs on the platform's own TLS, and kcoap can serve it too. A resource can ask for requests
 that were made recently, so that a command somebody held back does nothing when it comes late, and a client can keep
-responses and answer equal requests from them. What may need a change in your code or setup is marked *Migration*, in
-every section. [The plan](docs/plan-0.2.0.md) says what is still to come.
+responses and answer equal requests from them. Observations end when their client loses its right or its security
+context. What may need a change in your code or setup is marked *Migration*, in every section.
+[The plan](docs/plan-0.2.0.md) says what is still to come.
 
 **Before you upgrade:**
 
+- **`EdhocSession`:** call `destroy()` on each one that you take, once you need no more keys from it.
+- **A short `requestTimeout`** may be too short now, since it also covers opening the connection and sending the
+  request.
 - **Handlers of observed resources** must answer in one Content-Format always. A notification in another one now ends
   the observation with 4.06.
-- **Update servers before clients.** A 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with
-  If-None-Match. Clients of 0.1.0 work with a 0.2.0 server, apart from the next two points.
+- **Alerts that match log lines:** rejected OSCORE and EDHOC input is logged at DEBUG now, and several ERROR lines
+  have another text; see *Changed*.
 - **`coaps+tcp` on a port other than 5684:** a 0.1.0 client offers no ALPN, so the new `KtorTlsListener` refuses it
   there unless `TlsServerConfig.allowsAnyPortWithoutAlpn` is set.
 - **EDHOC credentials whose key has `key_ops`:** 0.1.0 ignored and dropped the field, 0.2.0 respects and keeps it.
   Give both sides the same encoded credential first, or the handshake fails.
+- **Clients that sleep on a TCP, TLS or WebSocket connection:** the server sends a Ping after ten minutes of silence,
+  and drops a client that does not answer. Raise `ReliableTransportConfig.acceptedIdleTimeout` for them.
+- **ETags that your handlers set** must change whenever the representation does. The server now answers a request that
+  names the current one with 2.03 and no body, so with an ETag that stays the same, clients keep an old state.
+- **Update servers before clients.** A 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with
+  If-None-Match. Clients of 0.1.0 work with a 0.2.0 server, apart from what the points on `coaps+tcp` and `key_ops`
+  say.
+- **Code that may no longer compile:** a `when` over an enum without `else`, an `EdhocServer` that gets its
+  `loggerFactory` by position, calls of some constructors from Java and Swift, and Swift classes that implement
+  interfaces of kcoap. *Constructors and enums*, at the end of *Changed (breaking)*, lists them. Code that uses
+  ktor-network-tls has to declare that dependency itself.
 - **A proxy that sends the requests of many clients over one TCP, TLS or WebSocket connection:** the server now runs
   at most 128 requests of one connection at a time, half of all, and answers the others with 5.03. Set
   `CoapEndpointConfig.maxConcurrentRequestsPerConnection` to the value of `maxConcurrentRequests`, 256 by default, if
   only your proxy connects. The table under *Changed* lists the other new limits.
-- **Your own classes that wrap `ClientMessageSecurity` or `ProtectedRequest`** must pass on the new
-  `protectRequest(request, peer, maxMessageSize)` and `onExchangeEnded()`. Without them, a `CombinedRequestSecurity`
-  inside cannot send a first request that is too large for one datagram, and a first request that fails holds up the
-  others for up to 93 seconds. Around a client with a response cache they pass on both `cacheScope` members too;
-  without them, nothing is cached.
-- **ETags that your handlers set** must change whenever the representation does. The server now answers a request that
-  names the current one with 2.03 and no body, so with an ETag that stays the same, clients keep an old state. ETags
-  that the server makes itself differ after a restart and between replicas; see *Changed*.
+- **Your own classes that wrap `ClientMessageSecurity`, `ProtectedRequest` or `UnprotectedRequest`** must pass on
+  their new members: `protectRequest(request, peer, maxMessageSize)` and `onExchangeEnded()`, `isCurrent()`,
+  `onObservationAdded()` and `onObservationRemoved()`, and both `cacheScope` members around a client with a response
+  cache. Without the first two, a `CombinedRequestSecurity` inside cannot send a first request that is too large for
+  one datagram, and a first request that fails holds up the others for up to 93 seconds. Without `cacheScope`, nothing
+  is cached.
 
 ### Security
 
@@ -69,7 +82,8 @@ CoAP client and server:
   now and reported as `EndpointEvent.ResponseRejected`. On any transport, a forged response could also complete a
   protected deregistration.
 - **Every target: `.` and `..` in a URI went to the server as they were** (RFC 7252 §5.10.1), which may map a path
-  onto files. `CoapUri` resolves them now, and `OptionSet.Builder` refuses them in Uri-Path and Location-Path.
+  onto files. `CoapUri` resolves them now, so `/a/../b` is `/b`, and `OptionSet.Builder` refuses them in Uri-Path and
+  Location-Path.
 
 OSCORE, EDHOC and cryptography:
 
@@ -176,8 +190,8 @@ CoAP client and server:
   *Migration:* to answer something else, catch `TimeoutCancellationException` or use `withTimeoutOrNull`.
 - **On `js` and `wasmJs`, an error of JavaScript itself, such as a `TypeError` or a `DOMException`, is a failure like
   any other.** Kotlin does not count it as an `Exception`, so it got past kcoap: a resource handler that threw one
-  sent no 5.00, one from a `SequenceNumberStore` reached the caller as it was, one from an event listener could leave
-  a connection that nobody read, and one from the first of several log sinks kept the record from the others.
+  sent no 5.00, one from a `SequenceNumberStore` reached the caller as it was, and one from an event listener could
+  leave a connection that nobody read.
   *Migration:* catch `CoapException` or `EdhocException` where you caught such an error around a call. It is the
   `cause` of the exception's `cause`. On `js`, a thrown value that is no `Error`, as in `throw "text"`, still gets
   past.
@@ -310,11 +324,11 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   *Migration:* `KtorWebSocketConnection.receive()` throws ktor's `WebSocketException` then, and returns null only for
   close code 1000 or after `close()`. Catch it if you use that class without a `CoapEndpoint`.
 - **WebSocket clients on the JVM and Android no longer lose what they send right before they close**, such as the
-  Release. A `KtorWebSocketConnector.connect` that is cancelled or times out ends its TCP connection.
+  Release.
 - **`KtorWebSocketConnector.connect` fails at once when its `HttpClient` is closed**, with an `IllegalStateException`
   that says so. It never returned, and a request of a `CoapClient` ended with a timeout that pointed at the network. A
   client that is cancelled during the handshake gives that exception too, not a `CancellationException`, which looked
-  like one of the caller's own.
+  like one of the caller's own. A `connect` that is cancelled or times out ends its TCP connection.
 - **A WebSocket is no longer lost when `KtorWebSocketListener.accept` is cancelled just as it gets one**, as when the
   endpoint closes at that moment. It stayed open until its client left or its ktor server stopped.
 - **Closing a `KtorTcpConnector`, `KtorTlsConnector`, `KtorTcpListener` or `KtorWebSocketListener` leaves its
@@ -374,8 +388,6 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   port without `allowsAnyPortWithoutAlpn`, and **client certificates** with `TlsClientConfig.identity`. Android has
   ALPN from API level 29 on; before that, a client reaches port 5684 only unless that option is set, as all clients of
   0.1.0 did.
-- **Settings for the new limits on connections:** `CoapEndpointConfig.maxConcurrentRequestsPerConnection`, and
-  `writeStallTimeout` and `acceptedIdleTimeout` in `ReliableTransportConfig`.
 - **`DnsEndpointResolver`** (kcoap-transport-ktor) looks up the host names of `coap://` URIs:
   `CoapClientConfig { resolver = DnsEndpointResolver() }`. `EndpointResolver.Default` still refuses them, so nothing
   asks DNS unless you choose to. It also reads an IPv6 zone in a URI, `coap://[fe80::1%25eth0]/`.
@@ -413,7 +425,7 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   go on validating what they keep, or go on with a download, after a restart.
 - **Connections over TCP, TLS and WebSockets have new limits.** At the first, the third and the fourth, the endpoint
   also reports `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in
-  `CoapEndpointConfig`.
+  `CoapEndpointConfig`; all but `maxMessageSize` are new.
 
   | Limit | Default | Setting |
   |---|---|---|
@@ -453,13 +465,13 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
 CoAP client and server:
 
 - **`CoapUri` refuses what no request can carry:** user information, percent-encodings that are not UTF-8, `.` or `..`
-  hidden as `%2E`, and a host, path segment or query parameter of more than 255 bytes. `parse` resolves dot segments,
-  so `/a/../b` is `/b`.
+  hidden as `%2E`, and a host, path segment or query parameter of more than 255 bytes. Dot segments that are written
+  out are resolved; see *Security*.
   *Migration:* check names that come from users for `.`, `..` and their length before you make a URI of them. The
   functions ending in `OrNull` return null for a refused one, and `OptionSet.Builder` throws for a segment `.` or
   `..`.
 - **A host such as `999.1.1.1` or `010.0.0.1` is a name for `CoapUri`,** not an address: `isIpLiteral` is false, and
-  Uri-Host is sent for it.
+  Uri-Host is sent for it. The UDP, TCP and TLS transports refuse such spellings; see *Security*.
 - **`/.well-known/core` has percent-encoded targets**, and leaves out a resource called `.` or `..` or with a segment
   of more than 255 bytes, which no request reaches.
   *Migration:* a client that compares the text of a target resolves it with `CoapUri.resolve` instead.
@@ -469,7 +481,8 @@ CoAP client and server:
   *Migration:* answer an observed request in one format always, and report a problem with an error response, not with
   a 2.05 in another format.
 - **An error in answer to a later block of a GET or FETCH is the response**, for example the 4.04 of a resource that
-  went away meanwhile, and a server no longer turns such an error into 4.02.
+  went away meanwhile. Only 4.00, 4.02 and 4.08 make the download start over; see *Fixed*. The client failed with
+  `BLOCKWISE_FAILED` before, and a server no longer turns such an error into 4.02.
   *Migration:* check `response.code` where you caught `BLOCKWISE_FAILED`.
 - **A request whose own Block2 option names a later block gets that block alone**, with its Block2 and Size2 options
   (RFC 7959 §2.4). It was the body from there to its end.
@@ -503,8 +516,9 @@ OSCORE, EDHOC and cryptography:
   *Migration:* put the contexts of your configuration in with `add`, which are never evicted, or give a larger
   `maxEstablishedContexts`.
 - **A `SecurityContextRepository` of your own must return the same `SecurityContext` as long as that is in force.**
-  One that makes a new one for each `find` has its observations ended.
-  *Migration:* keep the instances. Two of them for one context repeat nonces anyway.
+  The server looks it up before each notification now, so one that makes a new one for each `find` has its
+  observations ended.
+  *Migration:* keep the instances. Two of them for one context can also repeat nonces.
 - **EDHOC credentials that are CWT Claims Sets are read strictly.** `CwtClaimsSet.decode` refuses lengths in a longer
   form than needed, a repeated label, a `cnf` with two keys, an empty `aud` array, and an `iss`, `aud`, `exp`, `nbf`
   or `iat` of the wrong type; times must be whole seconds. Map keys may come in any order.
