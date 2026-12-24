@@ -25,6 +25,8 @@ Every crypto backend also runs the conformance suite of `kcoap-crypto-testsuite`
 hold (what it says it runs works and reproduces the known answers, what it says it lacks throws
 `UnsupportedAlgorithmException`), on every target it builds for. The suite prints a capability report, which
 the build copies into its log: `[jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes ...`.
+A second suite of that module, `HostileInputConformanceTest`, replays cases of Project Wycheproof and tries message
+lengths on a boundary, unusable peer keys and key pairs that cannot work.
 The crypto modules' test tasks are never taken from the build cache or up to date, so every build that asks for
 them logs the report of its own machine.
 

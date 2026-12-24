@@ -54,9 +54,9 @@ Protocol modules depend on SPIs, never on a backend or transport: applications c
 `kcoap-crypto-default` or a backend of their own, and `kcoap-transport-ktor` or their own transport.
 `kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA to whatever
 classical backend the application passes, `BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
-`kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suite, which checks
-the `supports` contract and NIST's ACVP vectors on each target the backend builds for, so no main code
-depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
+`kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suites, which check
+the `supports` contract, NIST's ACVP vectors and hostile input, Wycheproof's cases among it, on each target the
+backend builds for, so no main code depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
 publishes, so a consumer pins one version for all of them ([ADR 0016](adr/0016-bom-from-published-modules.md)).
 
 `kcoap-coap-message` is CoAP's wire vocabulary: the message model, options, URIs, link format, the codecs and
@@ -436,8 +436,8 @@ selector closes, has failed: its connection closes, or, for datagrams, its endpo
 registers the exchange, so no exchange is added after the terminal transition failed the others, and a
 ping whose connection the terminal transition ended reports that rather than a peer that did not answer.
 URIs, request options and link-format documents a peer sends are read with `CoapUri.parseOrNull`,
-`CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of the
-`IllegalArgumentException` that `parse` and `fromOptions` keep for the caller's own input.
+`CoapUri.resolveOrNull`, `CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of the
+`IllegalArgumentException` that `parse`, `resolve` and `fromOptions` keep for the caller's own input.
 
 The exception of every protocol facade extends `KcoapException` (kcoap-common), so one `catch` handles the
 runtime failures of any kcoap call, and the subtype says which protocol failed
@@ -463,7 +463,8 @@ type in `@Throws`, and ends the process for any other. The public suspend entry 
 `CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
 `EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
-`EdhocSession.oscoreContext`. `CoapUri.parse` lists `IllegalArgumentException`, since URIs are often typed in.
+`EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
+typed in.
 The four operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
