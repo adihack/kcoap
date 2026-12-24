@@ -9,6 +9,7 @@ import dev.kcoap.transport.ktor.CertificatePinner
 import dev.kcoap.transport.ktor.KtorTcpConnector
 import dev.kcoap.transport.ktor.KtorTlsConnector
 import dev.kcoap.transport.ktor.TlsClientConfig
+import dev.kcoap.transport.ktor.TlsIdentity
 import dev.kcoap.transport.ktor.TlsTrust
 import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnector
 import io.ktor.client.HttpClient
@@ -16,7 +17,6 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
 import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.TrustManagerFactory
@@ -43,16 +43,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 
 /**
- * The kcoap client against libcoap's `coap-server` over TLS (RFC 8323 §9): `coaps+tcp` through
- * `KtorTlsConnector` and `coaps+ws` through the WebSocket connector on a CIO client the test passes, both on
- * ktor-network-tls. The connector's own default client serves no `coaps+ws` on the JVM, since CIO's name check
- * accepts a certificate without DNS names for any host (`CioWebSocketNameCheckTest` in kcoap-transport-ktor).
+ * The kcoap client against libcoap's `coap-server` over TLS (RFC 8323 §9): `coaps+tcp` through `KtorTlsConnector` on
+ * JSSE, and `coaps+ws` through the WebSocket connector on a CIO client the test passes, on ktor-network-tls. The
+ * connector's own default client serves no `coaps+ws` on the JVM, since CIO's name check accepts a certificate without
+ * DNS names for any host (`CioWebSocketNameCheckTest` in kcoap-transport-ktor).
  *
  * `coap-server -p <port> -c server.pem -j server.key -w ,<wss port> -v 4` serves `coaps+tcp` on the port after
  * its own, with OpenSSL 3. Its certificate names only `localhost` and comes from a certificate authority that
  * openssl makes in the container when it starts, so nothing outside the test trusts it: the client trusts it
- * through `TlsTrust.Anchors`, and the platform trust store refuses it. libcoap accepts clients without ALPN on
- * any port, so the connector is allowed past RFC 8323 §8.2's rule for ports other than 5684.
+ * through `TlsTrust.Anchors`, and the platform trust store refuses it. The port is not 5684, so the connection also
+ * needs libcoap to select the ALPN protocol `coap` (RFC 8323 §8.2).
  *
  * Skipped when docker or the image is missing.
  */
@@ -72,8 +72,8 @@ class KcoapClientAgainstLibcoapTlsTest {
         assumeTrue(Libcoap.isAvailable, "docker or ${Libcoap.IMAGE} not available")
         server = Libcoap.startTlsServer("DNS:localhost", "-v", "4", secureWebSockets = true)
         awaitReady(server)
-        authority = parse(server.read("/certs/ca.pem"))
-        certificate = parse(server.read("/certs/server.pem"))
+        authority = certificateOf(server.read("/certs/ca.pem"))
+        certificate = certificateOf(server.read("/certs/server.pem"))
     }
 
     /** Waits until [server] answers on its plain port, which it does once the certificates exist and it runs. */
@@ -94,11 +94,11 @@ class KcoapClientAgainstLibcoapTlsTest {
         scope.cancel()
     }
 
-    private fun parse(pem: String): X509Certificate =
-        CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream()) as X509Certificate
-
-    private fun trusted(pinner: CertificatePinner? = null, anchor: X509Certificate = authority) =
-        KtorTlsConnector(TlsClientConfig(TlsTrust.Anchors(listOf(anchor)), pinner, allowsAnyPortWithoutAlpn = true))
+    private fun trusted(
+        pinner: CertificatePinner? = null,
+        anchor: X509Certificate = authority,
+        identity: TlsIdentity? = null,
+    ) = KtorTlsConnector(TlsClientConfig(TlsTrust.Anchors(listOf(anchor)), pinner, identity = identity))
 
     /** A CIO WebSocket client, as an application passes one, trusting [anchor] or else the platform store. */
     private fun cioClient(anchor: X509Certificate?) = HttpClient(CIO) {
@@ -159,7 +159,7 @@ class KcoapClientAgainstLibcoapTlsTest {
 
     /** The platform trust store does not know the test authority, so the server is refused before any CoAP. */
     @Test
-    fun aCertificateThePlatformDoesNotTrustIsRefused() = withClient(KtorTlsConnector(TlsClientConfig(allowsAnyPortWithoutAlpn = true))) { client ->
+    fun aCertificateThePlatformDoesNotTrustIsRefused() = withClient(KtorTlsConnector()) { client ->
         assertRefusedByTls(assertFailsWith<CoapException> { client.get("$secureTcpUri/") }, "PKIX path building failed")
     }
 
@@ -170,6 +170,27 @@ class KcoapClientAgainstLibcoapTlsTest {
             assertFailsWith<CoapException> { client.get("coaps+tcp://127.0.0.1:${server.tlsPort}/") },
             "does not name 127.0.0.1",
         )
+    }
+
+    /** RFC 8323 §9.1: a server that asks for a client certificate serves the client that has one, and no other. */
+    @Test
+    fun rfc8323Section9_1AClientCertificateOpensAServerThatRequiresOne() {
+        val strict = Libcoap.startTlsServer("DNS:localhost", "-v", "4", clientCertificates = true)
+        try {
+            awaitReady(strict)
+            val anchor = certificateOf(strict.read("/certs/ca.pem"))
+            val identity = tlsIdentityOf(key = strict.read("/certs/client.key"), certificate = strict.read("/certs/client.pem"))
+            val uri = "coaps+tcp://localhost:${strict.tlsPort}/"
+            withClient(trusted(anchor = anchor, identity = identity)) { client ->
+                assertEquals(CoapCode.CONTENT, client.get(uri).code)
+            }
+            withClient(trusted(anchor = anchor)) { client ->
+                val error = assertFailsWith<CoapException> { client.get(uri) }
+                assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason, "${error.causes()}")
+            }
+        } finally {
+            strict.close()
+        }
     }
 
     /** RFC 8323 §9: without a transport that runs TLS, the client refuses the URI before it connects. */
@@ -232,7 +253,7 @@ class KcoapClientAgainstLibcoapTlsTest {
         val other = Libcoap.startTlsServer("DNS:coap.example.org", "-v", "4", secureWebSockets = true)
         try {
             awaitReady(other)
-            val otherAuthority = parse(other.read("/certs/ca.pem"))
+            val otherAuthority = certificateOf(other.read("/certs/ca.pem"))
             withClient(trusted(anchor = otherAuthority)) { client ->
                 assertRefusedByTls(
                     assertFailsWith<CoapException> { client.get("coaps+tcp://localhost:${other.tlsPort}/") },

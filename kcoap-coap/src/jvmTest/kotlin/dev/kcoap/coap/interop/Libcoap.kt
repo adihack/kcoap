@@ -141,34 +141,57 @@ object Libcoap {
     }
 
     /**
-     * Starts `coap-server -p <port>` with TLS: a throwaway certificate authority and a server certificate for
-     * [subjectAltName] (as openssl writes it, `DNS:localhost`), both EC P-256 and valid for a day, are made by openssl
-     * in the container before the server starts. The server then serves `coaps+tcp` on `port + 1` and, if
-     * [secureWebSockets], `coaps+ws` on [Server.webSocketPort]. [Server.read] fetches `/certs/ca.pem` and
-     * `/certs/server.pem`; the keys never leave the container.
+     * Makes, in the current directory, a throwaway certificate authority (`ca.pem`) and two certificates of it with their
+     * keys: `server.pem` and `server.key` for the subjectAltName `$SAN`, `client.pem` and `client.key` for a client. All
+     * are EC P-256 and valid for a day.
      */
-    fun startTlsServer(subjectAltName: String, vararg arguments: String, secureWebSockets: Boolean = false): Server {
+    private val makeCertificates = """
+        set -e
+        openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key 2>/dev/null
+        openssl req -x509 -new -key ca.key -sha256 -days 1 -subj '/CN=kcoap interop CA' \
+            -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out ca.pem
+        printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "${'$'}SAN" > server.ext
+        printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > client.ext
+        for side in server client; do
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ${'$'}side.key 2>/dev/null
+            openssl req -new -key ${'$'}side.key -subj "/CN=interop ${'$'}side" -out ${'$'}side.csr
+            openssl x509 -req -in ${'$'}side.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -sha256 \
+                -extfile ${'$'}side.ext -out ${'$'}side.pem 2>/dev/null
+        done
+    """.trimIndent()
+
+    /** Puts the files of [makeCertificates] into [directory], readable for everybody, with a server's certificate for [subjectAltName]. */
+    fun certificates(directory: File, subjectAltName: String) {
+        val result = run(
+            listOf("docker", "run", "--rm", "-v", "${directory.absolutePath}:/data", "-w", "/data", "-e", "SAN=$subjectAltName", IMAGE) +
+                listOf("sh", "-c", "$makeCertificates\nchmod a+r *"),
+            60,
+        )
+        check(result.exitCode == 0) { "openssl made no certificates: $result" }
+    }
+
+    /**
+     * Starts `coap-server -p <port>` with TLS and the certificates of [makeCertificates], which openssl makes in the
+     * container before the server starts. The server then serves `coaps+tcp` on `port + 1` and, if [secureWebSockets],
+     * `coaps+ws` on [Server.webSocketPort]; with [clientCertificates] only clients that show a certificate of the same
+     * authority. [Server.read] fetches the files from `/certs`.
+     */
+    fun startTlsServer(
+        subjectAltName: String,
+        vararg arguments: String,
+        secureWebSockets: Boolean = false,
+        clientCertificates: Boolean = false,
+    ): Server {
         val port = freePortPair()
         val webSocketPort = if (secureWebSockets) freeTcpPort() else null
         val name = "kcoap-interop-${UUID.randomUUID()}"
-        val script = """
-            set -e
-            mkdir /certs && cd /certs
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key 2>/dev/null
-            openssl req -x509 -new -key ca.key -sha256 -days 1 -subj '/CN=kcoap interop CA' \
-                -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out ca.pem
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out server.key 2>/dev/null
-            openssl req -new -key server.key -subj '/CN=libcoap interop server' -out server.csr
-            printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "${'$'}SAN" > server.ext
-            openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -sha256 \
-                -extfile server.ext -out server.pem 2>/dev/null
-            exec coap-server "${'$'}@"
-        """.trimIndent()
+        val script = "mkdir /certs && cd /certs\n$makeCertificates\nexec coap-server \"${'$'}@\""
         val webSocketArguments = webSocketPort?.let { listOf("-w", ",$it") } ?: emptyList()
+        val clientArguments = if (clientCertificates) listOf("-C", "/certs/ca.pem") else emptyList()
         val result = run(
             listOf("docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-e", "SAN=$subjectAltName", IMAGE) +
                 listOf("sh", "-c", script, "coap-server", "-p", "$port", "-c", "/certs/server.pem", "-j", "/certs/server.key") +
-                webSocketArguments + arguments,
+                clientArguments + webSocketArguments + arguments,
             60, container = name,
         )
         check(result.exitCode == 0) { "coap-server did not start: $result" }

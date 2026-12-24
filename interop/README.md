@@ -215,9 +215,10 @@ What the runs showed about libcoap v4.3.5b (kcoap follows RFC 8323 and works aro
 
 The image's libcoap is built with OpenSSL (`--with-openssl`, OpenSSL 3.0 from Ubuntu 24.04): given a certificate,
 `coap-server -p <port>` also serves `coaps+tcp` (and DTLS) on `<port>+1`, and `-w ,<port>` serves `coaps+ws`.
-`Libcoap.startTlsServer` has openssl in the container make a throwaway EC P-256 certificate authority and a server
-certificate for `DNS:localhost`, both valid for a day, before `coap-server` starts; the keys never leave the
-container, and the test reads the two certificates back with `docker exec`. Nothing is downloaded or rebuilt.
+`Libcoap.startTlsServer` has openssl in the container make a throwaway EC P-256 certificate authority, a server
+certificate for `DNS:localhost` and a client certificate, all valid for a day, before `coap-server` starts, and the
+test reads what it needs back with `docker exec`. With kcoap as the server, `Libcoap.certificates` makes the same files
+in a temporary directory. Nothing is downloaded or rebuilt.
 
 ```bash
 ./gradlew :kcoap-coap:jvmTest --tests 'dev.kcoap.coap.interop.*Tls*'
@@ -225,13 +226,12 @@ container, and the test reads the two certificates back with `docker exec`. Noth
 
 | Test class | Peer | What runs |
 |---|---|---|
-| `KcoapClientAgainstLibcoapTlsTest` | `coap-server -p <port> -c server.pem -j server.key -w ,<wss port> -v 4` | `coaps+tcp` through `KtorTlsConnector` trusting the test CA (`TlsTrust.Anchors`): GET of `/`, a 3000-byte PUT and GET of `/example_data`, Ping, discovery; the pinning hook with the server's key (accepted) and another (refused); the platform trust store (refused); `coaps+tcp://127.0.0.1` against a certificate for `localhost` (refused, RFC 9525 §6.4); a plain TCP connector, which does not serve `coaps+tcp`; `coaps+ws` through `KtorWebSocketConnector` on a CIO client that trusts the test CA, on one with the platform trust store (refused in the handshake), and on the default client, which serves no `coaps+ws` on the JVM (refused before connecting); a second server whose certificate names only `coap.example.org`, reached as `localhost` (refused over `coaps+tcp` and `coaps+ws`, RFC 9525 §6.3) |
+| `KcoapClientAgainstLibcoapTlsTest` | `coap-server -p <port> -c server.pem -j server.key -w ,<wss port> -v 4` | `coaps+tcp` through `KtorTlsConnector` trusting the test CA (`TlsTrust.Anchors`), with ALPN `coap`, which the ports need: GET of `/`, a 3000-byte PUT and GET of `/example_data`, Ping, discovery; the pinning hook with the server's key (accepted) and another (refused); the platform trust store (refused); `coaps+tcp://127.0.0.1` against a certificate for `localhost` (refused, RFC 9525 §6.4); a plain TCP connector, which does not serve `coaps+tcp`; `coaps+ws` through `KtorWebSocketConnector` on a CIO client that trusts the test CA, on one with the platform trust store (refused in the handshake), and on the default client, which serves no `coaps+ws` on the JVM (refused before connecting); a second server whose certificate names only `coap.example.org`, reached as `localhost` (refused over `coaps+tcp` and `coaps+ws`, RFC 9525 §6.3); a third with `-C ca.pem`, which serves a client with a certificate and refuses one without |
+| `LibcoapClientAgainstKcoapTlsTest` | `coap-client -C ca.pem [-c client.pem -j client.key]` | `KtorTlsListener`: GET, a 20 000-byte PUT and GET; the client's certificate as the handler's `peerIdentity`; a listener that requires one and refuses a client without; libcoap refusing kcoap's certificate when it trusts another authority |
 
-What the runs showed about libcoap v4.3.5b over TLS: it negotiates TLS 1.2 with ktor-network-tls
-(`ECDHE-ECDSA` with AES-GCM) and TLS 1.3 with clients that offer it; it selects ALPN `coap` when a client offers
-it, and accepts a client that offers no ALPN on any port. kcoap's TLS connector cannot offer ALPN, so for the
-test's ports, which are not 5684, it is allowed past RFC 8323 §8.2's rule with `allowsAnyPortWithoutAlpn`. kcoap has no TLS listener ([ADR 0010](../docs/adr/0010-server-side-tls.md)), so
-libcoap's client runs against kcoap over TLS only once a proxy or a listener is in place.
+What the runs showed about libcoap v4.3.5b over TLS: it negotiates TLS 1.2 (`ECDHE-ECDSA` with AES-GCM) with ktor's CIO
+client and TLS 1.3 with clients that offer it; its server selects ALPN `coap` when a client offers it and accepts a
+client that offers none on any port; its client offers `coap`, so kcoap's listener serves it on any port as it is.
 
 `interop/libcoap/coap.sh` runs any libcoap example program the way the tests do, for manual checks:
 
@@ -494,9 +494,8 @@ What the runs showed about libcoap 4.3.5b's proxy (details and source lines in A
 
 ### DTLS and TLS against libcoap (planned, with the DTLS engine)
 
-kcoap has no DTLS yet and no TLS listener ([ADR 0010](../docs/adr/0010-server-side-tls.md)); today only kcoap's TLS
-clients run against libcoap (above, "Over TLS"). libcoap builds against several DTLS libraries, so one oracle gives a matrix of independent DTLS
-stacks. Feature support per libcoap's README:
+kcoap has no DTLS yet; its TLS runs against libcoap on OpenSSL in both roles (above, "Over TLS"). libcoap builds against
+several DTLS libraries, so one oracle gives a matrix of independent DTLS stacks. Feature support per libcoap's README:
 
 | libcoap backend | PSK | RPK | Certificates | DTLS 1.3 |
 |---|---|---|---|---|
@@ -509,7 +508,7 @@ stacks. Feature support per libcoap's README:
 Each runs `coap-client` and `coap-server` against kcoap in both roles: PSK and RPK with the CCM-8
 suites, certificates with SubjectAltName and CN matching, session resumption, and Connection ID where
 the build reports it (`coap_dtls_cid_is_supported()`). The TLS-capable builds (all but TinyDTLS) also
-cover `coaps+tcp` and `coaps+ws`, with kcoap as the server once it has a TLS listener. TinyDTLS is the closest match to what constrained devices run.
+cover `coaps+tcp` and `coaps+ws`. TinyDTLS is the closest match to what constrained devices run.
 
 Browser path: browser → libcoap `coap-server` as proxy (`coaps+ws` in, `coap`/`coaps` out) → device,
 with OSCORE + EDHOC end to end. Without TLS, `coap+ws` in and `coap` out, it runs now (above, "The browser
