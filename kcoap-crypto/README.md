@@ -38,6 +38,9 @@ same way with every backend on every platform:
   engine must not look like a forged message.
 - **A backend refuses a peer key that gives a secret away**: a P-256 or P-384 point off the curve, for
   verification too, and an X25519 or X448 key of low order, whose shared secret is all zeros (RFC 7748 §6).
+- **Every array has one owner.** Arguments stay the caller's and results become the caller's, which may wipe
+  either once the operation returned. Only the key given to `aead` and `aesBlockCipher` goes over to the backend,
+  whose cipher may keep the array itself. `Hkdf` wipes its own blocks and the PRK in between.
 - **`importKeyPair` refuses a pair that cannot work.** The default checks the lengths, the range of a P-256 or
   P-384 private key and that the public point is on the curve. A software backend also checks that the two halves
   belong together, which takes the key itself; a decorator that delegates the import inherits the check.

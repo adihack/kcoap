@@ -31,6 +31,10 @@ import dev.kcoap.common.wipe
  * backend's lifetime. Callers cannot rely on the memo: they ask once and keep the answers, as EDHOC keeps
  * them per configuration and backend instead of asking per session.
  *
+ * **Who may wipe an array.** An argument stays the caller's, which may wipe or reuse it once the operation returned,
+ * and a result is the caller's from then on: a backend keeps neither. The one exception is the key given to [aead]
+ * and [aesBlockCipher], which the backend owns.
+ *
  * A decorator (`CryptoBackend by delegate`) forwards `supports` to its delegate, so one that adds
  * algorithms, as `BouncyCastleCryptoBackend` adds ML-KEM and ML-DSA, must also override the matching
  * `supports` members.
@@ -54,13 +58,21 @@ public interface CryptoBackend {
     /** HMAC with a SHA-2 hash. Not defined for SHAKE256, which uses KMAC instead. */
     public suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray
 
-    /** Raw AES block encryption (16-byte blocks) with a 128, 192 or 256-bit key. */
+    /**
+     * Raw AES block encryption (16-byte blocks) with a 128, 192 or 256-bit key.
+     *
+     * The backend owns [key] from this call on and may keep the array itself in the cipher: the caller neither changes
+     * nor wipes it while the cipher is in use, and gives each cipher an array of its own.
+     */
     public suspend fun aesBlockCipher(key: ByteArray): AesBlockCipher
 
     /**
      * An AEAD for [algorithm]. AES-CCM is implemented in common code on top of [aesBlockCipher]
      * because CryptoKit, CommonCrypto, WebCrypto and the stock JDK do not offer it. Backends override
      * this for what their platform provides natively (AES-GCM, ChaCha20/Poly1305).
+     *
+     * The backend owns [key] from this call on, as with [aesBlockCipher]: the AEAD may keep the array itself. When the
+     * call throws, nothing kept it, and the caller wipes it.
      */
     public suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead {
         if (!algorithm.isAesCcm) throw UnsupportedAlgorithmException(algorithm.name)
