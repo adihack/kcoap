@@ -91,15 +91,18 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   NON notifications rate-limited with a CON at least every 24 hours, observers removed on RST, timeout,
   non-2.xx notification, deregistration, ended session and resource removal, each reported as
   `EndpointEvent.ObserverRemoved` with a `Reason` fit for counting and an optional `detail`; client
-  observations shared per target resource (§3.1), ordered by §3.4, cancelled by deregistration or by
-  forgetting.
+  observations shared per target resource (§3.1), for a FETCH per body too (RFC 8132 §2), ordered by §3.4, cancelled
+  by deregistration or by forgetting, on a connection always by deregistration, also before the first response
+  (RFC 8323 §7.4). A large notification whose download fails is replaced by the newest one or asked for again, and
+  only the fifth failure in a row ends the observation.
 - **Block-wise, RFC 7959**: client Block1 uploads following the server's preferred size and the 4.13
-  hints, Block2 downloads with ETag checks and restarts, early negotiation when
-  `CoapClientConfig.preferredBlockSize` is set, Size1/Size2; server atomic
+  hints, Block2 downloads with ETag checks and restarts, one block alone for a request that names it (§2.4), early
+  negotiation when `CoapClientConfig.preferredBlockSize` is set, for observations too, Size1/Size2; server atomic
   Block1 assembly with 2.31 / 4.08 / 4.13 + Size1, Block2 from a cached representation with an ETag, also
-  for notifications (§2.6); block sizes from the link's limits: the transport's `maxDatagramSize` over
-  datagrams, the peer's Max-Message-Size on a connection. RFC 9175 Request-Tags for
-  concurrent Block1 operations, and server state keyed by them.
+  for notifications (§2.6), both shared fairly between clients; If-None-Match on the first block only (§2.10);
+  block sizes from the link's limits: the transport's `maxDatagramSize` over datagrams, the peer's
+  Max-Message-Size on a connection. RFC 9175 Request-Tags for concurrent Block1 operations, and server state
+  keyed by them.
 - **RFC 9175 Echo**: a 4.01 with Echo is answered once with the Echo value, under message security only a
   verified one; the security layer can answer with a challenge instead of the resource (RFC 8613 Appendix
   B.1.2).

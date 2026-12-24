@@ -117,9 +117,15 @@ suspend fun useServer(scope: CoroutineScope) {
 - Error codes come back as responses (`response.isSuccess`); everything else that goes wrong throws
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)
-  when the collector stops. Collectors of the same resource share one registration.
-- `CoapClientConfig { ... }` sets the request timeout, a `preferredBlockSize`, which turns on early negotiation
-  (RFC 7959 §2.4), a size limit for downloads (`maxResponseBodySize`) and the `EndpointResolver`:
+  when the collector stops. Collectors of the same resource share one registration; for a FETCH, those with the same
+  body. A large representation that cannot be downloaded, since a request got no answer or the resource kept
+  changing, does not end the flow: it goes on with the newest notification or asks again, reports
+  `EndpointEvent.PartialBodyDropped`, and fails after the fifth such failure in a row.
+- A request with a Block2 option of its own that names a later block, `options { block2(BlockOption(4, false, 6)) }`,
+  gets that block alone, with its Block2 and Size2 options. Every other response holds the whole body.
+- `CoapClientConfig { ... }` sets the request timeout, which bounds the sending of a request and then the wait for its
+  response, each on its own, a `preferredBlockSize`, which turns on early negotiation (RFC 7959 §2.4), a size limit
+  for downloads (`maxResponseBodySize`) and the `EndpointResolver`:
   `EndpointResolver.Default` takes IP literals for every scheme and `localhost`, and leaves host names of
   `coap+tcp` and `coap+ws` to the connector. For the host names of `coap://` URIs, set
   `resolver = DnsEndpointResolver()` (kcoap-transport-ktor), which asks the platform, and so DNS, off the caller's
@@ -511,7 +517,8 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
   NON_MAX_RETRANSMIT (Table 3); MAX_PAYLOADS must be the same on both peers. Each body gets an ETag of its
   own, which replaces the resource's ETag on Q-Block2 bodies.
 - **Events.** `EndpointEvent.QBlockFallback` reports a server found not to take Q-Block,
-  `QBlockRecovery` blocks asked for again, and `PartialBodyDropped` a body given up.
+  `QBlockRecovery` blocks asked for again, and `PartialBodyDropped` a body given up, which a client also reports for
+  a large notification without Q-Block.
 
 ## Message security
 

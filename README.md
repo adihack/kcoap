@@ -72,9 +72,9 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: caching (§5.6), proxying (§5.7) and multicast (§8) to do; dot-segment removal in URIs (§5.10.1) open; DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
 | Link format, `/.well-known/core` | 6690 | done | RFC 6690 §5 examples; libcoap discovery both directions |
 | Observe | 7641 | partial: the Content-Format of notifications and 4.06 (§4.2) to do | `ObserveTest`; libcoap over UDP, TCP and WebSockets |
-| Block-wise transfers | 7959 | partial: inner Block-wise only; If-None-Match is repeated after the first Block1 block (§2.10) | `BlockwiseTest`; libcoap both directions |
+| Block-wise transfers | 7959 | partial: inner Block-wise only | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
 | Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
-| FETCH, PATCH, iPATCH | 8132 | partial: the FETCH body is not part of the observation and Block2 keys | `RequestResponseTest`, `ObserveTest` |
+| FETCH, PATCH, iPATCH | 8132 | partial: a FETCH body without Content-Format is not refused (§2.3.1) | `RequestResponseTest`, `ObserveTest`, `FetchBodyTest` |
 | No-Response | 7967 | partial: the server is done; the client still waits for its timeout | `RequestResponseTest`, `EdgeCaseTest` |
 | Echo, Request-Tag | 9175 | partial: address verification against amplification done; server freshness checks (§2.3) to do | `MessageSecurityTest`, `BlockwiseTest`, `AmplificationTest`; libcoap |
 | Hop-Limit | 8768 | partial: the option and 5.08 exist; the processing belongs to proxies, which kcoap does not have yet | `CoapModelTest` |
