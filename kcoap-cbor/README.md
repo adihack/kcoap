@@ -10,14 +10,14 @@ structures and CBOR sequences (RFC 8742) such as EDHOC messages.
 - Checked input: indefinite lengths, floats, reserved encodings, invalid UTF-8, truncation and nesting
   beyond a limit are rejected with `CborException`, which carries the byte offset. It is a `KcoapException`
   (kcoap-common), the root of every protocol's exception in kcoap; COSE (kcoap-cose) throws it too. Its
-  message names types and lengths, never what a peer wrote.
+  message names types, lengths and at most an integer, and never quotes a peer's strings.
 - Strict input on request: `CborStrictness.STRICT` also refuses encodings longer than needed (§4.1) and maps
   that repeat a key (§5.6), and `DETERMINISTIC` keys out of order (§4.2.1). The default accepts them, so an
   application can read what other encoders write. kcoap's own protocols read with `STRICT`.
 - Bounded cost: an item is checked to its end before a value is built, and skipping or slicing one builds
-  nothing, so refused input costs no memory. Accepted input costs up to about 50 bytes per byte as values (measured
-  on a 64-bit JVM, for arrays of the smallest items); `maxItems` bounds that for input from a peer that is not
-  authenticated yet.
+  nothing, so refused input costs no memory, except about 40 bytes per map key while a strict mode compares them.
+  Accepted input costs up to about 50 bytes per byte as values (both measured on a 64-bit JVM, the second for arrays
+  of the smallest items); `maxItems` bounds both for input from a peer that is not authenticated yet.
 - `CborReader.readEncodedItem()` returns an item's exact received bytes, for transcript hashes.
 
 Floats are deliberately unsupported: no CoAP, OSCORE, EDHOC or COSE structure here uses them. For an application's own

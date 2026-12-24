@@ -35,7 +35,7 @@ None of this is a defect for what the library is made for, turning an applicatio
   offsets, a strictness check and a value tree would be most of kcoap-cbor, and the library would add an experimental
   API below them.
 - **It is held to what a parser of unauthenticated input needs.** The reader checks an item to its end before it builds
-  a value, so refused input costs no memory; `maxItems` bounds what accepted input costs. `CborStrictness` refuses
+  a value, so refused input builds nothing; `maxItems` bounds what accepted input costs. `CborStrictness` refuses
   encodings longer than needed and repeated keys. It is a choice of the caller, lenient by default, and EDHOC's
   messages, credentials and COSE keys all make it. RFC 9052 §9 forbids processing a repeated label; refusing encodings
   that are not deterministic is what RFC 9528 §9.8 recommends. Unsorted keys are accepted there, because ID_CRED_x and

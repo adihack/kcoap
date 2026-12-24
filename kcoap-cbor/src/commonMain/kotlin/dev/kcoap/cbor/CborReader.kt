@@ -6,7 +6,8 @@ import dev.kcoap.common.KcoapException
  * Thrown for malformed or unsupported CBOR (RFC 8949), with the byte offset where reading stopped, and for COSE
  * structures that are not what RFC 9052 requires. A [KcoapException].
  *
- * Messages name types, lengths and offsets, never the content of an item: it is the peer's, and may be large.
+ * Messages name types, lengths, offsets and at most an integer, such as an unknown curve. They never quote a string:
+ * it is the peer's, may be large, and could forge a line in a log.
  */
 public class CborException(message: String, public val offset: Int = -1) :
     KcoapException(if (offset >= 0) "$message (at byte $offset)" else message, null)
@@ -33,8 +34,9 @@ public enum class CborType { UNSIGNED, NEGATIVE, BYTES, TEXT, ARRAY, MAP, TAG, S
  * exact received bytes matter, as they do for EDHOC transcript hashes.
  *
  * Input that is rejected costs no memory: an item is checked to its end, without building anything, before its first
- * value is made. Input that is accepted costs up to about 50 bytes per byte once [readValue] turns it into values, for
- * an array of the smallest items. Give [maxItems] for input from a peer that is not authenticated yet.
+ * value is made. The exception is a [strictness], which needs about 40 bytes for every key of a map while it compares
+ * them. Input that is accepted costs up to about 50 bytes per byte once [readValue] turns it into values, for an array
+ * of the smallest items. Give [maxItems], which bounds both, for input from a peer that is not authenticated yet.
  *
  * @param maxDepth how deep arrays, maps and tags may nest.
  * @param strictness what the encoding must keep to beyond being well-formed. Repeated and unsorted keys are found in

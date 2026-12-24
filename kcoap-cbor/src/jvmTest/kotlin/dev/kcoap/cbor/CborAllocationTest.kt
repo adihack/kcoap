@@ -79,6 +79,21 @@ class CborAllocationTest {
         assertTrue(refused < SMALL, "a bounded decode allocated $refused bytes")
     }
 
+    /** What a strict mode remembers to compare map keys, also for input it then refuses, as the KDoc says. */
+    @Test
+    fun comparingMapKeysCostsLessThanTheirValuesWould() {
+        val count = (MEGABYTE - 5) / 2
+        val input = ByteArray(5 + 2 * count)
+        input[0] = 0xBA.toByte()
+        for (i in 0 until 4) input[1 + i] = (count ushr (24 - 8 * i)).toByte()
+        val lenient = allocatedBytes { CborReader(input).skip() }
+        assertTrue(lenient < SMALL, "a lenient skip allocated $lenient bytes")
+        val strict = allocatedBytes {
+            assertFailsWith<CborException> { CborReader(input, strictness = CborStrictness.STRICT).skip() }
+        }
+        assertTrue(strict < 50L * count, "a strict skip allocated $strict bytes for $count keys")
+    }
+
     private val readers = mapOf<String, (CborReader) -> Any?>(
         "readValue" to { it.readValue() },
         "readEncodedItem" to { it.readEncodedItem() },
