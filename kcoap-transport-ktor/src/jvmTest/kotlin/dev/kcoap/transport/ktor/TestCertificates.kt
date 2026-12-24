@@ -65,9 +65,14 @@ object TestCertificates {
         isClient: Boolean = false,
     ): Issued {
         val keys = keyPair(isRsa)
-        val issuerName = issuer.certificate.subjectX500Principal.name.removePrefix("CN=")
-        return Issued(keys, certificate(name, keys, issuerName, issuer.keys, isAuthority, dnsNames, ipAddresses, validDays, isClient))
+        return Issued(keys, certificate(name, keys, nameOf(issuer), issuer.keys, isAuthority, dnsNames, ipAddresses, validDays, isClient))
     }
+
+    /** Another certificate for the name and the key of the authority [subject], issued by [issuer]. */
+    fun crossSigned(subject: Issued, issuer: Issued): X509Certificate =
+        certificate(nameOf(subject), subject.keys, nameOf(issuer), issuer.keys, isAuthority = true)
+
+    private fun nameOf(issued: Issued) = issued.certificate.subjectX500Principal.name.removePrefix("CN=")
 
     /** A server certificate signed by its own key. */
     fun selfSigned(name: String, dnsNames: List<String> = emptyList(), ipAddresses: List<String> = emptyList()): Issued {

@@ -123,6 +123,26 @@ class KtorTlsListenerTest {
         }
     }
 
+    /**
+     * A client with a valid certificate cannot put itself under an authority of its choice, by a certificate it made for
+     * the name and the key of the real one: an access policy that asks who issued a certificate would believe it.
+     */
+    @Test
+    fun aClientCannotInventTheAuthorityOverItself() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
+        val users = TestCertificates.issue(authority, "users", isAuthority = true)
+        val mallory = TestCertificates.issue(users, "mallory", isClient = true)
+        val operators = TestCertificates.authority("operators")
+        val forged = TestCertificates.crossSigned(users, operators)
+        for (version in versions) {
+            val context = contextOf(mallory, forged, operators.certificate, users.certificate)
+            jdkClient(listener, version, context = context).use { client ->
+                client.startHandshake()
+                val expected = listOf(mallory.certificate, users.certificate, authority.certificate)
+                assertEquals(PeerIdentity.Certificate(expected.map { it.encoded }), listener.next().peerIdentity, version)
+            }
+        }
+    }
+
     /** A session that is resumed (RFC 5077, RFC 8446 §2.2) does not show the certificate again, and still has it. */
     @Test
     fun aResumedSessionKeepsTheIdentityOfThePeer() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
