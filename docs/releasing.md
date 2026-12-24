@@ -52,6 +52,11 @@ re-run the job.
 *Re-run all jobs* works too, but uploads a second Central deployment: publish one and drop the other. Once a version is
 published in the Central Portal it is final; what is wrong with it is fixed in the next version.
 
+The workflow in this form (since 0.2.0) is still to be seen on GitHub: rehearse it with a release candidate before the
+first release that uses it. Push `v0.2.0-rc1`, let it pass, use *Re-run all jobs* once, and check that
+`publish-github-packages` skips every artifact (`SKIPPED` in its log) and that `docs` deploys again. Then drop both
+Central deployments. The candidate stays on GitHub Packages, and GitHub Pages shows its API reference until the release.
+
 GitHub re-runs a run for 30 days. After that, or when a tag's run never started, start the workflow by hand (Actions →
 Release → *Run workflow*): choose the tag, not a branch, under *Use workflow from*, and give the version without the
 `v`. A run by hand never creates the tag. The ruleset on `v*` tags lets only administrators do that, so the workflow's
