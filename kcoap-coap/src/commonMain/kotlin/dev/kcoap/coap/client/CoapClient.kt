@@ -179,7 +179,7 @@ public class CoapClient private constructor(
     public suspend fun request(request: CoapRequest): CoapResponse {
         val peer = resolve(request.uri)
         log.debug { "$request to $peer" }
-        val message = message(request)
+        val message = message(request, peer)
         qBlock?.send(peer, message, request.isConfirmable)?.let { return it }
         return blockwise.send(peer, message, request.isConfirmable)
     }
@@ -346,7 +346,7 @@ public class CoapClient private constructor(
     public fun observe(request: CoapRequest): Flow<CoapResponse> = flow {
         require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH can be observed" }
         val peer = resolve(request.uri)
-        val registration = message(request).toBuilder().options { observe(0) }.build()
+        val registration = message(request, peer).toBuilder().options { observe(0) }.build()
         val observation = acquire(peer, registration, request.isConfirmable)
         try {
             emitAll(
@@ -392,7 +392,8 @@ public class CoapClient private constructor(
     /**
      * Resource discovery (RFC 6690 §4): GETs `/.well-known/core` from [server] (any URI of the server; its
      * path is replaced), with [query] as RFC 6690 §4.1 filter such as `rt=temperature-c`, and parses it. The
-     * links are the server's input: their targets are text, to be parsed with [CoapUri.parseOrNull].
+     * links are the server's input: their targets are text, and mostly relative, so read them with
+     * [CoapUri.resolveOrNull] on [server].
      *
      * @throws CoapException with [CoapException.Reason.BAD_RESPONSE] unless the answer is 2.05 link format; for a
      *   malformed document, its message says where, and the parser's exception is its cause.
@@ -471,10 +472,17 @@ public class CoapClient private constructor(
         is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> false
     }
 
-    /** The request message without token and Message ID: URI options (RFC 7252 §6.4), options, body. */
-    private fun message(request: CoapRequest): CoapMessage = CoapMessage.request(request.method) {
+    /** The request message for [peer] without token and Message ID: URI options (RFC 7252 §6.4), options, body. */
+    private fun message(request: CoapRequest, peer: Endpoint): CoapMessage = CoapMessage.request(request.method) {
         options {
-            addAll(request.uri.toOptions())
+            addAll(
+                when (peer) {
+                    // Steps 5 and 7: the authority of the URI is named where the resolver mapped it to another one.
+                    is Endpoint.Udp -> request.uri.toOptions(peer.host, peer.port)
+                    is Endpoint.Tcp -> request.uri.toOptions(peer.host, peer.port)
+                    is Endpoint.WebSocket, is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
+                },
+            )
             addAll(request.options)
         }
         payload = request.payload

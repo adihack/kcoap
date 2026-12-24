@@ -186,7 +186,8 @@ public enum class ObserveCancellation {
 /**
  * Finds the transport endpoint for a URI's host and port. The kind of [Endpoint] it returns picks the
  * endpoint's transport: an [Endpoint.Udp] or [Endpoint.Secure] its datagram transport, an [Endpoint.Tcp] or
- * [Endpoint.WebSocket] a connection.
+ * [Endpoint.WebSocket] a connection. Where an [Endpoint.Udp] or [Endpoint.Tcp] has another address or port than the
+ * URI names, the request says so in Uri-Host and Uri-Port (RFC 7252 §6.4), and the server sees the URI's authority.
  *
  * **Errors.** A lookup that fails at runtime, as a DNS lookup does without network or for a name without an
  * address, throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST] and the underlying failure as cause:
