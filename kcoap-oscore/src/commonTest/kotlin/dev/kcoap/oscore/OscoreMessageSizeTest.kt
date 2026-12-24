@@ -165,6 +165,21 @@ class OscoreMessageSizeTest {
         assertTrue(setup.stored.isEmpty())
     }
 
+    /** The other direction: the client hears of the failure at once, and the connection serves the next request. */
+    @Test
+    fun aServerToldToReserveNothingReportsAResponseThatIsTooLong() = runTest {
+        val setup = setup(maxMessageSize = 1024L * 1024, securityReserve = 0)
+        val client = client(setup)
+        client.put(URI, body(70_000))
+
+        val failure = assertFailsWith<CoapException> { client.get(URI) }
+
+        assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, failure.reason)
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, failure.response?.code)
+        client.put(URI, body(60_000))
+        assertContentEquals(body(60_000), client.get(URI).payload)
+    }
+
     private fun request(size: Int): CoapMessage = CoapMessage.Builder().apply {
         code = CoapCode.PUT
         options { uriPathSegments(listOf("body")) }
