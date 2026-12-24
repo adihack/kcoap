@@ -138,13 +138,13 @@ targets `PosixSocketTest` fills the process's descriptors up to the selector's l
 
 The TLS tests are on the JVM, with certificates the test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
-that stalls. `KtorTlsConnectorTest` has the connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and RSA,
-the validated path, untrusted, expired and misnamed certificates, the pinner, client certificates, the ALPN rule (on
-port 5684 itself when the test can listen there, and on a platform without ALPN), and what the ClientHello offers.
+that stalls. `KtorTlsConnectorTest` has the connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and
+RSA, the validated path, untrusted, expired and misnamed certificates, the pinner, client certificates, the ALPN rule
+(on port 5684 itself when the test can listen there, and on a platform without ALPN), and what the ClientHello offers.
 `KtorTlsListenerTest` has the listener: client certificates, stalled handshakes, slow keys, 50 connections at once,
 peers that read slowly or never, a client on ktor's TLS as kcoap 0.1.0 had. `CertificatePathTest` has the path to the
-trust anchor among certificates a peer made up. `CoapOverTlsTest` runs CoAP over both. `ServerIdentityTest` has RFC 9525's name rules,
-`HostAwareTrustTest` the host-aware check with a stand-in for Android's wrapper, and `CioWebSocketNameCheckTest` pins
-ktor's weaker name check through its CIO WebSocket client. The libcoap interop tests in `kcoap-coap/src/jvmTest` cover
-UDP and TCP and, in `KcoapClientAgainstLibcoapTlsTest` and `LibcoapClientAgainstKcoapTlsTest`, `coaps+tcp` in both roles
-against libcoap 4.3.5b on OpenSSL.
+trust anchor among certificates a peer made up. `CoapOverTlsTest` runs CoAP over both. `ServerIdentityTest` has RFC
+9525's name rules, `HostAwareTrustTest` the host-aware check with a stand-in for Android's wrapper, and
+`CioWebSocketNameCheckTest` pins ktor's weaker name check through its CIO WebSocket client. The libcoap interop tests
+in `kcoap-coap/src/jvmTest` cover UDP and TCP and, in `KcoapClientAgainstLibcoapTlsTest` and
+`LibcoapClientAgainstKcoapTlsTest`, `coaps+tcp` in both roles against libcoap 4.3.5b on OpenSSL.

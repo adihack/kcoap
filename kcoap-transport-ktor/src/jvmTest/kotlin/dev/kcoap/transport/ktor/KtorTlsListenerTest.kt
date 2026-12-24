@@ -82,8 +82,12 @@ class KtorTlsListenerTest {
 
     /** Shows [issued] with [more] to any server, where the platform's key managers show only what the server would take. */
     private class ShowsAlways(private val issued: TestCertificates.Issued, private val more: Array<out X509Certificate>) : X509ExtendedKeyManager() {
+        /** How often a server asked for it. */
+        var timesShown = 0
+            private set
+
         override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf("key")
-        override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = "key"
+        override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = "key".also { timesShown++ }
         override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?) = null
         override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = null
         override fun getCertificateChain(alias: String?) = arrayOf(issued.certificate, *more)
@@ -158,21 +162,23 @@ class KtorTlsListenerTest {
     /** A session that is resumed (RFC 5077, RFC 8446 §2.2) does not show the certificate again, and still has it. */
     @Test
     fun aResumedSessionKeepsTheIdentityOfThePeer() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
-        val context = contextOf(TestCertificates.issue(authority, "device 7", isClient = true))
-        val identities = mutableListOf<PeerIdentity>()
-        val sessions = List(2) {
-            jdkClient(listener, "TLSv1.2", context = context).use { client ->
-                client.startHandshake()
-                val accepted = listener.next()
-                identities += accepted.peerIdentity
-                accepted.close()
-                client.inputStream.read()
-                client.session.creationTime to client.session.id.toList()
+        for (version in versions) {
+            val keys = ShowsAlways(TestCertificates.issue(authority, "device 7", isClient = true), emptyArray())
+            val context = tlsContext(TlsIdentity(keys), trust.trustManager())
+            val identities = List(2) {
+                jdkClient(listener, version, context = context).use { client ->
+                    client.startHandshake()
+                    val accepted = listener.next()
+                    accepted.close()
+                    // To the end, since the ticket of TLS 1.3 comes after the handshake.
+                    client.inputStream.read()
+                    accepted.peerIdentity
+                }
             }
+            assertEquals(1, keys.timesShown, "$version, resumed")
+            assertIs<PeerIdentity.Certificate>(identities[0])
+            assertEquals(identities[0], identities[1], version)
         }
-        assertEquals(sessions[0], sessions[1], "resumed")
-        assertIs<PeerIdentity.Certificate>(identities[0])
-        assertEquals(identities[0], identities[1])
     }
 
     /** RFC 8446 §4.4.2.4: who has no certificate, or one of another authority or of a server, is refused with an alert. */
