@@ -4,7 +4,14 @@ import dev.kcoap.transport.Endpoint
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.Socket
+
+internal actual fun linkLocalAddress(): IpAddress? = NetworkInterface.getNetworkInterfaces().asSequence()
+    .filter { it.isUp }
+    .flatMap { it.inetAddresses.asSequence() }
+    .map(::ipAddressOf)
+    .firstOrNull { it.isLinkLocal && it.scopeId != 0 }
 
 internal actual fun sendRawDatagram(to: Endpoint.Udp, bytes: ByteArray) {
     DatagramSocket().use { it.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(to.host), to.port)) }

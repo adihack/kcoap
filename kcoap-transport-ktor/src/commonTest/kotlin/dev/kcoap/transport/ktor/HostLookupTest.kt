@@ -64,6 +64,13 @@ class HostLookupTest {
         assertEquals("2001:db8::1", lookup.addressesOf("2001:DB8:0::1").single().text)
     }
 
+    /** Interfaces come and go, so this may pass, as a lookup without network does. */
+    @Test
+    fun aZoneWithoutInterfaceIsUnresolved() = runTest {
+        val failure = assertFailsWith<CoapException> { HostLookup().addressesOf("fe80::1%nosuch0") }
+        assertUnresolved("fe80::1%nosuch0", "This host has no network interface 'nosuch0'", failure)
+    }
+
     /** The failure a caller can tell from one worth a retry: the URI names a host that does not exist. */
     @Test
     fun aHostWithoutAddressIsUnresolvedAndNamedInTheFailure() = runTest {

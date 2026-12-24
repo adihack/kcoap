@@ -22,7 +22,12 @@ internal class HostLookup(private val query: (String) -> List<IpAddress> = ::loo
      * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST], naming [host], when it has no address.
      */
     suspend fun addressesOf(host: String): List<IpAddress> {
-        IpAddress.parse(host)?.let { return listOf(it) }
+        val literal = try {
+            IpAddress.parse(host)
+        } catch (e: IllegalArgumentException) {
+            throw unresolved(host, e.message, e)
+        }
+        if (literal != null) return listOf(literal)
         if (!isName(host)) throw unresolved(host, "it is neither a host name nor an IP address")
         // A scope of its own: as a child of the caller, the blocked call would keep the caller waiting.
         val lookup = CoroutineScope(LOOKUPS).async { query(host) }

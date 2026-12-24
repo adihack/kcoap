@@ -1,0 +1,136 @@
+package dev.kcoap.transport.ktor
+
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.transport.Endpoint
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.runTest
+
+/** IPv6 zones (RFC 4007 §11): which interface leads to a link-local peer. */
+class ZoneTest {
+    /** The loopback interface, on every system the first. */
+    private val loopback = assertNotNull(interfaceName(1))
+
+    private fun parse(host: String): IpAddress = assertNotNull(IpAddress.parse(host))
+
+    @Test
+    fun aZoneIsTheNameOrTheIndexOfAnInterface() {
+        for (host in listOf("fe80::1%$loopback", "FE80:0::1%1", "fe80::1%$loopback")) {
+            assertEquals(1, parse(host).scopeId)
+            assertEquals("fe80::1%$loopback", parse(host).text)
+        }
+        assertEquals(0, parse("fe80::1").scopeId)
+        assertEquals("fe80::1", parse("fe80::1").text)
+        assertEquals("fe80::1%99999", parse("fe80::1%99999").text, "an index without interface")
+        assertNull(interfaceName(99999))
+    }
+
+    @Test
+    fun aZoneThatNamesNoInterfaceIsRefused() {
+        for (zone in listOf("nosuch0", "", "0", "99999999999", "-1", "+1")) {
+            val failure = assertFailsWith<IllegalArgumentException>(zone) { IpAddress.parse("fe80::1%$zone") }
+            assertEquals("This host has no network interface '$zone'", failure.message)
+        }
+        assertNull(IpAddress.parse("192.0.2.1%$loopback"), "only IPv6 addresses have zones")
+        assertNull(IpAddress.parse("device.example%$loopback"))
+    }
+
+    /** RFC 4007 §6: other addresses are unique, so a peer must not be another one for the interface it came through. */
+    @Test
+    fun onlyALinkLocalAddressIsReportedWithItsZone() {
+        assertEquals(1, parse("2001:db8::1%1").scopeId)
+        assertEquals("2001:db8::1", parse("2001:db8::1%1").text)
+        assertEquals("ff02::fd", parse("ff02::fd%1").text)
+        assertEquals("febf::1%$loopback", parse("febf::1%1").text)
+        assertEquals("fec0::1", parse("fec0::1%1").text)
+    }
+
+    @Test
+    fun aPeerIsReportedAsTheApplicationSentToIt() = runTest {
+        val spellings = PeerSpellings()
+        val received = parse("fe80::1%1")
+        assertEquals("fe80::1%$loopback", spellings.hostOf(received), "a peer that nobody sent to")
+        // The last one counts, also when it is the name the transport would choose itself.
+        for (host in listOf("fe80::1%$loopback", "fe80::1%1", "fe80::1%1", "fe80::1%$loopback")) {
+            spellings.sent(host, parse(host))
+            assertEquals(host, spellings.hostOf(received))
+        }
+        assertEquals("fe80::1%99999", spellings.hostOf(IpAddress(received.bytes, 99999)), "another link's fe80::1 is another peer")
+
+        spellings.sent("fe80::2", parse("fe80::2"))
+        assertEquals("fe80::2", spellings.hostOf(parse("fe80::2%1")), "the system picked the interface")
+        spellings.sent("2001:db8::1%1", parse("2001:db8::1%1"))
+        assertEquals("2001:db8::1%1", spellings.hostOf(parse("2001:db8::1")), "a zone the address did not need")
+        spellings.sent("2001:db8::2", parse("2001:db8::2"))
+        assertEquals("2001:db8::2", spellings.hostOf(parse("2001:db8::2")))
+    }
+
+    /** What the application sends to is up to it, but not how much of it is kept. */
+    @Test
+    fun theSpellingsKeptAreBounded() = runTest {
+        val spellings = PeerSpellings()
+        for (i in 1..257) spellings.sent("fe80::${i.toString(16)}%1", parse("fe80::${i.toString(16)}%1"))
+        assertEquals("fe80::1%$loopback", spellings.hostOf(parse("fe80::1%1")), "the oldest is gone")
+        assertEquals("fe80::2%1", spellings.hostOf(parse("fe80::2%1")))
+        assertEquals("fe80::101%1", spellings.hostOf(parse("fe80::101%1")))
+    }
+
+    /** Runs [block] with a link-local address of this host. A host without one, such as a container, skips the test. */
+    private fun withLinkLocalAddress(block: suspend (IpAddress) -> Unit) = real {
+        val address = linkLocalAddress() ?: return@real println("Skipped: this host has no link-local IPv6 address")
+        block(address)
+    }
+
+    /** A response whose peer lost the zone would match no request (RFC 7252 §5.3.2). */
+    @Test
+    fun aLinkLocalServerAnswersHoweverItsZoneIsWritten() = withLinkLocalAddress { address ->
+        val name = assertNotNull(interfaceName(address.scopeId))
+        val scope = CoroutineScope(Dispatchers.IO)
+        val transport = KtorUdpTransport.bind("::")
+        val server = CoapServer(transport, scope) { resource("peer") { get { CoapResponse.content((peer as Endpoint.Udp).host) } } }
+        try {
+            for (zone in listOf(name, address.scopeId.toString())) {
+                val peer = Endpoint.Udp("${address.literal}%$zone", transport.localEndpoint.port)
+                val client = CoapClient(KtorUdpTransport.bind("::"), scope, CoapClientConfig { resolver = { peer } })
+                val answer = client.get("coap://device.example/peer").payloadAsText()
+                assertEquals("${address.literal}%$name", answer, "the server can answer, and tell which link it was")
+                client.close()
+            }
+        } finally {
+            server.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aTcpPeerHasItsZoneToo() = withLinkLocalAddress { address ->
+        val listener = KtorTcpListener.bind(address.text)
+        val connector = KtorTcpConnector()
+        try {
+            assertEquals(address.text, listener.localEndpoint.host)
+            coroutineScope {
+                val accepted = async { listener.accept() }
+                val peer = Endpoint.Tcp("${address.literal}%${address.scopeId}", listener.localEndpoint.port)
+                val connection = connector.connect(peer)
+                assertEquals<Endpoint>(peer, connection.remote)
+                assertEquals(address.text, (assertNotNull(accepted.await()).remote as Endpoint.Tcp).host)
+                connection.close()
+            }
+        } finally {
+            listener.close()
+            connector.close()
+        }
+    }
+}

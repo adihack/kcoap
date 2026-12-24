@@ -29,6 +29,9 @@ internal suspend fun ByteStreamConnection.readExactly(count: Int): ByteArray {
     return buffer
 }
 
+/** A link-local IPv6 address of this host with the index of its interface, or null if it has none. */
+internal expect fun linkLocalAddress(): IpAddress?
+
 /** Sends one datagram from a socket of the operating system, so ktor's sending cannot get in the way. */
 internal expect fun sendRawDatagram(to: Endpoint.Udp, bytes: ByteArray)
 

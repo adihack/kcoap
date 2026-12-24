@@ -8,6 +8,7 @@ import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.UnsafeNumber
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
@@ -15,10 +16,14 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import platform.posix.AF_INET
 import platform.posix.AF_INET6
+import platform.posix.IF_NAMESIZE
+import platform.posix.if_indextoname
+import platform.posix.if_nametoindex
 import platform.posix.memcpy
 import platform.posix.sockaddr
 import platform.posix.sockaddr_in
@@ -66,6 +71,12 @@ internal fun socketAddressOf(address: CPointer<sockaddr>): SocketAddress? = when
         SocketAddress(IpAddress(it.sin6_addr.ptr.readBytes(16), it.sin6_scope_id.toInt()), hostOrder(it.sin6_port))
     }
     else -> null
+}
+
+internal actual fun interfaceIndex(name: String): Int = if_nametoindex(name).toInt()
+
+internal actual fun interfaceName(index: Int): String? = memScoped {
+    if_indextoname(index.toUInt(), allocArray(IF_NAMESIZE))?.toKString()
 }
 
 /** A port in network byte order. Every native target of kcoap is little-endian. */

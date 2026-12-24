@@ -13,7 +13,9 @@ import io.ktor.network.selector.SelectorManager
  * on ktor's selector.
  *
  * Peers are reported as [Endpoint.Udp] with the address in [dev.kcoap.transport.IpLiteral] canonical form, never by host
- * name, so responses match requests by endpoint equality. [maxDatagramSize] is what the CoAP layer may send; RFC 7252
+ * name, so responses match requests by endpoint equality. An IPv6 link-local peer has the name of the interface it
+ * is reached through as its zone, `fe80::1%eth0` (RFC 4007 §11), or the zone the application sent to, which may also
+ * be the interface's index. [maxDatagramSize] is what the CoAP layer may send; RFC 7252
  * §4.6 recommends 1152 bytes when the path MTU is unknown, which the default follows. Received datagrams
  * may be larger.
  *
@@ -29,8 +31,10 @@ public class KtorUdpTransport private constructor(
 ) : DatagramTransport {
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
 
+    private val spellings = PeerSpellings()
+
     /** The address and port the socket is bound to. */
-    public val localEndpoint: Endpoint.Udp = endpointOf(socket.local)
+    public val localEndpoint: Endpoint.Udp = Endpoint.Udp(socket.local.ip.text, socket.local.port)
 
     /**
      * @throws IllegalArgumentException for anything but an [Endpoint.Udp] with an IP address, for an IPv6 address
@@ -43,6 +47,8 @@ public class KtorUdpTransport private constructor(
         require(!address.isIpv6 || socket.local.ip.isIpv6) {
             "A UDP socket on the IPv4 address ${socket.local.ip} cannot reach $address; bind to :: to reach both"
         }
+        // Before sending: the answer may be there when send returns.
+        spellings.sent(to.host, address)
         socket.send(datagram, SocketAddress(address, to.port))
         log.trace { "Sent ${datagram.size} bytes to $to" }
     }
@@ -54,7 +60,7 @@ public class KtorUdpTransport private constructor(
      */
     override suspend fun receive(): DatagramEvent {
         val received = socket.receive()
-        val from = endpointOf(received.from)
+        val from = Endpoint.Udp(spellings.hostOf(received.from.ip), received.from.port)
         log.trace { "Received ${received.bytes.size} bytes from $from" }
         return DatagramEvent.Received(from, received.bytes)
     }
@@ -106,7 +112,5 @@ public class KtorUdpTransport private constructor(
 
         /** A CoAP header and a 16-byte block need at least this much. */
         private const val MIN_DATAGRAM_SIZE = 64
-
-        private fun endpointOf(address: SocketAddress): Endpoint.Udp = Endpoint.Udp(address.ip.text, address.port)
     }
 }

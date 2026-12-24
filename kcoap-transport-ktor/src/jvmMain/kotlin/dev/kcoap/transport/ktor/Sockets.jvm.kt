@@ -57,7 +57,8 @@ internal suspend fun openTcpSocket(address: SocketAddress, selector: SelectorMan
     // Small messages, often a request at a time: Nagle's algorithm would only add latency.
     asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } }
 
-private fun SocketAddress.toKtor() = InetSocketAddress(ip.text, port)
+/** With the interface by its index, which the JDK takes as it is; it would look a name up among the interfaces. */
+private fun SocketAddress.toKtor() = InetSocketAddress(if (ip.scopeId == 0) ip.literal else "${ip.literal}%${ip.scopeId}", port)
 
 /** The raw address, never a name from a reverse lookup, which `hostname` may ask DNS for. */
 private fun socketAddressOf(address: io.ktor.network.sockets.SocketAddress): SocketAddress =
