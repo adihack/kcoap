@@ -1,7 +1,9 @@
 package dev.kcoap.coap.server
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
+import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.stack.CoapException
@@ -67,6 +69,9 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /** The connection or DTLS session of the registration ended before it was answered. */
         LINK_ENDED,
+
+        /** The resource left the server's tree while the registration was still being answered. */
+        REMOVED,
     }
 
     /**
@@ -107,7 +112,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * cannot take over an authenticated one's observation, nor have notifications sent to it on its token
      * (ADR 0008). Nor is one added that the client took back while it was [answered][pending], nor one whose connection
      * or DTLS session is over ([Registration.LINK_ENDED]): it would stay until the resource next changes, and each new
-     * connection of a client is a new peer, so clients that come and go would fill the lists.
+     * connection of a client is a new peer, so clients that come and go would fill the lists. Nor is one of a resource
+     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]).
      */
     suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
@@ -137,7 +143,13 @@ internal class ObservationRegistry(private val server: CoapServer) {
             it.deactivate()
             server.qBlock.stop(it)
         }
-        server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.resource.path))
+        server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.path))
+        // Only now that [removed] finds the observation: CoapResource.remove detaches the resource first and then looks
+        // here for its observers, so whichever comes second sees the other, without a lock they would share.
+        if (observation.resource.root !== server.root) {
+            remove(observation, ObserverRemoved.Reason.RESOURCE_REMOVED)
+            return Registration.REMOVED
+        }
         return Registration.ADDED
     }
 
@@ -183,7 +195,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
         server.qBlock.stop(observation)
         if (!removed) return
-        server.endpoint.report(ObserverRemoved(observation.peer, observation.resource.path, reason, detail))
+        server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
     }
 
     fun changed(resource: ObservableResource) {
@@ -324,6 +336,9 @@ internal class ServerObservation(
 
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())
+
+    /** The resource's path when the client registered: a resource that was removed since does not know it any more. */
+    val path: String = request.options.uriPath.joinToString("/", prefix = "/")
     private val mutex = Mutex()
 
     @Volatile
@@ -414,16 +429,15 @@ internal class ServerObservation(
     fun schedule() {
         if (!isActive || scheduled) return
         scheduled = true
-        server.endpoint.launchGuarded("notify ${resource.path}", onFailure = ::failed) { notifyNow() }
+        server.endpoint.launchGuarded("notify $path", onFailure = ::failed) { notifyNow() }
     }
 
     /** Sends a final 4.04 notification and removes the observer (RFC 7641 §3.2). */
     fun end() {
-        server.endpoint.launchGuarded("send the removal notice of ${resource.path}", onFailure = ::failed) {
+        server.endpoint.launchGuarded("send the removal notice of $path", onFailure = ::failed) {
             mutex.withLock {
                 if (!isActive) return@withLock
-                server.observations.remove(this@ServerObservation, ObserverRemoved.Reason.RESOURCE_REMOVED)
-                server.sendRemovalNotice(this@ServerObservation)
+                server.end(this@ServerObservation, CoapResponse(CoapCode.NOT_FOUND), ObserverRemoved.Reason.RESOURCE_REMOVED)
             }
         }
     }
@@ -464,7 +478,7 @@ internal class ServerObservation(
         refusals++
         retryAt = now + wait
         server.log.debug { "Notification of ${resource.path} to $peer not sent, again in $wait: ${error.message}" }
-        server.endpoint.launchGuarded("notify ${resource.path} again") {
+        server.endpoint.launchGuarded("notify $path again") {
             delay(wait)
             schedule()
         }
@@ -499,7 +513,7 @@ internal class ServerObservation(
         try {
             val notification = server.notification(this, type)
             if (notification == null) {
-                // A Q-Block2 body went out (or the observation ended meanwhile), unless its first block was refused.
+                // A Q-Block2 body went out, unless its first block was refused, or the observation ended.
                 if (refusals != refusedBefore) return@withLock
                 if (latest !== body) policy.sent(confirmable, now)
                 refusals = 0

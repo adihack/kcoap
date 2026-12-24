@@ -254,6 +254,46 @@ class ObserveTest {
     }
 
     /**
+     * RFC 7641 §4.1: a resource removed while the handler of a registration runs notifies nobody any more, so the
+     * registration is answered like a plain GET, without Observe, and the server keeps no observer, with RFC 7959 and
+     * with a Q-Block2 registration (RFC 9177 §4.5). One registered before the removal gets its 4.04 (§3.2).
+     */
+    @Test
+    fun rfc7641Section4_1AResourceRemovedWhileItsRegistrationIsAnsweredHasNoObserver() = runTest {
+        for (qBlock in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val gated = Gated()
+            val config = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)
+            val server = fixture.server(config) { add(gated) }
+            val peer = QBlockPeer.of(fixture, server)
+            fun register(token: ByteArray) = CoapMessage.request(CoapCode.GET) {
+                this.token = token
+                options { uriPath("gated"); observe(0); if (qBlock) qBlock2(BlockOption(0, true, 6)) }
+            }
+
+            val early = peer.token()
+            peer.send(register(early))
+            assertEquals(0L, peer.drain().single().options.observe, "Q-Block $qBlock: registered while the resource is there")
+            gated.gate = CompletableDeferred()
+            val late = peer.token()
+            peer.send(register(late))
+            runCurrent()
+            server.root.remove("gated")
+            gated.open()
+            val messages = peer.drain().filter { it.isResponse }
+
+            assertEquals(CoapCode.NOT_FOUND, messages.single { it.hasToken(early) }.code, "Q-Block $qBlock")
+            val answer = messages.single { it.hasToken(late) }
+            assertEquals(CoapCode.CONTENT, answer.code, "Q-Block $qBlock: the handler's response")
+            assertNull(answer.options.observe, "Q-Block $qBlock: the client must not wait for notifications")
+            assertEquals(0, server.stats().observers, "Q-Block $qBlock: nothing counts against the observer limits")
+            val removed = fixture.events.filterIsInstance<EndpointEvent.ObserverRemoved>()
+            assertEquals(fixture.events.count { it is EndpointEvent.ObserverAdded }, removed.size, "Q-Block $qBlock: events in pairs")
+            assertTrue(removed.all { it.reason == EndpointEvent.ObserverRemoved.Reason.RESOURCE_REMOVED && it.path == "/gated" }, "$removed")
+        }
+    }
+
+    /**
      * RFC 7641 §4.5: the client eventually gets the latest state. A change while the registration's handler runs
      * comes after the state that handler read, but before the server lists the observer: once the registration
      * response went out, the change is notified, with RFC 7959 and with a Q-Block2 registration (RFC 9177 §4.5).

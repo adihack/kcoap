@@ -584,8 +584,9 @@ class QBlockServerTest {
 
         counter.reply = { CoapResponse(CoapCode.NOT_FOUND) }
         counter.change()
-        val error = f.peer.drain(5.seconds).single()
+        val error = f.peer.drain().single()
         assertEquals(CoapCode.NOT_FOUND, error.code)
+        assertEquals(CoapMessageType.CON, error.type, "the last message waits for its acknowledgement")
         assertTrue(error.hasToken(registration.token))
         assertNull(error.options.observe)
         assertEquals(0, counter.observerCount)
@@ -601,7 +602,9 @@ class QBlockServerTest {
         counter.reply = { CoapResponse.content(big).withOptions { repeat(5) { locationQuery("q".repeat(250)) } } }
         counter.change()
 
-        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, f.peer.drain(5.seconds).single().code)
+        val last = f.peer.drain().single()
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, last.code)
+        assertEquals(CoapMessageType.CON, last.type)
         assertEquals(0, counter.observerCount)
     }
 

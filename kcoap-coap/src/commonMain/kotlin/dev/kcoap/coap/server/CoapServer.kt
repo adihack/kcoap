@@ -479,7 +479,8 @@ public class CoapServer private constructor(
                 } else {
                     // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
                     // here because it stopped meanwhile, the observer bounds are reached (§7), another identity
-                    // has the endpoint and token (ADR 0008), or the client deregistered or left meanwhile.
+                    // has the endpoint and token (ADR 0008), the client deregistered or left meanwhile, or the
+                    // resource was removed.
                     observation = null
                     answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
                     limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(peer, it)) }
@@ -714,6 +715,7 @@ public class CoapServer private constructor(
         ObservationRegistry.Registration.IDENTITY_CONFLICT,
         ObservationRegistry.Registration.DEREGISTERED,
         ObservationRegistry.Registration.LINK_ENDED,
+        ObservationRegistry.Registration.REMOVED,
         -> null
     }
 
@@ -924,9 +926,9 @@ public class CoapServer private constructor(
     /**
      * A notification for [observation] with the resource's current state (RFC 7641 §4.2): the handler's
      * 2.xx response with a new Observe value, the first block if it is large (RFC 7959 §2.6), protected
-     * with the registration's context. A non-2.xx response ends the observation and goes out without
-     * Observe. For an observation registered with Q-Block, a 2.xx body goes out as a Q-Block2 body of [type]
-     * instead ([QBlockServer.notify]; RFC 9177 §4.5), and null is returned, as for an observation that ended.
+     * with the registration's context. Null when there is nothing for the caller to send: a non-2.xx response ends
+     * the observation and went out as its last message ([end]), and for an observation registered with Q-Block a
+     * 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177 §4.5).
      */
     internal suspend fun notification(observation: ServerObservation, type: CoapMessageType): CoapMessage? {
         if (!observation.isActive) return null
@@ -948,19 +950,27 @@ public class CoapServer private constructor(
         if (!response.isSuccess) {
             // The handler's error, or block-wise's 5.00 for a representation that fits no block: either
             // way the client's observation ends with it, so the server's does too.
-            observations.remove(observation, ObserverRemoved.Reason.ERROR_RESPONSE, "notification ${response.code}")
-            response = response.withOptions { remove(CoapOptions.OBSERVE.number) }
+            end(observation, response, ObserverRemoved.Reason.ERROR_RESPONSE, "notification ${response.code}")
+            return null
         }
-        val message = response.toMessage(observation.token)
-        return observation.unprotected?.protectResponse(message) ?: message
+        return protect(observation, response.toMessage(observation.token))
     }
 
-    /** RFC 7641 §3.2: the resource is gone; 4.04 without Observe ends the observation. */
-    internal suspend fun sendRemovalNotice(observation: ServerObservation) {
-        val message = CoapResponse(CoapCode.NOT_FOUND).toMessage(observation.token)
-        val outgoing = observation.unprotected?.protectResponse(message) ?: message
-        observation.link.notify(outgoing, confirmable = true, owner = observation, slotHold = null)
+    /**
+     * Removes [observation] for [reason] and sends its client [response] as the last message, without Observe, which
+     * tells it that the observation is over (RFC 7641 §3.2, §4.2). It goes Confirmable, in a message of its own behind
+     * a notification that is still outstanding, never in place of it: a replacement goes out only when that one times
+     * out, so an acknowledgement would lose it. The caller holds the observation's lock.
+     */
+    internal suspend fun end(observation: ServerObservation, response: CoapResponse, reason: ObserverRemoved.Reason, detail: String? = null) {
+        observations.remove(observation, reason, detail)
+        val message = response.withOptions { remove(CoapOptions.OBSERVE.number) }.toMessage(observation.token)
+        observation.link.notify(protect(observation, message), confirmable = true, owner = observation, slotHold = null)
     }
+
+    /** [message] protected with the context of the registration, if it had one (RFC 8613 §8.3). */
+    internal suspend fun protect(observation: ServerObservation, message: CoapMessage): CoapMessage =
+        observation.unprotected?.protectResponse(message) ?: message
 
     override fun toString(): String = "CoapServer($endpoint)"
 
