@@ -1,5 +1,6 @@
 package dev.kcoap.log
 
+import dev.kcoap.common.asException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -46,10 +47,10 @@ public class CompositeSink(sinks: List<LogSink>) : LogSink {
         fun write(record: LogRecord): Exception? = try {
             sink.write(record)
             null
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // A CancellationException too: a sink does not suspend, so one that throws it reports work of its own,
             // such as a cancelled future, and never that the coroutine which logs was cancelled.
-            e
+            e.asException()
         }
 
         /** Whether this is the first failure to tell the others about. */
