@@ -38,6 +38,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Architecture](architecture.md) | What is built: modules and their dependencies, layers, the CoAP endpoint, transports, platform adapters, extension points |
 | [Target architecture](target-architecture.md) | Where the code is going: the review findings, the target module graph and the ordered refactoring work packages (WP-…) |
 | [Q-Block and platforms plan](plan-qblock-and-platforms.md) | The plan behind Q-Block (QB-0 to QB-7), the server work (SRV-1, SRV-2) and first-class platform use (PL-1 to PL-4) |
+| [0.2.0 plan](plan-0.2.0.md) | What the review of 0.1.0 found, the work packages of 0.2.0 (V2-A to V2-N) and what waits for later |
 | [Decision records](adr/README.md) | The index of accepted decisions and how records are kept |
 | [ADR 0001](adr/0001-crypto-capabilities.md) | Crypto capabilities are asked, memoized per backend, and checked against what throws |
 | [ADR 0002](adr/0002-delegation-not-subclassing.md) | Backends and adapters are final; extension is by delegation |

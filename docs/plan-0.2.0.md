@@ -1,0 +1,86 @@
+<!--
+  Plan for 0.2.0, written on 2026-12-24 from a review of commit af3871c: six area reviewers, then three
+  verifiers who tried to refute every finding. Status: in progress; each package's row says where it stands.
+-->
+
+# kcoap 0.2.0: plan
+
+0.2.0 makes what 0.1.0 shipped hold up against hostile, slow and broken peers, removes the shortcuts taken because
+of ktor, closes the small open MUSTs, and adds three features that build on them: a TLS stack of the platform's own,
+a response cache, and freshness checks for requests that act on something.
+
+## Where 0.1.0 stands
+
+| What | Measured at `af3871c` |
+|---|---|
+| JVM tests, interop included | 1727 run, 0 failed, 1 skipped (it needs a browser) |
+| Coverage of those tests | 98.7 % of lines, 89.6 % of branches |
+| What the build enforces | 90 % of lines, nothing on branches |
+| Review findings | 90: 88 confirmed, 1 refuted, 1 uncertain, and 5 more found while verifying; some were reported twice |
+
+High coverage did not find these defects. Most sit where no test went: real sockets on native targets, a peer that
+stops reading, and hostile input that parses but makes no sense. So 0.2.0 adds those kinds of tests first and raises
+the floors second.
+
+## Two questions the owner asked
+
+**Shortcuts in the ktor transports.** Yes, and they go in 0.2.0:
+
+| Shortcut | Effect | Package |
+|---|---|---|
+| ktor's native UDP receive loop used as it is | One empty datagram from anyone closes the endpoint on Linux native and Apple | V2-B |
+| ktor's close, without a limit or a forced end | A peer that does not read keeps its socket and memory for ever | V2-E |
+| ktor's unlimited WebSocket frame queues and frame size | No back-pressure; a frame header alone can allocate up to 2 GiB | V2-E |
+| Name lookup on the caller's thread, one address tried on the JVM | Blocked threads, and `coap://` host names that do not resolve at all | V2-B |
+| ktor-network-tls for `coaps+tcp` | TLS 1.2 only, no ALPN, no client certificates, no server, swallowed read errors | V2-J |
+
+**Why kcoap has its own CBOR.** kotlinx-serialization-cbor maps CBOR to classes. EDHOC needs what it does not
+offer: messages that are CBOR sequences read item by item, the exact bytes received (they are hashed and
+authenticated), a choice between an integer and a byte string by looking at the next item, refusal of duplicate and
+non-deterministic encodings, and byte offsets in errors. It is the right choice for applications' own payloads.
+kcoap's reader was not finished, though: it could be made to allocate far more than it was sent, and it had no strict
+mode. V2-C fixes both and records the decision in ADR 0017.
+
+## Work packages
+
+Finding IDs are those of the review: TR transports, EN/CR encodings and cryptography, CO CoAP semantics, ST the CoAP
+stack, SE/SEC message security, QA/TC tests and CI, M found by a verifier.
+
+| Package | Content | Findings | Checklist rows |
+|---|---|---|---|
+| **V2-A** One failure boundary | A callback's own timeout or a transport's cancellation no longer silences a server or ends a loop; malformed options in requests and responses end in an answer or a `CoapException` | ST-1, 6, 7, 13, 14; TR-13; CO-1, 2; CR-14 | coap-core-4 |
+| **V2-B** Real sockets on every target | Own receive loop on native, scope IDs, port reuse, DNS off the caller's thread, a ready `EndpointResolver`; transport tests on native targets with awkward peers | TR-1, 7, 8, 12, 14, 15; TC-1, 6; M1-2 | kmp-9, coap-core-5 |
+| **V2-C** Strict CBOR and COSE | No tree to skip an item, bounded allocation, strict mode in the four consumers, COSE_Key checks, ADR 0017 | CR-3, 7, 8, 10, 11; M1-3 | foundations-1, foundations-2 |
+| **V2-D** Gates that mean something | Floors for lines and branches per module, interop that fails instead of skipping, a nightly soak, a release workflow that can be run again and has minimal rights | TC-3, 4, 5, 7, 8, 9, 12, 14, 15 | testing-cicd-1, 3, 5, x4, x7 |
+| **V2-E** Connections against stalling, flooding and vanishing peers | Bounded signaling, a write-stall limit, forced close, accept retry, orderly shutdown, a share of handlers per connection, eviction of idle connections, WebSocket limits | TR-2 to 6, 9, 10, 11; ST-2, 3, 4, 9, 15; TC-2, 10, 13; M1-1, M2-1 | coap-core-20 |
+| **V2-F** Block-wise and Observe on the client, Block-wise on the server | No endless or corrupted downloads, FETCH bodies in the keys, If-None-Match, No-Response, observations that survive one failed download and always deregister | CO-3 to 6, 8, 11, 13, 15; ST-5, 8, 10, 11, 12; TC-11; M2-2 | coap-core-12, 14, 15 |
+| **V2-G** Honest cryptography | OSCORE at every message size, capability answers proven by use, causes kept, key import checked, Wycheproof subsets | CR-1, 2, 4, 5, 6, 12, 13, 15; SEC-3 | foundations-4, foundations-x6 |
+| **V2-H** URIs | Dot segments, strict decoding, `CoapUri.resolve`, encoded links in `/.well-known/core` | CO-12, 14 | coap-core-5 |
+| **V2-I** EDHOC and OSCORE sessions that end cleanly | A combined request that always completes, EDHOC errors from the Initiator, C_R = C_I, keys wiped on every path, an address check under load, exhausted contexts | SEC-1, 4, 5, 6, 8, 11, 12, 13 | edhoc-6, edhoc-oscore-2, 4, 5, 6, x2, x4; oscore-4 |
+| **V2-J** TLS from the platform (JSSE) | `KtorTlsConnector` on `SSLEngine`: TLS 1.2 and 1.3, ALPN `coap`, client certificates; a `coaps+tcp` listener; ktor-network-tls goes; ADR 0018 | TR-10 | coap-core-x9, testing-cicd-3 |
+| **V2-K** Revocation | Observations end when their context or permission does, notifications follow Accept, a bounded context repository, no protected paths in logs | CO-7, 9, 10; SEC-2, 7, 9 | coap-core-11, architecture-3, edhoc-oscore-x5 |
+| **V2-L** Response cache and ETag validation | `CoapClientConfig` with a `ResponseCache` (RFC 7252 §5.6), 2.03 from the server | — | coap-core-6, coap-core-x2 |
+| **V2-M** Freshness | Resources that ask for a fresh Echo before they act (RFC 9175 §2.3) | — | coap-core-16 |
+| **V2-N** Fuzzing a running client and server, then higher floors | Mutated messages against whole endpoints on virtual time; the floors raised to what the release reaches | — | testing-cicd-1, testing-cicd-2 |
+
+Order: A to D, then E to H, then I to K, then L to N. Two packages in one wave never own the same files, and each is
+reviewed by someone who did not write it.
+
+## Not in 0.2.0
+
+- **Outer Block-wise for OSCORE** (SEC-10, oscore-2) and protected signaling (oscore-6, which RFC 8613 §4.3 makes
+  optional): kcoap fails closed today; both come with proxying (coap-core-7).
+- **X.509 path validation** (E2), **post-quantum on every target** (E3), **JS and Apple packages** (PL-4, E4),
+  **Android emulator runs** (PL-2): next in the [roadmap](roadmap.md). The last three need machines or decisions this
+  release does not have.
+- **AES-CCM batching on WebCrypto** (CR-9): the plan asks for a browser benchmark first (E8).
+- **More targets** (`linuxArm64`, E5): each adds files to a Maven Central namespace that is over its free limit.
+- **Tolerating forged message_3** (SEC-14): it needs a change of the Responder's state machine for little gain.
+- **DTLS**: last, as decided.
+
+## Done when
+
+- Every package is merged with its notes in the CHANGELOG and the checklist.
+- `scripts/test unit`, `interop` and `coverage` pass, with interop in strict mode.
+- Coverage is above 0.1.0's in lines and branches, and the floors hold it there.
+- The ABI dump diff since `v0.1.0` matches the CHANGELOG, and each behaviour change has a migration note.
