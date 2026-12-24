@@ -50,6 +50,7 @@ internal object OscoreProtection {
         val split = splitRequestOptions(request.options)
         val plaintext = plaintext(context, request.code, split.inner, request.payload)
         val sequence = context.takeSequenceNumber()
+        context.isUsed = true
         val piv = encodePartialIv(sequence)
         val senderId = context.senderId
         val nonce = context.nonce(senderId, piv)

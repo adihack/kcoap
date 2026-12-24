@@ -391,5 +391,9 @@ public class OscoreServer(
             return contexts.find(binding.requestKid, requestKidContext) === context ||
                 contexts.find(context.recipientId, context.idContext) === context
         }
+
+        override fun onObservationAdded() = binding.context.observationAdded()
+
+        override fun onObservationRemoved() = binding.context.observationRemoved()
     }
 }

@@ -620,11 +620,15 @@ public abstract interface class dev/kcoap/coap/security/UnprotectedRequest {
 	public abstract fun getIdentity ()Ldev/kcoap/coap/security/SecurityIdentity;
 	public abstract fun getMessage ()Ldev/kcoap/coap/CoapMessage;
 	public fun isCurrent (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun onObservationAdded ()V
+	public fun onObservationRemoved ()V
 	public abstract fun protectResponse (Ldev/kcoap/coap/CoapMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/coap/security/UnprotectedRequest$DefaultImpls {
 	public static fun getChallenge (Ldev/kcoap/coap/security/UnprotectedRequest;)Ldev/kcoap/coap/CoapMessage;
 	public static fun isCurrent (Ldev/kcoap/coap/security/UnprotectedRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun onObservationAdded (Ldev/kcoap/coap/security/UnprotectedRequest;)V
+	public static fun onObservationRemoved (Ldev/kcoap/coap/security/UnprotectedRequest;)V
 }
 

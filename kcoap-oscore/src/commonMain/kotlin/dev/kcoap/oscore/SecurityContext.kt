@@ -12,6 +12,8 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.Hkdf
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
  * Use one instance per set of keys and share it. Two live instances derived from the same parameters
  * hand out the same sequence numbers, so their nonces repeat (see [derive]).
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class SecurityContext private constructor(
     internal val parameters: SecurityContextParameters,
     internal val commonIv: ByteArray,
@@ -58,6 +61,35 @@ public class SecurityContext private constructor(
     @Volatile
     internal var isExhausted: Boolean = nextSequenceNumber > MAX_SEQUENCE_NUMBER
         private set
+
+    /** How many observations of the peer a server holds that were registered under this context. */
+    private val observations = AtomicInt(0)
+
+    /**
+     * Whether a server of this process has an observation that the peer registered under this context. A bounded
+     * [MutableSecurityContextRepository] should not evict such a context: its client would hear nothing more, and
+     * nobody would tell it.
+     */
+    public val isObserved: Boolean get() = observations.load() > 0
+
+    /**
+     * Whether the context was used since [InMemoryContextRepository] last cleared this: a request of the peer was
+     * accepted, an observation of the peer ended, or this side sent a request. A mark that is set while it is cleared
+     * may get lost, which costs the context one round of the eviction.
+     */
+    @Volatile
+    internal var isUsed: Boolean = false
+
+    /** An observation registered under this context was added. */
+    internal fun observationAdded() {
+        observations.addAndFetch(1)
+    }
+
+    /** An observation registered under this context ended: until then the context was in use. */
+    internal fun observationRemoved() {
+        isUsed = true
+        observations.addAndFetch(-1)
+    }
 
     /** The name the context is persisted and logged under: its identifiers, never a secret. */
     public val name: String = parameters.name
@@ -140,7 +172,7 @@ public class SecurityContext private constructor(
      * Appendix B.1.2). Checking and updating the replay window is atomic.
      */
     internal suspend fun admit(sequence: Long, echo: ByteArray?): Admission = recipientLock.withLock {
-        when {
+        val admission = when {
             isFresh -> if (replayWindow.accept(sequence)) Admission.Accepted else Admission.Replay
             echo != null && pendingEcho?.let { constantTimeEquals(it, echo) } == true -> {
                 replayWindow.initializeAt(sequence)
@@ -153,6 +185,9 @@ public class SecurityContext private constructor(
                 Admission.Challenge(outstanding.copyOf())
             }
         }
+        // Not for a replay or a challenge, which anybody causes who recorded a request.
+        if (admission == Admission.Accepted) isUsed = true
+        admission
     }
 
     /**

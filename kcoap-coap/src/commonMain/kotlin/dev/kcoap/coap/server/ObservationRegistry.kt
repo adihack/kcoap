@@ -16,6 +16,7 @@ import dev.kcoap.coap.stack.ExchangeKey
 import dev.kcoap.coap.stack.NotificationPolicy
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.PeerLink
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
@@ -139,8 +140,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
             index(observation)
             previous
         }
+        observation.announce { onObservationAdded() }
         previous?.let {
             it.deactivate()
+            it.announce { onObservationRemoved() }
             server.qBlock.stop(it)
         }
         server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.path))
@@ -195,6 +198,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
         server.qBlock.stop(observation)
         if (!removed) return
+        observation.announce { onObservationRemoved() }
         server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
     }
 
@@ -235,7 +239,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
             size = 0
             byKey.values.toList().also { byKey.clear() }
         }
-        dropped.forEach { it.deactivate() }
+        dropped.forEach {
+            it.deactivate()
+            it.announce { onObservationRemoved() }
+        }
     }
 
     private fun observersOf(resource: ObservableResource): List<ServerObservation> = byResource.load()[resource].orEmpty()
@@ -457,7 +464,8 @@ internal class ServerObservation(
         server.endpoint.launchGuarded("send the removal notice of $path", onFailure = ::failed) {
             mutex.withLock {
                 if (!isActive) return@withLock
-                server.end(this@ServerObservation, CoapResponse(CoapCode.NOT_FOUND), ObserverRemoved.Reason.RESOURCE_REMOVED)
+                val notFound = CoapResponse(CoapCode.NOT_FOUND)
+                server.end(this@ServerObservation, notFound, ObserverRemoved.Reason.RESOURCE_REMOVED)
             }
         }
     }
@@ -472,6 +480,18 @@ internal class ServerObservation(
     }
 
     /**
+     * Tells message security, if it protects the observation, that it was added or ended. [event] does not suspend, so
+     * no exception from it is a cancellation of this coroutine.
+     */
+    fun announce(event: UnprotectedRequest.() -> Unit) {
+        try {
+            unprotected?.event()
+        } catch (thrown: Throwable) {
+            server.log.error(thrown.asException()) { "Message security failed to take note of an observer of $path" }
+        }
+    }
+
+    /**
      * The Q-Block2 [body] of this observation is settled: a change meanwhile sends the next notification
      * (RFC 9177 §4.5). Taken under [mutex], so a change that found the body outstanding is not missed.
      */
@@ -480,7 +500,10 @@ internal class ServerObservation(
         if (changed) schedule()
     }
 
-    /** Whether there is something to do: a change counted after the latest handler run, one to send again, or a [recheck]. */
+    /**
+     * Whether there is something to do: a change counted after the latest handler run, one to send again, or a
+     * [recheck].
+     */
     private fun hasNews(): Boolean = recheckDue || resendDue || resource.changeCount != notifiedChanges
 
     /**
@@ -558,8 +581,8 @@ internal class ServerObservation(
     }
 
     /**
-     * The Content-Format of the registration's response, [NO_FORMAT] when it had none; null until a representation came,
-     * as a 2.03 is none. Under [mutex].
+     * The Content-Format of the registration's response, [NO_FORMAT] when it had none; null until a representation
+     * came, as a 2.03 is none. Under [mutex].
      */
     private var format: Int? = formatOf(registered)
 

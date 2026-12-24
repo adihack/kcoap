@@ -182,6 +182,18 @@ public interface UnprotectedRequest {
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun isCurrent(): Boolean = true
+
+    /**
+     * The server added an observation that this request registered; [onObservationRemoved] follows once for each call,
+     * whatever ends the observation. A layer with a bounded store of contexts keeps this request's context until then,
+     * since its client may be silent for as long as it observes. The two come from different coroutines, so that of an
+     * observation that ends at once may come first: count them. Must return quickly and not throw; an exception is
+     * logged and changes nothing. A decorator passes the call on.
+     */
+    public fun onObservationAdded() {}
+
+    /** An observation announced by [onObservationAdded] ended. */
+    public fun onObservationRemoved() {}
 }
 
 /**

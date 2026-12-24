@@ -966,9 +966,9 @@ public class CoapServer private constructor(
      * 2.xx response with a new Observe value, the first block if it is large (RFC 7959 §2.6), protected
      * with the registration's context. Null when there is nothing for the caller to send: the observation ended, with
      * the last message its client gets if it gets one ([end]), since the client may not have the state any more
-     * ([endIfRevoked]), the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an observation
-     * registered with Q-Block, a 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177
-     * §4.5). The caller holds the observation's lock.
+     * ([endIfRevoked]), the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an
+     * observation registered with Q-Block, a 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify];
+     * RFC 9177 §4.5). The caller holds the observation's lock.
      */
     internal suspend fun notification(observation: ServerObservation, type: CoapMessageType): CoapMessage? {
         if (!observation.isActive || endIfRevoked(observation)) return null
@@ -978,7 +978,9 @@ public class CoapServer private constructor(
         )
         var response = acceptable(observation.request.options, invoke(resource, context))
         // RFC 7641 §4.2: a server that cannot go on in the Content-Format of the first response SHOULD send 4.06.
-        if (response.isSuccess && !observation.keepsFormat(response)) response = CoapResponse.error(CoapCode.NOT_ACCEPTABLE)
+        if (response.isSuccess && !observation.keepsFormat(response)) {
+            response = CoapResponse.error(CoapCode.NOT_ACCEPTABLE)
+        }
         // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.
         if (observation.qBlockSize == null) response = entityTags.validated(observation.request, response)
         if (response.isSuccess) response = response.withOptions { observe(resource.nextSequence()) }
@@ -1018,14 +1020,16 @@ public class CoapServer private constructor(
         }
         val request = observation.request
         val access = AccessRequest(
-            request.code, request.options.uriPath, observation.resource, observation.peer, observation.identity, observation.peerIdentity,
+            request.code, request.options.uriPath, observation.resource,
+            observation.peer, observation.identity, observation.peerIdentity,
         )
         val refusal = try {
             refusalBy(policy, access) ?: return false
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
             log.error(e) { "The access policy of ${observation.path} failed; its observer is removed" }
-            end(observation, CoapResponse(CoapCode.INTERNAL_SERVER_ERROR), ObserverRemoved.Reason.ERROR_RESPONSE, "the access policy failed")
+            val error = CoapResponse(CoapCode.INTERNAL_SERVER_ERROR)
+            end(observation, error, ObserverRemoved.Reason.ERROR_RESPONSE, "the access policy failed")
             return true
         }
         end(observation, refusal, ObserverRemoved.Reason.ACCESS_REVOKED)
@@ -1038,7 +1042,12 @@ public class CoapServer private constructor(
      * a notification that is still outstanding, never in place of it: a replacement goes out only when that one times
      * out, so an acknowledgement would lose it. The caller holds the observation's lock.
      */
-    internal suspend fun end(observation: ServerObservation, response: CoapResponse, reason: ObserverRemoved.Reason, detail: String? = null) {
+    internal suspend fun end(
+        observation: ServerObservation,
+        response: CoapResponse,
+        reason: ObserverRemoved.Reason,
+        detail: String? = null,
+    ) {
         val message = response.withOptions { remove(CoapOptions.OBSERVE.number) }.toMessage(observation.token)
         val outgoing = protect(observation, message) ?: return
         observations.remove(observation, reason, detail)

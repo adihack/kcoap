@@ -43,9 +43,10 @@ import kotlin.time.TimeSource
  *
  * [contexts] is any [MutableSecurityContextRepository], usually the one the server's `OscoreServer` finds
  * contexts in. Contexts from EDHOC accumulate there, one per completed handshake, and this server never removes
- * them: a production server gives it a repository with a bound, which costs an evicted client only a new
- * handshake (its requests then get OSCORE's 4.01 or 4.00, as [MutableSecurityContextRepository] explains). The
- * default [InMemoryContextRepository][dev.kcoap.oscore.InMemoryContextRepository] has none.
+ * them, so the repository needs a bound, as
+ * [InMemoryContextRepository][dev.kcoap.oscore.InMemoryContextRepository] has: an evicted client only runs a new
+ * handshake (its requests get OSCORE's 4.01 or 4.00, as [MutableSecurityContextRepository] explains). When the
+ * repository has no room for a context, the handshake fails with an EDHOC error.
  *
  * A session is established all or nothing: when deriving its context, adding it to [contexts] or telling
  * [listener] fails or is cancelled, the context is taken out of [contexts] again, the session's secrets are
@@ -392,10 +393,10 @@ public class EdhocServer(
             val context = session.oscoreContext(crypto, sequenceStore ?: EphemeralSequenceNumberStore())
             mayBeAdded = context
             if (!contexts.addIfAbsent(context)) {
-                // Another writer of the repository took this Recipient ID after allocate() found it free: its
-                // context stays, this session ends (RFC 9668 §4.1.2).
+                // Another writer of the repository took this Recipient ID after allocate() found it free, whose
+                // context stays (RFC 9668 §4.1.2), or a bounded repository has no room. This session ends.
                 mayBeAdded = null
-                log.warn { "Context $context not added: its Recipient ID is in use" }
+                log.warn { "Context $context not added: its Recipient ID is in use, or the repository is full" }
                 throw EdhocException(EdhocError.unspecified(IDENTIFIER_IN_USE))
             }
             log.info { "EDHOC session established: $context, suite ${session.cipherSuite.value}" }

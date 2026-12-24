@@ -43,6 +43,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -301,8 +302,8 @@ abstract class OscoreOverLinksTest {
     }
 
     /**
-     * Observes the counter with [client] until its flow ends: the values that arrived. The first notification has arrived when
-     * this returns, so a test that expects silence afterwards has seen that there was something to hear.
+     * Observes the counter with [client] until its flow ends: the values that arrived. The first notification has
+     * arrived when this returns, so a test that expects silence afterwards has seen that there was something to hear.
      */
     private suspend fun TestScope.observing(setup: Setup, client: CoapClient): List<String> {
         val values = mutableListOf<String>()
@@ -345,7 +346,10 @@ abstract class OscoreOverLinksTest {
         assertEquals(CoapCode.UNAUTHORIZED, assertNotNull(failure.response).code)
     }
 
-    /** The context that replaces another has the same identifiers and other keys: the observation belongs to the old one. */
+    /**
+     * The context that replaces another has the same identifiers and other keys: the observation belongs to the old
+     * one.
+     */
     @Test
     fun aReplacedContextEndsItsObservationSilently() = runTest {
         val setup = setup()
@@ -360,8 +364,9 @@ abstract class OscoreOverLinksTest {
     }
 
     /**
-     * A decorator of 0.1.0 that wraps the verified request does not know [UnprotectedRequest.isCurrent], whose default then
-     * says yes. [OscoreServer] itself refuses to protect a notification under a removed context, so nothing goes out.
+     * A decorator of 0.1.0 that wraps the verified request does not know [UnprotectedRequest.isCurrent], whose default
+     * then says yes. [OscoreServer] itself refuses to protect a notification under a removed context, so nothing goes
+     * out.
      */
     @Test
     fun aDecoratorThatDoesNotPassTheQuestionOnStillSendsNothing() = runTest {
@@ -408,9 +413,64 @@ abstract class OscoreOverLinksTest {
     }
 
     /**
-     * A repository answers what requests ask it: a context is still current when either the pair its requests carry or its
-     * own pair finds it. One written for clients that send no 'kid context' knows no ID Context at all, and
-     * a repository that finds by Recipient ID as long as only one context has it stops doing so once a second comes.
+     * The context of an observation that is silent, since nothing changes, is not evicted for a newcomer. Once the
+     * client stopped observing, it is like any other.
+     */
+    @Test
+    fun aBoundedRepositoryKeepsTheContextOfAnObservation() = runTest {
+        val contexts = InMemoryContextRepository(maxEstablishedContexts = 1)
+        val established = object : MutableSecurityContextRepository by contexts {
+            override suspend fun add(context: SecurityContext) = assertTrue(contexts.addIfAbsent(context))
+        }
+        val context = ephemeralContext(serverParameters, crypto)
+        val setup = setup(context, established)
+        val client = protectedClient(setup)
+        val values = mutableListOf<String>()
+        val observing = backgroundScope.launch { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } }
+        delay(1.seconds)
+        suspend fun newcomer(id: Byte) =
+            ephemeralContext(SecurityContextParameters(secret, senderId = byteArrayOf(0x0b), recipientId = byteArrayOf(id)), crypto)
+
+        repeat(3) { assertFalse(contexts.addIfAbsent(newcomer(0x20)), "no room") }
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("0", "1"), values, "the observation goes on")
+
+        observing.cancel()
+        delay(1.seconds)
+        assertEquals(0, setup.counter.observerCount)
+        assertFalse(context.isObserved)
+        assertTrue(contexts.addIfAbsent(newcomer(0x21)))
+        assertNull(contexts.find(context.recipientId, null))
+    }
+
+    /** An application that limits how long a context lasts limits its observations with it, however they are used. */
+    @Test
+    fun anExpiredContextEndsItsObservation() = runTest {
+        val contexts = InMemoryContextRepository(10, establishedLifetime = 1.hours, timeSource = testScheduler.timeSource)
+        val established = object : MutableSecurityContextRepository by contexts {
+            override suspend fun add(context: SecurityContext) = assertTrue(contexts.addIfAbsent(context))
+        }
+        val setup = setup(ephemeralContext(serverParameters, crypto), established)
+        val values = observing(setup, protectedClient(setup))
+        delay(30.minutes)
+        setup.counter.change()
+        delay(1.minutes)
+        assertEquals(listOf("0", "1", "2"), values)
+        setup.wire.clear()
+
+        delay(30.minutes)
+        setup.counter.change()
+        delay(1.minutes)
+
+        assertEquals(emptyList(), setup.newResponses())
+        assertEquals(listOf(ObserverRemoved.Reason.SECURITY_CONTEXT_GONE), setup.removals)
+    }
+
+    /**
+     * A repository answers what requests ask it: a context is still current when either the pair its requests carry or
+     * its own pair finds it. One written for clients that send no 'kid context' knows no ID Context at all, and a
+     * repository that finds by Recipient ID as long as only one context has it stops doing so once a second comes.
      */
     @Test
     fun rfc8613Section3_3AContextIsCurrentUnderEitherPairThatNamesIt() = runTest {
@@ -423,13 +483,17 @@ abstract class OscoreOverLinksTest {
                 only = context
             }
 
-            override suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext? = if (idContext == null) only else null
+            override suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext? =
+                only.takeIf { idContext == null }
         }
         for (repository in listOf(byRecipientIdOnly, InMemoryContextRepository())) {
             val setup = setup(ephemeralContext(serverParameters.withIdContext(), crypto), repository)
-            val values = observing(setup, setup.client(backgroundScope, OscoreClient(ephemeralContext(clientParameters.withIdContext(), crypto))))
+            val clientContext = ephemeralContext(clientParameters.withIdContext(), crypto)
+            val values = observing(setup, setup.client(backgroundScope, OscoreClient(clientContext)))
             if (repository is InMemoryContextRepository) {
-                val second = SecurityContextParameters(secret, serverParameters.senderId, serverParameters.recipientId, idContext = byteArrayOf(0x38))
+                val second = with(serverParameters) {
+                    SecurityContextParameters(secret, senderId, recipientId, idContext = byteArrayOf(0x38))
+                }
                 repository.add(ephemeralContext(second, crypto))
                 assertNull(repository.find(serverParameters.recipientId, null), "the request's own pair names two contexts now")
             }

@@ -198,13 +198,21 @@ class ObserveTest {
         CoapResponse(CoapCode.CONTENT, OptionSet.build { format?.let { contentFormat(it) } }, text.encodeToByteArray())
 
     /** Observes [first] and then lets the handler return [second]: the codes that arrive, up to the end of the flow. */
-    private suspend fun TestScope.codesOf(first: CoapResponse, second: CoapResponse, accept: Int? = null, qBlock: Boolean = false): List<CoapCode> {
+    private suspend fun TestScope.codesOf(
+        first: CoapResponse,
+        second: CoapResponse,
+        accept: Int? = null,
+        qBlock: Boolean = false,
+    ): List<CoapCode> {
         val fixture = StackFixture(this)
         val resource = Changing(first)
-        val server = fixture.server(CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)) { add(resource) }
-        val client = fixture.client(CoapClientConfig { this.qBlock = QBlockClientConfig(mode = if (qBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF) })
+        val serverConfig = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)
+        val server = fixture.server(serverConfig) { add(resource) }
+        val mode = if (qBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF
+        val client = fixture.client(CoapClientConfig { this.qBlock = QBlockClientConfig(mode = mode) })
         val codes = mutableListOf<CoapCode>()
-        val request = CoapRequest(CoapCode.GET, CoapUri.parse(fixture.uri(server, "/changing")), OptionSet.build { accept?.let { accept(it) } })
+        val uri = CoapUri.parse(fixture.uri(server, "/changing"))
+        val request = CoapRequest(CoapCode.GET, uri, OptionSet.build { accept?.let { accept(it) } })
         val observing = launch { client.observe(request).collect { codes += it.code } }
         delay(2.seconds)
         assertEquals(1, resource.observerCount)

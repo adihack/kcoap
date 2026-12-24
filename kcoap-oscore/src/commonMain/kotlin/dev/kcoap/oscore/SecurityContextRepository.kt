@@ -24,8 +24,11 @@ public fun interface SecurityContextRepository {
  * ([find]); RFC 8613 §3.3 makes that pair unique among the Recipient Contexts, so one pair holds one context.
  *
  * **Bound it.** Contexts from EDHOC accumulate: every completed handshake adds one, nothing in kcoap removes
- * them, and every client the server's EDHOC configuration trusts can run handshakes. A production server
- * supplies an implementation with a bound, which evicts, say, the context found least recently once it is full.
+ * them, and every client the server's EDHOC configuration trusts can run handshakes. [InMemoryContextRepository] keeps
+ * a number of them, and evicts one that was not used lately for a new one. An implementation of the application's
+ * has a bound too, and evicts, say, the oldest context that is not [SecurityContext.isObserved]. It must not go by
+ * [find]: a request names a context in the clear, so anybody can have one found, and a client that only receives
+ * notifications sends nothing.
  * Eviction costs the client only a new handshake, but its next request gets one of two unprotected errors
  * (RFC 8613 §8.2): 4.01 "Security context not found" while its Recipient ID is free, or 4.00 "Decryption
  * failed" once `EdhocServer` has given that Recipient ID, a C_R it may choose again, to another client. From a
@@ -45,7 +48,8 @@ public interface MutableSecurityContextRepository : SecurityContextRepository {
      * Adds [context] unless a context with the same Recipient ID and ID Context is present, in one step that no
      * other writer can interleave with, and returns whether it did. A writer that must never replace another's
      * context uses this instead of [add]: `EdhocServer` adds every context it derives this way, and fails the
-     * handshake when the Recipient ID was taken meanwhile (RFC 9668 §4.1.2).
+     * handshake when the Recipient ID was taken meanwhile (RFC 9668 §4.1.2). A bounded repository without room
+     * returns false as well.
      */
     public suspend fun addIfAbsent(context: SecurityContext): Boolean
 

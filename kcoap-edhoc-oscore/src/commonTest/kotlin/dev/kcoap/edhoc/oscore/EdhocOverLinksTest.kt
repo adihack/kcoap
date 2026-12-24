@@ -15,6 +15,7 @@ import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.edhoc.EdhocMessage
 import dev.kcoap.edhoc.EdhocPeerErrorException
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
+import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
@@ -111,7 +112,8 @@ abstract class EdhocOverLinksTest {
     fun anObservationEndsWithTheContextOfItsHandshake() = runTest {
         val established = mutableListOf<SecurityContext>()
         val stack = edhocStack(crypto, link(), edhoc = { peers, contexts ->
-            EdhocServer(peers.responderConfig(), crypto, contexts, listener = EdhocSessionListener { _, context -> established += context })
+            val listener = EdhocSessionListener { _, context -> established += context }
+            EdhocServer(peers.responderConfig(), crypto, contexts, listener = listener)
         })
         var state = 0
         val counter = object : ObservableResource("counter") {
@@ -136,6 +138,46 @@ abstract class EdhocOverLinksTest {
         assertEquals(listOf("0", "1"), values)
         assertEquals(received, stack.received.size, "nothing on the wire")
         assertEquals(0, counter.observerCount)
+        stack.close()
+    }
+
+    /**
+     * RFC 9528 §9.7: what clients can make the server keep is bounded. A repository without room, here since its only
+     * context has an observation, takes no context of a new handshake, which fails with an EDHOC error at its last
+     * step.
+     */
+    @Test
+    fun rfc9528Section9_7AFullRepositoryRefusesTheHandshake() = runTest {
+        val full = InMemoryContextRepository(maxEstablishedContexts = 1)
+        val stack = edhocStack(crypto, link(), edhoc = { peers, contexts ->
+            // Finds contexts where the OSCORE server does, and puts them where there is room for one.
+            val bounded = object : MutableSecurityContextRepository by contexts {
+                override suspend fun addIfAbsent(context: SecurityContext): Boolean =
+                    full.addIfAbsent(context) && contexts.addIfAbsent(context)
+            }
+            EdhocServer(peers.responderConfig(), crypto, bounded)
+        })
+        val counter = object : ObservableResource("counter") {
+            override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content("state")
+        }
+        stack.server.add(counter)
+        stack.usesContextOf(stack.handshake().run())
+        val observing = backgroundScope.launch { stack.client.observe(stack.uri("/counter")).collect {} }
+        delay(1.seconds)
+        assertEquals(1, counter.observerCount)
+
+        val failure = assertFailsWith<EdhocPeerErrorException> { stack.handshake().run() }
+
+        assertEquals("Connection identifier in use", failure.error.diagnostic)
+        assertEquals(CoapCode.BAD_REQUEST, stack.edhocAnswers().last().code)
+        assertEquals(1, stack.contexts.added)
+        assertEquals(0, stack.edhoc.pendingSessions())
+        assertEquals(1, counter.observerCount, "the observation goes on")
+
+        observing.cancel()
+        delay(1.seconds)
+        stack.handshake().run()
+        assertEquals(2, stack.contexts.added, "room again")
         stack.close()
     }
 

@@ -33,8 +33,9 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * When the server ends an observation because its access policy no longer permits it or its security context is gone,
- * and how: the last message (RFC 7641 §4.2), if there can be one, reaches the client, and nothing follows it. A scripted client ([QBlockPeer]) registers and acknowledges by hand, so the tests decide what the
- * server learns and when; message security is a toy, in which the OSCORE option names the sender.
+ * and how: the last message (RFC 7641 §4.2), if there can be one, reaches the client, and nothing follows it. A
+ * scripted client ([QBlockPeer]) registers and acknowledges by hand, so the tests decide what the server learns and
+ * when; message security is a toy, in which the OSCORE option names the sender.
  */
 class RevocationTest {
     /** An observable resource that answers with [reply]. */
@@ -64,6 +65,13 @@ class RevocationTest {
         /** What the question for a context fails with, if it does. */
         var failure: Exception? = null
 
+        /** How many observations there are now, and were announced in all. */
+        var observations = 0
+        var announced = 0
+
+        /** Throws what the calls about observations fail with, if they do. */
+        var failHook: () -> Unit = {}
+
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val kid = request.options.oscore?.first()?.toInt() ?: return null
             return Unprotected(kid, request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build())
@@ -82,6 +90,17 @@ class RevocationTest {
             override suspend fun isCurrent(): Boolean {
                 failure?.let { throw it }
                 return kid !in withdrawn
+            }
+
+            override fun onObservationAdded() {
+                failHook()
+                observations++
+                announced++
+            }
+
+            override fun onObservationRemoved() {
+                failHook()
+                observations--
             }
         }
     }
@@ -109,14 +128,15 @@ class RevocationTest {
             return assertNotNull(peer.next())
         }
 
-        fun request(path: String, kid: Int? = null, options: OptionSet.Builder.() -> Unit = {}): CoapMessage = CoapMessage.request(CoapCode.GET) {
-            token = peer.token()
-            options {
-                uriPath(path)
-                kid?.let { oscore(byteArrayOf(it.toByte())) }
-                options()
+        fun request(path: String, kid: Int? = null, options: OptionSet.Builder.() -> Unit = {}): CoapMessage =
+            CoapMessage.request(CoapCode.GET) {
+                token = peer.token()
+                options {
+                    uriPath(path)
+                    kid?.let { oscore(byteArrayOf(it.toByte())) }
+                    options()
+                }
             }
-        }
 
         /** The next message, a Confirmable notification or ending, acknowledged. */
         suspend fun nextAcknowledged(): CoapMessage = assertNotNull(peer.next(), "a message").also {
@@ -230,7 +250,10 @@ class RevocationTest {
         assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
     }
 
-    /** RFC 9177 §4.5: the same for an observation whose notifications are Q-Block2 bodies: no block goes out, only the 4.03. */
+    /**
+     * RFC 9177 §4.5: the same for an observation whose notifications are Q-Block2 bodies: no block goes out, only the
+     * 4.03.
+     */
     @Test
     fun rfc9177Section4_5ARevokedObserverGetsNoNotificationBody() = runTest {
         var isOpen = true
@@ -263,7 +286,10 @@ class RevocationTest {
         var handled = 0
         val counter = Counter(reply = { CoapResponse.content("${++handled}") })
         val f = fixture(CoapServerConfig(security = Toy())) {
-            access = AccessPolicy { request -> asked.add(request).also { assertEquals(asked.size - 1, handled, "before the handler") } }
+            access = AccessPolicy { request ->
+                assertEquals(asked.size, handled, "before the handler")
+                asked.add(request)
+            }
             add(counter)
         }
         f.register(kid = 1)
@@ -359,8 +385,8 @@ class RevocationTest {
     }
 
     /**
-     * The context goes while the handler prepares the notification: neither a state nor an error is sent, and that is no
-     * failure of the server.
+     * The context goes while the handler prepares the notification: neither a state nor an error is sent, and that is
+     * no failure of the server.
      */
     @Test
     fun rfc8613Section8_3AContextThatGoesWhileTheNotificationIsPreparedEndsItToo() = runTest {
@@ -387,12 +413,16 @@ class RevocationTest {
         }
     }
 
-    /** RFC 9177 §4.5: a notification body on its way stops with the context: each further block would be protected with it. */
+    /**
+     * RFC 9177 §4.5: a notification body on its way stops with the context: each further block would be protected with
+     * it.
+     */
     @Test
     fun rfc9177Section4_5ANotificationBodyStopsWhenItsContextIsGone() = runTest {
         val security = Toy()
         val counter = Counter(CoapMessageType.NON) { CoapResponse.content(ByteArray(3000), ContentFormat.OCTET_STREAM) }
-        val f = fixture(CoapServerConfig(security = security, qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true))) { add(counter) }
+        val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        val f = fixture(CoapServerConfig(security = security, qBlock = qBlock)) { add(counter) }
         f.register(kid = 1) { qBlock2(BlockOption(0, true, 2)) }
         f.settle()
         counter.change()
@@ -428,8 +458,9 @@ class RevocationTest {
     }
 
     /**
-     * An observation of a resource that never changes would stay listed, and count against its peer's limit, although its
-     * client may not have it any more. A recheck asks now instead of at the next change, and changes nothing for others.
+     * An observation of a resource that never changes would stay listed, and count against its peer's limit, although
+     * its client may not have it any more. A recheck asks now instead of at the next change, and changes nothing for
+     * others.
      */
     @Test
     fun aRecheckEndsRevokedObservationsWithoutAChange() = runTest {
@@ -439,7 +470,10 @@ class RevocationTest {
         var handled = 0
         val counter = Counter(reply = { handled++; CoapResponse.content("state") })
         val f = fixture(CoapServerConfig(security = security)) {
-            access = AccessPolicy { request -> asked += request.securityIdentity; (request.securityIdentity as? Kid)?.kid in permitted }
+            access = AccessPolicy { request ->
+                asked += request.securityIdentity
+                (request.securityIdentity as? Kid)?.kid in permitted
+            }
             add(counter)
         }
         val forbidden = f.register(kid = 1).token
@@ -465,7 +499,9 @@ class RevocationTest {
         assertTrue(f.settle().single().hasToken(permittedStill), "the third observes on")
     }
 
-    /** The recheck does not wait for an outstanding notification, whose client may be gone; the ending goes after it. */
+    /**
+     * The recheck does not wait for an outstanding notification, whose client may be gone; the ending goes after it.
+     */
     @Test
     fun aRecheckRemovesAnObserverWithAnOutstandingNotification() = runTest {
         var isOpen = true
@@ -488,8 +524,8 @@ class RevocationTest {
     }
 
     /**
-     * A right withdrawn while the response to the registration is on its way: that response stays the first message of the
-     * observation, since on a connection the client takes them in order (RFC 8323 §7.1), and the ending follows it.
+     * A right withdrawn while the response to the registration is on its way: that response stays the first message of
+     * the observation, since on a connection the client takes them in order (RFC 8323 §7.1), and the ending follows it.
      */
     @Test
     fun aRecheckBeforeTheRegistrationResponseWentOutTakesEffectAfterIt() = runTest {
@@ -518,7 +554,10 @@ class RevocationTest {
         assertEquals(listOf(Reason.ACCESS_REVOKED), f.removals)
     }
 
-    /** A handler that finds out about a withdrawn right may say so at once, while its own notification is being prepared. */
+    /**
+     * A handler that finds out about a withdrawn right may say so at once, while its own notification is being
+     * prepared.
+     */
     @Test
     fun aRecheckFromInsideAHandlerDoesNotDeadlock() = runTest {
         var isOpen = true
@@ -541,5 +580,66 @@ class RevocationTest {
         isOpen = false
         counter.change()
         assertEquals(CoapCode.UNAUTHORIZED, f.settle().single().code)
+    }
+
+    /**
+     * Message security keeps the context of an observation for as long as it lasts, so it must hear of the end of each
+     * one, whatever ended it: a new registration in its place, a Reset, the removal of the resource, before and after
+     * the registration was answered, and the end of the server.
+     */
+    @Test
+    fun messageSecurityHearsOfEveryObservationAndItsEnd() = runTest {
+        val security = Toy()
+        val counter = Counter()
+        val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+
+        val registration = f.request("counter", kid = 1) { observe(0) }
+        repeat(2) {
+            f.peer.send(registration.toBuilder().apply { messageId = 100 + it }.build())
+            f.peer.next()
+            assertEquals(1, security.observations, "registration ${it + 1} on one token")
+        }
+        assertEquals(2, security.announced, "the second in place of the first")
+        counter.change()
+        f.peer.reset(assertNotNull(f.peer.next()))
+        testScheduler.runCurrent()
+        assertEquals(0, security.observations, "reset")
+
+        f.register(kid = 1)
+        val gate = CompletableDeferred<Unit>()
+        counter.reply = { gate.await(); CoapResponse.content("late") }
+        f.peer.send(f.request("counter", kid = 2) { observe(0) })
+        testScheduler.runCurrent()
+        assertEquals(1, security.observations)
+        f.server.root.remove("counter")
+        gate.complete(Unit)
+        f.settle()
+        assertEquals(4, security.announced, "the last one was in the list for a moment")
+        assertEquals(0, security.observations, "resource removed")
+
+        f.server.add(Counter())
+        f.register(kid = 1)
+        f.register(kid = 2)
+        assertEquals(2, security.observations)
+        f.server.close()
+        assertEquals(0, security.observations, "closed")
+        assertEquals(6, security.announced)
+        assertEquals(emptyList(), f.errors)
+    }
+
+    /** A hook that throws is a fault of message security, and no reason to stop serving. */
+    @Test
+    fun anObservationHookThatThrowsIsLoggedAndChangesNothing() = runTest {
+        for (fail in listOf<() -> Nothing>({ error("a bug") }, { throwNativeError() })) {
+            val security = Toy().apply { failHook = fail }
+            val counter = Counter()
+            val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+            assertEquals(0L, f.register(kid = 1).options.observe)
+            counter.change()
+            assertEquals(CoapCode.CONTENT, f.nextAcknowledged().code)
+            f.server.root.remove("counter")
+            assertEquals(CoapCode.NOT_FOUND, f.nextAcknowledged().code)
+            assertEquals(List(2) { "Message security failed to take note of an observer of /counter" }, f.errors)
+        }
     }
 }

@@ -55,6 +55,9 @@ class MessageSecurityTypesTest {
         }
         assertNull(request.challenge)
         assertTrue(request.isCurrent(), "a layer whose contexts cannot be withdrawn has nothing to add")
+        // Nor does one that keeps every context care about observations.
+        request.onObservationAdded()
+        request.onObservationRemoved()
     }
 
     /** A security layer written before there was a response cache: nothing it protects may be cached. */

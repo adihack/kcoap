@@ -67,11 +67,17 @@ final class dev.kcoap.oscore/EphemeralSequenceNumberStore : dev.kcoap.oscore/Seq
 
 final class dev.kcoap.oscore/InMemoryContextRepository : dev.kcoap.oscore/MutableSecurityContextRepository { // dev.kcoap.oscore/InMemoryContextRepository|null[0]
     constructor <init>() // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Int, kotlin.time/Duration = ..., kotlin.time/TimeSource = ...) // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource){}[0]
 
     final suspend fun add(dev.kcoap.oscore/SecurityContext) // dev.kcoap.oscore/InMemoryContextRepository.add|add(dev.kcoap.oscore.SecurityContext){}[0]
     final suspend fun addIfAbsent(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.oscore/InMemoryContextRepository.addIfAbsent|addIfAbsent(dev.kcoap.oscore.SecurityContext){}[0]
     final suspend fun find(kotlin/ByteArray, kotlin/ByteArray?): dev.kcoap.oscore/SecurityContext? // dev.kcoap.oscore/InMemoryContextRepository.find|find(kotlin.ByteArray;kotlin.ByteArray?){}[0]
     final suspend fun remove(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.oscore/InMemoryContextRepository.remove|remove(dev.kcoap.oscore.SecurityContext){}[0]
+
+    final object Companion { // dev.kcoap.oscore/InMemoryContextRepository.Companion|null[0]
+        final const val DEFAULT_MAX_ESTABLISHED_CONTEXTS // dev.kcoap.oscore/InMemoryContextRepository.Companion.DEFAULT_MAX_ESTABLISHED_CONTEXTS|{}DEFAULT_MAX_ESTABLISHED_CONTEXTS[0]
+            final fun <get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>(): kotlin/Int // dev.kcoap.oscore/InMemoryContextRepository.Companion.DEFAULT_MAX_ESTABLISHED_CONTEXTS.<get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>|<get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>(){}[0]
+    }
 }
 
 final class dev.kcoap.oscore/OscoreClient : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.oscore/OscoreClient|null[0]
@@ -137,6 +143,8 @@ final class dev.kcoap.oscore/SecurityContext { // dev.kcoap.oscore/SecurityConte
         final fun <get-idContext>(): kotlin/ByteArray? // dev.kcoap.oscore/SecurityContext.idContext.<get-idContext>|<get-idContext>(){}[0]
     final val identity // dev.kcoap.oscore/SecurityContext.identity|{}identity[0]
         final fun <get-identity>(): dev.kcoap.coap.security/SecurityIdentity // dev.kcoap.oscore/SecurityContext.identity.<get-identity>|<get-identity>(){}[0]
+    final val isObserved // dev.kcoap.oscore/SecurityContext.isObserved|{}isObserved[0]
+        final fun <get-isObserved>(): kotlin/Boolean // dev.kcoap.oscore/SecurityContext.isObserved.<get-isObserved>|<get-isObserved>(){}[0]
     final val name // dev.kcoap.oscore/SecurityContext.name|{}name[0]
         final fun <get-name>(): kotlin/String // dev.kcoap.oscore/SecurityContext.name.<get-name>|<get-name>(){}[0]
     final val recipientId // dev.kcoap.oscore/SecurityContext.recipientId|{}recipientId[0]

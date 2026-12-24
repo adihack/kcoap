@@ -88,6 +88,8 @@ abstract interface dev.kcoap.coap.security/UnprotectedRequest { // dev.kcoap.coa
         open fun <get-challenge>(): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.security/UnprotectedRequest.challenge.<get-challenge>|<get-challenge>(){}[0]
 
     abstract suspend fun protectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/UnprotectedRequest.protectResponse|protectResponse(dev.kcoap.coap.CoapMessage){}[0]
+    open fun onObservationAdded() // dev.kcoap.coap.security/UnprotectedRequest.onObservationAdded|onObservationAdded(){}[0]
+    open fun onObservationRemoved() // dev.kcoap.coap.security/UnprotectedRequest.onObservationRemoved|onObservationRemoved(){}[0]
     open suspend fun isCurrent(): kotlin/Boolean // dev.kcoap.coap.security/UnprotectedRequest.isCurrent|isCurrent(){}[0]
 }
 
