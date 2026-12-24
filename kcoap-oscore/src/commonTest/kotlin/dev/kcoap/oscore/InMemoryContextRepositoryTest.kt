@@ -172,6 +172,40 @@ class InMemoryContextRepositoryTest {
         assertFalse(repository.addIfAbsent(fifth), "present")
     }
 
+    /** A context that was used is passed over once: it goes behind the others, and is evicted when its turn comes again. */
+    @Test
+    fun aUsedContextIsPassedOverOnce() = runTest {
+        val repository = InMemoryContextRepository(maxEstablishedContexts = 3)
+        val contexts = List(6) { context((it + 1).toByte()) }
+        for (context in contexts.take(3)) repository.addIfAbsent(context)
+        assertNotNull(repository.receive(requestUnder(contexts[0])))
+
+        val evicted = contexts.drop(3).map { newcomer ->
+            val before = contexts.filter { repository.has(it) }
+            assertTrue(repository.addIfAbsent(newcomer))
+            before.single { !repository.has(it) }
+        }
+
+        assertEquals(listOf(contexts[1], contexts[2], contexts[0]), evicted)
+    }
+
+    /** When every context is observed or was used, the oldest without an observation goes: being used keeps none for good. */
+    @Test
+    fun amongUsedAndObservedContextsTheOldestUsedOneIsEvicted() = runTest {
+        val repository = InMemoryContextRepository(maxEstablishedContexts = 4)
+        val contexts = List(4) { context((it + 1).toByte()) }
+        val requests = contexts.map { context ->
+            assertTrue(repository.addIfAbsent(context))
+            assertNotNull(repository.receive(requestUnder(context)))
+        }
+        requests[0].onObservationAdded()
+        requests[2].onObservationAdded()
+
+        assertTrue(repository.addIfAbsent(context(0x10)))
+
+        assertEquals(listOf(true, false, true, true), contexts.map { repository.has(it) })
+    }
+
     /**
      * RFC 8613 §6.1: the 'kid' travels in the clear. Neither a lookup nor a replay or a forgery under it keeps a
      * context.

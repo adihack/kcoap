@@ -130,8 +130,9 @@ public class InMemoryContextRepository(
     /**
      * Makes sure that one more established context fits, and says whether it does: the second-chance algorithm. The
      * oldest entry goes unless its context was used since it was last passed over here; one that is passed over loses
-     * that mark and its place in the order. So the requests under a context only set a flag, and take no lock here. Two
-     * rounds decide, since the first may clear every mark. Under [lock].
+     * that mark and its place in the order. So the requests under a context only set a flag, and take no lock here. When
+     * the first round finds every context marked or observed, the second decides without the marks, since a request may
+     * set one again meanwhile. Under [lock].
      */
     private fun makeRoom(): Boolean {
         if (established.size < maxEstablishedContexts) return true
@@ -140,17 +141,33 @@ public class InMemoryContextRepository(
             expired.forEach(::drop)
             return true
         }
-        repeat(2 * established.size) {
-            val entry = established.first()
-            if (!entry.context.isObserved && !entry.context.isUsed) {
-                drop(entry)
-                return true
+        val evicted = passOverUntil { !it.isObserved && !it.isUsed } ?: passOverUntil { !it.isObserved } ?: return false
+        drop(evicted)
+        return true
+    }
+
+    /**
+     * The oldest established entry whose context [isEvictable], or null; those before it lose their mark and go to the
+     * end of the order. They are moved once it is found: a linked set of Kotlin/Native, JS and Wasm finds its first
+     * element slowly after many of those before it were removed, so taking the first one again and again would cost the
+     * square of their number. Under [lock].
+     */
+    private inline fun passOverUntil(isEvictable: (SecurityContext) -> Boolean): Entry? {
+        val passedOver = ArrayList<Entry>()
+        var found: Entry? = null
+        for (entry in established) {
+            if (isEvictable(entry.context)) {
+                found = entry
+                break
             }
             entry.context.isUsed = false
+            passedOver += entry
+        }
+        for (entry in passedOver) {
             established -= entry
             established += entry
         }
-        return false
+        return found
     }
 
     public companion object {
