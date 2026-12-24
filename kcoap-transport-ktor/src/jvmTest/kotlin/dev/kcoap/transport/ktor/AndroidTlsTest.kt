@@ -3,7 +3,9 @@ package dev.kcoap.transport.ktor
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
+import java.net.Socket
 import java.util.concurrent.Executors
+import javax.net.ssl.SSLSocket
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -74,5 +76,34 @@ class AndroidTlsTest {
             connector.close()
             listener.close()
         }
+    }
+
+    /**
+     * A client that resumes its session (RFC 5077) does not show its certificate again. A listener that lost sight of it
+     * would admit a peer without an identity where it wants one with.
+     */
+    @Test
+    fun aResumedSessionOnAndroidsServerKeepsTheIdentityOfThePeer() = real {
+        val config = TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))
+        val listener = PlatformTls.ANDROID.asPlatformWhile { KtorTlsListener.bind(config, "127.0.0.1") }
+        val port = listener.localEndpoint.port
+        var checks = 0
+        val context = tlsContext(device.identity(), ServerCertificateCheck(trust.trustManager(), "127.0.0.1", { _, _ -> true.also { checks++ } }))
+        val identities = List(2) {
+            (context.socketFactory.createSocket(Socket("127.0.0.1", port), "localhost", port, true) as SSLSocket).use { client ->
+                client.soTimeout = 10_000
+                client.enabledProtocols = arrayOf("TLSv1.2")
+                client.sslParameters = client.sslParameters.apply { applicationProtocols = arrayOf("coap") }
+                client.startHandshake()
+                val accepted = assertNotNull(listener.accept())
+                accepted.close()
+                assertEquals(-1, client.inputStream.read(), "closed, with close_notify")
+                accepted.peerIdentity
+            }
+        }
+        assertEquals(1, checks, "the second handshake resumed the session of the first")
+        val expected = PeerIdentity.Certificate(listOf(device.certificate.encoded, authority.certificate.encoded))
+        assertEquals(listOf<PeerIdentity>(expected, expected), identities)
+        listener.close()
     }
 }
