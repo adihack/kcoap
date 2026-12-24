@@ -43,8 +43,13 @@ CoAP client and server:
   server for everybody**, for clients of the same endpoint over UDP too. Its requests kept every request handler busy,
   the Pongs for its Pings filled the memory, and its connections never closed, until `maxConnections` was reached. One
   connection now uses half of the handlers at most, and a client that takes no data for a minute, or leaves 1024 Pongs
-  unread, is dropped. The table under *Changed* has the limits. They count per connection, not per client: two
-  connections that do not read can still keep all handlers busy until they are dropped.
+  or 2048 refusals unread, is dropped. The table under *Changed* has the limits. They count per connection, not per
+  client: two connections that do not read can still keep all handlers busy until they are dropped.
+- **Servers over TCP, TLS or WebSockets, every target: clients that registered an observation and disconnected could
+  keep others from observing.** When the connection ended before the registration was answered, its observer stayed
+  until the resource next changed. Every reconnect counts as a new client, so `maxObserversPerPeer` did not help, and
+  once `maxObserversPerResource` or `maxObservers` was reached, others got their answer without Observe. Such a
+  registration adds no observer now.
 - **Servers, every target: one client, or a flood of first blocks from forged addresses, could end the block-wise
   transfers of everybody else** (RFC 7959 §7.1). `maxConcurrentTransfers` still bounds all of them together, but a
   client that has many now loses its own first, and a transfer past its first block outlasts one that is not.
@@ -204,16 +209,29 @@ CoAP client and server:
   everybody. A client that was silent for ten minutes gets a Ping, and is dropped when nothing comes back within
   `pingTimeout`, 30 seconds by default.
   *Migration:* clients that sleep for longer and cannot answer lose their connection and their observations; for them,
-  raise `ReliableTransportConfig.acceptedIdleTimeout`, or set it to null.
+  raise `ReliableTransportConfig.acceptedIdleTimeout`, or set it to null. Clients on very slow links can be dropped
+  too; see the next entry.
+- **A slow link is no longer taken for a dead one, down to about 17 KB/s.** The time for the Pong to a keep-alive Ping
+  (`keepAliveInterval`, and now `acceptedIdleTimeout`) ran while the Ping still waited behind other messages, up to 2
+  MiB of them in ktor's buffers on the JVM. It starts now when the peer has had time to take those, at 1 MiB per
+  `writeStallTimeout`, which is a minute by default. **Only partly fixed:** a peer that always takes less than that,
+  while much is sent to it, can still be dropped, and so can a slow server to which a client on `js` or `wasmJs` sends
+  much.
+  *Migration:* raise `writeStallTimeout` for peers that are always slower. A peer that vanished after much was sent to
+  it is found out up to four times that timeout later; lower it to find out sooner.
+- **Two busy peers on one connection no longer stop reading each other.** Each waited to send the 5.03 for a request
+  beyond its limit, or the 5.01 of an endpoint without a server, while 256 KiB were queued, and read nothing until one
+  of them closed the connection. Refusals no longer wait.
 - **A request names the address and the port of its URI when an `EndpointResolver` sends it to others** (RFC 7252
   §6.4), in Uri-Host and Uri-Port, over UDP and TCP. Only a host name was sent before. A resolver that maps a
   `coap+ws` URI to another authority still gets neither.
   *Migration:* a server that looks at Uri-Host or Uri-Port sees them in such requests now.
 - **A server that closes sends what is due first:** the queued responses, then the Release (RFC 8323 §5.5), and its
   listeners close last. All connections share one second for that; each that stalled took one of its own.
-- A connection whose `connectTimeout` ended just as it was established is closed. It stayed open for good before.
+- A connection whose `connectTimeout` ended just as it was established is closed, and so is one that opens or is
+  accepted while the endpoint's scope is cancelled. Both could stay open for good before.
 - A connection that the peer released and closed before every request was answered says so, instead of "closed by the
-  peer", and a keep-alive Ping that waits behind a large message has the whole `pingTimeout` once it is sent.
+  peer".
 - A Reset, forged or stray, for a message that was still waiting to be sent failed its request and then held up every
   later message to that peer, for up to MAX_TRANSMIT_WAIT. It is ignored now.
 - **`CoapUri.parse` reads what is written.** An emoji next to a percent-encoding became `??`,
@@ -358,19 +376,23 @@ Sockets, TLS and WebSockets (the kcoap-transport-ktor modules):
   restart and between replicas.
   *Migration:* set an ETag of your own, such as a version, on a server with replicas, and on one whose clients are to
   go on validating what they keep, or go on with a download, after a restart.
-- **Connections over TCP, TLS and WebSockets have new limits.** At the first and the third, the endpoint also reports
-  `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in `CoapEndpointConfig`.
+- **Connections over TCP, TLS and WebSockets have new limits.** At the first, the third and the fourth, the endpoint
+  also reports `EndpointEvent.LimitReached`. The settings are in `ReliableTransportConfig`, the first one in
+  `CoapEndpointConfig`.
 
   | Limit | Default | Setting |
   |---|---|---|
   | Requests of one connection at work; more get 5.03 | half of all: 128 | `maxConcurrentRequestsPerConnection` |
   | Time in which the peer takes no data, then dropped | 1 minute per 16 KiB | `writeStallTimeout`, null for none |
   | Pongs that the peer has not read, then dropped | 1024 | none |
+  | Refused requests whose 5.03 or 5.01 the peer has not read, then dropped | 2048 | none |
   | Silence of an accepted peer until it gets a Ping | 10 minutes | `acceptedIdleTimeout`, null for never |
   | WebSocket frame, larger ones closed with 1009 | 64 KiB | `maxMessageSize`, where it is larger |
   | WebSockets waiting to be accepted, the next closed with 1001 | 128 | none |
 
-  Until the endpoint has taken a WebSocket over, its frames can have 1 MiB.
+  Until the endpoint has taken a WebSocket over, its frames can have 1 MiB. On the JVM ktor's sockets show progress in
+  steps of 1 MiB, so once their buffers are full, `writeStallTimeout` drops a peer that takes less than that in a
+  minute.
 - **For authors of a `Connection` or `ConnectionListener`:** `close()` must not wait without a limit for a peer that
   takes nothing, and `write` and `send` must end when they are cancelled. An exception from `read` or `receive` is the
   reason that callers see. `accept` is called again after an exception. `MessageConnection.limitMessageSize`, which
@@ -476,9 +498,9 @@ Constructors and enums:
   `protectRequest(request, peer, maxMessageSize)` calls the form without the size, `onExchangeEnded()` does nothing,
   and both `cacheScope` members are nil, so that nothing is cached. `MessageConnection.limitMessageSize` may do
   nothing too.
-- **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION` and `PENDING_PONGS` in
-  `EndpointEvent.LimitReached.Limit`, `REQUEST_NOT_FRESH` in `EndpointEvent.SecurityRejected.Reason`,
-  `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
+- **New enum constants:** `BLOCKWISE_TRANSFERS`, `CONCURRENT_REQUESTS_PER_CONNECTION`, `PENDING_PONGS` and
+  `PENDING_REFUSALS` in `EndpointEvent.LimitReached.Limit`, `REQUEST_NOT_FRESH` in
+  `EndpointEvent.SecurityRejected.Reason`, `OscoreError.ALREADY_PROTECTED` and `OscoreError.MESSAGE_TOO_LARGE`.
   *Migration:* a `when` over one of these without an `else` needs new branches.
 
 ### Building kcoap
