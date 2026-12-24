@@ -140,6 +140,14 @@ class KtorWebSocketConnectionTest {
         assertNull(KtorWebSocketConnection(session, peer).receive())
     }
 
+    /** A session outside ktor's plugins does not know how it closed, so the end of its frames is no failure. */
+    @Test
+    fun theEndOfARawSessionIsNoFailure() = runTest {
+        val session = FakeSession()
+        session.incoming.close()
+        assertNull(KtorWebSocketConnection(session, peer).receive())
+    }
+
     /** ktor ends the frames of a broken connection with a CancellationException, and nobody cancelled the caller. */
     @Test
     fun aLostConnectionIsAFailureAndNoCancellation() = runTest {

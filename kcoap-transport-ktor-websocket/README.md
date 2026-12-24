@@ -42,7 +42,8 @@ whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
   a peer that does not read once 64 KiB are on their way. Its frame limit
   follows the endpoint's Max-Message-Size (`limitMessageSize`). A WebSocket that ends in any way but a normal close
   fails `receive()` with the reason: the peer's close code and text, a lost connection, a frame that is too large.
-  `close()` waits for the peer for a second at most.
+  `close()` waits for the peer for a second at most. Open a client's session with `KtorWebSocketConnector`: ktor's own
+  `webSocketSession` cancels its writer on a close, and on the JVM now and then loses the last message and the Close frame.
 
 The adapter only moves frames; Len 0 framing is common code in `kcoap-coap-message`, and the CSM, signaling,
 block-wise and Observe are in `kcoap-coap`.
@@ -61,7 +62,8 @@ client never depends on ktor-server.
 - `StalledWebSocketPeerTest` (JVM): a client that sends Pings and never reads is dropped and costs little memory, and a
   server that closes delivers its Release.
 - `HostileWebSocketServerTest` (JVM): the connector's own client against a server written by hand that announces a frame
-  of 1 GiB, closes with a code, or does not read.
+  of 1 GiB, closes with a code, does not read, does not answer the handshake or a Close, or selects another subprotocol;
+  and that what is sent before a close arrives, as `LinuxWebSocketCloseTest` does on Linux native.
 - `KtorWebSocketTransportTest` (JVM): real loopback sockets, the subprotocol required both ways,
   mounting in an application, frames refused by their header, a listener that closes and keeps its connections.
 - `NativeWebSocketLoopbackTest` (native): the default client against the listener on loopback sockets,

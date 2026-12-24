@@ -9,12 +9,17 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
-import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.websocket.CloseReason
-import io.ktor.websocket.close
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Opens WebSockets for `coap+ws` and `coaps+ws` (RFC 8323 §4, §8.3, §8.4) with the ktor client, so the
@@ -95,19 +100,52 @@ public class KtorWebSocketConnector private constructor(
             "This connector's default client does not authenticate wss servers (RFC 8323 §9.2), so it does not " +
                 "reach $peer; pass an HttpClient whose engine does"
         }
-        val session = client.webSocketSession(peer.uri) {
-            // RFC 8323 §4.1: the client MUST include the subprotocol name "coap".
-            header(HttpHeaders.SecWebSocketProtocol, CoapScheme.WEBSOCKET_SUBPROTOCOL)
-        }
+        val session = open(peer)
+        val connection = KtorWebSocketConnection(session, peer, PeerIdentity.None)
         val selected = session.call.response.headers[HttpHeaders.SecWebSocketProtocol]
         if (selected == null || !selected.equals(CoapScheme.WEBSOCKET_SUBPROTOCOL, ignoreCase = true)) {
-            session.close(CloseReason(CloseReason.Codes.PROTOCOL_ERROR, "subprotocol coap required"))
+            connection.end(CloseReason(CloseReason.Codes.PROTOCOL_ERROR, "subprotocol coap required"))
             throw IllegalStateException("$peer did not select the WebSocket subprotocol coap (got $selected)")
         }
         log.debug { "WebSocket to $peer open" }
-        return KtorWebSocketConnection(session, peer, PeerIdentity.None)
+        return connection
     }
 
+    /**
+     * Does what ktor's `webSocketSession` does, which cannot be used for two reasons. It cancels the request as soon as
+     * this side closes, on the JVM now and then before the last message and the Close frame are written; here the request lasts until
+     * the peer closed too, or [KtorWebSocketConnection.end] gives up on it. And it leaves the request running when the
+     * caller stops waiting for the handshake.
+     */
+    private suspend fun open(peer: Endpoint.WebSocket): DefaultClientWebSocketSession {
+        val opened = CompletableDeferred<DefaultClientWebSocketSession>()
+        val request = client.launch(CoroutineName("coap-websocket")) {
+            try {
+                client.prepareRequest(peer.uri) {
+                    // RFC 8323 §4.1: the client MUST include the subprotocol name "coap".
+                    header(HttpHeaders.SecWebSocketProtocol, CoapScheme.WEBSOCKET_SUBPROTOCOL)
+                }.body<DefaultClientWebSocketSession, Unit> { session ->
+                    opened.complete(session)
+                    session.coroutineContext.job.join()
+                    // Once the WebSocket is closed, this waits for ktor's writer to end.
+                    withTimeoutOrNull(KtorWebSocketConnection.CLOSE_TIMEOUT) { session.flush() }
+                }
+            } catch (e: Throwable) {
+                opened.completeExceptionally(e)
+            }
+        }
+        try {
+            return opened.await()
+        } catch (e: Throwable) {
+            request.cancel()
+            throw e
+        }
+    }
+
+    /**
+     * Closes the connector's own client. On ktor's CIO engine that also ends what is left of connections whose server
+     * stopped reading, which stay open in the system until then.
+     */
     override suspend fun close() {
         if (ownsClient) client.close()
     }

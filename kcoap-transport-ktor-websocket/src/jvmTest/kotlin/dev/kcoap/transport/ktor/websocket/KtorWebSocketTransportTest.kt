@@ -80,6 +80,30 @@ class KtorWebSocketTransportTest {
         assertTrue(listener.toString().startsWith("KtorWebSocketListener("))
     }
 
+    /** RFC 8323 §5.5: what a server sends before it closes, such as its Release, arrives, and the end is an orderly one. */
+    @Test
+    fun rfc8323Section5_5WhatAServerSendsBeforeItClosesArrives() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val connector = KtorWebSocketConnector()
+        try {
+            repeat(300) { round ->
+                coroutineScope {
+                    val accepted = async { listener.accept() }
+                    val client = assertIs<MessageConnection>(connector.connect(listener.localEndpoint!!))
+                    val server = assertIs<MessageConnection>(accepted.await())
+                    val closing = async { server.send(byteArrayOf(1, 2)); server.close() }
+                    assertContentEquals(byteArrayOf(1, 2), client.receive(), "round $round")
+                    assertNull(client.receive(), "round $round")
+                    client.close()
+                    closing.await()
+                }
+            }
+        } finally {
+            connector.close()
+            listener.close()
+        }
+    }
+
     /** RFC 8323 §4.1: a server that does not select the subprotocol coap is not a CoAP server. */
     @Test
     fun rfc8323Section4_1ServersMustSelectTheSubprotocol() = real {

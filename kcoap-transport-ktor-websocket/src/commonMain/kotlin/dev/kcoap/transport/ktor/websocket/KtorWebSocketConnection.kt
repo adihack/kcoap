@@ -143,14 +143,16 @@ public class KtorWebSocketConnection(
 
     /**
      * Closes the WebSocket with 1000 and waits for the peer's Close frame (RFC 6455 §7.1.2), for a second at most: a
-     * peer that takes or answers nothing is cut off, with what is still queued for it.
+     * peer that takes or answers nothing is cut off, with what is still queued for it. ktor's CIO engine keeps the
+     * socket of one that takes nothing until that peer goes away or the client or server under it closes.
      */
     override suspend fun close() {
         isClosing = true
         end(CloseReason(CloseReason.Codes.NORMAL, ""))
     }
 
-    private suspend fun end(reason: CloseReason) {
+    /** Closes the WebSocket for [reason], within the limits of [close]. */
+    internal suspend fun end(reason: CloseReason) {
         var ended = false
         try {
             ended = withTimeoutOrNull(CLOSE_TIMEOUT) {
@@ -160,27 +162,29 @@ public class KtorWebSocketConnection(
             } != null
         } finally {
             // Also when the caller was cancelled meanwhile, since nobody else ends the session.
-            if (!ended) {
-                session.cancel()
-                // The connection under a client's session belongs to its call.
-                (session as? ClientWebSocketSession)?.call?.cancel()
-            }
+            if (!ended) cutOff()
         }
+    }
+
+    private fun cutOff() {
+        session.cancel()
+        // The coroutines that read and write a client's connection belong to its call.
+        if (session is ClientWebSocketSession) session.call.cancel()
     }
 
     override fun toString(): String = "KtorWebSocketConnection($remote)"
 
-    private companion object {
-        const val MIN_FRAME_LIMIT = 64L * 1024
+    internal companion object {
+        private const val MIN_FRAME_LIMIT = 64L * 1024
 
         /** Small messages go out together, without a wait for each. */
-        const val FLUSH_AFTER = 64L * 1024
+        private const val FLUSH_AFTER = 64L * 1024
 
         /** What a queued frame costs on the heap beside its bytes, about. */
-        const val FRAME_OVERHEAD = 64
+        private const val FRAME_OVERHEAD = 64
 
         /** RFC 6455 §7.4.1: no Close frame came; ktor reports it as this code. */
-        const val ABNORMAL_CLOSURE: Short = 1006
+        private const val ABNORMAL_CLOSURE: Short = 1006
         val CLOSE_TIMEOUT = 1.seconds
     }
 }

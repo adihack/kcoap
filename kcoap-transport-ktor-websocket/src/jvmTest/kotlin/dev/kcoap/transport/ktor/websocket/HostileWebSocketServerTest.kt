@@ -7,15 +7,21 @@ import io.ktor.client.plugins.websocket.WebSocketException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,15 +30,23 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The client that `KtorWebSocketConnector()` brings, against a server that means it no good: the limits of `limitFrames`. */
 class HostileWebSocketServerTest {
     /** Answers one opening handshake (RFC 6455 §4.2.2), and then does what [behave] says with the socket. */
-    private fun against(behave: (Socket) -> Unit, client: suspend (MessageConnection) -> Unit) = runBlocking(Dispatchers.IO) {
+    private fun against(behave: (Socket) -> Unit, client: suspend (MessageConnection) -> Unit) = againstServer(behave) { connector, peer ->
+        client(connector.connect(peer) as MessageConnection)
+    }
+
+    private fun againstServer(
+        behave: (Socket) -> Unit,
+        subprotocol: String = CoapScheme.WEBSOCKET_SUBPROTOCOL,
+        client: suspend (KtorWebSocketConnector, Endpoint) -> Unit,
+    ) = runBlocking(Dispatchers.IO) {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
             // A small buffer, so that a server that does not read is felt soon.
             server.receiveBufferSize = 4096
             var accepted: Socket? = null
-            thread(isDaemon = true) { server.accept().also { accepted = it }.run { answerHandshake(this); behave(this) } }
+            thread(isDaemon = true) { server.accept().also { accepted = it }.run { answerHandshake(this, subprotocol); behave(this) } }
             val connector = KtorWebSocketConnector()
             try {
-                withTimeout(20.seconds) { client(connector.connect(Endpoint.WebSocket.of("127.0.0.1", server.localPort)) as MessageConnection) }
+                withTimeout(20.seconds) { client(connector, Endpoint.WebSocket.of("127.0.0.1", server.localPort)) }
             } finally {
                 accepted?.close()
                 connector.close()
@@ -40,7 +54,7 @@ class HostileWebSocketServerTest {
         }
     }
 
-    private fun answerHandshake(socket: Socket) {
+    private fun answerHandshake(socket: Socket, subprotocol: String) {
         val request = StringBuilder()
         while (!request.endsWith("\r\n\r\n")) request.append(socket.getInputStream().read().toChar())
         val key = request.lines().first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }.substringAfter(':').trim()
@@ -50,7 +64,7 @@ class HostileWebSocketServerTest {
             "Upgrade: websocket",
             "Connection: Upgrade",
             "Sec-WebSocket-Accept: ${Base64.getEncoder().encodeToString(digest)}",
-            "Sec-WebSocket-Protocol: ${CoapScheme.WEBSOCKET_SUBPROTOCOL}",
+            "Sec-WebSocket-Protocol: $subprotocol",
         )
         socket.getOutputStream().write(response.joinToString("\r\n", postfix = "\r\n\r\n").encodeToByteArray())
     }
@@ -78,11 +92,115 @@ class HostileWebSocketServerTest {
         assertEquals("The peer closed the WebSocket with 1009 TOO_BIG: too large", closed.message)
     }
 
-    /** A server that does not read holds the client up, whose queues would otherwise take whatever it is given. */
+    /**
+     * A server that does not read holds the client up, whose queues would otherwise take whatever it is given. The
+     * Close frame cannot reach it either; ktor's CIO client keeps the TCP connection then until the connector closes
+     * (docs/platforms.md).
+     */
     @Test
-    fun sendingWaitsForAServerThatDoesNotRead() = against({ }) { client ->
-        assertTakesLittle(client)
-        client.close()
+    fun sendingWaitsForAServerThatDoesNotRead() {
+        val closed = CountDownLatch(1)
+        val ended = CompletableDeferred<Boolean>()
+        againstServer({ closed.await(); ended.complete(it.failsToSend()) }) { connector, peer ->
+            val client = connector.connect(peer) as MessageConnection
+            assertTakesLittle(client)
+            client.close()
+            connector.close()
+            closed.countDown()
+            assertTrue(ended.await(), "the TCP connection is still open")
+        }
+    }
+
+    /** Whether the client closed the TCP connection, whatever it sent before, within ten seconds. */
+    private fun Socket.seesTheEnd(): Boolean {
+        soTimeout = 10_000
+        return try {
+            getInputStream().readAllBytes()
+            true
+        } catch (_: SocketTimeoutException) {
+            false
+        } catch (_: SocketException) {
+            true
+        }
+    }
+
+    /** Whether the client's socket is gone within ten seconds, found out without reading: Pongs nobody asked for fail then. */
+    private fun Socket.failsToSend(): Boolean {
+        repeat(200) {
+            try {
+                getOutputStream().write(byteArrayOf(0x8a.toByte(), 0))
+            } catch (_: SocketException) {
+                return true
+            }
+            Thread.sleep(50)
+        }
+        return false
+    }
+
+    /** RFC 6455 §7.1.1: a server that does not answer the Close frame does not keep the client's TCP connection. */
+    @Test
+    fun aServerThatNeverAnswersACloseIsCutOff() {
+        val ended = CompletableDeferred<Boolean>()
+        against({ ended.complete(it.seesTheEnd()) }) { client ->
+            client.close()
+            assertTrue(ended.await(), "the TCP connection is still open")
+        }
+    }
+
+    /** RFC 8323 §4.1: nor does one that selected another subprotocol than `coap`, which no caller could close. */
+    @Test
+    fun rfc8323Section4_1AServerWithAnotherSubprotocolIsCutOff() {
+        val ended = CompletableDeferred<Boolean>()
+        againstServer({ ended.complete(it.seesTheEnd()) }, subprotocol = "mqtt") { connector, peer ->
+            val refused = assertFailsWith<IllegalStateException> { connector.connect(peer) }
+            assertEquals("$peer did not select the WebSocket subprotocol coap (got mqtt)", refused.message)
+            assertTrue(ended.await(), "the TCP connection is still open")
+        }
+    }
+
+    /** A server that takes the TCP connection and never answers the handshake keeps nothing of a client that gave up. */
+    @Test
+    fun aHandshakeThatIsGivenUpEndsTheConnection() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            val ended = CompletableDeferred<Boolean>()
+            thread(isDaemon = true) { server.accept().use { ended.complete(it.seesTheEnd()) } }
+            val connector = KtorWebSocketConnector()
+            try {
+                assertNull(withTimeoutOrNull(500.milliseconds) { connector.connect(Endpoint.WebSocket.of("127.0.0.1", server.localPort)) })
+                assertTrue(ended.await(), "the TCP connection is still open")
+            } finally {
+                connector.close()
+            }
+        }
+    }
+
+    /**
+     * RFC 8323 §5.5, RFC 6455 §7.1.2: a Release or a last message sent before [MessageConnection.close] arrives, and so
+     * does the Close frame. ktor's own `webSocketSession` cancels its writer on a close, which lost both every now and then.
+     */
+    @Test
+    fun rfc8323Section5_5WhatIsSentBeforeACloseArrives() = runBlocking(Dispatchers.IO) {
+        val connector = KtorWebSocketConnector()
+        try {
+            repeat(300) { round ->
+                ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+                    val received = CompletableDeferred<Int>()
+                    thread(isDaemon = true) {
+                        server.accept().use { socket ->
+                            answerHandshake(socket, CoapScheme.WEBSOCKET_SUBPROTOCOL)
+                            // A masked frame has a header of 6 bytes; the Close carries its code of two.
+                            received.complete(socket.getInputStream().readNBytes(6 + 20 + 6 + 2).size)
+                        }
+                    }
+                    val client = connector.connect(Endpoint.WebSocket.of("127.0.0.1", server.localPort)) as MessageConnection
+                    client.send(ByteArray(20))
+                    client.close()
+                    assertEquals(34, withTimeout(10.seconds) { received.await() }, "round $round")
+                }
+            }
+        } finally {
+            connector.close()
+        }
     }
 }
 
