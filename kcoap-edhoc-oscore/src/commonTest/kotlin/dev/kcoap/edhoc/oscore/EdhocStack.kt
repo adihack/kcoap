@@ -6,10 +6,12 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -87,6 +89,8 @@ internal class EdhocStack private constructor(
             udp: InMemoryNetwork? = null,
             edhocName: String = "edhoc",
             unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
+            allowUnprotected: Boolean = false,
+            qBlock: QBlockClientConfig = QBlockClientConfig(),
             serverSecurity: (EdhocServer, OscoreServer) -> ServerMessageSecurity = ::CombinedRequestServer,
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
@@ -108,6 +112,7 @@ internal class EdhocStack private constructor(
             )
             val serverConfig = CoapServerConfig(
                 security = serverSecurity(edhocServer, OscoreServer(contexts)), amplification = amplification,
+                qBlock = QBlockServerConfig(isEnabled = qBlock.isEnabled, withMessageSecurity = qBlock.withMessageSecurity),
             )
             val server = CoapServer(serverEndpoint, serverConfig) {
                 resource(".well-known") { add(EdhocResource(edhocServer, edhocName)) }
@@ -137,7 +142,7 @@ internal class EdhocStack private constructor(
                     override fun onReceive(from: Endpoint, message: CoapMessage) = message.also { received += it }
                 })
             }
-            val security = PeerSecurity(unprotectedPaths)
+            val security = PeerSecurity(unprotectedPaths, allowUnprotected)
             val client = CoapClient(
                 CoapEndpoint(
                     backgroundScope, clientEndpointConfig,
@@ -145,6 +150,7 @@ internal class EdhocStack private constructor(
                 ),
                 CoapClientConfig {
                     this.security = security
+                    this.qBlock = qBlock
                     resolver = EndpointResolver { uri ->
                         val resolved = EndpointResolver.Default.resolve(uri)
                         clientSide?.peer(resolved) ?: resolved

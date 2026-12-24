@@ -122,7 +122,8 @@ public class EdhocClientHandshake(
      * The RFC 9668 flow: message_1 and message_2 are exchanged here; message_3 is held back and sent
      * with the first request protected by the returned [CombinedHandshake.security]. When it does not fit there, or
      * that request gets no verified answer, `security` sends message_3 through this handshake's `exchange` instead,
-     * before the request ([CombinedRequestSecurity]).
+     * before the request ([CombinedRequestSecurity]). So a client of its own for the handshake stays open until
+     * [CombinedRequestSecurity.isMessage3Pending] is false.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator ->
@@ -130,7 +131,8 @@ public class EdhocClientHandshake(
         val (message3, session) = initiator.createMessage3()
         initiator.complete()
         val context = deriveContext(session, isMessage2Answered = false)
-        val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory) {
+        val edhocPath = resource.pathSegments.joinToString("/", prefix = "/") // as OptionSet.path, not percent-encoded
+        val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory, edhocPath) {
             exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))
         }
         CombinedHandshake(EdhocOscoreSession(session, context), security)

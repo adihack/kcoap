@@ -4,9 +4,12 @@ import dev.kcoap.cbor.CborReader
 import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.OptionSet
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
@@ -39,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -101,6 +106,70 @@ class CombinedFlowTest {
         stack.close()
     }
 
+    /**
+     * The client's security sends every request to the server through the installed protection, the EDHOC resource's
+     * included, as `PeerSecurity(allowUnprotected = true)` does for a resource it has no path of: message_3 on its
+     * way alone does not wait for itself.
+     */
+    @Test
+    fun message3GoesAloneAlsoThroughAClientThatProtectsTheEdhocResource() = runTest {
+        val stack = edhocStack(crypto, peers = Peers.withThumbprints(crypto), edhocName = "kex", allowUnprotected = true)
+        val (_, protection) = stack.handshake(path = ".well-known/kex").runCombined()
+        stack.security.install(stack.client, stack.base, protection)
+
+        withTimeout(10.seconds) { stack.client.put(stack.uri("/firmware?slot=1"), ByteArray(3000)) }
+
+        val alone = stack.requests().filter { it.options.path == "/.well-known/kex" }
+        assertEquals(2, alone.size, "message_1 and message_3")
+        assertFalse(protection.isMessage3Pending())
+        assertEquals(3000, stack.stored.single().size)
+        assertEquals(1, stack.contexts.added)
+        stack.close()
+    }
+
+    /** A Confirmable Q-Block body (RFC 9177 §7.1) holds no slot that message_3 needs, so it falls back as any request. */
+    @Test
+    fun aConfirmableQBlockBodyThatDoesNotFitWithMessage3LetsItGoAloneFirst() = runTest {
+        val qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
+        val stack = edhocStack(crypto, peers = Peers.withThumbprints(crypto), qBlock = qBlock)
+        val protection = stack.startCombined()
+        val body = ByteArray(3000) { (it % 251).toByte() }
+
+        assertEquals(CoapCode.CHANGED, stack.client.put(stack.uri("/firmware"), body).code)
+
+        assertContentEquals(body, stack.stored.single())
+        assertEquals(1, stack.continuations().size, "message_3 went to the EDHOC resource")
+        assertFalse(protection.isMessage3Pending())
+        stack.close()
+    }
+
+    /**
+     * Before its first request, a client in `QBlockMode.PROBE` asks whether the server supports Q-Block, and message_3
+     * on its own way asks too. That probe waits for nothing that may wait for it: when message_3 does not fit it, and
+     * when it is lost.
+     */
+    @Test
+    fun aQBlockProbeAndMessage3DoNotWaitForEachOther() = runTest {
+        val qBlock = QBlockClientConfig(QBlockMode.PROBE, withMessageSecurity = true)
+        for ((size, isLost) in listOf(2_400 to false, 0 to true)) {
+            val network = InMemoryNetwork(backgroundScope, Random(1))
+            val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), qBlock = qBlock)
+            val protection = stack.startCombined(stack.peers.initiatorConfig(eadHandler = LargeMessage3(size)))
+            if (isLost) {
+                network.conditions = LinkConditions(lossRate = 1.0)
+                launch { withTimeoutOrNull(20.seconds) { stack.client.get(stack.uri("/lights")) } }
+                delay(20.seconds)
+                network.conditions = LinkConditions.Perfect
+            }
+
+            withTimeout(10.seconds) { assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText()) }
+
+            assertFalse(protection.isMessage3Pending())
+            assertEquals(1, stack.contexts.added)
+            stack.close()
+        }
+    }
+
     /** The caller gives up while the server is still busy with the first request; the next request works. */
     @Test
     fun aCancelledFirstRequestDoesNotCostTheHandshake() = runTest {
@@ -135,6 +204,29 @@ class CombinedFlowTest {
         // Within the 93 s the server waits for message_3: a fresh message_3 completes the session.
         assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
         assertEquals(1, stack.contexts.added)
+        stack.close()
+    }
+
+    /**
+     * RFC 9528 §3.4: the transport of EDHOC handles message loss. A Non-confirmable request is sent once, and its loss
+     * shows only at its timeout, when the server has dropped the session; so message_3 goes ahead of it, Confirmable.
+     */
+    @Test
+    fun aNonConfirmableFirstRequestDoesNotRiskMessage3() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network))
+        val protection = stack.startCombined()
+        network.conditions = LinkConditions(lossRate = 1.0)
+        val first = async { stack.client.get(stack.uri("/lights")) { nonConfirmable() } }
+        val second = async { stack.client.get(stack.uri("/lights")) }
+        delay(5.seconds)
+        network.conditions = LinkConditions.Perfect
+
+        assertEquals("on", first.await().payloadAsText())
+        assertEquals("on", second.await().payloadAsText())
+        assertTrue(stack.sent.none { it.options.edhoc })
+        assertEquals(1, stack.continuations().size)
+        assertFalse(protection.isMessage3Pending())
         stack.close()
     }
 
@@ -234,7 +326,7 @@ class CombinedFlowTest {
     }
 
     private fun combined(sendAlone: (suspend (ByteArray) -> CoapResponse)?): CombinedRequestSecurity =
-        CombinedRequestSecurity(Toy, message3, LoggerFactory.Global, sendAlone)
+        CombinedRequestSecurity(Toy, message3, LoggerFactory.Global, edhocPath = "/.well-known/edhoc", sendAlone)
 
     private fun verified(request: ProtectedRequest) = CoapMessage.response(request.message, CoapCode.CONTENT) { options { oscore(ByteArray(0)) } }
 
@@ -337,6 +429,42 @@ class CombinedFlowTest {
         assertFalse(block1.message.options.edhoc)
         assertEquals(1, alone.size, "message_3 went ahead of it")
         assertFalse(security.isMessage3Pending())
+    }
+
+    /**
+     * RFC 9177 §7.2: a Non-confirmable Q-Block body holds the NSTART slot, so message_3 on its own could not go out
+     * before it: the body carries message_3, or fails. A Confirmable one lets it go ahead.
+     */
+    @Test
+    fun onlyANonConfirmableQBlockBodyCannotLetMessage3GoAhead() = runTest {
+        val alone = mutableListOf<ByteArray>()
+        val security = combined { alone += it; CoapResponse.changed() }
+        fun qBlock(type: CoapMessageType, size: Int) =
+            request(size) { qBlock1(BlockOption(0, true, 6)) }.toBuilder().apply { this.type = type }.build()
+
+        val failure = assertFailsWith<MessageSecurityException> { security.protectRequest(qBlock(CoapMessageType.NON, 1100), peer, 1152) }
+        assertTrue("Confirmable" in failure.message.orEmpty(), failure.message)
+        assertTrue(alone.isEmpty())
+        val small = security.protectRequest(qBlock(CoapMessageType.NON, 64), peer, 1152)!!
+        assertTrue(small.message.options.edhoc)
+        small.onExchangeEnded()
+
+        assertFalse(security.protectRequest(qBlock(CoapMessageType.CON, 1100), peer, 1152)!!.message.options.edhoc)
+        assertEquals(1, alone.size)
+        assertFalse(security.isMessage3Pending())
+    }
+
+    /** Requests to the EDHOC resource go past a pending message_3, whose way they are, and are protected after it. */
+    @Test
+    fun requestsToTheEdhocResourceGoUnprotectedOnlyWhileMessage3IsPending() = runTest {
+        val security = combined { CoapResponse.changed() }
+        val toEdhoc = CoapMessage.request(CoapCode.POST) { options { uriPath(EdhocOverCoap.WELL_KNOWN_PATH) } }
+        assertNull(security.protectRequest(toEdhoc, peer, 1152))
+        assertTrue(security.isMessage3Pending())
+        val first = security.protectRequest(request(), peer, 1152)!!
+        assertNull(security.protectRequest(toEdhoc, peer, 1152), "and wait for nobody")
+        first.unprotectResponse(verified(first))
+        assertNotNull(security.protectRequest(toEdhoc, peer, 1152))
     }
 
     /** A decorator that does not pass onExchangeEnded on holds the other requests for a bounded time. */

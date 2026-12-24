@@ -127,7 +127,10 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
   short one: an observation or a slow resource holds the others until its first response.
 - **A request that does not fit** one message of the link together with message_3 (a 1024-byte Block1 with an
   `x5t` credential, any request of a post-quantum suite) is sent after message_3, which goes alone to the EDHOC
-  resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved.
+  resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved. The same
+  goes for a Non-confirmable request, whose loss would go unnoticed until the server has dropped the session. Only a
+  Non-confirmable Q-Block body (RFC 9177 §7.2) cannot wait for message_3: it carries it, or fails when it does not
+  fit, so send a Confirmable request before it.
 - **A first request that got no verified response** (lost, timed out, cancelled) leaves open whether the server has
   message_3. The next request sends it alone first. When the server answers that there is no session for it (EDHOC
   error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
@@ -169,8 +172,9 @@ for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = tr
 on purpose. Discovery before the
 handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain client or
 `PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
-another path needs that path in `unprotectedPaths`. A client with `QBlockMode.PROBE` and `withMessageSecurity`
-runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the first request after it probes.
+another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with
+`QBlockMode.PROBE` and `withMessageSecurity` runs EDHOC as it is: its Q-Block probe is not sent before `install`, and
+the first request after it probes.
 
 ## Verified by
 
