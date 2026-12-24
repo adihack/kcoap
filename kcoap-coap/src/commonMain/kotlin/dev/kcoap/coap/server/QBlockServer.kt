@@ -715,7 +715,10 @@ internal class QBlockServer(
                 is QBlockAction.SendBlock -> when (val target = action.ref) {
                     is QBlockRequest -> {
                         val block = body.block(action.num, action.more, target.token, body.observeFor(target))
-                        if (respond(target, block, blockOwner(body, action.num, target))) target to block.code else null
+                        val isSent = respond(target, block, blockOwner(body, action.num, target))
+                        // The rest of a registration's body would be protected with the same context.
+                        if (!isSent && endsWithItsContext(body, action.num)) return answered
+                        if (isSent) target to block.code else null
                     }
                     is NotificationBody -> {
                         notifyBlock(body, target, action.num, action.more)
@@ -932,6 +935,21 @@ internal class QBlockServer(
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
             failed(body, observation, num, e)
+        }
+    }
+
+    /**
+     * Whether block [num] of [body], the response to a registration, was not sent because the security context of its
+     * observation is gone, which ends the observation and stops the body.
+     */
+    private suspend fun endsWithItsContext(body: ServedBody, num: Long): Boolean {
+        val observation = body.observation ?: return false
+        return try {
+            server.endIfContextGone(observation)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            failed(body, observation, num, e)
+            true
         }
     }
 

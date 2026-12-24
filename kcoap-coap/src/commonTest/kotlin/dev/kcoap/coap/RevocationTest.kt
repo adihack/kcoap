@@ -113,10 +113,18 @@ class RevocationTest {
         /** The messages of the records at ERROR. */
         val errors = mutableListOf<String>()
 
+        /** The messages of the records at WARN. */
+        val warnings = mutableListOf<String>()
+
         val removals: List<Reason> get() = stack.events.filterIsInstance<EndpointEvent.ObserverRemoved>().map { it.reason }
 
         suspend fun start(): Fixture {
-            val logs = LoggerFactory(LogConfig.build { sink = LogSink { if (it.level == LogLevel.ERROR) errors += it.message } })
+            val logs = LoggerFactory(LogConfig.build {
+                sink = LogSink {
+                    if (it.level == LogLevel.ERROR) errors += it.message
+                    if (it.level == LogLevel.WARN) warnings += it.message
+                }
+            })
             server = stack.server(config, stack.endpointConfig().toBuilder().apply { loggerFactory = logs }.build(), routes = routes)
             peer = QBlockPeer.of(stack, server)
             return this
@@ -437,6 +445,40 @@ class RevocationTest {
         assertEquals(0, counter.observerCount)
         assertEquals(listOf(Reason.SECURITY_CONTEXT_GONE), f.removals)
         assertEquals(emptyList(), f.errors)
+    }
+
+    /**
+     * The same for the body that answers the registration: no further block of it is protected with the withdrawn
+     * context, and the observation ends with the first one that cannot be, not at the next change of the resource. So it
+     * does when nobody can say whether the context is in force.
+     */
+    @Test
+    fun rfc9177Section4_5TheBodyOfARegistrationStopsWhenItsContextIsGone() = runTest {
+        val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        val failure = IllegalStateException("the repository does not answer")
+        for (asked in listOf(null, failure)) {
+            val security = Toy()
+            val counter = Counter { CoapResponse.content(ByteArray(3000), ContentFormat.OCTET_STREAM) }
+            val f = fixture(CoapServerConfig(security = security, qBlock = qBlock)) { add(counter) }
+            f.peer.send(
+                f.request("counter", kid = 1) { observe(0); qBlock2(BlockOption(0, true, 2)) }.toBuilder()
+                    .apply { type = CoapMessageType.NON }.build(),
+            )
+            val set = f.peer.drain()
+            assertEquals((0L..9L).toList(), set.map { it.options.qBlock2?.number }, "MAX_PAYLOADS blocks, then a pause (RFC 9177 §7.2)")
+            assertEquals(1, counter.observerCount)
+
+            f.warnings.clear()
+            security.withdrawn += 1
+            security.failure = asked
+
+            assertEquals(emptyList(), f.settle())
+            assertEquals(0, counter.observerCount)
+            assertEquals(listOf(if (asked == null) Reason.SECURITY_CONTEXT_GONE else Reason.FAILED), f.removals)
+            assertTrue(f.warnings.first().startsWith("Could not send 2.05 Content to "), "${f.warnings}")
+            assertEquals(if (asked == null) 1 else 2, f.warnings.size, "not one for each of the other 36 blocks: ${f.warnings}")
+            assertEquals(emptyList(), f.errors)
+        }
     }
 
     /** When nobody can say whether the context is in force, it does not count as one (fail closed). */

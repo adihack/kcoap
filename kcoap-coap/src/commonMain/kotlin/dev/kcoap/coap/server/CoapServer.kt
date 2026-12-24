@@ -1011,16 +1011,13 @@ public class CoapServer private constructor(
 
     /**
      * Ends [observation] when its client may not have the resource's state any more, and says whether it did. Its
-     * security context may have been withdrawn since the registration: then it ends silently ([contextGone]). So may
+     * security context may have been withdrawn since the registration: then it ends silently ([endIfContextGone]). So may
      * its right (ADR 0008): the policy that governs the resource now is asked about the registration's request, and the
      * client gets what a request would get now. A policy that fails permits nothing. The caller holds the
      * observation's lock.
      */
     internal suspend fun endIfRevoked(observation: ServerObservation): Boolean {
-        if (observation.unprotected?.isCurrent() == false) {
-            contextGone(observation)
-            return true
-        }
+        if (endIfContextGone(observation)) return true
         val policy = governing(observation.resource)
         if (policy == null) {
             // Its removal is under way and sends the same, unless this comes first (ObservationRegistry.removed).
@@ -1072,20 +1069,21 @@ public class CoapServer private constructor(
         return try {
             unprotected.protectResponse(message)
         } catch (e: MessageSecurityException) {
-            if (unprotected.isCurrent()) throw e
-            contextGone(observation)
+            if (!endIfContextGone(observation)) throw e
             null
         }
     }
 
     /**
-     * The security context of [observation] is not in force any more. The client is not told: an error for it is
-     * protected like every notification (RFC 8613 §8.3), which would use the withdrawn context, and an unprotected one
-     * would prove nothing to it. It learns at its next request, which gets 4.01 (§8.2).
+     * Ends [observation] when its security context is not in force any more, and says whether it did. The client is not
+     * told: an error for it is protected like every notification (RFC 8613 §8.3), which would use the withdrawn context,
+     * and an unprotected one would prove nothing to it. It learns at its next request, which gets 4.01 (§8.2).
      */
-    private suspend fun contextGone(observation: ServerObservation) {
+    internal suspend fun endIfContextGone(observation: ServerObservation): Boolean {
+        if (observation.unprotected?.isCurrent() != false) return false
         log.debug { "An observation of ${observation.peer} ends without a message: its security context is gone" }
         observations.remove(observation, ObserverRemoved.Reason.SECURITY_CONTEXT_GONE)
+        return true
     }
 
     override fun toString(): String = "CoapServer($endpoint)"
