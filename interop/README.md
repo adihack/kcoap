@@ -315,6 +315,15 @@ server over real UDP (ktor-network):
   association with the first response ("Security Context association not found") and gives up at block 1.
   kcoap against kcoap takes these bodies (`OscoreQBlockEndToEndTest`), also the notification bodies of a
   protected observation, which no libcoap run can cover for the same reason.
+- `coap-client -E` → a resource of `CoapServer` that asks for fresh requests (RFC 9175 §2.3, ADR 0021): a PUT, which
+  libcoap repeats with the Echo value of the 4.01 by itself. Two things libcoap 4.3.5b's client cannot do, each pinned
+  by the test named:
+  - Asked to repeat a later block of an upload, it sends the first block's payload under the later number. kcoap ends
+    the upload with 4.08, so such a resource takes from libcoap only what fits one message
+    (`upstreamLibcoapClientCannotUploadInBlocksToAResourceThatAsksForFreshRequests`).
+  - A second challenge to one request adds a second Echo option, which it then refuses to encrypt ("Option number 252 is
+    not defined as repeatable"). So the first request to a restarted server fails, and the next one works
+    (`upstreamLibcoapClientCannotAnswerASecondChallenge`).
 
 `kcoap-oscore/src/jvmTest/.../ReliableOscoreInteropTest.kt` runs the same exchanges on connections (RFC
 8323), since OSCORE sits above the link the endpoint picks for the scheme (ADR 0005), both ways over
