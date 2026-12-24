@@ -22,6 +22,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 /** Authentication credentials and the trusted-credentials resolver; X.509 parsing is tested in kcoap-crypto. */
 class CredentialTest {
@@ -118,6 +119,28 @@ class CredentialTest {
                 operations == null || operations.isEmpty() || 7 in operations || 8 in operations,
                 usable(CoseCurve.X25519, AuthenticationKind.STATIC_DH, operations), "static DH $operations",
             )
+        }
+    }
+
+    /**
+     * RFC 8392 §3.1.4: kcoap has no wall clock and accepts an expired CCS; the resolver that the KDoc of
+     * [CwtClaimsSet] shows refuses it.
+     */
+    @Test
+    fun aResolverCanRefuseExpiredCredentials() = runTest {
+        // { 4: 1000, 8: { 1: COSE_Key } }
+        val expiring = "a2041903e808a101a401010241012006".hex() + "215820".hex() + ByteArray(32) { 7 }
+        val credential = AuthenticationCredential.ccs(expiring)
+        val trusted = TrustedCredentials(backend, listOf(credential))
+        val id = CredentialIdentifier.KeyId("01".hex())
+        assertEquals(listOf(credential), trusted.resolve(id), "not enforced by kcoap")
+        for ((now, expected) in listOf(999L to listOf(credential), 1000L to emptyList(), 1001L to emptyList())) {
+            val resolver = CredentialResolver { identifier ->
+                trusted.resolve(identifier).filter { candidate ->
+                    candidate.claimsSet?.expirationTime?.let { Instant.fromEpochSeconds(now) < it } ?: true
+                }
+            }
+            assertEquals(expected, resolver.resolve(id), "at $now")
         }
     }
 
