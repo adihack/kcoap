@@ -126,6 +126,7 @@ public final class dev/kcoap/testkit/InMemoryMessageStream : dev/kcoap/testkit/I
 	public fun inject ([B)V
 	public fun isAccepted ()Z
 	public fun isClosed ()Z
+	public fun limitMessageSize (J)V
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun reset ()V
 	public fun send ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
