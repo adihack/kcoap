@@ -33,6 +33,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -48,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
@@ -210,6 +212,14 @@ class KcoapClientAgainstLibcoapQBlockTest {
     private fun received(): List<Wire> = synchronized(wire) { wire.filter { !it.outgoing && !it.dropped } }
 
     private fun requests(path: String): List<Wire> = sent().filter { it.message.isRequest && it.message.options.path == path }
+
+    /** Waits until the client has ended its observation of [path] with Observe 1 (RFC 7641 §3.6) and got the answer. */
+    private suspend fun awaitDeregistration(client: CoapClient, path: String) {
+        withTimeoutOrNull(10.seconds) {
+            while (requests(path).none { it.message.options.observe == 1L }) delay(20.milliseconds)
+            while (client.endpoint.exchangeCount() > 0) delay(20.milliseconds)
+        } ?: fail("The client did not deregister from $path within 10 s, or got no answer")
+    }
 
     /** Blocks of 64 bytes, which leaves out the answer to the probe, block 0 of 16 bytes. */
     private fun blocks(): List<Wire> = received().filter { it.message.options.qBlock2?.size == 64 && it.message.code == CoapCode.CONTENT }
@@ -537,7 +547,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
             }
             assertContentEquals(exampleData, withTimeout(10.seconds) { received.receive() }.payload)
             observation.cancel()
-            delay(1.seconds)
+            awaitDeregistration(client, "/example_data")
 
             val registration = requests("/example_data").first().message
             val body = blocks().map { it.message }.filter { it.hasToken(registration.token) }
@@ -577,7 +587,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
                 assertTrue(received.isEmpty, "exactly one emission per body")
 
                 observation.cancel()
-                delay(2.seconds)
+                awaitDeregistration(client, "/example_data")
                 val requests = requests("/example_data").map { it.message }
                 val registration = requests.first()
                 assertEquals(0L, registration.options.observe)

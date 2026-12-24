@@ -6,6 +6,7 @@ import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.ktor.websocket.server.KtorWebSocketListener
 import dev.kcoap.transport.ktor.websocket.server.coapOverWebSockets
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
@@ -95,7 +96,12 @@ class KtorWebSocketTransportTest {
         val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
         val client = HttpClient { install(WebSockets) }
         try {
-            assertFailsWith<Exception> { client.webSocketSession(listener.localEndpoint!!.uri) }
+            val uri = listener.localEndpoint!!.uri
+            val refusal = assertFailsWith<WebSocketException> { client.webSocketSession(uri) }
+            assertTrue("status code 101 but was 400" in refusal.message.orEmpty(), "${refusal.message}")
+            // The subprotocol is all that was missing: the listener takes the same client once it asks for it.
+            client.webSocketSession(uri) { header(HttpHeaders.SecWebSocketProtocol, CoapScheme.WEBSOCKET_SUBPROTOCOL) }
+            assertIs<MessageConnection>(listener.accept()).close()
             assertFailsWith<IllegalArgumentException> { KtorWebSocketConnector(HttpClient()) }
             assertFailsWith<IllegalArgumentException> { KtorWebSocketConnector(client).connect(Endpoint.Tcp("127.0.0.1", 1)) }
             assertFailsWith<IllegalArgumentException> { KtorWebSocketListener(CoapScheme.COAP_TCP) }

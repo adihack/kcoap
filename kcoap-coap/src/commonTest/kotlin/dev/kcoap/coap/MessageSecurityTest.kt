@@ -80,9 +80,12 @@ class MessageSecurityTest {
         var unprotects = 0
         var failNextResponse = false
 
+        /** The token of each request as the stack handed it over, in hex. */
+        val tokens = mutableListOf<String>()
+
         override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
             protects++
-            assertTrue(request.token.isNotEmpty() || request.token.isEmpty(), "token assigned before protection")
+            tokens += request.tokenHex
             val outerCode = if (request.options.observe != null) CoapCode.FETCH else CoapCode.POST
             val sealed = Toy.seal(request, outerCode, byteArrayOf(kid))
             return object : ProtectedRequest {
@@ -162,6 +165,8 @@ class MessageSecurityTest {
         assertEquals(emptyList(), request.options.uriPath, "Uri-Path travels inside")
         assertEquals(CoapCode.CHANGED, answer.code)
         assertTrue(CoapOptions.OSCORE.number in answer.options)
+        assertTrue(request.token.isNotEmpty())
+        assertEquals(listOf(request.tokenHex), clientSecurity.tokens, "the token is chosen before protection, which keeps it")
         assertEquals(request.tokenHex, answer.tokenHex, "the token is kept")
         assertEquals(1 to 1, clientSecurity.protects to clientSecurity.unprotects)
         assertEquals(1, serverSecurity.protects)

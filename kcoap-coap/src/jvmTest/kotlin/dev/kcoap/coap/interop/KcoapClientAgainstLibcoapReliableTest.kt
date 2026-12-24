@@ -16,6 +16,7 @@ import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
@@ -153,8 +155,9 @@ class KcoapClientAgainstLibcoapReliableTest {
         val notifications = client.observe("${base(transport)}/time").take(3).toList()
         assertEquals(3, notifications.size)
         assertTrue(notifications.all { it.code == CoapCode.CONTENT && it.payloadSize > 0 })
-        delay(1.seconds)
-        val requests = wire.filter { it.first == "out" && it.second.isRequest }.map { it.second }
+        fun requests() = synchronized(wire) { wire.toList() }.filter { it.first == "out" && it.second.isRequest }.map { it.second }
+        withTimeoutOrNull(10.seconds) { while (requests().size < 2) delay(20.milliseconds) } ?: fail("no deregistration within 10 s")
+        val requests = requests()
         assertEquals(listOf(0L, 1L), requests.map { it.options.observe })
         assertEquals(requests[0].tokenHex, requests[1].tokenHex)
     }
