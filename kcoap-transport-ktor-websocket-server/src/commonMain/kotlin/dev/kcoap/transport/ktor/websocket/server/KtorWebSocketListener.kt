@@ -221,7 +221,13 @@ public class KtorWebSocketListener(
          * The engine is the application's choice and dependency: `io.ktor.server.cio.CIO` from
          * `io.ktor:ktor-server-cio` runs on the JVM and the native targets, Netty on the JVM.
          *
-         * @throws IllegalArgumentException for a port outside 0..65535 or a frame size that is not positive.
+         * On the native targets ktor's server engine cannot bind to one IPv6 address: it drops the address and
+         * listens on every interface. An IPv6 literal other than `::` is therefore refused there, and `localhost`, which
+         * often names `::1` first, is bound to 127.0.0.1. Another host name is given to ktor as it is; give the address
+         * instead of a name that has an IPv6 address.
+         *
+         * @throws IllegalArgumentException for a port outside 0..65535, a frame size that is not positive, or an IPv6
+         *   address on the native targets.
          */
         public suspend fun <TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration> start(
             engineFactory: ApplicationEngineFactory<TEngine, TConfiguration>,
@@ -233,7 +239,7 @@ public class KtorWebSocketListener(
             require(port in 0..65535) { "Port out of range: $port" }
             require(maxFrameSize > 0) { "Frame size must be positive: $maxFrameSize" }
             val listener = KtorWebSocketListener(CoapScheme.COAP_WS, loggerFactory)
-            val server = embeddedServer(engineFactory, port = port, host = host) {
+            val server = embeddedServer(engineFactory, port = port, host = bindableHost(host, engineBindsIpv6Addresses)) {
                 install(WebSockets) {
                     // RFC 8323 §4.4: WebSocket pings SHOULD NOT be used; CoAP pings test the connection.
                     pingPeriodMillis = 0
