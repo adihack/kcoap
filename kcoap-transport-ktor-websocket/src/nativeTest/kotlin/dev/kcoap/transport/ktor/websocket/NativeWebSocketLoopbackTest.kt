@@ -91,16 +91,19 @@ class NativeWebSocketLoopbackTest {
         val connector = KtorWebSocketConnector()
         try {
             step = "a server that selects the subprotocol"
-            assertEquals(listOf<String?>("coap"), askedOf(selected = "coap") { assertIs<MessageConnection>(connector.connect(it)).close() })
+            assertEquals(setOf<String?>("coap"), askedOf(selected = "coap") { assertIs<MessageConnection>(connector.connect(it)).close() })
             step = "a server that selects none"
-            assertEquals(listOf<String?>("coap"), askedOf(selected = null) { peer -> assertFails { connector.connect(peer) } })
+            assertEquals(setOf<String?>("coap"), askedOf(selected = null) { peer -> assertFails { connector.connect(peer) } })
         } finally {
             connector.close()
         }
     }
 
-    /** Runs [block] against a server that selects the subprotocol [selected]; returns what its clients asked for. */
-    private suspend fun askedOf(selected: String?, block: suspend (Endpoint) -> Unit): List<String?> {
+    /**
+     * Runs [block] against a server that selects the subprotocol [selected]; returns what its handshakes asked for,
+     * however many there were, since a platform's client may try again after a refusal.
+     */
+    private suspend fun askedOf(selected: String?, block: suspend (Endpoint) -> Unit): Set<String?> {
         val asked = Channel<String?>(Channel.UNLIMITED)
         val server = embeddedServer(CIO, port = 0, host = "127.0.0.1") {
             install(WebSockets)
@@ -114,6 +117,6 @@ class NativeWebSocketLoopbackTest {
             server.stopSuspend(0, 1000)
         }
         asked.close()
-        return asked.toList()
+        return asked.toList().toSet()
     }
 }
