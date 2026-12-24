@@ -263,6 +263,9 @@ the first request after it probes.
   or a sequence number store that throws, each leave no context behind, no pending session and an unrun
   listener, and get "EDHOC failed" in a 5.00, also through `CombinedRequestServer`; a repository that cannot
   remove the context either still gets that answer, and an `Error` passes through after the same cleanup.
+- Contexts that end: removing the context of a handshake ends the observation made with it, and a repository in which every
+  context has an observation refuses the next handshake (`EdhocOverLinksTest`). Garbage, message_1 and message_3 with a byte
+  changed and somebody else's message_3 are logged at DEBUG (`EdhocOscoreTest.whatAnAttackerSendsIsLoggedAtDebug`).
 
 Not yet: the reverse message flow (A.2.2), and live interop of the combined flow with another implementation
 (planned with libedhoc and aiocoap).
