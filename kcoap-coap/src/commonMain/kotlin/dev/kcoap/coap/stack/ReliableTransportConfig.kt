@@ -31,8 +31,8 @@ import kotlin.time.Duration.Companion.seconds
  *   bounds [CoapEndpoint.ping] and keep-alive pings. A keep-alive Ping has this long once it is on its way, not while
  *   it waits behind other messages. No transport says how much of those is still in its buffers or the system's, so
  *   the endpoint estimates it: 4 MiB at most, of which the peer takes 1 MiB within [writeStallTimeout] (a minute when
- *   that is null), 17 KB/s by default. A Ping right after 1 MiB of notifications gets a minute more, and one on a
- *   connection that sent little gets nothing. A peer that is always slower than that may be dropped although it
+ *   that is null or infinite), 17 KB/s by default. A Ping right after 1 MiB of notifications gets a minute more, and one
+ *   on a connection that sent little gets nothing. A peer that is always slower than that may be dropped although it
  *   reads; give such links a longer [writeStallTimeout].
  * @property keepAliveInterval send a Ping after this long without receiving anything, and abort the
  *   connection when nothing arrives within [pingTimeout] after it (§3.4, §4.4). Null disables it.

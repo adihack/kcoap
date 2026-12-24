@@ -51,7 +51,7 @@ class TransportBacklogTest {
         withoutTimeout.written(Duration.ZERO, mebibyte)
         assertEquals(1.minutes, withoutTimeout.remaining(Duration.ZERO))
         val endless = TransportBacklog(Duration.INFINITE)
-        endless.written(Duration.ZERO, 1)
-        assertEquals(Duration.INFINITE, endless.remaining(1.seconds))
+        endless.written(Duration.ZERO, mebibyte)
+        assertEquals(1.minutes, endless.remaining(Duration.ZERO), "no limit for a write, as with null, is no excuse for a Ping")
     }
 }

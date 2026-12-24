@@ -15,7 +15,8 @@ import kotlin.time.Duration.Companion.seconds
  * it runs out all the same. Used by the connection's writer only.
  */
 internal class TransportBacklog(writeStallTimeout: Duration?) {
-    private val timePerStep = writeStallTimeout ?: ReliableTransportConfig.DEFAULT_WRITE_STALL_TIMEOUT
+    /** An infinite timeout asks for no limit, as null does; taken as it is, one byte would excuse a Ping for good. */
+    private val timePerStep = writeStallTimeout?.takeIf { it.isFinite() } ?: ReliableTransportConfig.DEFAULT_WRITE_STALL_TIMEOUT
 
     /** When the slowest peer has taken everything. */
     private var emptyAt = Duration.ZERO
