@@ -96,6 +96,22 @@ class RequestOptionsTest {
         assertEquals(1, fixture.events.count { it is EndpointEvent.ConnectionOpened && it.isInitiator }, "one connection for all")
     }
 
+    /** RFC 7967 §2: the 4.02 for a critical option the server cannot read is no failure of the server, and may be suppressed. */
+    @Test
+    fun aBlock1OfABadLengthBesideNoResponseIsABadOption() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(endpointConfig = fixture.endpointConfig().logged(), routes = routes)
+        val client = RawClient.of(fixture, server)
+        suspend fun put(noResponse: Int) = client.ask(CoapCode.PUT, "/r", byteArrayOf(1)) {
+            add(CoapOption(CoapOptions.BLOCK1.number, ByteArray(4) { 1 }))
+            noResponse(noResponse)
+        }
+
+        assertEquals(CoapCode.BAD_OPTION, put(noResponse = 2).code, "2.xx responses are not wanted, this is none")
+        assertEquals(CoapCode.EMPTY, put(noResponse = 8).code, "4.xx responses are not wanted")
+        assertEquals(emptyList(), errors)
+    }
+
     /** Requests with an option of every kind a server reads, for the mutations to start from. */
     private val seeds: List<CoapMessage> = listOf(
         request(CoapCode.GET, "r") { accept(0); noResponse(8); etag(byteArrayOf(1)); hopLimit(4) },

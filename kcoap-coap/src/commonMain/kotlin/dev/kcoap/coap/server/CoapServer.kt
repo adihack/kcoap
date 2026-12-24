@@ -960,7 +960,8 @@ public class CoapServer private constructor(
      */
     private fun isSuppressed(options: OptionSet, code: CoapCode): Boolean {
         val value = options.noResponse ?: return false
-        if (options.block1?.more == true) return false
+        // Refusals come here too, so what is read may be a Block1 of a length it cannot have (RFC 7252 §5.4.3).
+        if (options.first(CoapOptions.BLOCK1.number)?.hasRegisteredLength == true && options.block1?.more == true) return false
         val mask = when (code.codeClass) {
             2 -> 0x02
             4 -> 0x08
