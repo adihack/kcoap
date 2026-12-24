@@ -2,7 +2,7 @@
 
 A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/release.yml`:
 
-1. **Test**: the whole CI workflow (unit tests on every target, coverage floor, interop with libcoap and
+1. **Test**: the whole CI workflow (unit tests on every target, coverage floors, interop with libcoap and
    libedhoc, the Apple targets, the API reference). Nothing is published if any of it fails.
 2. **Release notes**, in parallel with the tests: the `notes` job takes the version's summary from
    [CHANGELOG.md](../CHANGELOG.md) ([below](#release-notes)). If CHANGELOG.md has no section for the version,

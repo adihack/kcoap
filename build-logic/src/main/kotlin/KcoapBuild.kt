@@ -113,6 +113,9 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
 
     useSettingsRepositoriesForNodeJs()
 
+    // Every module has a line and a branch floor (gradle/coverage-floors.txt), or it does not configure.
+    enforceCoverageFloor(CoverageFloors.of(this).of(name), name)
+
     // Android apps use the jvm artifacts: checkAndroidApi keeps them within kcoap's minSdk.
     pluginManager.apply("kcoap.android-api")
 

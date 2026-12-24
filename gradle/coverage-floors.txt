@@ -1,0 +1,33 @@
+# The coverage floors, in whole percent: a module's line and branch coverage from the unit tests it runs itself
+# (-Pkcoap.tests=unit). ./gradlew koverVerify, which CI runs, fails below them, and a module without an entry does
+# not configure (build-logic, CoverageFloors.kt).
+#
+# To raise them: ./gradlew koverXmlReport -Pkcoap.tests=unit, then scripts/coverage-summary --raise, and commit the
+# diff. It leaves a small margin, since a few branches depend on timing or on random input. Floors go up with new
+# tests; lowering one needs a reason in the commit.
+#
+# "test-support" marks a module that only tests use. It has floors, but "total", the whole library with the tests of
+# all its modules, leaves it out.
+#
+# module                                  line  branch
+total                                        98       88
+kcoap-common                                 86       74
+kcoap-crypto                                 87       79
+kcoap-crypto-default                         95       77
+kcoap-crypto-bc                              96       87
+kcoap-crypto-testsuite                       78       60  test-support
+kcoap-cbor                                   98       86
+kcoap-cose                                   95       80
+kcoap-transport                              98       91
+kcoap-testkit                                94       88  test-support
+kcoap-transport-ktor                         97       82
+kcoap-transport-ktor-websocket               95       86
+# Its tests are those of kcoap-transport-ktor-websocket, which run client and server against each other, so its own
+# test task covers nothing. The total counts it.
+kcoap-transport-ktor-websocket-server        0       0
+kcoap-dtls                                   97       84
+kcoap-coap-message                           94       86
+kcoap-coap                                   97       88
+kcoap-oscore                                 98       92
+kcoap-edhoc                                  99       91
+kcoap-edhoc-oscore                           98       87

@@ -1,19 +1,73 @@
 #!/usr/bin/env python3
-"""Prints the Kover aggregate report (build/reports/kover/report.xml) as a Markdown table."""
+"""Prints the coverage of every module and of the whole library next to its floor, as a Markdown table.
+
+    ./gradlew koverXmlReport -Pkcoap.tests=unit && scripts/coverage-summary [--raise] [<repository root>]
+
+Reads each module's Kover report (<module>/build/reports/kover/report.xml), the library's
+(build/reports/kover/report.xml) and the floors in gradle/coverage-floors.txt, in the order of that file. A module's
+report counts the tests the module runs itself; the total counts every module's tests and leaves out the
+test-support modules. The table only reports: ./gradlew koverVerify is what fails below a floor.
+
+--raise then raises the floors in that file as far as the reports allow, and never lowers one. It leaves a margin of
+half a point, or of two lines or branches where that is more: a few branches depend on timing or on random input, and
+in a small module each is a point. Use it on reports of the unit tests only, which is what CI checks.
+"""
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-report = Path(__file__).resolve().parent.parent / "build/reports/kover/report.xml"
-if not report.exists():
-    print("No coverage report: run ./gradlew koverXmlReport first.")
-    sys.exit(0)
+ENTRY = re.compile(r"(\S+)(\s+)(\d+)(\s+)(\d+)(\s+test-support)?\s*(#.*)?")
 
-root = ET.parse(report).getroot()
-print("| Counter | Covered | Missed | Coverage |")
-print("|---|---:|---:|---:|")
-for counter in root.findall("counter"):
-    covered, missed = int(counter.get("covered")), int(counter.get("missed"))
-    total = covered + missed
-    percent = 100 * covered / total if total else 100.0
-    print(f"| {counter.get('type').lower()} | {covered} | {missed} | {percent:.1f}% |")
+
+class Coverage:
+    """How many lines or branches of a report the tests covered."""
+
+    def __init__(self, report, unit):
+        counters = [counter for counter in report.findall("counter") if counter.get("type") == unit]
+        self.covered = sum(int(counter.get("covered")) for counter in counters)
+        self.all = self.covered + sum(int(counter.get("missed")) for counter in counters)
+
+    def cell(self, floor):
+        if not self.all:
+            return "none"
+        # In tenths and rounded down, so that a value just below its floor never reads as if it had reached it.
+        tenths = 1000 * self.covered // self.all
+        text = f"{tenths // 10}.{tenths % 10}%"
+        return text if 100 * self.covered >= floor * self.all else f"**{text}, below its floor**"
+
+    def raised(self, floor):
+        if not self.all:
+            return floor
+        margin = max(0.5, 200 / self.all)
+        return max(floor, int(100 * self.covered / self.all - margin))
+
+
+arguments = [argument for argument in sys.argv[1:] if argument != "--raise"]
+if len(arguments) > 1 or any(argument.startswith("-") for argument in arguments):
+    sys.exit(__doc__)
+root = Path(arguments[0]) if arguments else Path(__file__).resolve().parent.parent
+table = root / "gradle/coverage-floors.txt"
+lines = table.read_text().splitlines()
+
+print("| Module | Line | Floor | Branch | Floor |")
+print("|---|---:|---:|---:|---:|")
+for index, text in enumerate(lines):
+    entry = ENTRY.fullmatch(text)
+    if not entry:
+        continue  # A comment or a blank line: koverVerify refuses anything else.
+    module, line_floor, branch_floor = entry[1], int(entry[3]), int(entry[5])
+    name = "**whole library**" if module == "total" else f"{module} (test support)" if entry[6] else module
+    path = (root if module == "total" else root / module) / "build/reports/kover/report.xml"
+    if not path.exists():
+        print(f"| {name} | no report | {line_floor}% | no report | {branch_floor}% |")
+        continue
+    report = ET.parse(path).getroot()
+    line, branch = Coverage(report, "LINE"), Coverage(report, "BRANCH")
+    print(f"| {name} | {line.cell(line_floor)} | {line_floor}% | {branch.cell(branch_floor)} | {branch_floor}% |")
+    new_line, new_branch = (str(line.raised(line_floor)), str(branch.raised(branch_floor)))
+    lines[index] = (text[:entry.end(2)] + new_line.rjust(len(entry[3])) + entry[4] + new_branch.rjust(len(entry[5]))
+                    + text[entry.end(5):])
+
+if "--raise" in sys.argv:
+    table.write_text("\n".join(lines) + "\n")

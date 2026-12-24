@@ -61,7 +61,7 @@ same time, from several worktrees too, do not collide ([ADR 0009](adr/0009-brows
 |---|---|---|
 | `scripts/test unit` | levels 1–3 on every target the host builds (`allTests`): JVM, `linuxX64`, `js` and `wasmJs` on Node.js, and the Apple targets on macOS; then the [build checks](#build-checks) | a JDK |
 | `scripts/test interop` | level 4 | Docker |
-| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floor | Docker for the interop share |
+| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
 | `scripts/test images` | only builds the libcoap and libedhoc images | Docker |
@@ -78,7 +78,7 @@ only those, and `all` (the default) runs both.
 ./gradlew linuxX64Test                 # the common tests as native code: Kotlin/Native runtime, OpenSSL crypto
 ./gradlew jsNodeTest wasmJsNodeTest    # the common tests as JavaScript and WebAssembly on Node.js, WebCrypto underneath
 ./gradlew koverHtmlReport              # coverage report: build/reports/kover/html/index.html
-./gradlew koverVerify                  # fails below the coverage floor
+./gradlew koverVerify                  # fails when a module, or the library, is below its coverage floors
 ./gradlew checkAndroidApi              # every jvm jar against Android API level 26, without the Android SDK
 ./gradlew checkAndroidApiDependencies  # the libraries behind them, against the triaged baseline
 ```
@@ -170,7 +170,7 @@ Both Android checks write everything they find to `<module>/build/reports/androi
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), then the coverage floor; the coverage table goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | WebSocket client in headless Chrome | Linux | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in the runner's Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`) |
@@ -237,9 +237,24 @@ signatures, EDHOC suites 2 and 3 (`PlatformAeadTest`, `CapabilitiesTest`, `Ciphe
 
 ## Coverage
 
-The build enforces a line-coverage floor for the whole library (`build-logic/.../kcoap.coverage`),
-currently 90%; the codebase is above 97%. New code comes with tests for every public behaviour and
-error path, so the floor only ever goes up.
+Every module has a floor for its line coverage and one for its branch coverage, and so has the library as a whole.
+They are in one table, [`gradle/coverage-floors.txt`](../gradle/coverage-floors.txt), and `koverVerify` fails below
+them: each module's own against the unit tests that module runs itself, the root project's against the unit tests of
+all modules together. A module that is well covered therefore cannot hide one that is not, and the total leaves out
+the modules only tests use (`kcoap-testkit`, `kcoap-crypto-testsuite`), which have floors of their own. A module
+without an entry does not configure, so a new module gets its floors with its first commit.
+
+New code comes with tests for every public behaviour and error path, so the floors only go up. After adding tests:
+
+```bash
+./gradlew koverXmlReport -Pkcoap.tests=unit   # a report per module, and the library's
+scripts/coverage-summary                      # every module's coverage next to its floor
+scripts/coverage-summary --raise              # the same, and raises the floors that can go up; commit the diff
+```
+
+The floors stay half a point below the coverage, or two lines or branches where that is more: a few branches depend
+on timing or on random input, and in a small module each is a point. CI prints the table on the unit job's summary
+page. It measures with `-Pkcoap.tests=unit`, so raise the floors from such a run: the interop tests cover more.
 
 ## Writing tests
 

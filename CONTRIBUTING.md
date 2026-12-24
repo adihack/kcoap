@@ -83,7 +83,7 @@ Each test suite is one command, and every run ends with a table of tests per tar
 |---|---|
 | `scripts/test unit` | every unit test on every target this machine builds, then the build checks: ABI dumps, common-only core modules, the Android API level, the build-logic tests |
 | `scripts/test interop` | cross-tests against libcoap and libedhoc in both roles; builds their Docker images |
-| `scripts/test coverage` | unit and interop tests, the coverage report and the coverage floor |
+| `scripts/test coverage` | unit and interop tests, the coverage reports and the coverage floors |
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
 | `scripts/test all` | unit, interop and coverage |
@@ -113,9 +113,10 @@ Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore
   did not use before is also recorded in [third-party material](docs/third-party.md).
 - **Then every public behaviour and every error path.** Common tests run on every target, so choose
   algorithms by capability (`crypto.supports(...)`), never by target.
-- **Coverage floors.** The build fails below **90 %** line coverage for the whole library and below
-  **95 %** for `kcoap-edhoc` (`./gradlew koverVerify`, also part of `scripts/test coverage`). The
-  library is above 97 % today; new code comes with tests, so the floors only go up.
+- **Coverage floors.** Every module, and the library as a whole, has a floor for its line and its branch
+  coverage in [`gradle/coverage-floors.txt`](gradle/coverage-floors.txt), and the build fails below them
+  (`./gradlew koverVerify`, also part of `scripts/test coverage`). New code comes with tests, so the floors
+  only go up: `scripts/coverage-summary --raise` raises them ([testing](docs/testing.md#coverage)).
 - **Interop when protocol behaviour changes.** Run `scripts/test interop` for any change to what goes on
   the wire or to how messages are processed, and add a cross-test when you add a feature that libcoap
   or libedhoc also implement.
