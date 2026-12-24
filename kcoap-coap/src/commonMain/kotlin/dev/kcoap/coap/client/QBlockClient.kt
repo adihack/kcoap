@@ -160,7 +160,7 @@ internal class QBlockClient(private val client: CoapClient) {
         }
         val isProtected = client.config.security != null
         if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
-        val transfer = Transfer(peer, registration, confirmable, capabilities, endpoint.limits(peer), isProtected, observer)
+        val transfer = Transfer(peer, registration, confirmable, capabilities, client.limits(peer), isProtected, observer)
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
@@ -183,7 +183,7 @@ internal class QBlockClient(private val client: CoapClient) {
         }
         val isProtected = client.config.security != null
         if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
-        val limits = endpoint.limits(peer)
+        val limits = client.limits(peer)
         val transfer = Transfer(peer, request, confirmable, capabilities, limits, isProtected)
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response

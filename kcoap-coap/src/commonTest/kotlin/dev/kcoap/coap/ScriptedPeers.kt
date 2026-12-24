@@ -2,8 +2,12 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.testkit.InMemoryTransport
+import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Connection
+import dev.kcoap.transport.Connector
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -50,5 +54,21 @@ internal class RawClient(private val transport: InMemoryTransport, private val s
     companion object {
         suspend fun of(fixture: StackFixture, server: dev.kcoap.coap.server.CoapServer): RawClient =
             RawClient(fixture.transport(), fixture.address(server.endpoint))
+    }
+}
+
+/** Connections whose peer stops reading: once [isStalled], a write waits until [resume]. */
+internal class StallingConnector(private val inner: Connector) : Connector by inner {
+    var isStalled = false
+    val resume = CompletableDeferred<Unit>()
+
+    override suspend fun connect(peer: Endpoint): Connection {
+        val connection = inner.connect(peer) as ByteStreamConnection
+        return object : ByteStreamConnection by connection {
+            override suspend fun write(bytes: ByteArray) {
+                if (isStalled) resume.await()
+                connection.write(bytes)
+            }
+        }
     }
 }

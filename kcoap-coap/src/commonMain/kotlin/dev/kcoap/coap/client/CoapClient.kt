@@ -12,6 +12,7 @@ import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.Pacing
 import dev.kcoap.coap.stack.ResponseMode
@@ -506,6 +507,13 @@ public class CoapClient private constructor(
             return response
         }
     }
+
+    /**
+     * What one message to [peer] may be. This opens its connection if needed, within [requestTimeout] like
+     * [openExchange], since a server that cannot be reached may take much longer to say nothing.
+     */
+    internal suspend fun limits(peer: Endpoint): MessageLimits = withTimeoutOrNull(requestTimeout) { endpoint.limits(peer) }
+        ?: throw CoapException("The connection to $peer did not open within $requestTimeout", CoapException.Reason.RESPONSE_TIMEOUT)
 
     /**
      * Sends [request] within [requestTimeout] and returns its exchange; the wait for the response is not part of it. A

@@ -30,9 +30,10 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * How long to wait for the response to one request (one block), measured from sending; null waits
      * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT.
      *
-     * A request that cannot be sent at once has as long again before that: it may wait for its connection to open, for
-     * a server that does not read, for message security to protect it, or for earlier requests to the same peer, of which
-     * only NSTART (RFC 7252 §4.7) are under way at a time. Either wait ends in [CoapException.Reason.RESPONSE_TIMEOUT].
+     * A request that cannot be sent at once has as long again before that, once for its connection to open and once to go
+     * out: it may wait for a server that does not read, for message security to protect it, or for earlier requests to the
+     * same peer, of which only NSTART (RFC 7252 §4.7) are under way at a time. Each wait ends in
+     * [CoapException.Reason.RESPONSE_TIMEOUT].
      */
     public val requestTimeout: Duration? = builder.requestTimeout
 

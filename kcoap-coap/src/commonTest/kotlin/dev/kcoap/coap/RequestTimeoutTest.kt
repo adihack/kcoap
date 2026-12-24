@@ -7,44 +7,28 @@ import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.ReliableTransportConfig
-import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Connection
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 /** `CoapClientConfig.requestTimeout` bounds sending a request too, not only the wait for its response. */
 class RequestTimeoutTest {
-    /** Connections whose peer stops reading: once [isStalled], a write waits until [resume]. */
-    private class Stalling(private val inner: Connector) : Connector by inner {
-        var isStalled = false
-        val resume = CompletableDeferred<Unit>()
-
-        override suspend fun connect(peer: Endpoint): Connection {
-            val connection = inner.connect(peer) as ByteStreamConnection
-            return object : ByteStreamConnection by connection {
-                override suspend fun write(bytes: ByteArray) {
-                    if (isStalled) resume.await()
-                    connection.write(bytes)
-                }
-            }
-        }
-    }
-
     private suspend fun TestScope.stalledPuts(qBlock: QBlockClientConfig): List<Pair<CoapException.Reason?, Boolean>> {
         val fixture = ReliableFixture(this, chunkSize = 100_000)
         val large = ReliableTransportConfig(maxMessageSize = 1_000_000)
         val server = fixture.server(endpointConfig = fixture.endpointConfig(large)) { resource("r") { put { CoapResponse.changed() } } }
-        val connector = Stalling(fixture.connections.connector)
+        val connector = StallingConnector(fixture.connections.connector)
         val client = CoapClient(
             CoapEndpoint(backgroundScope, fixture.endpointConfig(large), connectors = listOf(connector)),
             CoapClientConfig {
@@ -78,5 +62,28 @@ class RequestTimeoutTest {
     fun aServerThatStopsReadingEndsAQBlockUploadToo() = runTest(timeout = 60.seconds) {
         val outcomes = stalledPuts(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, onReliableTransports = true))
         assertTrue(outcomes.all { it == (CoapException.Reason.RESPONSE_TIMEOUT to true) }, "$outcomes")
+    }
+
+    @Test
+    fun aConnectionThatDoesNotOpenEndsTheCallWithinItsTimeout() = runTest {
+        val fixture = ReliableFixture(this)
+        val connector = object : Connector by fixture.connections.connector {
+            override suspend fun connect(peer: Endpoint): Connection = awaitCancellation()
+        }
+        for (mode in listOf(QBlockMode.OFF, QBlockMode.ASSUME_SUPPORTED)) {
+            val client = CoapClient(
+                CoapEndpoint(backgroundScope, fixture.endpointConfig(), connectors = listOf(connector)),
+                CoapClientConfig {
+                    requestTimeout = 5.seconds
+                    qBlock = QBlockClientConfig(mode, onReliableTransports = true)
+                },
+            )
+            val started = fixture.now
+            val error = assertFailsWith<CoapException> { client.get(fixture.uri("/r")) }
+            assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, error.reason)
+            assertEquals(5.seconds, fixture.now - started)
+            assertEquals(0, client.endpoint.exchangeCount())
+            client.close()
+        }
     }
 }

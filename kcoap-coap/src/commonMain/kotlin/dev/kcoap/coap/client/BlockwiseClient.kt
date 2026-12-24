@@ -35,7 +35,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
     /** Sends [request] (code, options, payload) and returns the whole response. */
     suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse {
         val reserve = client.securityReserve
-        val limits = client.endpoint.limits(peer)
+        val limits = client.limits(peer)
         // §2.4 early negotiation: propose the configured block size for the response, unless the application has its own.
         val early = config.preferredBlockSize?.takeIf { request.payloadSize == 0 && CoapOptions.BLOCK2.number !in request.options }
         val single = if (early != null) {
