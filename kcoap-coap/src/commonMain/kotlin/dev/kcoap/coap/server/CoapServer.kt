@@ -275,7 +275,8 @@ public class CoapServer private constructor(
             if (reply == null) Answer.NONE else send(inbound, request, unprotected, reply)
         } catch (e: Exception) {
             rethrowOwnCancellation(e)
-            log.error(e) { "Failed to answer ${request.code} ${request.options.path}" }
+            // What the wire showed only: the path and the method of a protected request are encrypted (RFC 8613 §4.1).
+            log.error(e) { "Failed to send the answer to ${inbound.message.code} from ${inbound.peer}" }
             if (inbound.isAnswered) Answer.NONE else answerUnprotected(inbound, internalError())
         }
         completed(inbound, request.code, request.options.uriPath.takeIf { resource != null }, unprotected?.identity, answer, started)

@@ -461,7 +461,9 @@ class CallbackFailureTest {
         val response = stack.client.get(stack.uri("/r")) { options { noResponse(2) } }
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, response.code)
         assertEquals(0L, response.options.maxAge)
-        assertTrue(stack.errors.single().message.startsWith("Failed to answer 0.01 GET /r"))
+        val message = stack.errors.single().message
+        assertTrue(message.startsWith("Failed to send the answer to 0.01 GET from "), message)
+        assertTrue("/r" !in message, "RFC 8613 §4.1: a path may have come encrypted, so the line leaves it out: $message")
         assertEquals(listOf(CoapCode.INTERNAL_SERVER_ERROR), stack.completed.map { it.responseCode })
     }
 
