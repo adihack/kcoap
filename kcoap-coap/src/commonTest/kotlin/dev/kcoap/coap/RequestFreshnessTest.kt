@@ -55,7 +55,13 @@ class RequestFreshnessTest {
     private class Peer(private val transport: InMemoryTransport, private val server: CoapServer, private val kid: Byte = 1) {
         private var number = 0
 
-        fun seal(code: CoapCode, path: String, type: CoapMessageType = CoapMessageType.CON, body: ByteArray = ByteArray(0), options: OptionSet.Builder.() -> Unit = {}): CoapMessage {
+        fun seal(
+            code: CoapCode,
+            path: String,
+            type: CoapMessageType = CoapMessageType.CON,
+            body: ByteArray = ByteArray(0),
+            options: OptionSet.Builder.() -> Unit = {},
+        ): CoapMessage {
             number++
             val inner = CoapMessage.request(code) {
                 this.type = type
@@ -82,8 +88,12 @@ class RequestFreshnessTest {
             return Toy.open(receive())
         }
 
-        suspend fun send(code: CoapCode, path: String, body: ByteArray = ByteArray(0), options: OptionSet.Builder.() -> Unit = {}): CoapMessage =
-            exchange(seal(code, path, body = body, options = options))
+        suspend fun send(
+            code: CoapCode,
+            path: String,
+            body: ByteArray = ByteArray(0),
+            options: OptionSet.Builder.() -> Unit = {},
+        ): CoapMessage = exchange(seal(code, path, body = body, options = options))
     }
 
     private suspend fun StackFixture.peer(server: CoapServer, kid: Byte = 1) = Peer(transport(), server, kid)
@@ -441,23 +451,62 @@ class RequestFreshnessTest {
         fun blockOf(letter: Char, number: Long, echo: ByteArray?) =
             peer.seal(CoapCode.POST, "orders", body = ByteArray(64) { letter.code.toByte() }) { block(number, number < 2, echo) }
         val old = peer.send(CoapCode.POST, "orders").options.echo
-        val held = listOf(blockOf('A', 1, old), blockOf('A', 1, null))
+        val held = blockOf('A', 1, old)
         delay(60.seconds)
 
         val echo = peer.send(CoapCode.POST, "orders").options.echo
         assertEquals(CoapCode.CONTINUE, peer.exchange(blockOf('B', 0, echo)).code)
-        for (block in held) assertEquals(CoapCode.UNAUTHORIZED, peer.exchange(block).code)
+        assertEquals(CoapCode.UNAUTHORIZED, peer.exchange(held).code)
         assertEquals(CoapCode.CONTINUE, peer.exchange(blockOf('B', 1, echo)).code, "the upload goes on")
         assertEquals(CoapCode.CHANGED, peer.exchange(blockOf('B', 2, echo)).code)
 
         assertEquals("B".repeat(192), received)
     }
 
+    /**
+     * libcoap 4.3.5b, asked to send a later block again with an Echo value, sends the payload of the first block under its
+     * number. The handler must not run on that.
+     */
+    @Test
+    fun aLaterBlockRepeatedWithAnotherPayloadEndsTheUpload() = runTest {
+        val fixture = StackFixture(this)
+        val received = mutableListOf<String>()
+        val server = fixture.server(secured) {
+            resource("orders") {
+                freshness = RequestFreshness(within = 30.seconds)
+                post {
+                    received += payload.decodeToString()
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val peer = fixture.peer(server)
+        suspend fun send(letter: Char, number: Long, echo: ByteArray?) =
+            peer.send(CoapCode.POST, "orders", ByteArray(64) { letter.code.toByte() }) { block(number, number < 2, echo) }
+        val echo = send('A', 0, null).options.echo
+        assertEquals(CoapCode.CONTINUE, send('A', 0, echo).code)
+        assertEquals(CoapCode.UNAUTHORIZED, send('B', 1, null).code)
+
+        val wrong = send('A', 1, echo)
+
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, wrong.code)
+        assertEquals("Block 1 was repeated with another payload", wrong.payloadAsText())
+        assertEquals(0, server.stats().block1Transfers)
+
+        // A client that repeats each block as it was gets through, however often it is asked.
+        for ((number, letter) in listOf('A', 'B', 'C').withIndex()) {
+            repeat(2) { assertEquals(CoapCode.UNAUTHORIZED, send(letter, number.toLong(), null).code) }
+            assertEquals(if (number < 2) CoapCode.CONTINUE else CoapCode.CHANGED, send(letter, number.toLong(), echo).code)
+        }
+        assertEquals(listOf("A".repeat(64) + "B".repeat(64) + "C".repeat(64)), received)
+    }
+
     @Test
     fun rfc9177Section4_1ACoveredUploadFallsBackFromQBlock() = runTest {
         val fixture = StackFixture(this)
         var received: ByteArray? = null
-        val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true))) {
+        val offered = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = offered)) {
             resource("firmware") {
                 freshness = RequestFreshness(within = 30.seconds)
                 put {

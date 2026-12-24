@@ -419,7 +419,13 @@ public class CoapServer private constructor(
                 return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
             }
         }
-        if (freshness != null) refuseStale(inbound, request, unprotected, freshness, target.echoValues)?.let { return it }
+        if (freshness != null) {
+            refuseStale(inbound, request, unprotected, freshness, target.echoValues)?.let { refusal ->
+                // A client that carries the value through its upload (kcoap's) has one on every later block, if a stale one.
+                if (block1 != null && block1.number > 0 && echo == null) blockwise.awaitRepeat(key, block1, request.payload, now)
+                return refusal
+            }
+        }
 
         var effective = request
         var block1Control: BlockOption? = null
@@ -589,7 +595,11 @@ public class CoapServer private constructor(
             observations.remove(peer, request.token, unprotected?.identity, ObserverRemoved.Reason.DEREGISTERED)
         }
         // A peer's request that was refused: logged once, at DEBUG, without the path, which OSCORE encrypted.
-        val problem = if (!isProtected) "nothing protects it" else if (echo == null) "it has no Echo value" else "its Echo value is stale"
+        val problem = when {
+            !isProtected -> "nothing protects it"
+            echo == null -> "it has no Echo value"
+            else -> "its Echo value is stale"
+        }
         log.debug { "Asked $peer for a fresh request (RFC 9175 §2.3): $problem" }
         endpoint.report(SecurityRejected(peer, SecurityRejected.Reason.REQUEST_NOT_FRESH, CoapCode.UNAUTHORIZED))
         // §2.3: for freshness the value must be integrity protected, so here it would prove nothing.

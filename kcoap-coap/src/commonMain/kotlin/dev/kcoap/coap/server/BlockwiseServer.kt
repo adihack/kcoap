@@ -62,6 +62,9 @@ internal class BlockwiseServer(
 
         /** Whether a block after the first came. */
         var isUnderWay = false
+
+        /** The payload of the next block, when the client was asked to send that block again ([awaitRepeat]). */
+        var repeated: ByteArray? = null
     }
 
     /** The whole [response] whose blocks a client fetches. */
@@ -76,6 +79,18 @@ internal class BlockwiseServer(
 
         /** The last block arrived: [request] carries the whole body; [control] goes into the final response. */
         class Assembled(val request: CoapMessage, val control: BlockOption) : Block1Result
+    }
+
+    /**
+     * The client is asked to send [block] of an upload again with an Echo value (RFC 9175 §2.3): its repeat has to have the
+     * same [payload]. libcoap 4.3.5b sends the payload of the first block again under the number of the later one, and the
+     * handler would run on a body the client never had; such a repeat ends the upload with 4.08 instead.
+     */
+    suspend fun awaitRepeat(key: OperationKey, block: BlockOption, payload: ByteArray, now: Duration) {
+        locked {
+            val upload = uploads.get(key, now) ?: return@locked
+            if (block.offset == upload.body.size.toLong()) upload.repeated = payload
+        }
     }
 
     /**
@@ -113,8 +128,16 @@ internal class BlockwiseServer(
             }
             val offset = block.offset
             val received = upload.body.size.toLong()
+            val repeated = upload.repeated
+            if (offset == received && repeated != null && !repeated.contentEquals(payload)) {
+                uploads.remove(key)
+                return@locked reject(CoapCode.REQUEST_ENTITY_INCOMPLETE, "Block ${block.number} was repeated with another payload")
+            }
             when {
-                offset == received -> upload.body.append(payload)
+                offset == received -> {
+                    upload.body.append(payload)
+                    upload.repeated = null
+                }
                 // A block sent again after its response was lost: already have it.
                 offset < received && offset + payload.size <= received && block.more -> Unit
                 else -> {
