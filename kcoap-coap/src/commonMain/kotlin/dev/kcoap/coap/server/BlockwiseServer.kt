@@ -85,6 +85,9 @@ internal class BlockwiseServer(
      * The client is asked to send [block] of an upload again with an Echo value (RFC 9175 §2.3): its repeat has to have the
      * same [payload]. libcoap 4.3.5b sends the payload of the first block again under the number of the later one, and the
      * handler would run on a body the client never had; such a repeat ends the upload with 4.08 instead.
+     *
+     * So a block without an Echo value that was held back since an older upload can end this one, but never gets into it.
+     * Whoever holds back messages can end an upload anyway, by not delivering them.
      */
     suspend fun awaitRepeat(key: OperationKey, block: BlockOption, payload: ByteArray, now: Duration) {
         locked {

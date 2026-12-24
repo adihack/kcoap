@@ -156,10 +156,6 @@ class FullStackTest {
     }
 
     /**
-     * Install by URI resolves the server's name with the client's own resolver, as the client's requests do, so a
-     * protection installed for `coap://edhoc.example` covers the endpoint the requests to that name go to.
-     */
-    /**
      * RFC 9175 §2.3: requests to the EDHOC resource cannot be fresh, since nothing protects them, so what the root asks
      * for does not cover it. The combined request (RFC 9668) is answered with 4.01 and Echo under the new context, and its
      * repeat goes on as plain OSCORE.
@@ -208,6 +204,10 @@ class FullStackTest {
         assertTrue(requests.all { it.options.oscore != null })
     }
 
+    /**
+     * Install by URI resolves the server's name with the client's own resolver, as the client's requests do, so a
+     * protection installed for `coap://edhoc.example` covers the endpoint the requests to that name go to.
+     */
     @Test
     fun installByUriResolvesWithTheClientsResolver() = runTest {
         val network = InMemoryNetwork(backgroundScope, Random(3))

@@ -348,8 +348,9 @@ twice), or nothing (`OFF`).
 
 **Echo values** answer several questions, each with a store of its own, which takes no value of another: whether a client
 receives at its address (above, one value per address), whether a request was made recently (`EchoValues`, at most four per
-resource with the time each was made, shared by all clients), and in kcoap-oscore whether a context that lost its replay
-window is talking to a live client (RFC 8613 Appendix B.1.2, one per context).
+resource with the time each was made, shared by all clients), in kcoap-oscore whether a context that lost its replay
+window is talking to a live client (RFC 8613 Appendix B.1.2, one per context), and in kcoap-edhoc-oscore whether the
+sender of a message_1 receives at its address (`AddressCheck`, a MAC over time and address, so nothing is kept).
 
 **Sans-IO where it pays off.** `UdpMessaging` is the part with the subtle timing rules (back-off,
 deduplication lifetimes, NSTART, superseding), so it takes datagrams and time and returns effects, and

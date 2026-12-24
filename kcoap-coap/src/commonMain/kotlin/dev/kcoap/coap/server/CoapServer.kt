@@ -72,11 +72,12 @@ import kotlinx.coroutines.SupervisorJob
  *
  * Every request the server processes ends in an [EndpointEvent.RequestCompleted] to the endpoint's event listener,
  * with its inner method and response code, the resource it named and how long it took, and one that message
- * security stopped also in an [EndpointEvent.SecurityRejected]. Requests the endpoint answers before they reach the
- * server have none: a duplicate answered from the deduplication cache (RFC 7252 §4.5), one after [close], and one
- * refused with 5.03 because [CoapEndpointConfig.maxConcurrentRequests] handlers run, which
- * [EndpointEvent.LimitReached] with `CONCURRENT_REQUESTS` counts instead. What a peer sent wrong is logged once, at
- * DEBUG and without a stack trace; what the server could not handle, such as a failing handler, at ERROR.
+ * security stopped, or that was not fresh, also in an [EndpointEvent.SecurityRejected]. Requests the endpoint
+ * answers before they reach the server have none: a duplicate answered from the deduplication cache (RFC 7252
+ * §4.5), one after [close], and one refused with 5.03 because [CoapEndpointConfig.maxConcurrentRequests] handlers
+ * run, which [EndpointEvent.LimitReached] with `CONCURRENT_REQUESTS` counts instead. What a peer sent wrong is
+ * logged once, at DEBUG and without a stack trace; what the server could not handle, such as a failing handler, at
+ * ERROR.
  *
  * The server is safe to use from any number of coroutines. Its handlers run on the endpoint's scope, one
  * coroutine per request, and [close] cancels those still running.
@@ -421,7 +422,8 @@ public class CoapServer private constructor(
         }
         if (freshness != null) {
             refuseStale(inbound, request, unprotected, freshness, target.echoValues)?.let { refusal ->
-                // A client that carries the value through its upload (kcoap's) has one on every later block, if a stale one.
+                // Only a block without a value comes from a client that repeats each block, as libcoap's does. A stale value
+                // comes from one that carries it through its upload, as kcoap's does, or was held back since an older upload.
                 if (block1 != null && block1.number > 0 && echo == null) blockwise.awaitRepeat(key, block1, request.payload, now)
                 return refusal
             }

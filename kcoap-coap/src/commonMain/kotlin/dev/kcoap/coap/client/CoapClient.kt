@@ -40,9 +40,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Every call suspends until the whole response is there: block-wise transfers are done in both
  * directions (RFC 7959, or Q-Block of RFC 9177 when [CoapClientConfig.qBlock] turns it on and the server
- * supports it), separate responses are awaited (RFC 7252 §5.2.2), a 4.01 with Echo is answered
- * once with that Echo value (RFC 9175 §2.3), and message security protects each message
- * ([CoapClientConfig.security]).
+ * supports it), separate responses are awaited (RFC 7252 §5.2.2), a request answered by a 4.01 with Echo is
+ * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry]), and message
+ * security protects each message ([CoapClientConfig.security]).
  *
  * **Errors.** Error codes (4.xx, 5.xx) are returned as responses, not thrown. A call fails with:
  * - [CoapException] for everything that goes wrong at runtime, whatever the layer; its [CoapException.reason]

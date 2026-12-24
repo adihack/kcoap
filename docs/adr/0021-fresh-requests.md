@@ -72,4 +72,6 @@ used Echo for a client's address only (§2.4 item 3).
   restarted OSCORE server, whose second 4.01 its caller gets.
 - libcoap 4.3.5b answers one challenge to a request, but not two. In an upload it repeats a later block with the payload
   of the first one. The server compares a repeat with what it refused and ends such an upload with 4.08, rather than run
-  the handler on a body nobody sent (`StackOscoreInteropTest`).
+  the handler on a body nobody sent (`StackOscoreInteropTest`). The price: a block without an Echo value that was held
+  back since an older upload can end a newer one, though never get into it. Whoever holds back messages can end an
+  upload anyway, by not delivering them.
