@@ -2,6 +2,8 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
@@ -14,6 +16,7 @@ import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.testkit.LinkConditions
@@ -156,8 +159,10 @@ class ResponseCacheRandomTest {
         var validated = 0
         var notified = 0
         var failed = 0
+        var qBlocks = 0
 
-        override fun toString() = "$gets GETs, $hits without a message, $validated 2.03, $notified notifications, $failed failures"
+        override fun toString() =
+            "$gets GETs, $hits without a message, $validated 2.03, $notified notifications, $qBlocks Q-Block2 blocks, $failed failures"
     }
 
     private suspend fun TestScope.run(seed: Int, tally: Tally) {
@@ -167,16 +172,21 @@ class ResponseCacheRandomTest {
             Subject(fixture, "short", random, maxAge = 3, hasEtag = true, size = 0),
             Subject(fixture, "long", random, maxAge = 40, hasEtag = true, size = 0),
             Subject(fixture, "untagged", random, maxAge = 20, hasEtag = false, size = 0),
-            Subject(fixture, "large", random, maxAge = null, hasEtag = true, size = 2500),
+            Subject(fixture, "large", random, maxAge = null, hasEtag = true, size = if (seed % 2 == 0) 13_000 else 2500),
         )
-        val server = fixture.server(CoapServerConfig(security = ServerLayer, amplification = AmplificationPolicy.OFF)) {
-            subjects.forEach { add(it) }
-        }
+        val hasQBlock = seed % 2 == 0
+        val serverConfig = CoapServerConfig(
+            security = ServerLayer,
+            amplification = AmplificationPolicy.OFF,
+            qBlock = QBlockServerConfig(isEnabled = hasQBlock, withMessageSecurity = true),
+        )
+        val server = fixture.server(serverConfig) { subjects.forEach { add(it) } }
         val layer = ClientLayer(fixture, listOf(Context('a'), Context('b'), Context('b'), Context('-')), random)
         val client = fixture.client(
             CoapClientConfig {
                 security = layer
                 responseCache = ResponseCacheConfig(maxEntries = if (seed % 3 == 0) 3 else 100)
+                if (hasQBlock) qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
             },
         )
         val stranger = fixture.client()
@@ -209,6 +219,7 @@ class ResponseCacheRandomTest {
 
         assertEquals(0, checkNotNull(client.caching).store.sizes().fills, "seed $seed: a fill for every request that is over")
         tally.validated += fixture.sentBy(server.endpoint).count { it.code == CoapCode.VALID }
+        tally.qBlocks += fixture.sentBy(server.endpoint).count { it.options.qBlock2 != null }
     }
 
     private class Run(
@@ -285,7 +296,7 @@ class ResponseCacheRandomTest {
         val tally = Tally()
         for (seed in 1..SEEDS) run(seed, tally)
 
-        assertTrue(tally.hits > tally.gets / 10 && tally.validated > SEEDS && tally.notified > SEEDS, "$tally")
+        assertTrue(tally.hits > tally.gets / 10 && tally.validated > SEEDS && tally.notified > SEEDS && tally.qBlocks > SEEDS, "$tally")
     }
 
     private companion object {
