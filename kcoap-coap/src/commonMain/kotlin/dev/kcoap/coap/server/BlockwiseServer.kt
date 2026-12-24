@@ -74,7 +74,7 @@ internal class BlockwiseServer(
 
     /** The whole [response] whose blocks a client fetches. */
     private class Representation(val response: CoapResponse) {
-        /** Whether the client asked for a block after the first. */
+        /** Whether the client asked for a block after the first, and not yet for the last. */
         var isUnderWay = false
     }
 
@@ -208,7 +208,11 @@ internal class BlockwiseServer(
         val cached = locked {
             representations.prune(now)
             val continued = if (key.method == CoapCode.FETCH.value) representations.keys.filter { key.mayContinue(it) }.singleOrNull() else null
-            (representations.get(key, now) ?: continued?.let { representations.get(it, now) })?.also { it.isUnderWay = true }
+            (representations.get(key, now) ?: continued?.let { representations.get(it, now) })?.also {
+                // One the client has all of makes room first. Were it kept as under way, a client with many of them
+                // would lose its newest instead, before it can ask for the second block.
+                it.isUnderWay = requested.offset + requested.size < it.response.payloadSize
+            }
         } ?: return null
         return cut(token, requested, cached.response, reserve, limits).block
     }

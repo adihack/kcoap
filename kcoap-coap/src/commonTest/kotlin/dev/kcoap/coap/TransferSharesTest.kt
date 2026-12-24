@@ -98,6 +98,23 @@ class TransferSharesTest {
     }
 
     @Test
+    fun aRepresentationReadToItsEndMakesRoomBeforeOneJustStarted() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.transferServer()
+        val reader = RawClient.of(fixture, server)
+        repeat(CAPACITY - 1) { path ->
+            var number = 0L
+            while (reader.part("r$path", number).options.block2?.more == true) number++
+        }
+        reader.part("r50", 0)
+        RawClient.of(fixture, server).part("r", 0)
+        assertEquals(listOf(reader.endpoint), fixture.evicted(), "the client with the most made room")
+
+        reader.part("r50", 1)
+        assertEquals(1, fixture.evicted().size, "the transfer just started is still there")
+    }
+
+    @Test
     fun aBodyOfOneBlockTakesNobodysPlace() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.transferServer()
