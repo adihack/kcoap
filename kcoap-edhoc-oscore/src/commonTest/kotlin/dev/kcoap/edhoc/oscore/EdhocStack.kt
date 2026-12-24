@@ -7,7 +7,6 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.QBlockClientConfig
-import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -91,7 +90,6 @@ internal class EdhocStack private constructor(
             unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
             allowUnprotected: Boolean = false,
             qBlock: QBlockClientConfig = QBlockClientConfig(),
-            serverSecurity: (EdhocServer, OscoreServer) -> ServerMessageSecurity = ::CombinedRequestServer,
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
@@ -111,7 +109,7 @@ internal class EdhocStack private constructor(
                 serverSide?.transport ?: serverTransport, serverSide?.connectors.orEmpty(), serverSide?.listeners.orEmpty(),
             )
             val serverConfig = CoapServerConfig(
-                security = serverSecurity(edhocServer, OscoreServer(contexts)), amplification = amplification,
+                security = CombinedRequestServer(edhocServer, OscoreServer(contexts)), amplification = amplification,
                 qBlock = QBlockServerConfig(isEnabled = qBlock.isEnabled, withMessageSecurity = qBlock.withMessageSecurity),
             )
             val server = CoapServer(serverEndpoint, serverConfig) {
