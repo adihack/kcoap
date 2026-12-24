@@ -163,7 +163,7 @@ class GettingStartedExamplesTest {
     )
 
     suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig, port: Int): CoapServer {
-        val contexts = InMemoryContextRepository() // one context per handshake: bound it in production
+        val contexts = InMemoryContextRepository() // one context per handshake, 20 000 at most
         val edhoc = EdhocServer(config, crypto, contexts)
         val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
         return CoapServer(KtorUdpTransport.bind("0.0.0.0", port), scope, CoapServerConfig(security = security)) {
