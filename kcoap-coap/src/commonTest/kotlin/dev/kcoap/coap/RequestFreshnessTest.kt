@@ -498,7 +498,12 @@ class RequestFreshnessTest {
             repeat(2) { assertEquals(CoapCode.UNAUTHORIZED, send(letter, number.toLong(), null).code) }
             assertEquals(if (number < 2) CoapCode.CONTINUE else CoapCode.CHANGED, send(letter, number.toLong(), echo).code)
         }
-        assertEquals(listOf("A".repeat(64) + "B".repeat(64) + "C".repeat(64)), received)
+        // So does one that was asked in the middle and goes on with the value: only the repeat is compared.
+        assertEquals(CoapCode.CONTINUE, send('D', 0, echo).code)
+        assertEquals(CoapCode.UNAUTHORIZED, send('E', 1, null).code)
+        assertEquals(CoapCode.CONTINUE, send('E', 1, echo).code)
+        assertEquals(CoapCode.CHANGED, send('F', 2, echo).code)
+        assertEquals(listOf("ABC", "DEF").map { body -> body.map { "$it".repeat(64) }.joinToString("") }, received)
     }
 
     @Test
