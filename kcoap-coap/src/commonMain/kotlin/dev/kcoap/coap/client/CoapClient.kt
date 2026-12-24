@@ -334,6 +334,10 @@ public class CoapClient private constructor(
      * security ([CoapClientConfig.security]) that takes [QBlockClientConfig.withMessageSecurity], and the
      * security layer orders the notifications, taking the blocks of a body in any order (RFC 8613 §4.1.3.5.2,
      * §7.4.1); otherwise observations keep RFC 7959.
+     *
+     * Without Q-Block the body of a FETCH has to fit one message to be observed: the flow fails with
+     * [CoapException.Reason.MESSAGE_TOO_LARGE] otherwise, since only the last block of an upload could register, with
+     * a body the server then has to keep.
      */
     public fun observe(request: CoapRequest): Flow<CoapResponse> = flow {
         require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH can be observed" }

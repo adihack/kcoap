@@ -41,7 +41,7 @@ public class RequestContext internal constructor(
 
     /**
      * The request's Uri-Path values joined with "/" and a leading "/", or "/" for the root: the path the request
-     * names, which is the [resource]'s path or below it.
+     * names, which is the [resource]'s, since a request goes to the resource at exactly its path or gets 4.04.
      */
     public val path: String get() = message.options.path
 

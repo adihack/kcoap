@@ -184,6 +184,30 @@ class ObservationContinuityTest {
         assertEquals(0, resource.observerCount)
     }
 
+    // ---------------------------------------------------------------- the block size of notifications
+
+    @Test
+    fun rfc7959Section2_6TheRegistrationProposesTheBlockSizeOfTheNotifications() = runTest {
+        val fixture = StackFixture(this)
+        val resource = Letters(200)
+        val server = fixture.server { add(resource) }
+        val client = fixture.client(CoapClientConfig { preferredBlockSize = 64 })
+        val received = mutableListOf<CoapResponse>()
+        val job = launch { client.observe(fixture.uri(server, "/letters")).collect { received += it } }
+        delay(1.seconds)
+        resource.change('b')
+        delay(1.seconds)
+
+        val registration = fixture.sentBy(client.endpoint).first()
+        assertEquals(BlockOption(0, false, 2), registration.options.block2)
+        val notifications = fixture.sentBy(server.endpoint).filter { it.options.observe != null }
+        assertEquals(listOf(64, 64), notifications.map { it.options.block2?.size })
+        assertEquals("ab", received.letters())
+        job.cancel()
+        delay(1.seconds)
+        assertEquals(0, resource.observerCount)
+    }
+
     // ---------------------------------------------------------------- a collector that leaves early
 
     /** A collector on a connection that leaves after [patience], before the handler answered, then what is left. */

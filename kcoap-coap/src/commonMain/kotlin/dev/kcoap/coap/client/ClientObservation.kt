@@ -2,7 +2,9 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
@@ -295,7 +297,11 @@ internal class ClientObservation(
      * security only after a verified one: an unverified answer fails the exchange before it gets here.
      */
     private suspend fun register(): Pair<ClientExchange, CoapMessage> {
-        var request = registration
+        // RFC 7959 §2.6: the server cuts its notifications as the registration asks, so the block size goes there. Not
+        // earlier: a registration with Q-Block (RFC 9177) must not carry Block2.
+        val preferred = client.config.preferredBlockSize
+        val proposes = preferred != null && registration.payloadSize == 0 && CoapOptions.BLOCK2.number !in registration.options
+        var request = if (proposes) registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build() else registration
         var echoed = false
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
