@@ -88,6 +88,12 @@ class SampleServer private constructor(
             val http = embeddedServer(CIO, host = host, port = port) {
                 install(WebSockets) {
                     pingPeriodMillis = 0 // RFC 8323 §4.4: CoAP pings test the connection, not WebSocket pings
+                    // Without limits one client could fill the server's memory; ktor sets none by default.
+                    maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE
+                    channels {
+                        incoming = bounded(8)
+                        outgoing = bounded(8)
+                    }
                 }
                 routing {
                     coapOverWebSockets(listener)

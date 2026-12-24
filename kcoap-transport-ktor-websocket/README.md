@@ -37,13 +37,14 @@ whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
   plugin, preferably without a ping interval (§4.4) and with limits, which ktor's defaults do not have:
   `install(WebSockets) { maxFrameSize = 1L shl 20; channels { incoming = bounded(8); outgoing = bounded(8) } }`.
   The connector's own client has these.
-- `KtorWebSocketConnection`: any ktor `WebSocketSession` as a `MessageConnection`. One CoAP message per
-  binary frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003. `send()` waits for
-  a peer that does not read once 64 KiB are on their way. Its frame limit
-  follows the endpoint's Max-Message-Size (`limitMessageSize`). A WebSocket that ends in any way but a normal close
-  fails `receive()` with the reason: the peer's close code and text, a lost connection, a frame that is too large.
-  `close()` waits for the peer for a second at most. Open a client's session with `KtorWebSocketConnector`: ktor's own
-  `webSocketSession` cancels its writer on a close, and on the JVM now and then loses the last message and the Close frame.
+- `KtorWebSocketConnection`: any ktor `WebSocketSession` as a `MessageConnection`. One CoAP message per binary
+  frame (§4.2), fragmented frames reassembled, and a text frame closes the WebSocket with 1003. `send()` waits
+  for a peer that does not read once 64 KiB are on their way. Its frame limit follows the endpoint's
+  Max-Message-Size (`limitMessageSize`). A WebSocket that ends in any way but a normal close fails `receive()`
+  with the reason: the peer's close code and text, a lost connection, a frame that is too large. `close()` waits
+  for the peer for a second at most. Open a client's session with `KtorWebSocketConnector`: ktor's own
+  `webSocketSession` cancels its writer on a close, and on the JVM now and then loses the last message and the
+  Close frame.
 
 The adapter only moves frames; Len 0 framing is common code in `kcoap-coap-message`, and the CSM, signaling,
 block-wise and Observe are in `kcoap-coap`.

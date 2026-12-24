@@ -169,6 +169,7 @@ sets the memory aside at once. Every later frame is read under kcoap's limit.
 | A server that does not read what the client sends | the client waits | waits | waits | fills the page's memory: the runtime buffers what it is given, and ktor does not ask how much (`bufferedAmount`). `writeStallTimeout` does not notice either |
 | Frame limit | ktor's, by the frame's header | the same | URLSession's, set to the same value | the runtime's own; the endpoint aborts on a message above its Max-Message-Size |
 | `KtorWebSocketListener.start("::1")` | listens on the loopback interface | refused: ktor 3.6.1 leaves out the address of a native IPv6 socket and would listen on every interface. `localhost` is 127.0.0.1 there | as Linux | no server |
+| `KtorWebSocketConnector` to an IPv6 host | connects | does not work on ktor's CIO engine, for the same reason: an address fails, and by ktor's source a host name that has only an IPv6 address leads to the local host | on URLSession: connects | connects |
 
 ktor's CIO server closes a socket only once its peer took what is in the buffers, up to about 1 MiB in ktor and what the
 system buffers. kcoap ends such a connection after `writeStallTimeout`, but the socket stays open until the client
