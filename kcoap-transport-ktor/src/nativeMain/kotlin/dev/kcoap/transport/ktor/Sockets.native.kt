@@ -39,7 +39,9 @@ import platform.posix.ENOPROTOOPT
 import platform.posix.EOPNOTSUPP
 import platform.posix.EPROTO
 import platform.posix.FD_SETSIZE
+import platform.posix.IPPROTO_IPV6
 import platform.posix.IPPROTO_TCP
+import platform.posix.IPV6_V6ONLY
 import platform.posix.SHUT_WR
 import platform.posix.SOCK_DGRAM
 import platform.posix.SOCK_STREAM
@@ -125,6 +127,8 @@ private suspend fun <T> usingSocket(address: SocketAddress, type: Int, selector:
 }
 
 private fun bindTo(descriptor: Int, address: SocketAddress): Unit = address.useSockaddr { pointer, length ->
+    // So that :: serves IPv4 too where the system would have it otherwise (Linux: net.ipv6.bindv6only), as on the JVM.
+    if (address.ip.isIpv6 && setOption(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, 0) != 0) throw socketError("setsockopt")
     if (bind(descriptor, pointer, length) != 0) throw socketError("bind")
 }
 
