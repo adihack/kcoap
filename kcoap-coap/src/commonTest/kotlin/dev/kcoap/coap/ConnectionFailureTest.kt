@@ -33,6 +33,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
@@ -218,6 +219,44 @@ class ConnectionFailureTest {
         assertTrue(fixture.sent(CoapCode.ABORT).single().payloadAsText().startsWith("Connection setup failed"))
         runCurrent()
         assertTrue(fixture.connections.connections().first().isClosed)
+    }
+
+    /**
+     * The connect timeout may fire while the connection is being registered, which nothing interrupts, and the CSM may
+     * be in by the time that is done. The callers get the timeout, so the connection must not stay: nobody would give
+     * back the exchange counted for its opener (RFC 8323 §5.5), and it would never be released as idle.
+     */
+    @Test
+    fun rfc8323Section3_3AConnectionEstablishedAsTheConnectTimeoutFiresIsAborted() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server { resource("r") { get { CoapResponse.content("ok") } } }
+        var pauses = 1
+        val slow = LogSink { record ->
+            // The record after the connection is registered and reads: a sink that blocks for longer than the timeout.
+            if (record.message.startsWith("Connected to") && pauses-- > 0) testScheduler.advanceTimeBy(2.seconds)
+        }
+        val config = fixture.endpointConfig(ReliableTransportConfig(connectTimeout = 1.seconds)).toBuilder().apply {
+            loggerFactory = LoggerFactory(LogConfig.build { level = LogLevel.DEBUG; sink = slow })
+        }.build()
+        val connector = object : Connector by fixture.connections.connector {
+            override suspend fun connect(peer: Endpoint): Connection {
+                // As every real one does: withTimeout ignores a timeout while its block never suspended.
+                delay(100.milliseconds)
+                return fixture.connections.connector.connect(peer)
+            }
+        }
+        val client = CoapClient(CoapEndpoint(backgroundScope, config, connectors = listOf(connector)))
+        val error = assertFailsWith<CoapException> { client.get(fixture.uri("/r")) }
+        assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
+        assertTrue(fixture.sent(CoapCode.CSM, byServer = true).isNotEmpty(), "established when the timeout is seen")
+
+        delay(1.seconds)
+        assertTrue(fixture.connections.connections().first().isClosed)
+        assertEquals(0, client.endpoint.stats().connections)
+        assertEquals("ok", client.get(fixture.uri("/r")).payloadAsText(), "on a new connection")
+        assertEquals(1, client.endpoint.stats().connections)
+        delay(1.minutes)
+        assertEquals(0, client.endpoint.stats().connections, "released as idle")
     }
 
     /** RFC 8323 §3.3: a request to a peer that connected and has not sent its CSM waits for it. */

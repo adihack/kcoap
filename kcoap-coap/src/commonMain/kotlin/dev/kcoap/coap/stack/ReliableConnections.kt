@@ -237,30 +237,35 @@ internal class ReliableConnections(
         return attempt
     }
 
-    private suspend fun open(peer: Endpoint, connector: Connector): ConnectionDriver = withTimeout(config.reliable.connectTimeout) {
-        val connection = connector.connect(peer)
-        if (connection.remote != peer) {
-            withContext(NonCancellable) { closeQuietly(connection) }
-            error("The connector opened a connection to ${connection.remote}, not $peer")
-        }
-        val opened = withContext(NonCancellable) {
-            val created = ConnectionDriver(connection, isInitiator = true, this@ReliableConnections, scope, config)
-            if (registerAndStart(created) { null } != null) {
-                closeQuietly(connection)
-                throw endpoint.closedError()
-            }
-            log.debug { "Connected to $peer" }
-            created
-        }
+    private suspend fun open(peer: Endpoint, connector: Connector): ConnectionDriver {
+        // Kept outside withTimeout, which drops what its block returned when the timeout fired before that. The
+        // connection is registered then, and may be established: nobody would take over from its opener.
+        var opened: ConnectionDriver? = null
         try {
-            // RFC 8323 §3.3 allows requests before the peer's CSM; waiting for it sizes them right from the start.
-            opened.established.await()
+            return withTimeout(config.reliable.connectTimeout) {
+                val connection = connector.connect(peer)
+                if (connection.remote != peer) {
+                    withContext(NonCancellable) { closeQuietly(connection) }
+                    error("The connector opened a connection to ${connection.remote}, not $peer")
+                }
+                val driver = ConnectionDriver(connection, isInitiator = true, this@ReliableConnections, scope, config)
+                withContext(NonCancellable) {
+                    if (registerAndStart(driver) { null } != null) {
+                        closeQuietly(connection)
+                        throw endpoint.closedError()
+                    }
+                    opened = driver
+                    log.debug { "Connected to $peer" }
+                }
+                // RFC 8323 §3.3 allows requests before the peer's CSM; waiting for it sizes them right from the start.
+                driver.established.await()
+                driver
+            }
         } catch (e: Throwable) {
             // No CSM in time, or the connection closed first: a started connection is aborted, never left open.
-            withContext(NonCancellable) { opened.abort("Connection setup failed: ${e.message}") }
+            opened?.let { withContext(NonCancellable) { it.abort("Connection setup failed: ${e.message}") } }
             throw e
         }
-        opened
     }
 
     /**
