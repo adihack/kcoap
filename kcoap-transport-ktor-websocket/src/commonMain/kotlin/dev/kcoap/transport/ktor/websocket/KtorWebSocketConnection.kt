@@ -136,15 +136,21 @@ public class KtorWebSocketConnection(
     }
 
     private suspend fun end(reason: CloseReason) {
-        val ended = withTimeoutOrNull(CLOSE_TIMEOUT) {
-            // Fails quietly when the WebSocket is closed already.
-            session.close(reason)
-            if (session is DefaultWebSocketSession) session.coroutineContext.job.join()
+        var ended = false
+        try {
+            ended = withTimeoutOrNull(CLOSE_TIMEOUT) {
+                // Fails quietly when the WebSocket is closed already.
+                session.close(reason)
+                if (session is DefaultWebSocketSession) session.coroutineContext.job.join()
+            } != null
+        } finally {
+            // Also when the caller was cancelled meanwhile, since nobody else ends the session.
+            if (!ended) {
+                session.cancel()
+                // The connection under a client's session belongs to its call.
+                (session as? ClientWebSocketSession)?.call?.cancel()
+            }
         }
-        if (ended != null) return
-        session.cancel()
-        // The connection under a client's session belongs to its call.
-        (session as? ClientWebSocketSession)?.call?.cancel()
     }
 
     override fun toString(): String = "KtorWebSocketConnection($remote)"

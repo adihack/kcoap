@@ -22,7 +22,7 @@ connections, and reaches a CoAP server as a client through `kcoap-transport-ktor
     TLS-terminating proxy keep `coap+ws` ([ADR 0010](../docs/adr/0010-server-side-tls.md)).
 
 Closing the listener leaves the WebSockets it accepted open; a server from `start` stops once the last of them is
-closed, which a closing endpoint does first. A client that never reads is dropped by the endpoint, but ktor's CIO engine
+closed, which a closing endpoint does first. Up to 128 WebSockets wait to be accepted; one more is closed with 1001. A client that never reads is dropped by the endpoint, but ktor's CIO engine
 keeps its socket until it reads or goes away ([platforms.md](../docs/platforms.md#udp-and-tcp-sockets-per-target)).
 
 The module brings no server engine: the application depends on the one it runs. CIO

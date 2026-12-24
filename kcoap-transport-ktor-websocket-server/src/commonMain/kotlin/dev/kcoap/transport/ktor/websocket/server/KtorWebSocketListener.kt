@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -75,7 +76,7 @@ public class KtorWebSocketListener(
     }
 
     internal val log = loggerFactory.logger(LogTags.TRANSPORT)
-    private val pending = Channel<Connection>(Channel.UNLIMITED)
+    private val pending = Channel<Connection>(MAX_PENDING)
 
     /** The WebSockets handed to [accept] that nobody has closed yet. */
     private val open = MutableStateFlow(0)
@@ -100,7 +101,13 @@ public class KtorWebSocketListener(
      */
     override suspend fun close() {
         pending.close()
-        while (true) pending.tryReceive().getOrNull()?.close() ?: break
+        // All at once: each waits a second for a client that does not answer the Close frame.
+        coroutineScope {
+            while (true) {
+                val waiting = pending.tryReceive().getOrNull() ?: break
+                launch { waiting.close() }
+            }
+        }
         val stopping = server ?: return
         server = null
         if (open.value == 0) return stop(stopping)
@@ -135,7 +142,8 @@ public class KtorWebSocketListener(
 
     /**
      * Hands [session] to [accept] and keeps it open, as ktor ends a session when its handler returns. A `coaps+ws`
-     * listener first closes a session that did not arrive over TLS.
+     * listener first closes a session that did not arrive over TLS. One that finds the listener closed, or [MAX_PENDING]
+     * others waiting, is closed with 1001.
      */
     internal suspend fun serve(session: DefaultWebSocketServerSession) {
         val point = session.call.request.origin
@@ -198,6 +206,9 @@ public class KtorWebSocketListener(
 
     public companion object {
         private const val STOP_TIMEOUT_MILLIS = 1000L
+
+        /** WebSockets that wait for [accept], as many as the queue of a listening socket commonly holds. */
+        private const val MAX_PENDING = 128
 
         /** As the client side has it: ktor has a queue of this length in two layers for each direction. */
         internal const val FRAME_QUEUE_CAPACITY = 8

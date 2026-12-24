@@ -24,7 +24,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
@@ -221,5 +223,16 @@ class KtorWebSocketConnectionTest {
         KtorWebSocketConnection(answering, peer).close()
         assertEquals(2000, currentTime)
         assertFalse(answering.coroutineContext.job.isCancelled)
+    }
+
+    /** Whoever closes may stop waiting too; the session is ended all the same, since nobody else will. */
+    @Test
+    fun aCancelledCloseFreesTheSession() = runTest {
+        val silent = FakeDefaultSession()
+        val closing = launch { KtorWebSocketConnection(silent, peer).close() }
+        delay(500)
+        closing.cancelAndJoin()
+        assertEquals(500, currentTime)
+        assertTrue(silent.coroutineContext.job.isCancelled)
     }
 }

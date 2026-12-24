@@ -28,6 +28,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -174,6 +175,45 @@ class KtorWebSocketTransportTest {
             assertNull(client.receive(), "a normal end, not a server that went away")
             while (runCatching { connector.connect(endpoint).close() }.isSuccess) delay(50.milliseconds)
         } finally {
+            connector.close()
+            listener.close()
+        }
+    }
+
+    /** RFC 6455 §7.1.2: none of these clients answers the Close frame, and each is waited for, but all at once. */
+    @Test
+    fun closingAListenerTakesNoLongerForManyThatWait() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val silent = List(8) { RawWebSocket(listener.localEndpoint!!) }
+        try {
+            // Each was handed over before the answer to its successor's handshake, but for the last one.
+            delay(300.milliseconds)
+            val start = System.nanoTime()
+            listener.close()
+            val took = (System.nanoTime() - start) / 1_000_000
+            assertTrue(took < 5_000, "took $took ms")
+        } finally {
+            silent.forEach { it.close() }
+        }
+    }
+
+    /** RFC 7252 §11.3: WebSockets that nobody accepts yet are turned away beyond a number of them. */
+    @Test
+    fun onlySoManyWebSocketsWaitToBeAccepted() = real {
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
+        val waiting = List(128) { RawWebSocket(listener.localEndpoint!!) }
+        val connector = KtorWebSocketConnector()
+        try {
+            delay(300.milliseconds)
+            val late = connector.connect(listener.localEndpoint!!) as MessageConnection
+            val turnedAway = assertFailsWith<WebSocketException> { late.receive() }
+            assertEquals("The peer closed the WebSocket with 1001 GOING_AWAY: not accepting", turnedAway.message)
+
+            assertNotNull(listener.accept())
+            val next = connector.connect(listener.localEndpoint!!) as MessageConnection
+            assertNull(withTimeoutOrNull(300.milliseconds) { next.receive() ?: "closed" }, "there is room for one again")
+        } finally {
+            waiting.forEach { it.close() }
             connector.close()
             listener.close()
         }
