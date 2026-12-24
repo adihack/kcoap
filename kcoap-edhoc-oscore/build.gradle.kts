@@ -37,8 +37,3 @@ kotlin {
         }
     }
 }
-
-tasks.withType<Test>().configureEach {
-    // -Pkcoap.fuzz=<rounds> makes LongFuzzTest run, -Pkcoap.fuzz.seed=<seed> from that seed on (docs/testing.md).
-    listOf("kcoap.fuzz", "kcoap.fuzz.seed").forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty(name, it) } }
-}

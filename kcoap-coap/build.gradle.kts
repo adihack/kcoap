@@ -41,6 +41,4 @@ tasks.withType<Test>().configureEach {
     // -Pkcoap.soak=true makes the interop soaks (L9 and the K soak) run 20 times instead of 3: the nightly soak
     // of docs/testing.md.
     systemProperty("kcoap.soak", providers.gradleProperty("kcoap.soak").orElse("false").get())
-    // -Pkcoap.fuzz=<rounds> makes LongFuzzTest run, -Pkcoap.fuzz.seed=<seed> from that seed on (docs/testing.md).
-    listOf("kcoap.fuzz", "kcoap.fuzz.seed").forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty(name, it) } }
 }

@@ -145,6 +145,7 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
         systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     }
     configureInteropTests(selection)
+    configureFuzzTests()
 
     // A failed test shows its assertion message, its cause and its stack in the build log, on every target (the
     // JVM's Test and the native, JS and Wasm test tasks), so a CI log says why it failed without the reports.

@@ -87,7 +87,7 @@ many as it is told, from the clock's value on, so that every run tries others:
 A failure names its target and seed, and the second command runs that seed alone; it then writes every log record and
 event of the round to `<module>/build/fuzz/<target>-<seed>.log`. What a seed does changes with the fuzzer and with the
 code it runs, so a defect it finds gets a test of its own beside the fix. `nightly.yml` runs it for about 20 minutes
-every night.
+every night. Gradle never reuses the result of a run with `kcoap.fuzz`, since it cannot see that the seeds are others.
 
 ## 4. Live interop with libcoap and libedhoc
 
