@@ -33,8 +33,9 @@ import kotlinx.coroutines.channels.ChannelResult
  * Figure 1 places OSCORE, and then checked for critical options the caller does not recognize or could not
  * read ([unrecognizedCritical]). A response that fails verification is dropped (RFC 8613 §8.4 step 8) and does not end
  * the exchange, but is counted and reported as [EndpointEvent.ResponseRejected]: when no response verifies, the
- * [responseTimeout] carries the last such failure as its cause. One with an unrecognized critical option is
- * rejected and ends the exchange with [CoapException.Reason.BAD_RESPONSE].
+ * [responseTimeout] carries the last such failure as its cause. So is one that comes before the request
+ * is protected. One with an unrecognized critical option is rejected and ends the exchange with
+ * [CoapException.Reason.BAD_RESPONSE].
  *
  * A response the security layer hands on as [ResponseVerification.Unverified], an error without message
  * security (RFC 8613 §8.2), is never handed on as a response, so nothing above acts on it (ADR 0008): it ends
@@ -51,6 +52,8 @@ internal class ClientExchange(
     val mode: ResponseMode,
     /** The critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
     private val recognizedOptions: Set<Int>,
+    /** Whether message security is about to protect the request, which [install] says it did. */
+    awaitsProtection: Boolean,
     private val log: Logger,
 ) : DeliveryOwner {
     val peer: Endpoint = link.peer
@@ -58,7 +61,31 @@ internal class ClientExchange(
 
     /** The request as sent, after protection. */
     var request: CoapMessage? = null
-    var protectedRequest: ProtectedRequest? = null
+
+    /** What stands between a response and this exchange. */
+    private sealed interface Protection {
+        /**
+         * The request is still being protected, so it was not sent and no response can answer it. One may come all the
+         * same: a deregistration takes over a token already on the wire (RFC 7641 §3.6), and tokens on DTLS and TLS
+         * count from zero (RFC 9175 §4.2), so the next one is known in advance. Nothing could verify it yet, and it
+         * must not pass for one that needs no verification (ADR 0008), so it is dropped.
+         */
+        data object Pending : Protection
+
+        /** [request] verifies every response; null when the request goes without message security. */
+        class Installed(val request: ProtectedRequest?) : Protection
+    }
+
+    @Volatile
+    private var protection: Protection = if (awaitsProtection) Protection.Pending else Protection.Installed(null)
+
+    /** The protection of the request, or null without message security, and while it [awaits][install] it. */
+    val protectedRequest: ProtectedRequest? get() = (protection as? Protection.Installed)?.request
+
+    /** The request is protected by [protected], or goes unprotected on purpose when null; called before it is sent. */
+    fun install(protected: ProtectedRequest?) {
+        protection = Protection.Installed(protected)
+    }
 
     /**
      * How the request goes out on a datagram link, until it is answered or settled; set under the link's lock.
@@ -148,19 +175,17 @@ internal class ClientExchange(
      * endpoint decides between an ACK and a Reset only after both.
      */
     suspend fun inspect(outer: CoapMessage): Inspection {
-        val security = protectedRequest
+        val security = when (val current = protection) {
+            Protection.Pending -> return drop(MessageSecurityException("It came before its request was protected"))
+            is Protection.Installed -> current.request
+        }
         val inner = if (security == null) {
             outer
         } else {
             val verification = try {
                 security.unprotectResponse(outer)
             } catch (e: MessageSecurityException) {
-                // A peer's input, expected in RFC 8613 §8.4: logged once, at DEBUG and without a stack trace.
-                droppedResponses.incrementAndFetch()
-                lastDropped = Dropped(e, endpoint.now())
-                log.debug { "Dropped a response that failed verification: ${e.message}" }
-                endpoint.report(EndpointEvent.ResponseRejected(peer, EndpointEvent.ResponseRejected.Reason.VERIFICATION_FAILED, e.message))
-                return Inspection.Dropped
+                return drop(e)
             }
             when (verification) {
                 is ResponseVerification.Verified -> verification.message
@@ -179,6 +204,17 @@ internal class ClientExchange(
             return Inspection.Rejected(CoapException(message, CoapException.Reason.BAD_RESPONSE))
         }
         return Inspection.Accepted(inner)
+    }
+
+    /** Counts and reports a response that could not be verified, for [error]. */
+    private fun drop(error: MessageSecurityException): Inspection {
+        droppedResponses.incrementAndFetch()
+        lastDropped = Dropped(error, endpoint.now())
+        // A peer's input, expected in RFC 8613 §8.4: logged once, at DEBUG and without a stack trace.
+        log.debug { "Dropped a response that failed verification: ${error.message}" }
+        val reason = EndpointEvent.ResponseRejected.Reason.VERIFICATION_FAILED
+        endpoint.report(EndpointEvent.ResponseRejected(peer, reason, error.message))
+        return Inspection.Dropped
     }
 
     /**

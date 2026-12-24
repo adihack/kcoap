@@ -4,6 +4,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -17,6 +18,9 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.coap.stack.RawPeer
+import dev.kcoap.coap.stack.Signal
+import dev.kcoap.testkit.InMemoryByteStream
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -26,9 +30,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -241,6 +247,107 @@ class UnverifiedResponseTest {
         s.peer.send(s.peer.response(registration, CoapMessageType.NON, "second") { options { observe(2); oscore(ByteArray(0)) } })
 
         assertEquals(listOf("first", "second"), pending.await().map { it.payloadAsText() })
+    }
+
+    /** [Toy], whose [protectRequest] waits for [gate] from the [slowFrom]th request on, as for a sequence-number store. */
+    private class SlowToProtect(private val slowFrom: Int) : ClientMessageSecurity {
+        val gate = CompletableDeferred<Unit>()
+        private var requests = 0
+
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+            if (++requests >= slowFrom) gate.await()
+            return Toy.protectRequest(request, peer)
+        }
+    }
+
+    /**
+     * A deregistration takes over the observation's token, which is on the wire already, before the security layer has
+     * protected it. Until then no response can be verified, so none is taken for the answer: not the plaintext one of a
+     * party on the path, nor the notification that was on its way, whose Reset would end the observation as a failure.
+     */
+    @Test
+    fun adr0008ResponsesBeforeADeregistrationIsProtectedAreDropped() = runTest {
+        val security = SlowToProtect(slowFrom = 2)
+        val s = setup(CoapClientConfig { this.security = security })
+        val observation = async { s.client.observe(s.peer.uri("/counter")).take(1).toList() }
+        val registration = s.peer.receive()
+        s.peer.send(answer(registration, CoapCode.CONTENT, isProtected = true) { options { observe(1) }; payload("first") })
+        assertEquals("first", observation.await().single().payloadAsText())
+        runCurrent()
+        assertEquals(1, s.client.endpoint.exchangeCount(), "the deregistration waits for its protection")
+
+        val notification = s.peer.response(registration, CoapMessageType.CON, "second") { options { observe(2); oscore(ByteArray(0)) } }
+        val forged = s.peer.response(registration, CoapMessageType.CON, "forged")
+        val forgedError = s.peer.response(registration, CoapMessageType.CON, "") { code = CoapCode.NOT_FOUND }
+        for (message in listOf(notification, forged, forgedError)) s.peer.send(message)
+        runCurrent()
+        assertEquals(1, s.client.endpoint.exchangeCount(), "none of them ended the exchange")
+        val replies = s.fixture.sentBy(s.client.endpoint).filterNot { it.isRequest }
+        val received = listOf(notification, forged, forgedError).map { CoapMessageType.ACK to it.messageId }
+        assertEquals(received, replies.map { it.type to it.messageId }, "acknowledged, never reset")
+        val rejected = s.fixture.events.filterIsInstance<EndpointEvent.ResponseRejected>()
+        assertEquals(List(3) { EndpointEvent.ResponseRejected.Reason.VERIFICATION_FAILED }, rejected.map { it.reason })
+
+        security.gate.complete(Unit)
+        repeat(3) { s.peer.receive() } // The three acknowledgements.
+        val deregistration = s.peer.receive()
+        assertEquals(1L, deregistration.options.observe)
+        assertContentEquals(registration.token, deregistration.token)
+        s.peer.send(answer(deregistration, CoapCode.CONTENT, isProtected = true))
+        runCurrent()
+        assertEquals(0, s.client.endpoint.exchangeCount(), "the verified answer completed it")
+    }
+
+    /**
+     * On TLS tokens count from zero (RFC 9175 §4.2), so the peer that terminates it, a proxy OSCORE is meant to exclude,
+     * knows the next token and can answer a request before it is sent. The answer must not pass as verified.
+     */
+    @Test
+    fun adr0008AnAnswerSentAheadOnATlsConnectionIsNeverTaken() = runTest {
+        val fixture = ReliableFixture(this)
+        val listener = fixture.listen(port = 5684, scheme = CoapScheme.COAPS_TCP)
+        lateinit var proxy: InMemoryByteStream
+        backgroundScope.launch {
+            proxy = listener.accept() as InMemoryByteStream
+            proxy.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, false).toMessage()))
+        }
+        suspend fun respond(text: String, isProtected: Boolean) = proxy.write(
+            ReliableMessageCodec.Tcp.encode(
+                CoapMessage.build {
+                    code = CoapCode.CONTENT
+                    token = ByteArray(0) // The first of the connection.
+                    if (isProtected) options { oscore(ByteArray(0)) }
+                    payload(text)
+                },
+            ),
+        )
+        val security = SlowToProtect(slowFrom = 1)
+        val client = fixture.client(CoapClientConfig { this.security = security })
+
+        val pending = async { client.get("coaps+tcp://127.0.0.1/x") }
+        runCurrent()
+        assertEquals(1, client.endpoint.exchangeCount())
+        respond("forged", isProtected = false)
+        runCurrent()
+        assertTrue(pending.isActive, "the forged answer was not taken")
+
+        security.gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, fixture.sent(CoapCode.GET).size)
+        respond("genuine", isProtected = true)
+        assertEquals("genuine", pending.await().payloadAsText())
+    }
+
+    /** A security layer may leave a request alone on purpose: its answer then needs no verification. */
+    @Test
+    fun aRequestTheSecurityLayerLeavesUnprotectedTakesItsAnswerAsItIs() = runTest {
+        val leavesAlone = object : ClientMessageSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        }
+        val s = setup(CoapClientConfig { security = leavesAlone })
+        val pending = async { s.client.get(s.peer.uri("/public")) }
+        s.peer.send(answer(s.peer.receive(), CoapCode.CONTENT) { payload("public") })
+        assertEquals("public", pending.await().payloadAsText())
     }
 
     @Test

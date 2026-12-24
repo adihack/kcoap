@@ -304,7 +304,7 @@ public class CoapEndpoint private constructor(
                 // were all failed: it fails at once instead of waiting for a response that never comes.
                 ensureOpen()
                 refusal = exchangeBound(peer, token)
-                if (refusal == null) register(link, token, mode, recognizedOptions) else null
+                if (refusal == null) register(link, token, mode, recognizedOptions, security != null) else null
             } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }
@@ -313,7 +313,7 @@ public class CoapEndpoint private constructor(
         try {
             val plain = link.address(request, exchange.token, confirmable)
             val protected = security?.let { protect(it, plain, peer) }
-            exchange.protectedRequest = protected
+            exchange.install(protected)
             val wire = protected?.message?.toBuilder()?.apply {
                 type = plain.type
                 messageId = plain.messageId
@@ -376,11 +376,12 @@ public class CoapEndpoint private constructor(
         token: ByteArray?,
         mode: ResponseMode,
         recognizedOptions: Set<Int>,
+        awaitsProtection: Boolean,
     ): ClientExchange {
         val peer = link.peer
         val chosen = token ?: allocateToken(peer)
         val logger = log.with("peer" to peer, "token" to chosen.toHex())
-        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, logger)
+        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, awaitsProtection, logger)
         val previous = exchanges.put(exchange.key, exchange)
         if (previous == null) {
             exchangesPerPeer[peer] = (exchangesPerPeer[peer] ?: 0) + 1

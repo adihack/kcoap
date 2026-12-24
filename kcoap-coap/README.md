@@ -104,7 +104,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   verified one; the security layer can answer with a challenge instead of the resource (RFC 8613 Appendix
   B.1.2).
 - **Verified responses**: the client acts only on responses its security layer verified
-  (`ResponseVerification`); an unverified error to a protected request fails it with
+  (`ResponseVerification`), and drops one that comes while a request is still being protected, which a peer that
+  knows the token can send; an unverified error to a protected request fails it with
   `CoapException.Reason.UNVERIFIED_RESPONSE` and is ignored by an established observation. Against amplification the
   server verifies a client's address before a response larger than three times its request (§2.4 item
   3, §2.6): a client that neither OSCORE nor DTLS authenticated, on a datagram transport, gets a 4.01
