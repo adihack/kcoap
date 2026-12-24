@@ -88,6 +88,13 @@ internal class QBlock2Sender<R>(
     val hasSentAll: Boolean
         get() = nextUnsent >= count && (mode != BodyMode.CON || unacknowledged == 0)
 
+    /**
+     * Whether the body never started, because its first request asked only for some blocks (§4.4: M unset), and these
+     * went out: nothing more of it goes out unless the client asks.
+     */
+    val isAnsweredInPart: Boolean
+        get() = original == null && pending.isEmpty()
+
     /** Starts sending the body as the response to [ref]. */
     fun start(now: Duration, ref: R): List<QBlockAction<R>> {
         check(original == null) { "Already started" }

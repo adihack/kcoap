@@ -27,6 +27,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -630,6 +631,37 @@ class QBlockObserveTest {
     }
 
     /** RFC 7641 §3.6, RFC 9177 §4.5: every block is a notification, and a Reset to any of them removes the observer. */
+    /**
+     * RFC 9177 §4.4: Q-Block2 with M unset asks for that block alone, also in a registration. Its response is then out,
+     * so a change is notified, and an observer that no longer answers is found out (RFC 7641 §4.5).
+     */
+    @Test
+    fun rfc9177Section4_4ARegistrationForOneBlockIsNotifiedOfChanges() = runTest {
+        for (size in listOf(64, 200)) for (type in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            val s = setup({ body(size, it) }, type = CoapMessageType.CON)
+            val peer = QBlockPeer.of(s.fixture, s.server)
+            val token = peer.token()
+            peer.send(
+                CoapMessage.request(CoapCode.GET) {
+                    this.type = type
+                    this.token = token
+                    options { uriPath("obs"); observe(0); qBlock2(BlockOption(0, false, 2)) }
+                },
+            )
+            val registration = peer.next()
+            assertEquals(0L, registration?.options?.qBlock2?.number, "$size bytes, $type")
+            assertNotNull(registration?.options?.observe, "$size bytes, $type")
+            delay(5.seconds)
+
+            s.resource.change()
+            val notification = peer.next()
+            assertTrue(notification?.hasToken(token) == true && notification.options.observe != null, "$size bytes, $type: $notification")
+            // Never acknowledged, it is the last (RFC 7641 §4.5).
+            delay(100.seconds)
+            assertEquals(0, s.server.stats().observers, "$size bytes, $type")
+        }
+    }
+
     @Test
     fun rfc7641Section3_6AResetToAnyBlockRemovesTheObserver() = runTest {
         for (reset in listOf(0, 4, 12, 23)) {

@@ -1028,10 +1028,14 @@ internal class QBlockServer(
         observation.onBodySettled(body)
     }
 
-    /** A body of an observation is done once every block went out (Confirmable ones acknowledged), or it stopped. */
+    /**
+     * A body of an observation is done once every block went out (Confirmable ones acknowledged), it stopped, or the
+     * registration asked only for some of its blocks and got them: waiting for the client to ask for the others would
+     * keep every later notification back, for ever if it does not (RFC 7641 §4.5).
+     */
     private suspend fun settleIfDone(body: ServedBody) {
         if (body.observation == null || body.isDone) return
-        locked { if (body.sender.isStopped || body.sender.hasSentAll) body.markDone() }
+        locked { if (body.sender.isStopped || body.sender.hasSentAll || body.sender.isAnsweredInPart) body.markDone() }
     }
 
     // ---------------------------------------------------------------- timers and teardown
