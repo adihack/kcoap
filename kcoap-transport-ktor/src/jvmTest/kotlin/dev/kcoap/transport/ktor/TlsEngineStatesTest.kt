@@ -22,27 +22,37 @@ import kotlinx.coroutines.channels.Channel
  * `ConscryptEngine` in AOSP, by the versions of Android named here.
  */
 class TlsEngineStatesTest {
-    /** An engine whose [wraps] come one after the other, each with the status that the engine has from then on. */
+    /**
+     * An engine whose [wraps] come one after the other, each with the status that the engine has from then on, and break
+     * when there are none. It unwraps [unwraps], and then fails with [failure].
+     */
     private class ScriptedEngine(
         private var status: HandshakeStatus,
         private vararg val wraps: Pair<SSLEngineResult, HandshakeStatus>,
-        private val failure: SSLException? = null,
+        private val unwraps: List<SSLEngineResult> = emptyList(),
+        private val failure: SSLException = SSLException("nothing to unwrap"),
+        version: String = "TLSv1.3",
     ) : SSLEngine() {
-        private val session = tlsContext(null, null).createSSLEngine().session
+        private val session = object : SSLSession by tlsContext(null, null).createSSLEngine().session {
+            override fun getProtocol() = version
+        }
+        private val received = unwraps.iterator()
 
         /** How often it was asked to wrap. */
         var asked = 0
             private set
 
         override fun wrap(sources: Array<out ByteBuffer>?, offset: Int, length: Int, destination: ByteBuffer): SSLEngineResult {
+            check(wraps.isNotEmpty()) { "broken" }
             val (result, next) = wraps[minOf(asked++, wraps.lastIndex)]
+            sources!![offset].apply { position(position() + result.bytesConsumed()) }
             repeat(result.bytesProduced()) { destination.put(ALERT) }
             status = next
             return result
         }
 
         override fun unwrap(source: ByteBuffer?, destinations: Array<out ByteBuffer>?, offset: Int, length: Int): SSLEngineResult =
-            throw failure ?: SSLException("nothing to unwrap")
+            if (received.hasNext()) received.next() else throw failure
 
         override fun getHandshakeStatus(): HandshakeStatus = status
         override fun getSession(): SSLSession = session
@@ -133,6 +143,67 @@ class TlsEngineStatesTest {
         )
         assertEquals("refused", assertFailsWith<IOException> { streamOf(engine).handshake(5.seconds) }.message)
         assertContentEquals(ByteArray(7) { ALERT }, sent.receive())
+    }
+
+    /**
+     * Android 8.1, 9 and 10: what is wrong with a record after the handshake the engine does not say. The result has
+     * NEED_WRAP, the engine itself has not, and it keeps the alert. That is no renegotiation, and to read on would be to
+     * wait for a peer that was never told.
+     */
+    @Test
+    fun aRecordThatOnlyLeavesAnAlertFailsTheStream() = real {
+        for (version in listOf("TLSv1.2", "TLSv1.3")) {
+            val engine = ScriptedEngine(
+                HandshakeStatus.NOT_HANDSHAKING,
+                wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING, 7) to HandshakeStatus.NOT_HANDSHAKING,
+                wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING) to HandshakeStatus.NOT_HANDSHAKING,
+                unwraps = listOf(wrote(Status.OK, HandshakeStatus.NEED_WRAP)),
+                version = version,
+            )
+            val stream = streamOf(engine)
+            repeat(2) {
+                val error = assertFailsWith<SSLException>(version) { stream.read(ByteArray(1), 0, 1) }
+                assertEquals("The peer sent a TLS record that is refused", error.message, version)
+            }
+            assertContentEquals(ByteArray(7) { ALERT }, sent.receive(), version)
+            assertTrue(sent.isEmpty, "$version: one alert")
+        }
+    }
+
+    /** The JDK's, when a writer meanwhile sent what the result announced: nothing is wrong, and reading goes on. */
+    @Test
+    fun whatAWriterHasSentAlreadyIsNoFailure() = real {
+        val engine = ScriptedEngine(
+            HandshakeStatus.NOT_HANDSHAKING,
+            wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING) to HandshakeStatus.NOT_HANDSHAKING,
+            unwraps = listOf(wrote(Status.OK, HandshakeStatus.NEED_WRAP), wrote(Status.CLOSED, HandshakeStatus.NOT_HANDSHAKING)),
+        )
+        assertEquals(-1, streamOf(engine).read(ByteArray(1), 0, 1), "the close_notify that came next")
+        assertTrue(sent.isEmpty)
+    }
+
+    /** An engine that breaks once more when it is asked for its alert must not hide why the connection failed. */
+    @Test
+    fun anEngineThatBreaksOverItsAlertKeepsTheReason() = real {
+        val refused = SSLHandshakeException("refused")
+        val inHandshake = ScriptedEngine(HandshakeStatus.NEED_UNWRAP, failure = refused)
+        assertEquals("refused", assertFailsWith<SSLHandshakeException> { streamOf(inHandshake).handshake(5.seconds) }.message)
+        val established = streamOf(ScriptedEngine(HandshakeStatus.NOT_HANDSHAKING, failure = refused))
+        assertEquals("refused", assertFailsWith<SSLHandshakeException> { established.read(ByteArray(1), 0, 1) }.message)
+        established.close()
+        assertTrue(sent.receiveCatching().isClosed, "the connection closes all the same")
+    }
+
+    /** Conscrypt can take a message and say BUFFER_OVERFLOW about its record, which must not stay in the engine. */
+    @Test
+    fun aRecordThatDoesNotFitGoesOutAlthoughTheMessageWasTaken() = real {
+        val engine = ScriptedEngine(
+            HandshakeStatus.NOT_HANDSHAKING,
+            SSLEngineResult(Status.BUFFER_OVERFLOW, HandshakeStatus.NOT_HANDSHAKING, 3, 0) to HandshakeStatus.NOT_HANDSHAKING,
+            wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING, 7) to HandshakeStatus.NOT_HANDSHAKING,
+        )
+        streamOf(engine).write(ByteArray(3))
+        assertEquals(7, sent.receive().size)
     }
 
     private companion object {

@@ -167,6 +167,12 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
     private suspend fun receiveData(): Boolean {
         val result = receiveRecord() ?: return false
         if (result.handshakeStatus == HandshakeStatus.NOT_HANDSHAKING || result.handshakeStatus == HandshakeStatus.FINISHED) return true
+        if (result.handshakeStatus == HandshakeStatus.NEED_WRAP && engine.handshakeStatus == HandshakeStatus.NOT_HANDSHAKING) {
+            // A writer has sent meanwhile what the JDK's engine had to say. Or it is Android 8.1 to 10, whose engine says
+            // no more than this about a record it refuses, and keeps the alert for the peer.
+            if (writeLock.withLock { send(NOTHING, isDue = true) }.isEmpty) return true
+            throw SSLException("The peer sent a TLS record that is refused")
+        }
         // Only TLS 1.3 has handshake messages here that are none of a new handshake: tickets and new keys (RFC 8446 §4.6).
         if (engine.session.protocol != TLS_1_3) throw SSLException("The peer asked for a TLS renegotiation, which is refused (RFC 9325 §3.5)")
         runTasks()
@@ -236,6 +242,8 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
             records.write(record, 0, result.bytesProduced())
             if (result.status == SSLEngineResult.Status.BUFFER_OVERFLOW) {
                 record = ByteArray(largerThan(record.size, engine.session.packetBufferSize))
+                // Conscrypt may have taken [source] already, and then has its record waiting.
+                mustAsk = true
                 continue
             }
             mustAsk = false
@@ -255,8 +263,10 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
      */
     private suspend fun sendAlert(): Boolean = try {
         withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { !send(NOTHING, isDue = true).isEmpty } } ?: false
-    } catch (e: IOException) {
-        // The connection is gone too.
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The connection is gone too, or what broke the engine breaks it again.
         false
     }
 
