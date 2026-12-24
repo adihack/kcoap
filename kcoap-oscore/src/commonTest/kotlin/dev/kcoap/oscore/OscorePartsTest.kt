@@ -307,6 +307,39 @@ class OscorePartsTest {
         assertContentEquals(salt, parameters.masterSalt())
     }
 
+    /**
+     * A platform may miss an AEAD only when a message is sealed, as Android 8 does ChaCha20-Poly1305, so derivation
+     * asks: a context that fails at each message must not be there. Nothing is derived or recorded for it.
+     */
+    @Test
+    fun anAeadThePlatformLacksIsRefusedAtOnce() = runTest {
+        val default = DefaultCryptoBackend()
+        var isUsed = false
+        val lacking = object : CryptoBackend by default {
+            override suspend fun supports(algorithm: AeadAlgorithm): Boolean = algorithm != AeadAlgorithm.CHACHA20_POLY1305
+
+            override suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray {
+                isUsed = true
+                return default.hmac(algorithm, key, data)
+            }
+        }
+        val store = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = null.also { isUsed = true }
+
+            override suspend fun store(contextName: String, limit: Long) {
+                isUsed = true
+            }
+        }
+        val parameters =
+            SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), aeadAlgorithm = AeadAlgorithm.CHACHA20_POLY1305)
+        val refused = assertFailsWith<UnsupportedAlgorithmException> { SecurityContext.derive(parameters, lacking, store) }
+        assertEquals("CHACHA20_POLY1305", refused.algorithm)
+        assertFalse(isUsed, "no key derived, nothing stored")
+
+        SecurityContext.derive(SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2)), lacking, store)
+        assertTrue(isUsed, "another AEAD of the same backend works")
+    }
+
     /** The keys the backend got for AEADs it then could not build belong to no context: they are wiped. */
     @Test
     fun aBackendThatCannotBuildTheAeadGetsItsKeysWiped() = runTest {

@@ -217,7 +217,7 @@ class EdhocOscoreTest {
     /**
      * U1: the suites a configuration names are narrowed to what the backend runs once, on first use, not per
      * session, so neither unauthenticated clients nor repeated handshakes make the backend answer again
-     * (docs/adr/0001-crypto-capabilities.md).
+     * (docs/adr/0001-crypto-capabilities.md). Only the derivation of a context asks each time, for its AEAD.
      */
     @Test
     fun serverAndClientAskTheBackendOncePerConfiguration() = runTest {
@@ -228,11 +228,13 @@ class EdhocOscoreTest {
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), clientCrypto, server) { edhoc.handle(it.payload, peer) }
 
         handshake.run()
-        val asked = serverCrypto.questions to clientCrypto.questions
-        assertTrue(asked.first > 0 && asked.second > 0, "$asked")
+        val (serverAsked, clientAsked) = serverCrypto.questions.size to clientCrypto.questions.size
+        assertTrue(serverAsked > 1 && clientAsked > 1, "$serverAsked, $clientAsked")
         handshake.run()
         handshake.runCombined()
-        assertEquals(asked, serverCrypto.questions to clientCrypto.questions, "later sessions ask nothing")
+        val aead = AeadAlgorithm.AES_CCM_16_64_128
+        assertEquals(listOf<Any>(aead), serverCrypto.questions.drop(serverAsked), "message_3 of the last one is never sent")
+        assertEquals(listOf<Any>(aead, aead), clientCrypto.questions.drop(clientAsked), "one for each context")
     }
 
     /** RFC 9668 §3: message_3 rides on the first OSCORE request; the server completes EDHOC first. */
@@ -730,17 +732,16 @@ class EdhocOscoreTest {
 
     /** [delegate], counting the capability questions it is asked. */
     private class CountingSupports(private val delegate: CryptoBackend) : CryptoBackend by delegate {
-        var questions = 0
-            private set
+        val questions = mutableListOf<Any>()
 
-        override suspend fun supports(algorithm: AeadAlgorithm): Boolean = delegate.supports(algorithm).also { questions++ }
+        override suspend fun supports(algorithm: AeadAlgorithm): Boolean = delegate.supports(algorithm).also { questions += algorithm }
 
-        override suspend fun supports(type: KeyType): Boolean = delegate.supports(type).also { questions++ }
+        override suspend fun supports(type: KeyType): Boolean = delegate.supports(type).also { questions += type }
 
-        override suspend fun supports(algorithm: SignatureAlgorithm): Boolean = delegate.supports(algorithm).also { questions++ }
+        override suspend fun supports(algorithm: SignatureAlgorithm): Boolean = delegate.supports(algorithm).also { questions += algorithm }
 
-        override suspend fun supports(algorithm: KemAlgorithm): Boolean = delegate.supports(algorithm).also { questions++ }
+        override suspend fun supports(algorithm: KemAlgorithm): Boolean = delegate.supports(algorithm).also { questions += algorithm }
 
-        override suspend fun supports(algorithm: HashAlgorithm): Boolean = delegate.supports(algorithm).also { questions++ }
+        override suspend fun supports(algorithm: HashAlgorithm): Boolean = delegate.supports(algorithm).also { questions += algorithm }
     }
 }

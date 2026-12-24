@@ -9,6 +9,7 @@ import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.Hkdf
+import dev.kcoap.crypto.UnsupportedAlgorithmException
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -200,6 +201,8 @@ public class SecurityContext private constructor(
          * same Sender Key. Two derivations that run at the same time both find no value and both start at
          * 0. The library does not detect either case.
          *
+         * A [crypto] without the AEAD of [parameters] is refused before anything else happens.
+         *
          * The store is read, and a new context recorded, before any key exists, so a failing store leaves
          * no key material behind. When the backend cannot build the AEAD, the derived keys and the Common
          * IV are wiped before the exception reaches the caller.
@@ -212,6 +215,8 @@ public class SecurityContext private constructor(
          *   for a context restored from [sequenceStore] and for any store but the ephemeral one.
          * @param identity who the peer of the context is, for authorization ([SecurityContext.identity]); null
          *   for its [OscoreIdentity].
+         * @throws UnsupportedAlgorithmException when [crypto] does not [support][CryptoBackend.supports] the AEAD,
+         *   such as ChaCha20-Poly1305 on Android 8.
          * @throws IllegalArgumentException when [persistInterval] is out of range, or [sequenceStore]
          *   returns a value outside 0 to 2^40. Exceptions of [sequenceStore] and of [crypto] reach the
          *   caller unchanged. When the first write for a new context throws after it became durable, the
@@ -229,6 +234,9 @@ public class SecurityContext private constructor(
             identity: SecurityIdentity? = null,
         ): SecurityContext {
             require(persistInterval in 1..MAX_SEQUENCE_NUMBER + 1) { "persistInterval must be in 1..2^40" }
+            // A platform's AEAD may be missed only when it is first used, which is each message then.
+            val algorithm = parameters.aeadAlgorithm
+            if (!crypto.supports(algorithm)) throw UnsupportedAlgorithmException(algorithm.name)
             val name = parameters.name
             val restored = sequenceStore.load(name)
             require(restored == null || restored in 0..MAX_SEQUENCE_NUMBER + 1) {
@@ -243,7 +251,6 @@ public class SecurityContext private constructor(
             }
 
             val keys = deriveKeys(parameters, crypto)
-            val algorithm = parameters.aeadAlgorithm
             val senderAead: Aead
             val recipientAead: Aead
             try {
