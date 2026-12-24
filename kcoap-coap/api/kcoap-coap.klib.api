@@ -835,6 +835,7 @@ final class dev.kcoap.coap.server/RequestContext { // dev.kcoap.coap.server/Requ
     final val securityIdentity // dev.kcoap.coap.server/RequestContext.securityIdentity|{}securityIdentity[0]
         final fun <get-securityIdentity>(): dev.kcoap.coap.security/SecurityIdentity? // dev.kcoap.coap.server/RequestContext.securityIdentity.<get-securityIdentity>|<get-securityIdentity>(){}[0]
 
+    final fun etagOf(kotlin/ByteArray, kotlin/Int? = ...): kotlin/ByteArray // dev.kcoap.coap.server/RequestContext.etagOf|etagOf(kotlin.ByteArray;kotlin.Int?){}[0]
     final fun payloadAsText(): kotlin/String // dev.kcoap.coap.server/RequestContext.payloadAsText|payloadAsText(){}[0]
     final fun preconditionsHold(kotlin/ByteArray?, kotlin/Boolean = ...): kotlin/Boolean // dev.kcoap.coap.server/RequestContext.preconditionsHold|preconditionsHold(kotlin.ByteArray?;kotlin.Boolean){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.server/RequestContext.toString|toString(){}[0]

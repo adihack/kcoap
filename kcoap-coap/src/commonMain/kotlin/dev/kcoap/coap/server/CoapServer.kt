@@ -132,8 +132,8 @@ public class CoapServer private constructor(
     internal val log = endpoint.config.loggerFactory.logger(LogTags.COAP_SERVER)
     private val rootResource = DslResource("")
     internal val observations = ObservationRegistry(this)
-    private val entityTags = EntityTags()
-    private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime) { peer ->
+    private val entityTags = EntityTags.random()
+    private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime, entityTags) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
     internal val addressVerification = AddressVerification(config, endpoint.parameters.exchangeLifetime, endpoint::report)
@@ -460,7 +460,7 @@ public class CoapServer private constructor(
             return challenge(peer, now)
         }
 
-        val context = RequestContext(effective, peer, unprotected?.identity, resource, inbound, inbound.peerIdentity)
+        val context = RequestContext(effective, peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
         var observation: ServerObservation? = null
@@ -526,7 +526,7 @@ public class CoapServer private constructor(
             observations.remove(inbound.peer, request.token, unprotected?.identity, ObserverRemoved.Reason.DEREGISTERED)
         }
         val observable = (resource as? ObservableResource)?.takeIf { it.isObservable }
-        val context = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity)
+        val context = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
         val registering = options.observe == OBSERVE_REGISTER && isObserveMethod && observable != null
@@ -931,7 +931,7 @@ public class CoapServer private constructor(
         if (!observation.isActive) return null
         val resource = observation.resource
         val context = RequestContext(
-            observation.request, observation.peer, observation.identity, resource, inbound = null, observation.peerIdentity,
+            observation.request, observation.peer, observation.identity, resource, inbound = null, observation.peerIdentity, entityTags,
         )
         var response = invoke(resource, context)
         // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.

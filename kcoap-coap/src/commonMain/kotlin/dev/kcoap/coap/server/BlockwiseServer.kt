@@ -27,6 +27,11 @@ import kotlinx.coroutines.sync.withLock
 internal class BlockwiseServer(
     private val config: CoapServerConfig,
     lifetime: Duration,
+    /**
+     * Derives the ETag of a representation sent in blocks without one, so the client can tell the blocks of different
+     * representations apart (RFC 7959 §2.4, RFC 9175 §3.8).
+     */
+    private val entityTags: EntityTags,
     /** Told of each transfer dropped for a new one, with the peer that lost it; called without the lock. */
     private val onEvicted: (Endpoint) -> Unit,
 ) {
@@ -262,7 +267,7 @@ internal class BlockwiseServer(
             ?: Blockwise.fittingBlockSize(limits, header.toMessage(token), reserve, limit)?.let(BlockSizing::of)
             ?: return Cut(CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, "Response options do not fit a message"))
         val isMultiBlock = body.size > sizing.chunk
-        val full = if (needsETag && isMultiBlock) response.withOptions { etag(Blockwise.etagOf(body)) } else response
+        val full = if (needsETag && isMultiBlock) response.withOptions { etag(entityTags.of(body, response.contentFormat)) } else response
         // A request for a larger block than fits is answered from the same offset in smaller blocks.
         val offset = if (requested == null) 0 else requested.offset / sizing.unit * sizing.unit
         val (slice, more) = Blockwise.slice(body, offset, sizing.length(offset, body.size))

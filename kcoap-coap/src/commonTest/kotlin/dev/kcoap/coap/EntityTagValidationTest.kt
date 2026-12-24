@@ -162,6 +162,51 @@ class EntityTagValidationTest {
     }
 
     @Test
+    fun aLargeBodyWithoutETagIsValidatedByTheDerivedOne() = runTest {
+        val fixture = StackFixture(this)
+        val raw = RawClient.of(fixture, fixture.serving(response = CoapResponse.content(large, ContentFormat.OCTET_STREAM)))
+
+        val first = raw.ask(CoapCode.GET, "r")
+        val etag = first.options.etags.single()
+
+        assertEquals(true, first.options.block2?.more)
+        assertValid(raw.ask(CoapCode.GET, "r") { etag(etag) }, etag)
+    }
+
+    @Test
+    fun aSmallBodyGetsItsDerivedETagOnlyWhenTheClientValidates() = runTest {
+        val fixture = StackFixture(this)
+        val raw = RawClient.of(fixture, fixture.serving(response = CoapResponse.content("x")))
+
+        assertEquals(emptyList(), raw.ask(CoapCode.GET, "r").options.etags, "9 bytes less for the clients that never ask")
+        val mismatch = raw.ask(CoapCode.GET, "r") { etag(v1) }
+        assertEquals(CoapCode.CONTENT to "x", mismatch.code to mismatch.payloadAsText())
+        val etag = mismatch.options.etags.single()
+
+        assertValid(raw.ask(CoapCode.GET, "r") { etag(etag) }, etag)
+    }
+
+    @Test
+    fun etagOfIsWhatTheServerCompares() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(config) {
+            resource("tagged") {
+                get {
+                    val body = "x".encodeToByteArray()
+                    CoapResponse.content(body, ContentFormat.CBOR).withOptions { etag(etagOf(body, ContentFormat.CBOR)) }
+                }
+            }
+            resource("plain") { get { CoapResponse.content("x".encodeToByteArray(), ContentFormat.CBOR) } }
+        }
+        val raw = RawClient.of(fixture, server)
+
+        val etag = raw.ask(CoapCode.GET, "tagged").options.etags.single()
+
+        assertValid(raw.ask(CoapCode.GET, "tagged") { etag(etag) }, etag)
+        assertValid(raw.ask(CoapCode.GET, "plain") { etag(etag) }, etag)
+    }
+
+    @Test
     fun rfc7641Section4_3_2ANotificationBecomes203() = runTest {
         val fixture = StackFixture(this)
         val resource = Versioned()

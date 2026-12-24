@@ -319,6 +319,8 @@ public final class dev/kcoap/coap/server/QBlockServerConfig$Companion {
 
 public final class dev/kcoap/coap/server/RequestContext {
 	public final fun acknowledge (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun etagOf ([BLjava/lang/Integer;)[B
+	public static synthetic fun etagOf$default (Ldev/kcoap/coap/server/RequestContext;[BLjava/lang/Integer;ILjava/lang/Object;)[B
 	public final fun getMethod-xRAr_a8 ()I
 	public final fun getOptions ()Ldev/kcoap/coap/OptionSet;
 	public final fun getPath ()Ljava/lang/String;

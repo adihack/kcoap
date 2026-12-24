@@ -116,22 +116,6 @@ internal object Blockwise {
 
     fun block(number: Long, more: Boolean, size: Int): BlockOption =
         BlockOption(number, more, BlockOption.sizeExponentFor(size))
-
-    /**
-     * A 64-bit FNV-1a hash of [body] as an ETag for a representation sent block-wise without one, so the
-     * client can tell blocks of different representations apart (RFC 7959 §2.4, RFC 9175 §3.8).
-     */
-    fun etagOf(body: ByteArray): ByteArray {
-        var hash = FNV_OFFSET
-        for (byte in body) {
-            hash = hash xor (byte.toLong() and 0xFF)
-            hash *= FNV_PRIME
-        }
-        return ByteArray(8) { i -> (hash ushr (56 - 8 * i)).toByte() }
-    }
-
-    private const val FNV_OFFSET = -0x340d631b7bdddcdbL
-    private const val FNV_PRIME = 0x100000001b3L
 }
 
 /**

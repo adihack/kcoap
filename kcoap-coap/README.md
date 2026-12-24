@@ -74,6 +74,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   repetitions (§5.4.1, §5.4.3, §5.4.5), rejection for NON; 4.06 for Accept (§5.10.4); 5.05 for
   Proxy-Uri / Proxy-Scheme (§5.10.2); an error a handler throws as `CoapResponseException`, from however deep in
   the application, sent as if returned, and a bare 5.00 for any other exception; conditional-request helper (§5.10.8);
+  a GET or FETCH that names the ETag of its 2.05 answered with 2.03 Valid, notifications included (§5.10.6.2, RFC
+  7641 §4.3.2), with `RequestContext.etagOf` for handlers without a version of their own;
   `/.well-known/core` with `rt`, `if`, `ct`, `sz`, `title`, `obs`, `osc` and RFC 6690 §4.1 filtering;
   No-Response (RFC 7967); the request context, the server's application model, with the `method`, `path`,
   `query`, `options` and `payload`, the peer, its `PeerIdentity` and the `SecurityIdentity`, and without
@@ -98,7 +100,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 - **Block-wise, RFC 7959**: client Block1 uploads following the server's preferred size and the 4.13
   hints, Block2 downloads with ETag checks and restarts, one block alone for a request that names it (§2.4), early
   negotiation when `CoapClientConfig.preferredBlockSize` is set, for observations too, Size1/Size2; server atomic
-  Block1 assembly with 2.31 / 4.08 / 4.13 + Size1, Block2 from a cached representation with an ETag, also
+  Block1 assembly with 2.31 / 4.08 / 4.13 + Size1, Block2 from a cached representation with an ETag (a SipHash-2-4
+  under a random key of the server where the handler sets none), also
   for notifications (§2.6), both shared fairly between clients; If-None-Match on the first block only (§2.10);
   block sizes from the link's limits: the transport's `maxDatagramSize` over datagrams, the peer's
   Max-Message-Size on a connection. RFC 9175 Request-Tags for concurrent Block1 operations, and server state
