@@ -146,7 +146,7 @@ internal class ConnectionDriver(
      * reach the driver, so its lock is free; starting only queues the CSM, which [absorb] does.
      */
     fun start() {
-        if (connection is MessageConnection) connection.limitMessageSize(reliableConfig.maxMessageSize)
+        limitMessageSize()
         check(lock.tryLock()) { "$this is in use before it started" }
         try {
             messaging.start(owner.now())
@@ -159,6 +159,16 @@ internal class ConnectionDriver(
         writer = scope.launch(CoroutineName("coap-connection-writer")) { writeLoop() }
         reader = scope.launch(CoroutineName("coap-connection-reader"), CoroutineStart.LAZY) { readLoop() }
         scope.launch(CoroutineName("coap-connection-timers")) { timerLoop() }
+    }
+
+    /** Every message is checked on arrival as well, so a transport that fails to set its limit is used without one. */
+    private fun limitMessageSize() {
+        if (connection !is MessageConnection) return
+        try {
+            connection.limitMessageSize(reliableConfig.maxMessageSize)
+        } catch (e: Exception) {
+            log.debug { "The transport sets no limit for the messages it takes: ${e.message}" }
+        }
     }
 
     /**
@@ -537,21 +547,21 @@ internal class ConnectionDriver(
 
     override fun toString(): String = "ConnectionDriver($peer, initiator=$isInitiator)"
 
-    private companion object {
-        const val READ_BUFFER_SIZE = 8192
-
-        /** Requests and responses wait while this much is queued; one larger message still passes. */
-        const val HIGH_WATER_MARK = 256L * 1024
-
-        /** What a queued message costs on the heap beside its bytes, about: many small ones are bounded too. */
-        const val MESSAGE_OVERHEAD = 64
-
-        /** What a byte stream must take within the write-stall timeout. */
-        const val WRITE_CHUNK = 16 * 1024
-
+    companion object {
         /** How long a peer may take nothing once the connection is over, and how long the transport may take to close. */
         val CLOSE_TIMEOUT = 10.seconds
 
-        val ConnectionEffect.Write.queuedSize: Int get() = bytes.size + MESSAGE_OVERHEAD
+        private const val READ_BUFFER_SIZE = 8192
+
+        /** Requests and responses wait while this much is queued; one larger message still passes. */
+        private const val HIGH_WATER_MARK = 256L * 1024
+
+        /** What a queued message costs on the heap beside its bytes, about: many small ones are bounded too. */
+        private const val MESSAGE_OVERHEAD = 64
+
+        /** What a byte stream must take within the write-stall timeout. */
+        private const val WRITE_CHUNK = 16 * 1024
+
+        private val ConnectionEffect.Write.queuedSize: Int get() = bytes.size + MESSAGE_OVERHEAD
     }
 }

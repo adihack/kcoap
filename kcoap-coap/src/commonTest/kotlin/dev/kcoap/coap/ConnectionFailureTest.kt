@@ -20,10 +20,12 @@ import dev.kcoap.log.LogSink
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Connection
 import dev.kcoap.transport.ConnectionListener
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.MessageConnection
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
@@ -124,6 +126,60 @@ class ConnectionFailureTest {
         delay(1.minutes)
         assertEquals(1, listener.calls)
         assertEquals(emptyList(), warnings())
+    }
+
+    /**
+     * RFC 6455 §7.1.2: closing a WebSocket waits for the peer's Close frame, which a peer may never send. A refused one
+     * must not hold up those that wait behind it to be accepted.
+     */
+    @Test
+    fun refusedConnectionsThatCloseSlowlyDoNotHoldUpTheOthers() = runTest {
+        val fixture = ReliableFixture(this)
+        val inner = fixture.listen()
+        var closing = 0
+        var mostClosing = 0
+        val listener = object : ConnectionListener by inner {
+            override suspend fun accept(): Connection? = inner.accept()?.let { accepted ->
+                val stream = accepted as InMemoryByteStream
+                object : ByteStreamConnection by stream {
+                    override suspend fun close() {
+                        mostClosing = maxOf(mostClosing, ++closing)
+                        try {
+                            delay(1.minutes)
+                        } finally {
+                            closing--
+                            stream.close()
+                        }
+                    }
+                }
+            }
+        }
+        val config = fixture.endpointConfig(ReliableTransportConfig(maxPendingConnections = 1))
+        CoapServer(CoapEndpoint(backgroundScope, config, listeners = listOf(listener))) { resource("r") { get { CoapResponse.content("ok") } } }
+        // The first holds the only place for a connection without a CSM, for ten seconds; the others are refused.
+        val flood = List(100) { fixture.connections.connector.connect(server) as InMemoryByteStream }
+        runCurrent()
+        assertEquals(64, mostClosing, "as many as may close at once")
+        // Each close is given ten seconds. One of the second half finds the place free after ten, and loses it at twenty.
+        delay(31.seconds)
+        assertTrue(flood.all { it.isClosed }, "${flood.count { !it.isClosed }} still open")
+        assertEquals("ok", fixture.client().get(fixture.uri("/r")).payloadAsText())
+    }
+
+    /** A limit that the transport cannot set is no reason to lose the connection, let alone the listener. */
+    @Test
+    fun aTransportThatCannotLimitItsMessagesIsServedAllTheSame() = runTest {
+        val fixture = ReliableFixture(this)
+        val inner = fixture.listen(8080, CoapScheme.COAP_WS)
+        val listener = object : ConnectionListener by inner {
+            override suspend fun accept(): Connection? = inner.accept()?.let { accepted ->
+                object : MessageConnection by accepted as MessageConnection {
+                    override fun limitMessageSize(maxMessageSize: Long) = throw UnsupportedOperationException("no such limit")
+                }
+            }
+        }
+        serveOn(fixture, listener)
+        assertEquals("ok", fixture.client().get(fixture.uri("/r", 8080, CoapScheme.COAP_WS)).payloadAsText())
     }
 
     // ---------------------------------------------------------------- opening

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -25,6 +26,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The connections of a [CoapEndpoint] for CoAP over reliable transports (RFC 8323): opened on demand
@@ -63,6 +65,9 @@ internal class ReliableConnections(
 
     /** One permit per accepted connection still waiting for its peer's CSM. */
     private val pendingAccepted = Semaphore(config.reliable.maxPendingConnections)
+
+    /** One permit per refused connection that is being closed; see [refuse]. */
+    private val refusing = Semaphore(MAX_REFUSING)
     @Volatile
     private var isClosed = false
 
@@ -241,7 +246,7 @@ internal class ReliableConnections(
         val opened = withContext(NonCancellable) {
             val created = ConnectionDriver(connection, isInitiator = true, this@ReliableConnections, scope, config)
             if (registerAndStart(created) { null } != null) {
-                connection.close()
+                closeQuietly(connection)
                 throw endpoint.closedError()
             }
             log.debug { "Connected to $peer" }
@@ -294,7 +299,7 @@ internal class ReliableConnections(
             // RFC 7252 §11.3 for connections: peers that connect and never send a CSM cannot pile up.
             log.debug { "Refused a connection from $peer: ${config.reliable.maxPendingConnections} await their CSM" }
             onEvent(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.PENDING_CONNECTIONS))
-            closeQuietly(connection)
+            refuse(connection)
             return
         }
         val driver = ConnectionDriver(connection, isInitiator = false, this, scope, config)
@@ -315,7 +320,7 @@ internal class ReliableConnections(
             } else {
                 log.debug { "Refused a connection from $peer: ${refusal.reason}" }
             }
-            closeQuietly(connection)
+            refuse(connection)
             return
         }
         // Established or closed, the connection no longer waits for its CSM.
@@ -360,9 +365,31 @@ internal class ReliableConnections(
         FULL("the connection bound is reached"),
     }
 
+    /**
+     * Closes an accepted connection that is not kept, in a coroutine of its own: a WebSocket waits for its peer's Close
+     * frame (RFC 6455 §7.1.2), and a peer that sends none must not hold up those that wait to be accepted. No more than
+     * [MAX_REFUSING] close at once; the next one waits, and accepting with it.
+     */
+    private suspend fun refuse(connection: Connection) {
+        try {
+            refusing.acquire()
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { closeQuietly(connection) }
+            throw e
+        }
+        // Undispatched, so that it closes the connection also when the endpoint is closed meanwhile.
+        scope.launch(CoroutineName("coap-refuse"), CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(NonCancellable) { closeQuietly(connection) }
+            } finally {
+                refusing.release()
+            }
+        }
+    }
+
     private suspend fun closeQuietly(connection: Connection) {
         try {
-            connection.close()
+            withTimeoutOrNull(ConnectionDriver.CLOSE_TIMEOUT) { connection.close() }
         } catch (e: Exception) {
             rethrowOwnCancellation(e)
             log.debug { "Closing a refused connection failed: ${e.message}" }
@@ -469,6 +496,9 @@ internal class ReliableConnections(
 
         /** With [ACCEPT_RETRY_MAX] between them, a record about every ten minutes. */
         const val ACCEPT_FAILURES_PER_RECORD = 120
+
+        /** Refused connections closing at once, each for [ConnectionDriver.CLOSE_TIMEOUT] at most. */
+        const val MAX_REFUSING = 64
 
         /** The RFC 8323 scheme of [peer]; the endpoint sends only peers on connections here. */
         fun schemeOf(peer: Endpoint): CoapScheme = when (peer) {
