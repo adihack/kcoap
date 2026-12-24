@@ -15,7 +15,9 @@ import dev.kcoap.transport.Endpoint
  * anything with another: the method, and every option except
  * - the elective NoCacheKey ones, such as Size1, Size2 and Echo;
  * - Block1, Block2, Q-Block1, Q-Block2 and Observe, which steer a transfer of what is asked for (RFC 7959 §2.4,
- *   RFC 9175 §3.3, RFC 9177 §4.3). Request-Tag stays, so uploads with different tags are different operations.
+ *   RFC 9175 §3.3, RFC 9177 §4.3). Request-Tag stays, so uploads with different tags are different operations;
+ * - If-None-Match where Block1 may have taken it off the later blocks of the operation (RFC 7959 §2.10): on every
+ *   method but GET, unless the request uses Q-Block, whose blocks all have the same options.
  *
  * The body of a FETCH is part of the key too (RFC 8132 §2), when the request carries it whole ([of]). A block of a body
  * uploaded with Block1 or Q-Block1 is not the body, and the requests for later blocks of the response to such an upload
@@ -65,10 +67,14 @@ internal class OperationKey private constructor(
         fun ofUpload(peer: Endpoint, request: CoapMessage): OperationKey =
             OperationKey(peer, null, request.code.value, optionsOf(request), body = null)
 
-        private fun optionsOf(request: CoapMessage): List<CoapOption> = request.options.filter { option ->
-            val number = option.number
-            val electiveNoCacheKey = number % 2 == 0 && (number and 0x1e) == 0x1c
-            number !in STEERING && !electiveNoCacheKey
+        private fun optionsOf(request: CoapMessage): List<CoapOption> {
+            val hasSameOptions = request.code == CoapCode.GET ||
+                CoapOptions.Q_BLOCK1.number in request.options || CoapOptions.Q_BLOCK2.number in request.options
+            return request.options.filter { option ->
+                val number = option.number
+                val electiveNoCacheKey = number % 2 == 0 && (number and 0x1e) == 0x1c
+                number !in STEERING && !electiveNoCacheKey && (hasSameOptions || number != CoapOptions.IF_NONE_MATCH.number)
+            }
         }
 
         private val STEERING = setOf(

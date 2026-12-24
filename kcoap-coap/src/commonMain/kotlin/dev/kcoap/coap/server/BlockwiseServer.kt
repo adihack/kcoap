@@ -55,7 +55,8 @@ internal class BlockwiseServer(
     private val uploads = ExpiringCache<OperationKey, Upload>(config.maxConcurrentTransfers, lifetime)
     private val representations = ExpiringCache<OperationKey, CoapResponse>(config.maxConcurrentTransfers, lifetime)
 
-    private class Upload {
+    /** @property hasIfNoneMatch whether block 0 had If-None-Match, which holds for the whole body (RFC 7959 §2.10). */
+    private class Upload(val hasIfNoneMatch: Boolean) {
         val body = ByteArrayBuilder()
     }
 
@@ -88,11 +89,11 @@ internal class BlockwiseServer(
             options.size1?.let { announced ->
                 if (announced > config.maxRequestBodySize) return@locked tooLarge(key)
             }
-            // The key holds every option but the Block and NoCacheKey ones (RFC 9175 §3.3), Content-Format
-            // and Request-Tag included, so a block with another Content-Format finds no earlier blocks and
+            // The key holds every option that all blocks of a body share (RFC 9175 §3.3), Content-Format and
+            // Request-Tag included, so a block with another Content-Format finds no earlier blocks and
             // is never assembled with them (RFC 7959 §2.3).
             val upload = if (block.number == 0L) {
-                Upload().also { uploads.put(key, it, now) }
+                Upload(options.ifNoneMatch).also { uploads.put(key, it, now) }
             } else {
                 uploads.get(key, now)
                     ?: return@locked reject(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No earlier blocks of this body")
@@ -125,6 +126,9 @@ internal class BlockwiseServer(
                 options {
                     remove(CoapOptions.BLOCK1.number)
                     remove(CoapOptions.SIZE1.number)
+                    // §2.10: only block 0 may carry it, so what a later block says about it counts for nothing.
+                    remove(CoapOptions.IF_NONE_MATCH.number)
+                    if (upload.hasIfNoneMatch) ifNoneMatch()
                 }
             }.build()
             Block1Result.Assembled(assembled, control)

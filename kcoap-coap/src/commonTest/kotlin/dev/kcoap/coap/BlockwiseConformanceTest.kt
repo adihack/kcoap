@@ -1,6 +1,7 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.testkit.LinkConditions
 import kotlin.test.Test
@@ -122,5 +123,66 @@ class BlockwiseConformanceTest {
             val requests = broken(block(1, more, ByteArray(64))) { block(it.options.block2!!.number, false, ByteArray(10)) }
             assertEquals(1, requests, "M=$more")
         }
+    }
+
+    // ---------------------------------------------------------------- If-None-Match
+
+    /** A resource that a PUT with If-None-Match creates only once. */
+    private class Store(var stored: ByteArray? = null) {
+        val preconditions = mutableListOf<Boolean>()
+    }
+
+    private suspend fun StackFixture.storeServer(store: Store) = server(CoapServerConfig(maxBlockSize = 64)) {
+        resource("store") {
+            recognize(CoapOptions.IF_NONE_MATCH.number)
+            put {
+                store.preconditions += options.ifNoneMatch
+                if (options.ifNoneMatch && store.stored != null) {
+                    CoapResponse(CoapCode.PRECONDITION_FAILED)
+                } else {
+                    store.stored = payload
+                    CoapResponse.created()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rfc7959Section2_10IfNoneMatchGoesOnTheFirstBlockOnly() = runTest {
+        val fixture = StackFixture(this)
+        val store = Store()
+        val server = fixture.storeServer(store)
+        val client = fixture.client(CoapClientConfig { preferredBlockSize = 64 })
+        val body = numbered(200)
+
+        val created = client.put(fixture.uri(server, "/store"), body) { options { ifNoneMatch() } }
+
+        assertEquals(CoapCode.CREATED, created.code)
+        assertContentEquals(body, store.stored)
+        assertEquals(listOf(true, false, false, false), fixture.requests().map { it.options.ifNoneMatch })
+        val again = client.put(fixture.uri(server, "/store"), ByteArray(200)) { options { ifNoneMatch() } }
+        assertEquals(CoapCode.PRECONDITION_FAILED, again.code, "the precondition of the first block holds for the body")
+        assertContentEquals(body, store.stored, "nothing was written")
+        assertEquals(listOf(true, true), store.preconditions)
+    }
+
+    @Test
+    fun rfc7959Section2_10AServerTakesLaterBlocksWithAndWithoutIfNoneMatch() = runTest {
+        val fixture = StackFixture(this)
+        val store = Store()
+        val server = fixture.storeServer(store)
+        val raw = RawClient.of(fixture, server)
+        suspend fun put(number: Long, more: Boolean, precondition: Boolean) = raw.ask(CoapCode.PUT, "store", ByteArray(64)) {
+            block1(BlockOption(number, more, 2))
+            if (precondition) ifNoneMatch()
+        }.code
+
+        assertEquals(CoapCode.CONTINUE, put(0, true, precondition = true))
+        assertEquals(CoapCode.CREATED, put(1, false, precondition = false), "a client that follows RFC 7959")
+        assertEquals(CoapCode.CONTINUE, put(0, true, precondition = true))
+        assertEquals(CoapCode.PRECONDITION_FAILED, put(1, false, precondition = true), "one that repeats it, as kcoap 0.1.0")
+        assertEquals(CoapCode.CONTINUE, put(0, true, precondition = false))
+        assertEquals(CoapCode.CREATED, put(1, false, precondition = true), "only the first block's counts")
+        assertEquals(listOf(true, true, false), store.preconditions)
     }
 }

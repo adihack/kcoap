@@ -86,6 +86,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             var sizing = bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
                 ?.let(BlockSizing::of)
                 ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
+            // §2.10: If-None-Match MUST NOT be used with a later block. The server applies the first block's to the body.
+            val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
             var offset = 0
             var restarted = false
             while (true) {
@@ -93,7 +95,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
                 val more = end < body.size
                 val option = sizing.option(offset.toLong(), more)
-                val block = base.toBuilder().apply {
+                val block = (if (offset == 0) base else later).toBuilder().apply {
                     payload = body.copyOfRange(offset, end)
                     options {
                         block1(option)
@@ -115,7 +117,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     restarted = true
                     continue
                 }
-                if (!more) return complete(peer, base, response, confirmable)
+                if (!more) return complete(peer, later, response, confirmable)
                 val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
                 if (!continues) return CoapResponse.from(response)
                 // §2.3: use the server's preferred size from now on; the block number scales with it. A plain

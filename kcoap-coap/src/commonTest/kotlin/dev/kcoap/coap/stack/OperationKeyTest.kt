@@ -63,6 +63,16 @@ class OperationKeyTest {
     }
 
     @Test
+    fun rfc7959Section2_10IfNoneMatchOfAnUploadIsNotInTheKey() {
+        assertSame(key(CoapCode.PUT), key(CoapCode.PUT) { ifNoneMatch() })
+        assertSame(OperationKey.ofUpload(peer, request(CoapCode.PUT, "a")), OperationKey.ofUpload(peer, request(CoapCode.PUT, "a") { ifNoneMatch() }))
+        assertNotEquals(key(CoapCode.GET), key(CoapCode.GET) { ifNoneMatch() }, "a GET is never uploaded")
+        for (qBlock in listOf<OptionSet.Builder.() -> Unit>({ qBlock1(BlockOption(1, true, 2)) }, { qBlock2(BlockOption(1, true, 2)) })) {
+            assertNotEquals(key(CoapCode.PUT, options = qBlock), key(CoapCode.PUT) { qBlock(); ifNoneMatch() }, "RFC 9177 §4.3")
+        }
+    }
+
+    @Test
     fun rfc8132Section2TheBodyOfAFetchIsInTheKey() {
         assertSame(key(CoapCode.FETCH, "a"), key(CoapCode.FETCH, "a"))
         assertNotEquals(key(CoapCode.FETCH, "a"), key(CoapCode.FETCH, "b"))
