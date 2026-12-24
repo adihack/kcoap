@@ -293,10 +293,15 @@ class CoseTest {
             assertEquals(listOf(null, null, null), listOf(set.expirationTime, set.notBefore, set.issuedAt))
         }
 
+        // Times as far away as an integer goes are still before and after now.
+        val extremes = CwtClaimsSet.decode(("a3" + "041b7fffffffffffffff" + "053b7fffffffffffffff" + cnf).hexToBytes())
+        assertTrue(extremes.notBefore!! < Instant.fromEpochSeconds(0) && Instant.fromEpochSeconds(0) < extremes.expirationTime!!)
+
         val malformed = listOf(
             "0101", // iss as an integer
             "0304", // aud as an integer
             "038101", // aud as an array of integers
+            "0380", // aud for nobody, which must not look like no aud at all
             "046131", // exp as text
             "04c101", // exp with tag 1, which RFC 8392 §2 has left out
             "05f5", // nbf as a boolean

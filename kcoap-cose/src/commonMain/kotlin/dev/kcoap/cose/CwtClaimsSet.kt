@@ -103,10 +103,13 @@ public class CwtClaimsSet private constructor(
             )
         }
 
-        /** One text string or an array of them (RFC 8392 §3.1.3). */
+        /**
+         * One text string or an array of them (RFC 8392 §3.1.3). An empty array is a claims set for nobody
+         * (RFC 7519 §4.1.3) and must not read as one that names no audience.
+         */
         private fun audienceOf(value: CborValue?): List<String> = when (value) {
             null -> emptyList()
-            is CborArray -> value.items.map(CborValue::asText)
+            is CborArray -> value.items.map(CborValue::asText).ifEmpty { throw CborException("aud claim without an audience") }
             else -> listOf(value.asText())
         }
 
