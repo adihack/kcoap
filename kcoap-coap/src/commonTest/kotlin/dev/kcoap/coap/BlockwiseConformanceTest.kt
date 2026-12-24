@@ -234,4 +234,33 @@ class BlockwiseConformanceTest {
         assertEquals(CoapMessageType.ACK, post(1, false).type)
         assertNull(fixture.traffic.last().message?.code?.takeIf { it != CoapCode.EMPTY }, "the last block's answer is suppressed")
     }
+
+    // ---------------------------------------------------------------- errors in answer to a later block
+
+    @Test
+    fun rfc7959Section2_4AnErrorInAnswerToALaterBlockStaysThatError() = runTest {
+        val fixture = StackFixture(this)
+        var answer = CoapResponse(CoapCode.NOT_FOUND)
+        val server = fixture.server { resource("r") { get { answer } } }
+        val raw = RawClient.of(fixture, server)
+        suspend fun third() = raw.ask(CoapCode.GET, "r") { block2(BlockOption(3, false, 2)) }
+
+        assertEquals(CoapCode.NOT_FOUND, third().code)
+        answer = CoapResponse.error(CoapCode.SERVICE_UNAVAILABLE, "soon").withOptions { maxAge(7) }
+        val unavailable = third()
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, unavailable.code)
+        assertEquals(7L, unavailable.options.maxAge)
+        assertEquals("soon", unavailable.payloadAsText())
+        assertNull(unavailable.options.block2, "it is no block of the body")
+        answer = CoapResponse(CoapCode.VALID, OptionSet.build { etag(byteArrayOf(1)) })
+        assertEquals(CoapCode.VALID, third().code)
+        answer = CoapResponse.error(CoapCode.NOT_FOUND, "x".repeat(100))
+        val long = third()
+        assertEquals(CoapCode.NOT_FOUND, long.code)
+        assertEquals(BlockOption(0, true, 2), long.options.block2, "one larger than the block starts at its beginning")
+        val rest = raw.ask(CoapCode.GET, "r") { block2(BlockOption(1, false, 2)) }
+        assertEquals(CoapCode.NOT_FOUND to 36, rest.code to rest.payloadSize)
+        answer = CoapResponse.content("short")
+        assertEquals(CoapCode.BAD_OPTION, third().code, "a representation too short for the block")
+    }
 }

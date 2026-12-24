@@ -173,6 +173,10 @@ internal class BlockwiseServer(
      * asked for no smaller block, the blocks are BERT blocks (RFC 8323 §6). Multi-block representations
      * are cached under [key] so that the following blocks come from the same representation.
      *
+     * An error or a 2.03 Valid in answer to a request for a later block is no part of the representation the client is
+     * after, so it goes out as it is, or, when it needs blocks itself, from its own first one. 4.02 is for a
+     * representation that ends before the block.
+     *
      * @param requested the Block2 option of the request, or the block size an observer asked for.
      */
     suspend fun serve(
@@ -184,7 +188,13 @@ internal class BlockwiseServer(
         now: Duration,
         limits: MessageLimits,
     ): CoapResponse {
-        val cut = cut(token, requested, response, reserve, limits)
+        val isPart = response.isSuccess && response.code != CoapCode.VALID
+        val from = if (requested == null || requested.number == 0L || isPart) {
+            requested
+        } else {
+            BlockOption(0, false, requested.sizeExponent).takeIf { response.payload.size > it.size }
+        }
+        val cut = cut(token, from, response, reserve, limits)
         cut.representation?.let { whole -> locked { representations.put(key, whole, now) } }
         return cut.block
     }
