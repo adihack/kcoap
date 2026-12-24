@@ -286,6 +286,13 @@ Central Portal deployment is published and the artifacts are on Maven Central
 - The meta descriptions of `/start/`, `/start/jvm/` and `/releases/`, and the `lastmod` dates in
   `sitemap.xml`.
 
+For 0.2.0 also, which the search below does not find:
+
+- `/start/apple/` and the module table on `/start/` say that `kcoap-transport-ktor` runs on ktor-network's sockets.
+  On Apple and Linux native the sockets are kcoap's own, and only the selector is ktor's.
+- The answers to "configure an EndpointResolver" on `/start/jvm/` and `/start/linux/` can name
+  `CoapClientConfig { resolver = DnsEndpointResolver() }`.
+
 `grep -rn -e '0\.1\.0' -e SNAPSHOT web/public web/TEMPLATE.md` lists the places. Run `scripts/check-site` and
 commit. This was done for 0.1.0 on 7 November 2026.
 

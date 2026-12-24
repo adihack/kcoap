@@ -124,10 +124,11 @@ public class CoapException(
         SECURITY,
 
         /**
-         * The host of the request's URI could not be resolved, so nothing was sent: the client's `EndpointResolver`
-         * failed at runtime, as a DNS lookup does without network or for a name without an address. The cause is the
-         * resolver's exception, if any. A condition that may pass, unlike a resolver that cannot resolve such a
-         * host at all, which is a mistake of configuration and throws `IllegalArgumentException`.
+         * A host could not be resolved, so nothing was sent: the client's `EndpointResolver` failed at runtime, or a
+         * connector or a `bind` function of kcoap-transport-ktor did, as a DNS lookup does without network or for a
+         * name without an address. The cause is the exception of the lookup, if any. Trying again helps when a lookup
+         * failed, and not when the message says that the text is neither a host name nor an IP address. A resolver
+         * that cannot resolve such a host at all is a mistake of configuration and throws `IllegalArgumentException`.
          */
         UNRESOLVED_HOST,
     }

@@ -90,7 +90,10 @@ EDHOC, COSE and CBOR:
   with a `CborException`. Most of these keys failed later, in the crypto backend.
 - `EdhocOverCoap.parseRequest` takes a connection identifier only in the encoding RFC 9528 §3.3.2 gives it. For any
   other the client now hears "Malformed EDHOC request", not that its session is unknown.
-- `CborMap.sortedDeterministically()` also sorts the maps inside the map (RFC 8949 §4.2.1).
+- `CborMap.sortedDeterministically()` also sorts the maps inside the map, in keys, values, arrays and tags (RFC 8949
+  §4.2.1).
+  *Migration:* a map with unsorted maps inside it encodes to other bytes than in 0.1.0, so make hashes, signatures and
+  credentials of such a map again, on both sides.
 
 ### Added
 
@@ -119,7 +122,9 @@ EDHOC, COSE and CBOR:
 
 - **An unknown host fails a `coap+tcp` or `coaps+tcp` request with `CoapException.Reason.UNRESOLVED_HOST`**, and the
   message names the host. It was `CONNECTION_CLOSED`.
-  *Migration:* handle `UNRESOLVED_HOST` where you handled an unknown host as `CONNECTION_CLOSED`.
+  `KtorUdpTransport.bind` and `KtorTcpListener.bind` throw it for an unknown host too.
+  *Migration:* handle `UNRESOLVED_HOST` where you handled an unknown host as `CONNECTION_CLOSED`, and catch
+  `CoapException` next to `IOException` around `bind`.
 - **`KtorUdpTransport.send` refuses a host name, and an IPv6 address when it is bound to an IPv4 one**, with an
   `IllegalArgumentException`. It asked DNS on the caller's thread, or lost the datagram.
   *Migration:* use `DnsEndpointResolver` in a client, or look names up first; bind to `::` to reach IPv6 peers.
@@ -131,8 +136,17 @@ EDHOC, COSE and CBOR:
   has "verify", and with static Diffie-Hellman only if it is absent, empty, or has "derive key" or "derive bits".
   `LocalCredential` refuses an own credential that forbids its use with an `IllegalArgumentException`.
   *Migration:* take `key_ops` out of the credential, or name the right operation, and give both sides the new one.
+- **`CoseKey` keeps `key_ops`** in `toCbor` and compares it in `equals`; 0.1.0 dropped it. A `CwtClaimsSet` built from
+  such a key therefore has other bytes, which fails the handshake with a peer that built its copy with 0.1.0.
+  *Migration:* exchange and keep the credential's own bytes, which `CwtClaimsSet.decode` preserves, or build the key
+  without `keyOperations`. Compare the curve and the coordinates to pin a public key.
 - **`EdhocServer` has `maxRequestBodySize` before `loggerFactory`.** Compiled code is not affected.
   *Migration:* name the argument if you pass `loggerFactory` by position.
+- **Java and Swift code that calls the constructors of `CoseKey` or `CborReader`, and Swift code that calls that of
+  `EdhocServer`, must pass their new arguments**, since neither language sees Kotlin's defaults. Compiled code is not
+  affected.
+  *Migration:* `keyOperations = null` for `CoseKey`, and `CborStrictness.LENIENT` and `Int.MAX_VALUE` as `maxItems` for
+  `CborReader` do what 0.1.0 did; `EdhocServer` needs a `maxRequestBodySize`.
 
 ### Building kcoap
 
