@@ -11,7 +11,7 @@ first byte that differs, which pins down the exact step that is wrong.
 |---|---|
 | `kcoap-crypto` | FIPS 202 (SHAKE256), NIST SP 800-185 (KMAC256) |
 | `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), RFC 7748 (X25519), RFC 8032 (Ed25519), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
-| `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), run through each backend that extends its suites |
+| `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
 | `kcoap-cose` | RFC 8613 C.4 (AAD), RFC 9529 credentials |
@@ -19,7 +19,8 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-oscore` | RFC 8613 Appendix C.1–C.8, every intermediate value, both sides |
 | `kcoap-edhoc` | RFC 9529 traces |
 
-Vectors are extracted from the RFC text by scripts in `tools/`, not typed in by hand.
+Scripts in `tools/` extract the vectors from the RFC text, NIST's files and Wycheproof's; they are not typed in by
+hand.
 
 Every crypto backend also runs the conformance suite of `kcoap-crypto-testsuite`: its `supports` answers must
 hold (what it says it runs works and reproduces the known answers, what it says it lacks throws
@@ -45,10 +46,10 @@ never verify. These run on every platform, natively included.
 
 ## 4. Live interop with libcoap and libedhoc
 
-Containers built from `interop/` run the reference implementations, and JVM tests talk to them over
-real sockets, with kcoap in each role: CoAP client and server against libcoap, OSCORE client and
-server against libcoap, EDHOC Initiator and Responder against libedhoc, post-quantum suite included.
-See `interop/README.md`.
+Containers built from `interop/` run the reference implementations, and JVM tests talk to them over real
+sockets, with kcoap in each role: CoAP client and server against libcoap, over UDP, TCP, WebSockets and TLS
+(`coaps+ws` as a client only), OSCORE client and server against libcoap, EDHOC Initiator and Responder against
+libedhoc, post-quantum suite included. See `interop/README.md`.
 
 Whether a missing Docker or image counts is a Gradle property:
 
