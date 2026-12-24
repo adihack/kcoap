@@ -6,7 +6,7 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.stack.OperationKey
-import dev.kcoap.coap.stack.rethrowOwnCancellation
+import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.NonCancellable
@@ -106,8 +106,8 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
         val security = client.config.security ?: return CacheScope.Unprotected
         return try {
             withTimeoutOrNull(client.requestTimeout) { security.cacheScope(message, peer) }
-        } catch (e: Exception) {
-            rethrowOwnCancellation(e)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug(e) { "Cache for $peer: no security scope" }
             null
         }

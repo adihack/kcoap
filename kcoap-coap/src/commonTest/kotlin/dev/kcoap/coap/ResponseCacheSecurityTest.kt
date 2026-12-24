@@ -226,14 +226,20 @@ class ResponseCacheSecurityTest {
 
     @Test
     fun aLookupThatFailsGoesPastTheCache() = runTest {
-        val failures = listOf(MessageSecurityException("No context"), IllegalStateException("Broken"), CancellationException("Not the caller's"))
-        for (failure in failures) {
+        val failures = listOf<() -> Nothing>(
+            { throw MessageSecurityException("No context") },
+            { throw IllegalStateException("Broken") },
+            { throw CancellationException("Not the caller's") },
+            // On js and wasmJs an error of JavaScript, as WebCrypto may throw, which is no Exception.
+            { throwNativeError() },
+        )
+        for (fail in failures) {
             val setup = setup()
             setup.assertAsks("1 for a", admin)
             setup.assertServes("1 for a", admin)
 
             val lookup = setup.layer.lookup
-            setup.layer.lookup = { throw failure }
+            setup.layer.lookup = { fail() }
             setup.assertAsks("2 for a", admin)
 
             setup.layer.lookup = lookup
