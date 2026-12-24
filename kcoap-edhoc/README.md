@@ -119,8 +119,9 @@ both in the configuration and when a Responder receives such a message_1.
   and of at most 1024 data items, which are checked before any is built. The labels of a map may come in any
   order: the credentials of RFC 9529 are not sorted. The peer learns which message was malformed, and
   `EdhocException.message` has the reason.
-- A CCS whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow. Its `exp` and
-  `nbf` claims are **not** enforced; a `CredentialResolver` can (see `CwtClaimsSet`).
+- A CCS whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow; `LocalCredential`
+  refuses an own one that forbids its use. The `exp` and `nbf` claims of a CCS are **not** enforced; a
+  `CredentialResolver` can (see `CwtClaimsSet`).
 - Public keys and all cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero
   check. An x-only P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1`
   before the backend sees it, which checks that x is on the curve in common code: the same share fails the

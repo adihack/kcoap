@@ -5,7 +5,6 @@ import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
-import dev.kcoap.crypto.EcdhCurve
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.x509.CertificateFormatException
@@ -49,13 +48,17 @@ public class AuthenticationCredential private constructor(
      */
     public val kid: ByteArray? get() = kidBytes?.copyOf()
 
-    /** Whether the key can verify [algorithm] signatures, and its `key_ops`, if it has one, lets it. */
-    internal fun canVerify(algorithm: SignatureAlgorithm): Boolean =
-        keyType == algorithm.keyType && claimsSet?.confirmationKey?.permitsVerification != false
+    /** Whether the key can verify [algorithm] signatures. */
+    internal fun canVerify(algorithm: SignatureAlgorithm): Boolean = keyType == algorithm.keyType
 
-    /** Whether the key is a static DH key for [curve], and its `key_ops`, if it has one, lets it be. */
-    internal fun canAgree(curve: EcdhCurve): Boolean =
-        keyType == curve.keyType && claimsSet?.confirmationKey?.permitsKeyAgreement != false
+    /** Whether the credential lets a peer use its key for [kind]: only the `key_ops` of a COSE_Key can forbid it. */
+    internal fun permits(kind: AuthenticationKind): Boolean {
+        val key = claimsSet?.confirmationKey ?: return true
+        return when (kind) {
+            AuthenticationKind.SIGNATURE -> key.permitsVerification
+            AuthenticationKind.STATIC_DH -> key.permitsKeyAgreement
+        }
+    }
 
     internal fun hasKid(candidate: ByteArray): Boolean = kidBytes?.contentEquals(candidate) == true
 

@@ -123,6 +123,28 @@ class CredentialTest {
     }
 
     /**
+     * An own credential whose `key_ops` rule out its use authenticates to no peer that checks them, so it is refused
+     * where it is configured, with the reason: a Responder would otherwise turn away every message_1.
+     */
+    @Test
+    fun localCredentialsMustBeAllowedTheirUse() = runTest {
+        val id = CredentialIdentifier.KeyId("01".hex())
+        for ((curve, kind, operations) in listOf(
+            Triple(CoseCurve.ED25519, AuthenticationKind.SIGNATURE, setOf(1)),
+            Triple(CoseCurve.X25519, AuthenticationKind.STATIC_DH, setOf(2)),
+        )) {
+            val pair = backend.generateKeyPair(curve.keyType)
+            fun local(keyOperations: Set<Int>?): LocalCredential {
+                val key = CoseKey(CoseKeyType.OKP, curve, pair.publicKey, keyOperations = keyOperations)
+                return LocalCredential(AuthenticationCredential.ccs(CwtClaimsSet("x", key)), id, pair.privateKey, kind)
+            }
+            assertTrue(local(null).isUsableFor(kind, CipherSuite.SUITE_0))
+            val failure = assertFailsWith<IllegalArgumentException>("$kind") { local(operations) }
+            assertEquals("The key_ops of the credential do not allow $kind (RFC 9052 §7.1)", failure.message)
+        }
+    }
+
+    /**
      * RFC 8392 §3.1.4: kcoap has no wall clock and accepts an expired CCS; the resolver that the KDoc of
      * [CwtClaimsSet] shows refuses it.
      */

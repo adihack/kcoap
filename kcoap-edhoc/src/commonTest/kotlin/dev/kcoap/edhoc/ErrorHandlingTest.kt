@@ -5,6 +5,7 @@ import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborText
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.toHex
+import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CertificateValidationException
 import dev.kcoap.crypto.CertificateValidator
@@ -295,6 +296,25 @@ class ErrorHandlingTest {
         responder.processMessage1(initiator.createMessage1())
         val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
         assertEquals("Peer credential does not fit cipher suite 2", failure.message)
+        assertEquals(authenticationFailed, failure.error, "the peer is not told why")
+    }
+
+    /**
+     * RFC 9053 §2.2: a key with `key_ops` verifies signatures only if they name "verify". The right key, of the right
+     * type and trusted, ends the session without it, and this side's logs can say that it was that.
+     */
+    @Test
+    fun resolvedCredentialMustBeAllowedItsUse() = runTest {
+        val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
+        val key = responderConfig.credentials.single().credential.claimsSet!!.confirmationKey
+        fun restricted(operations: Set<Int>) = AuthenticationCredential.ccs(
+            CwtClaimsSet("x", CoseKey(key.keyType, key.curve, key.x, kid = key.kid, keyOperations = operations)),
+        )
+        val initiator = EdhocInitiator(initiatorConfig.withResolver { listOf(restricted(setOf(1, 7))) }, backend)
+        val responder = EdhocResponder(responderConfig, backend)
+        responder.processMessage1(initiator.createMessage1())
+        val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+        assertEquals("The key_ops of the peer credential do not allow SIGNATURE", failure.message)
         assertEquals(authenticationFailed, failure.error, "the peer is not told why")
     }
 
