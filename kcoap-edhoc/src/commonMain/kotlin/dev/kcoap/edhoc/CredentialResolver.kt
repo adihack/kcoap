@@ -25,6 +25,9 @@ import dev.kcoap.crypto.CryptoBackend
  *   "Authentication failed"; [EdhocException.message] keeps the reason for this side's logs.
  * - Response timing can still tell a trusted credential from an untrusted one, because only a trusted
  *   one gets its signature or MAC checked.
+ *
+ * The lifetime of a CCS is the resolver's to check: kcoap has no wall clock and does not enforce the `exp` and
+ * `nbf` claims. [dev.kcoap.cose.CwtClaimsSet] shows how.
  */
 public fun interface CredentialResolver {
     /** The trusted credentials [identifier] may refer to, most likely first. */

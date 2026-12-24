@@ -1,6 +1,9 @@
 package dev.kcoap.edhoc
 
 import dev.kcoap.common.toHex
+import dev.kcoap.cose.CoseCurve
+import dev.kcoap.cose.CoseKey
+import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CertificateValidationException
 import dev.kcoap.crypto.CertificateValidator
@@ -93,6 +96,29 @@ class CredentialTest {
         assertTrue(!dh.isUsableFor(AuthenticationKind.STATIC_DH, CipherSuite.SUITE_PQC_1))
         assertTrue(dh.toString().startsWith("LocalCredential(STATIC_DH, AuthenticationCredential(CCS, X25519)"))
         assertEquals("PrivateKey(X25519)", (dh.privateKey as SoftwarePrivateKey).toString())
+    }
+
+    /**
+     * RFC 9052 §7.1: `key_ops` restricts what a key is used for. A signature key must name "verify" (RFC 9053 §2.2);
+     * a static DH key names nothing (§6.3.1) or the operations of its private key.
+     */
+    @Test
+    fun keyOperationsRestrictWhatACredentialAuthenticatesWith() {
+        fun usable(type: CoseCurve, kind: AuthenticationKind, operations: Set<Int>?): Boolean {
+            val key = CoseKey(CoseKeyType.OKP, type, ByteArray(32) { 7 }, keyOperations = operations)
+            val credential = AuthenticationCredential.ccs(CwtClaimsSet("x", key).encoded)
+            return Handshake.isUsable(credential, kind, CipherSuite.SUITE_0)
+        }
+        for (operations in listOf(null, emptySet(), setOf(1), setOf(2), setOf(1, 2), setOf(7), setOf(8))) {
+            assertEquals(
+                operations == null || 2 in operations,
+                usable(CoseCurve.ED25519, AuthenticationKind.SIGNATURE, operations), "signature $operations",
+            )
+            assertEquals(
+                operations == null || operations.isEmpty() || 7 in operations || 8 in operations,
+                usable(CoseCurve.X25519, AuthenticationKind.STATIC_DH, operations), "static DH $operations",
+            )
+        }
     }
 
     @Test

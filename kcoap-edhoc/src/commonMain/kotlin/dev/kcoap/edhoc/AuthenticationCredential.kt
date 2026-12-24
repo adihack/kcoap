@@ -5,6 +5,7 @@ import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
+import dev.kcoap.crypto.EcdhCurve
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.x509.CertificateFormatException
@@ -48,8 +49,13 @@ public class AuthenticationCredential private constructor(
      */
     public val kid: ByteArray? get() = kidBytes?.copyOf()
 
-    /** Whether the key can verify [algorithm] signatures. */
-    internal fun canVerify(algorithm: SignatureAlgorithm): Boolean = keyType == algorithm.keyType
+    /** Whether the key can verify [algorithm] signatures, and its `key_ops`, if it has one, lets it. */
+    internal fun canVerify(algorithm: SignatureAlgorithm): Boolean =
+        keyType == algorithm.keyType && claimsSet?.confirmationKey?.permitsVerification != false
+
+    /** Whether the key is a static DH key for [curve], and its `key_ops`, if it has one, lets it be. */
+    internal fun canAgree(curve: EcdhCurve): Boolean =
+        keyType == curve.keyType && claimsSet?.confirmationKey?.permitsKeyAgreement != false
 
     internal fun hasKid(candidate: ByteArray): Boolean = kidBytes?.contentEquals(candidate) == true
 
@@ -80,7 +86,9 @@ public class AuthenticationCredential private constructor(
 
         /**
          * A CCS credential. Its [CwtClaimsSet.encoded] bytes become CRED_x, so a claims set decoded from
-         * received or provisioned bytes keeps exactly those bytes.
+         * received or provisioned bytes keeps exactly those bytes. A `key_ops` in the COSE_Key (RFC 9052 §7.1)
+         * restricts what the credential authenticates with: "verify" is needed for signatures, and none or
+         * "derive key" / "derive bits" for static DH.
          *
          * @throws IllegalArgumentException when the COSE_Key is not an authentication key kcoap supports.
          */

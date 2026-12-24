@@ -115,11 +115,16 @@ both in the configuration and when a Responder receives such a message_1.
   session with error code 1.
 - Error codes 0–3 and cipher suite negotiation (§6). Unknown 'kid' / 'x5t' answers with code 3;
   untrusted or unsupported identifiers with code 1, as §6.4 requires.
-- Received messages must be deterministically encoded CBOR (§3.1, §9.8); public keys and all
-  cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero check. An x-only
-  P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1` before the backend
-  sees it, which checks that x is on the curve in common code: the same share fails the same way on every
-  platform, and before an ephemeral key is generated for it.
+- Received messages must be CBOR in its shortest form, without a label twice in one map (§3.1, §9.8, RFC 9052 §9),
+  and of at most 1024 data items, which are checked before any is built. The labels of a map may come in any
+  order: the credentials of RFC 9529 are not sorted. The peer learns which message was malformed, and
+  `EdhocException.message` has the reason.
+- A CCS whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow. Its `exp` and
+  `nbf` claims are **not** enforced; a `CredentialResolver` can (see `CwtClaimsSet`).
+- Public keys and all cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero
+  check. An x-only P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1`
+  before the backend sees it, which checks that x is on the curve in common code: the same share fails the
+  same way on every platform, and before an ephemeral key is generated for it.
 - Intermediate secrets (G_XY, G_RX, G_IY, PRKs, K_3/IV_3, K_4/IV_4) are wiped after use and the
   ephemeral keys destroyed with `PrivateKey.destroy()`, whatever backend holds them (§9.8), also a key pair
   the `EphemeralKeySource` returned in a shape EDHOC cannot use. A key-store handle whose `destroy()`

@@ -51,12 +51,14 @@ class Rfc9529InvalidTracesTest {
                 Rfc9529InvalidTraces.SURPLUS_BSTR_ENCODING_OF_THE_CONNECTION_IDENTIFIER to "must be sent as an integer",
                 Rfc9529InvalidTraces.SURPLUS_ARRAY_ENCODING_OF_THE_CIPHERSUITE to "invalid SUITES_I",
                 Rfc9529InvalidTraces.TEXT_STRING_ENCODING_OF_THE_EPHEMERAL_KEY to "expected a byte string",
-                Rfc9529InvalidTraces.UNNECESSARY_LONG_ENCODING to "not deterministically encoded",
-                Rfc9529InvalidTraces.INDEFINITE_LENGTH_ARRAY_ENCODING to "Malformed message_1",
+                Rfc9529InvalidTraces.UNNECESSARY_LONG_ENCODING to "Not the shortest encoding",
+                Rfc9529InvalidTraces.INDEFINITE_LENGTH_ARRAY_ENCODING to "Indefinite",
             )
         ) {
-            val diagnostic = assertMalformedMessage1(hex).error.diagnostic!!
-            assertTrue(diagnostic.startsWith("Malformed message_1") && reason in diagnostic, diagnostic)
+            val failure = assertMalformedMessage1(hex)
+            val diagnostic = failure.error.diagnostic!!
+            assertTrue(diagnostic.startsWith("Malformed message_1"), diagnostic)
+            assertTrue(reason in failure.message!!, failure.message)
         }
     }
 

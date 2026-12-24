@@ -259,4 +259,42 @@ class EncodingTest {
         assertEquals("a0", MessageReader("a0".hex(), "test").readValue().encode().toHex())
         assertEquals(1, MessageReader(CborArray(1.toCbor()).encode(), "t").readValue().let { (it as CborArray).size })
     }
+
+    /**
+     * RFC 9528 §9.8 recommends refusing encodings that are not deterministic, and RFC 9052 §9 forbids to process a
+     * map with the same label twice: two readers could see two credentials in one ID_CRED_x. The order of the labels
+     * is free, as ID_CRED_x is authenticated as sent.
+     */
+    @Test
+    fun strictDecodingOfPlaintexts() {
+        fun plaintext3(identifier: String) =
+            AuthenticatedPlaintext.decode((identifier + "4801020304050607" + "08").hex(), false, "PLAINTEXT_3")
+        val x1 = "2158" + "20" + "01".repeat(32)
+        val x2 = "2158" + "20" + "02".repeat(32)
+        val refused = mapOf(
+            "a20441aa0441bb" to "Map with the same key twice (at byte 4)",
+            "a10ea108a101a401012006$x1$x2" to "Map with the same key twice (at byte 46)",
+            "a10ea208a101a301012006${x1}08a101a301012006$x2" to "Map with the same key twice (at byte 46)",
+            "a118044132" to "Not the shortest encoding (at byte 1)",
+        )
+        for ((identifier, reason) in refused) {
+            val failure = assertFailsWith<EdhocException>(identifier) { plaintext3(identifier) }
+            assertEquals("Malformed PLAINTEXT_3: $reason", failure.message)
+            assertEquals(EdhocError.unspecified("Malformed PLAINTEXT_3"), failure.error, "the peer is not told more")
+        }
+        val unsorted = plaintext3("a21863010441aa").credentialIdentifier
+        assertEquals("a21863010441aa", unsorted.encoded.toHex())
+        assertTrue(plaintext3("a10ea108a101a301012006$x1").credentialIdentifier is CredentialIdentifier.Kccs)
+    }
+
+    /** No EDHOC message has a thousand data items; one that does is refused before they are built. */
+    @Test
+    fun theNumberOfItemsIsBounded() {
+        val message1 = "00005820".hex() + ByteArray(32) + "00".hex()
+        assertEquals(1000, Message1.decode(message1 + ByteArray(1000)).ead.size)
+        for (size in listOf(1024, 100_000)) {
+            val failure = assertFailsWith<EdhocException> { Message1.decode(message1 + ByteArray(size)) }
+            assertEquals("Malformed message_1: More than 1024 data items", failure.message!!.substringBefore(" (at"))
+        }
+    }
 }

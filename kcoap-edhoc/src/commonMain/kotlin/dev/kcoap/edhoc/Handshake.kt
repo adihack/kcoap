@@ -45,13 +45,13 @@ internal object Handshake {
         throw EdhocException.unspecified("Decryption of $what failed", e)
     }
 
-    /** Whether [credential] holds the kind of key [kind] needs in [suite]. */
+    /** Whether [credential] holds the kind of key [kind] needs in [suite], and does not forbid that use of it. */
     fun isUsable(credential: AuthenticationCredential, kind: AuthenticationKind, suite: CipherSuite): Boolean =
         when (kind) {
             AuthenticationKind.SIGNATURE -> credential.canVerify(suite.signature)
             AuthenticationKind.STATIC_DH -> {
                 val exchange = suite.keyExchange
-                exchange is KeyExchangeAlgorithm.DiffieHellman && credential.keyType == exchange.curve.keyType
+                exchange is KeyExchangeAlgorithm.DiffieHellman && credential.canAgree(exchange.curve)
             }
         }
 

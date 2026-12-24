@@ -29,7 +29,10 @@ public class LocalCredential(
         require(credential.keyType in usable) { "A ${credential.keyType} key cannot be used for $authentication" }
     }
 
-    /** Whether this credential authenticates [kind] in [suite]: the key type must be the suite's. */
+    /**
+     * Whether this credential authenticates [kind] in [suite]: the key type must be the suite's, and a `key_ops` in
+     * the credential must allow the peer to use the key for it.
+     */
     public fun isUsableFor(kind: AuthenticationKind, suite: CipherSuite): Boolean =
         kind == authentication && Handshake.isUsable(credential, kind, suite)
 
