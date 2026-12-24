@@ -94,8 +94,11 @@ class SendLimitTest {
 
     @Test
     fun failuresAndCancellationsOfOthersPass() = runTest {
-        assertEquals("broken", assertFailsWith<IllegalStateException> { SendLimit(5.seconds).run { error("broken") } }.message)
-        val foreign = assertFailsWith<CancellationException> { SendLimit(5.seconds).run { throw CancellationException("a store's own") } }
+        val failure = assertFailsWith<IllegalStateException> { SendLimit(5.seconds).run { error("broken") } }
+        assertEquals("broken", failure.message)
+        val foreign = assertFailsWith<CancellationException> {
+            SendLimit(5.seconds).run { throw CancellationException("a store's own") }
+        }
         assertEquals("a store's own", foreign.message)
 
         var isPastRun = false

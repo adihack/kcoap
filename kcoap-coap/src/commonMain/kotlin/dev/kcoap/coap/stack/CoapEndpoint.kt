@@ -316,7 +316,11 @@ public class CoapEndpoint private constructor(
                 ensureOpen()
                 val takesReserved = isForSecurity && peer !in reservedPlaces
                 refusal = if (takesReserved) null else exchangeBound(peer, token)
-                if (refusal == null) register(link, token, mode, recognizedOptions, security != null, takesReserved) else null
+                if (refusal == null) {
+                    register(link, token, mode, recognizedOptions, awaitsProtection = security != null, takesReserved)
+                } else {
+                    null
+                }
             } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }

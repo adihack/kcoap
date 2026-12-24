@@ -22,8 +22,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * this one, or waiting for other requests to end. EDHOC + OSCORE does both (RFC 9668 §3.2.1, §3.2.2 step 3.1). What is
  * left is what may hang without a limit, such as a sequence number store.
  *
- * A request that finds one in its context is message security's own: another request is being protected and waits for it.
- * So the endpoint keeps a place for it beyond its bounds.
+ * A request that finds one in its context is message security's own: another request is being protected and waits for
+ * it. So the endpoint keeps a place for it beyond its bounds.
  */
 internal class SendLimit(private val limit: Duration) : AbstractCoroutineContextElement(SendLimit) {
     /** How many [pause]s are under way. */

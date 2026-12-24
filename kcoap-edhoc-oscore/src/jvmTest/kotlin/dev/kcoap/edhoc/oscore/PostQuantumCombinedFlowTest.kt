@@ -70,7 +70,7 @@ class PostQuantumCombinedFlowTest {
         stack.close()
     }
 
-    /** A round trip of 1.8 s, of which message_3 takes three: longer than the timeout of the request it goes ahead of. */
+    /** A round trip of 1.8 s, of which message_3 takes three: longer than the timeout of the request after it. */
     @Test
     fun suiteMinus24CompletesOverASlowLinkWithAShortRequestTimeout() = runTest {
         val client = credential("client", 0x0c)
@@ -78,7 +78,8 @@ class PostQuantumCombinedFlowTest {
         val network = InMemoryNetwork(backgroundScope, Random(5))
         network.conditions = LinkConditions(latency = 900.milliseconds)
         val peers = Peers.of(client, server, crypto)
-        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), peers, requestTimeout = 5.seconds) { _, contexts ->
+        val link = InMemoryLink.Datagrams(network)
+        val stack = edhocStack(crypto, link, peers, requestTimeout = 5.seconds) { _, contexts ->
             EdhocServer(responder(crypto, server, client), crypto, contexts, timeSource = testScheduler.timeSource)
         }
         val protection = stack.startCombined(initiator(crypto, client, server))
@@ -86,7 +87,8 @@ class PostQuantumCombinedFlowTest {
         assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
 
         assertEquals(false, protection.isMessage3Pending())
-        assertEquals(1, stack.continuations().count { it.payloadSize > 0 }, "message_3 was sent once; the others ask for blocks of message_2")
+        // Those without a payload ask for the later blocks of message_2.
+        assertEquals(1, stack.continuations().count { it.payloadSize > 0 }, "message_3 was sent once")
         assertEquals(1, stack.contexts.added)
         stack.close()
     }

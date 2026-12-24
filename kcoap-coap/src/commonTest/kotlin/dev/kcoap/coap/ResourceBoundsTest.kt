@@ -206,13 +206,14 @@ class ResourceBoundsTest {
             timeSource = test.testScheduler.timeSource
             eventListener = EndpointEventListener { fixture.events += it }
         }
-        client = client(CoapClientConfig { security = BusySecurity { before { client.get(uri(server, "/keys")) } } }, endpointConfig)
+        val busy = BusySecurity { before { client.get(uri(server, "/keys")) } }
+        client = client(CoapClientConfig { security = busy }, endpointConfig)
         return client to server
     }
 
     /**
-     * The request being protected holds a place and waits for the one message security sends, and others wait beside it, as
-     * with EDHOC message_3: the bound counts the requests of the application only.
+     * The request being protected holds a place and waits for the one message security sends, and others wait beside
+     * it, as with EDHOC message_3: the bound counts the requests of the application only.
      */
     @Test
     fun aRequestOfMessageSecurityHasAPlaceOfItsOwn() = runTest {
@@ -235,7 +236,8 @@ class ResourceBoundsTest {
         val outcomes = mutableListOf<CoapException.Reason?>()
         val (client, server) = fixture.busyClient({ maxExchangesPerPeer = 1 }) { get ->
             coroutineScope {
-                List(2) { async { (runCatching { get() }.exceptionOrNull() as CoapException?)?.reason } }.awaitAll().let { outcomes += it }
+                val asked = List(2) { async { runCatching { get() }.exceptionOrNull() as CoapException? } }
+                outcomes += asked.awaitAll().map { it?.reason }
             }
         }
         repeat(2) { assertEquals("answer", client.get(fixture.uri(server, "/r")).payloadAsText()) }
@@ -245,7 +247,7 @@ class ResourceBoundsTest {
         val first = async { client.get(fixture.uri(server, "/r")).payloadAsText() }
         delay(100)
         val error = assertFailsWith<CoapException> { client.get(fixture.uri(server, "/r")) }
-        assertEquals(CoapException.Reason.IDENTIFIERS_EXHAUSTED, error.reason, "the application's own requests do not get it")
+        assertEquals(CoapException.Reason.IDENTIFIERS_EXHAUSTED, error.reason, "the application does not get it")
         assertEquals("answer", first.await())
         server.close()
     }

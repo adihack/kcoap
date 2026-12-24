@@ -313,8 +313,8 @@ class CombinedFlowTest {
         val inTotal = listOf(1, 5).map { n -> n to edhocStack(crypto, clientLimits = { maxExchanges = n }) }
         for ((n, stack) in perPeer + inTotal) {
             val protection = stack.startCombined(stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400)))
-            val answers = List(n) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }.map { it.await() }
-            assertEquals(List(n) { "on" }, answers)
+            val answers = List(n) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }
+            assertEquals(List(n) { "on" }, answers.map { it.await() })
             assertEquals(1, stack.continuations().size)
             assertFalse(protection.isMessage3Pending())
             stack.close()
@@ -365,14 +365,15 @@ class CombinedFlowTest {
         val first = async { runCatching { stack.client.get(stack.uri("/slow")) } }
         val others = List(3) { async { stack.client.get(stack.uri("/lights")).payloadAsText() } }
 
-        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(first.await().exceptionOrNull()).reason)
+        val failure = assertIs<CoapException>(first.await().exceptionOrNull())
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, failure.reason)
         assertEquals(List(3) { "on" }, others.map { it.await() })
         assertFalse(protection.isMessage3Pending())
         assertEquals(1, stack.contexts.added)
         stack.close()
     }
 
-    /** A server that says nothing at all: the first request runs out of time, and those that waited share what followed. */
+    /** A server that says nothing: the first request runs out of time, and those that waited share what followed. */
     @Test
     fun aSilentServerEndsEveryRequestWithItsReason() = runTest {
         val network = InMemoryNetwork(backgroundScope, Random(1))
@@ -629,7 +630,8 @@ class CombinedFlowTest {
             if (++sends == 1) throw CoapException("No place", CoapException.Reason.IDENTIFIERS_EXHAUSTED)
             CoapResponse.changed()
         }
-        val outcomes = List(3) { async { runCatching { security.protectRequest(request(1100), peer, 1152)!! } } }.map { it.await() }
+        val outcomes = List(3) { async { runCatching { security.protectRequest(request(1100), peer, 1152)!! } } }
+            .map { it.await() }
 
         val failure = assertIs<CoapException>(outcomes.first().exceptionOrNull())
         assertEquals(CoapException.Reason.IDENTIFIERS_EXHAUSTED, failure.reason)

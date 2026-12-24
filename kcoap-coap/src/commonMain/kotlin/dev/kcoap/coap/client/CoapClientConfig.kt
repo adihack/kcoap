@@ -36,10 +36,10 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * out: a server may not read, and message security may hang before it has protected the request, in its sequence
      * number store for example. Each wait ends in [CoapException.Reason.RESPONSE_TIMEOUT].
      *
-     * Not counted is what message security sends itself, or waits for, while it protects the request. With EDHOC + OSCORE
-     * (RFC 9668) the first request after the handshake may let EDHOC message_3 go ahead, each block of which has this
-     * timeout, and the requests beside it wait until it has ended. So these calls take longer; put one that must end by a
-     * certain time into a `withTimeout`.
+     * Not counted is what message security sends itself, or waits for, while it protects the request. With EDHOC +
+     * OSCORE (RFC 9668) the first request after the handshake may let EDHOC message_3 go ahead, each block of which has
+     * this timeout, and the requests beside it wait until it has ended. So these calls take longer; put one that must
+     * end by a certain time into a `withTimeout`.
      */
     public val requestTimeout: Duration? = builder.requestTimeout
 

@@ -587,7 +587,11 @@ public class CoapClient private constructor(
             )
         }
         try {
-            if (config.security == null) withTimeoutOrNull(requestTimeout) { open() } else SendLimit(requestTimeout).run(open)
+            if (config.security == null) {
+                withTimeoutOrNull(requestTimeout) { open() }
+            } else {
+                SendLimit(requestTimeout).run(open)
+            }
         } catch (e: Throwable) {
             withContext(NonCancellable) { opened?.cancel() }
             throw e

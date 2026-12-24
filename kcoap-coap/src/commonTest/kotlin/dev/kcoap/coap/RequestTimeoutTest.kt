@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
-/** Message security that does [before] before it protects a request; those for `/keys` are its own and go as they are. */
+/** Message security that does [before] before it protects a request; those for `/keys` are its own, unprotected. */
 internal class BusySecurity(private val before: suspend () -> Unit) : ClientMessageSecurity {
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
         if (request.options.path == "/keys") return null
@@ -42,8 +42,8 @@ internal class BusySecurity(private val before: suspend () -> Unit) : ClientMess
 }
 
 /**
- * `CoapClientConfig.requestTimeout` bounds sending a request too, not only the wait for its response, but not what message
- * security sends itself meanwhile.
+ * `CoapClientConfig.requestTimeout` bounds sending a request too, not only the wait for its response, but not what
+ * message security sends itself meanwhile.
  */
 class RequestTimeoutTest {
     private suspend fun TestScope.stalledPuts(qBlock: QBlockClientConfig): List<Pair<CoapException.Reason?, Boolean>> {

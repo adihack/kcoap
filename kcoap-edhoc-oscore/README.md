@@ -130,7 +130,7 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
 - **A request that does not fit** one message of the link together with message_3 (a 1024-byte Block1 with an
   `x5t` credential, any request of a post-quantum suite) is sent after message_3, which goes alone to the EDHOC
   resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved, or one for
-  each block of a message_3 that goes block-wise; the `requestTimeout` holds for each block, not for all of them. The same
+  each block of a message_3 that goes block-wise; the `requestTimeout` holds for each block, not for all. The same
   goes for a Non-confirmable request, whose loss would go unnoticed until the server has dropped the session. Only a
   Non-confirmable Q-Block body (RFC 9177 §7.2) cannot wait for message_3: it carries it, or fails when it does not
   fit, so send a Confirmable request before it.
@@ -212,7 +212,7 @@ the first request after it probes.
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that
   is cancelled or lost, a Non-confirmable one, concurrent first requests, a message_3 the server rejects, Q-Block
   bodies and probes, a client that protects the EDHOC resource's path as well; the size limit to the byte in
-  each framing; and on the server a repeated combined request, processed as plain OSCORE. With a `requestTimeout` of 5 s:
+  each framing; and on the server a repeated combined request, processed as plain OSCORE. With a `requestTimeout` of 5 s,
   a message_3 of three blocks over a slow link (with ML-DSA-44 too), requests beside a first one that takes too long, a
   silent server, and a sequence number store that hangs. With as many requests as the endpoint allows, down to one,
   message_3 still goes out.
