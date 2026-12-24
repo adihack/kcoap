@@ -5,16 +5,17 @@ import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 
 /**
- * The least coverage a module must reach with the tests it runs itself, in whole percent.
+ * The least coverage a module must reach, in whole percent, with the tests it runs itself, or with those of the module
+ * [testedBy] where its tests live there (kcoap-transport-ktor-websocket-server).
  *
  * [isTestSupport] marks a module that only tests use (kcoap-testkit, kcoap-crypto-testsuite): it has floors of its
  * own, but the total of the library leaves it out, so well-covered test helpers cannot hide untested library code.
  */
-data class CoverageFloor(val line: Int, val branch: Int, val isTestSupport: Boolean)
+data class CoverageFloor(val line: Int, val branch: Int, val isTestSupport: Boolean, val testedBy: String?)
 
 /**
- * The table in `gradle/coverage-floors.txt`: one line per module, `<module> <line> <branch> [test-support]`, and
- * one for the whole library, `total`. `scripts/coverage-summary` reads the same file. `#` starts a comment.
+ * The table in `gradle/coverage-floors.txt`: one line per module, `<module> <line> <branch>` and perhaps a mark,
+ * `test-support` or `tested-by:<module>`, and one for the whole library, `total`. `scripts/coverage-summary` reads the same file. `#` starts a comment.
  *
  * The tier plugins check each module against its entry with the module's own `koverVerify`, and `kcoap.coverage`
  * checks the total. A module without an entry fails to configure, so a new module cannot come in unmeasured, and
@@ -32,7 +33,7 @@ class CoverageFloors private constructor(private val floors: Map<String, Coverag
 
     /** Fails when the table names something that is none of [modules]. */
     fun requireOnly(modules: Set<String>) {
-        val unknown = floors.keys - modules - TOTAL
+        val unknown = floors.keys + floors.values.mapNotNull { it.testedBy } - modules - TOTAL
         if (unknown.isNotEmpty()) {
             throw GradleException("$PATH names ${unknown.sorted().joinToString()}, which is no module of this build.")
         }
@@ -46,6 +47,7 @@ class CoverageFloors private constructor(private val floors: Map<String, Coverag
         const val TOTAL: String = "total"
 
         private const val TEST_SUPPORT = "test-support"
+        private const val TESTED_BY = "tested-by:"
 
         /** Reads the table of [project]'s build. */
         fun of(project: Project): CoverageFloors {
@@ -61,12 +63,16 @@ class CoverageFloors private constructor(private val floors: Map<String, Coverag
                 val fields = line.substringBefore('#').trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
                 if (fields.isEmpty()) return@forEachIndexed
                 fun fail(problem: String): Nothing = throw GradleException("$PATH:${index + 1}: $problem: '${line.trim()}'")
-                if (fields.size !in 3..4) fail("expected '<module> <line> <branch> [$TEST_SUPPORT]'")
+                if (fields.size !in 3..4) fail("expected '<module> <line> <branch> [<mark>]'")
                 val percents = fields.subList(1, 3).map { field ->
                     field.toIntOrNull()?.takeIf { it in 0..100 } ?: fail("a floor is a whole number from 0 to 100")
                 }
-                if (fields.size == 4 && fields[3] != TEST_SUPPORT) fail("the only mark is '$TEST_SUPPORT'")
-                val floor = CoverageFloor(percents[0], percents[1], isTestSupport = fields.size == 4)
+                val mark = fields.getOrNull(3)
+                val testedBy = mark?.takeIf { it.startsWith(TESTED_BY) }?.removePrefix(TESTED_BY)
+                if (mark != null && mark != TEST_SUPPORT && testedBy.isNullOrEmpty()) {
+                    fail("a mark is '$TEST_SUPPORT' or '$TESTED_BY<module>'")
+                }
+                val floor = CoverageFloor(percents[0], percents[1], isTestSupport = mark == TEST_SUPPORT, testedBy)
                 if (floors.put(fields[0], floor) != null) fail("a second entry for ${fields[0]}")
             }
             return CoverageFloors(floors)
@@ -76,8 +82,12 @@ class CoverageFloors private constructor(private val floors: Map<String, Coverag
 
 /** Makes this project's `koverVerify` fail below [floor]; [subject] names what is measured in the failure. */
 fun Project.enforceCoverageFloor(floor: CoverageFloor, subject: String) {
+    val module = path
+    floor.testedBy?.let { dependencies.add("kover", project(":$it")) }
     extensions.configure<KoverProjectExtension> {
         reports {
+            // The other module's tests count, its code does not.
+            if (floor.testedBy != null) filters { includes { projects.add(module) } }
             verify {
                 rule("Line coverage of $subject") { minBound(floor.line, CoverageUnit.LINE) }
                 rule("Branch coverage of $subject") { minBound(floor.branch, CoverageUnit.BRANCH) }

@@ -67,16 +67,19 @@ kcoap-a 90 70
 kcoap-b 95 85
 kcoap-c 50 50 test-support
 kcoap-d 10 10
+kcoap-e 80 60 tested-by:kcoap-a
 FLOORS
 report . 95 5 81 19
 report kcoap-a 899 101 7 3
 report kcoap-b 96 4 0 0
 report kcoap-c 6 4 6 4
+report kcoap-e 950 50 700 300
 
 expect 0 "prints the whole library" "| **whole library** | 95.0% | 90% | 81.0% | 80% |" "${coverage[@]}"
 expect 0 "marks a value below its floor" "| kcoap-a | **89.9%, below its floor** | 90% | 70.0% | 70% |" "${coverage[@]}"
 expect 0 "takes a report without branches" "| kcoap-b | 96.0% | 95% | none | 85% |" "${coverage[@]}"
 expect 0 "names test support" "| kcoap-c (test support) | 60.0% | 50% |" "${coverage[@]}"
+expect 0 "names the module with the tests" "| kcoap-e (tests in kcoap-a) | 95.0% | 80% | 70.0% | 60% |" "${coverage[@]}"
 expect 0 "says when a module has no report" "| kcoap-d | no report | 10% | no report | 10% |" "${coverage[@]}"
 expect 1 "refuses an unknown flag" "--raise" "${coverage[@]}" --lower
 
@@ -84,6 +87,7 @@ expect 1 "refuses an unknown flag" "--raise" "${coverage[@]}" --lower
 report . 950 50 990 10
 "${coverage[@]}" --raise >/dev/null
 expect 0 "raises to half a point below" "total   94 98   # everything" cat gradle/coverage-floors.txt
+expect 0 "raises a module tested by another" "kcoap-e 94 69 tested-by:kcoap-a" cat gradle/coverage-floors.txt
 expect 0 "never lowers a floor" "kcoap-a 90 70" cat gradle/coverage-floors.txt
 report kcoap-c 80 20 40 10
 "${coverage[@]}" --raise >/dev/null

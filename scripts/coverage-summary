@@ -5,8 +5,9 @@
 
 Reads each module's Kover report (<module>/build/reports/kover/report.xml), the library's
 (build/reports/kover/report.xml) and the floors in gradle/coverage-floors.txt, in the order of that file. A module's
-report counts the tests the module runs itself; the total counts every module's tests and leaves out the
-test-support modules. The table only reports: ./gradlew koverVerify is what fails below a floor.
+report counts the tests the module runs itself, or those of the module its entry names with tested-by; the total counts
+every module's tests and leaves out the test-support modules. The table only reports: ./gradlew koverVerify is what
+fails below a floor.
 
 --raise then raises the floors in that file as far as the reports allow, and never lowers one. It leaves a margin of
 half a point, or of two lines or branches where that is more: a few branches depend on timing or on random input, and
@@ -17,7 +18,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ENTRY = re.compile(r"(\S+)(\s+)(\d+)(\s+)(\d+)(\s+test-support)?\s*(#.*)?")
+ENTRY = re.compile(r"(\S+)(\s+)(\d+)(\s+)(\d+)(\s+(?:test-support|tested-by:(\S+)))?\s*(#.*)?")
 
 
 class Coverage:
@@ -57,7 +58,8 @@ for index, text in enumerate(lines):
     if not entry:
         continue  # A comment or a blank line: koverVerify refuses anything else.
     module, line_floor, branch_floor = entry[1], int(entry[3]), int(entry[5])
-    name = "**whole library**" if module == "total" else f"{module} (test support)" if entry[6] else module
+    note = f" (tests in {entry[7]})" if entry[7] else " (test support)" if entry[6] else ""
+    name = "**whole library**" if module == "total" else module + note
     path = (root if module == "total" else root / module) / "build/reports/kover/report.xml"
     if not path.exists():
         print(f"| {name} | no report | {line_floor}% | no report | {branch_floor}% |")

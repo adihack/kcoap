@@ -271,7 +271,8 @@ signatures, EDHOC suites 2 and 3 (`PlatformAeadTest`, `CapabilitiesTest`, `Ciphe
 Every module has a floor for its line coverage and one for its branch coverage, and so has the library as a whole.
 They are in one table, [`gradle/coverage-floors.txt`](../gradle/coverage-floors.txt), and `koverVerify` fails below
 them: each module's own against the unit tests that module runs itself, the root project's against the unit tests of
-all modules together. A module that is well covered therefore cannot hide one that is not, and the total leaves out
+all modules together. A module whose tests live in another one names it (`tested-by:`, as
+`kcoap-transport-ktor-websocket-server` does), and that module's tests count for it. A module that is well covered therefore cannot hide one that is not, and the total leaves out
 the modules only tests use (`kcoap-testkit`, `kcoap-crypto-testsuite`), which have floors of their own. A module
 without an entry does not configure, so a new module gets its floors with its first commit.
 

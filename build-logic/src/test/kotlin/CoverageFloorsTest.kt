@@ -63,6 +63,7 @@ class CoverageFloorsTest {
             "fixture 90 eighty",
             "fixture 90 101",
             "fixture 90 80 testsupport",
+            "fixture 90 80 tested-by:",
             "fixture 90 80\nfixture 91 80",
         )
         for (entry in malformed) {
@@ -99,14 +100,49 @@ class CoverageFloorsTest {
     }
 
     @Test
+    fun aModuleTestedByAnotherIsMeasuredWithThatModulesTestsAndAlone() {
+        val build = Fixture(directory, "base")
+            .include(":server", ":client")
+            // No test of its own.
+            .file("server/build.gradle.kts", """plugins { id("kcoap.kmp-jvm-library") }""")
+            .file("server/src/commonMain/kotlin/dev/kcoap/server/Sign.kt", SIGN.replace("fixture", "server"))
+            .file(
+                "client/build.gradle.kts",
+                """
+                plugins { id("kcoap.kmp-jvm-library") }
+                kotlin { sourceSets.commonTest.dependencies { implementation(project(":server")) } }
+                """,
+            )
+            // Untested code of the module with the tests, which must not count for the other.
+            .file("client/src/commonMain/kotlin/dev/kcoap/client/Sign.kt", SIGN.replace("fixture", "client"))
+            .file("client/src/commonTest/kotlin/dev/kcoap/server/SignTest.kt", SIGN_TEST.replace("fixture", "server"))
+
+        build.coverageFloors("server 66 50 tested-by:client", "client 0 0")
+        val measured = build.runner(":server:koverVerify").build()
+        build.coverageFloors("server 67 51 tested-by:client", "client 0 0")
+        val below = build.runner(":server:koverVerify").buildAndFail()
+        build.coverageFloors("server 1 1", "client 0 0")
+        val unmarked = build.runner(":server:koverVerify").buildAndFail()
+
+        assertEquals(TaskOutcome.SUCCESS, measured.task(":server:koverVerify")?.outcome)
+        for (result in listOf(below, unmarked)) {
+            assertContains(result.output, "Rule 'Line coverage of server' violated")
+            assertContains(result.output, "Rule 'Branch coverage of server' violated")
+        }
+    }
+
+    @Test
     fun anEntryWithoutAModuleFailsToConfigure() {
         val build = Fixture(directory, "base", "kcoap.coverage").include(":library")
             .file("library/build.gradle.kts", """plugins { id("kcoap.kmp-jvm-library") }""")
             .coverageFloors("total 90 80", "library 90 80", "renamed 90 80")
 
         val result = build.runner("help").buildAndFail()
+        build.coverageFloors("total 90 80", "library 90 80 tested-by:moved")
+        val tests = build.runner("help").buildAndFail()
 
         assertContains(result.output, "gradle/coverage-floors.txt names renamed, which is no module of this build")
+        assertContains(tests.output, "gradle/coverage-floors.txt names moved, which is no module of this build")
     }
 
     private fun halfCovered(): Fixture = Fixture(directory, "kcoap.kmp-jvm-library")

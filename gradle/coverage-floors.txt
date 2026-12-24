@@ -7,7 +7,8 @@
 # tests; lowering one needs a reason in the commit.
 #
 # "test-support" marks a module that only tests use. It has floors, but "total", the whole library with the tests of
-# all its modules, leaves it out.
+# all its modules, leaves it out. "tested-by:<module>" marks one whose tests live in another module: that module's unit
+# tests count for it.
 #
 # module                                  line  branch
 total                                        98       88
@@ -22,9 +23,7 @@ kcoap-transport                              98       91
 kcoap-testkit                                94       88  test-support
 kcoap-transport-ktor                         97       82
 kcoap-transport-ktor-websocket               95       86
-# Its tests are those of kcoap-transport-ktor-websocket, which run client and server against each other, so its own
-# test task covers nothing. The total counts it.
-kcoap-transport-ktor-websocket-server        0       0
+kcoap-transport-ktor-websocket-server        96       76  tested-by:kcoap-transport-ktor-websocket
 kcoap-dtls                                   97       84
 kcoap-coap-message                           94       86
 kcoap-coap                                   97       88
