@@ -463,7 +463,7 @@ internal class QBlockClient(private val client: CoapClient) {
             when {
                 block != null && (block.number != 0L || block.more) -> {
                     startReceiver()
-                    onBlock(message)
+                    onBlock(message, isFollowUp = false)
                 }
                 message.options.block2?.more == true -> outcome = Outcome.Rfc7959(message, followUpBase)
                 else -> done(message)
@@ -527,7 +527,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 fail(CoapException.Reason.BAD_RESPONSE, "Response rejected: $violation")
             }
             val block = message.options.qBlock2
-            if (block != null) return onBlock(message)
+            if (block != null) return onBlock(message, isFollowUp = origin.blocks != null)
             val echoValue = message.options.echo
             val isChallenge = message.code == CoapCode.UNAUTHORIZED && echoValue != null && client.config.echoRetry
             if (hasBlock) {
@@ -560,7 +560,7 @@ internal class QBlockClient(private val client: CoapClient) {
             done(message)
         }
 
-        private suspend fun onBlock(message: CoapMessage) {
+        private suspend fun onBlock(message: CoapMessage, isFollowUp: Boolean) {
             val block = checkNotNull(message.options.qBlock2)
             if (!hasBlock && block.number == 0L && !block.more) {
                 // A body of one block needs no assembly, and libcoap sends it without ETag and Size2.
@@ -572,7 +572,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 startReceiver()
                 checkNotNull(receiver)
             }
-            downloadActions(receiver.onBlock(endpoint.now(), message))
+            downloadActions(receiver.onBlock(endpoint.now(), message, isFollowUp))
         }
 
         private suspend fun downloadActions(actions: List<QBlockAction<Nothing>>) {
@@ -916,8 +916,9 @@ internal class QBlockClient(private val client: CoapClient) {
          * is fresher than every one before (RFC 7641 §3.4), or, without Observe, when it answers a request for
          * blocks of the body in progress ([origin] being one), which the server ran its handler again for: an
          * answer to a request of an earlier body may be older than the bodies since. That request then goes with
-         * the new body rather than the old one, since the rest of the new body comes on its token. A body of one
-         * block needs no assembly.
+         * the new body rather than the old one, since the rest of the new body comes on its token. It starts none
+         * for a registration uploaded with Q-Block1, whose requests for blocks leave its body out, so that the
+         * handler answered something else (§4.7). A body of one block needs no assembly.
          */
         private suspend fun onNotificationBlock(observer: Observer, origin: Sent, message: CoapMessage, block: BlockOption) {
             val followUp = origin.exchange.key.token.takeIf { origin.blocks != null }
@@ -930,7 +931,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 return logger.debug { "Dropped a block of a finished notification" }
             }
             val observe = message.options.observe
-            if (observe == null && (current == null || followUp !in current.requests)) {
+            if (observe == null && (!carriesBody || current == null || followUp !in current.requests)) {
                 return logger.debug { "Dropped a block of a new body without Observe" }
             }
             if (observe != null && !observer.isFresh(observe, origin.isProtected)) {

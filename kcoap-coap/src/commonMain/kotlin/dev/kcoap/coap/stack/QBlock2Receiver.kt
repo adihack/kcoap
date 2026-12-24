@@ -44,7 +44,8 @@ import kotlin.time.Duration.Companion.seconds
  *   asks for `0/M=0`; other methods list `0/M=0`, as the RFC allows. So does a FETCH whose requests for blocks
  *   leave its body out because it was uploaded with Q-Block1 ([carriesBody] is false, §4.7): `0/M=1` would run
  *   the handler on an empty body, which asks for something else (RFC 8132 §2). For the same reason such a
- *   request is given up, not started again, where the whole body would have to be asked for.
+ *   request is given up, not started again, where the whole body would have to be asked for, or where another
+ *   body answers a request for blocks.
  *
  * [BodyMode.CON]: the server retransmits each block until MAX_TRANSMIT_SPAN has passed, so the same recovery
  * runs with MAX_TRANSMIT_SPAN in place of NON_RECEIVE_TIMEOUT, as §4.4 says a client can; no Continue. Once
@@ -119,8 +120,8 @@ internal class QBlock2Receiver(
     /** Whether a body is being assembled. */
     val isAssembling: Boolean get() = body?.let { !it.isDelivered } ?: false
 
-    /** Block [response] arrived, on any token of the request. */
-    fun onBlock(now: Duration, response: CoapMessage): List<QBlockAction<Nothing>> {
+    /** Block [response] arrived, on any token of the request; [isFollowUp] when on that of a request for blocks. */
+    fun onBlock(now: Duration, response: CoapMessage, isFollowUp: Boolean = false): List<QBlockAction<Nothing>> {
         if (isFailed) return drop("The transfer failed")
         QBlockCheck.response(response, allowsBert)?.let { return drop(it) }
         val options = response.options
@@ -134,6 +135,9 @@ internal class QBlock2Receiver(
         if (current != null && isOtherBody) {
             if (current.isDelivered && !restartable) return drop("A block of another body after delivery")
             if (!restartable) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
+            // libcoap runs the handler again for block 0, or for any block once the body is gone from its cache. For a
+            // request that left the body out, that is the answer to another one (RFC 8132 §2).
+            if (isFollowUp && !carriesBody) return discard(current, REPRESENTATION_CHANGED)
             supersede(current)
             if (options.size2 == null) {
                 // Without Size2 this block cannot start the new body: ask for all of it.

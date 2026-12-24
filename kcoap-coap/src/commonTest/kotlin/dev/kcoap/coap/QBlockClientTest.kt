@@ -280,6 +280,29 @@ class QBlockClientTest {
         setup.assertNothingLeft()
     }
 
+    /**
+     * RFC 8132 §2: the body of a FETCH says what it asks for. The Continue of an uploaded one leaves it out (RFC 9177
+     * §4.7), so a server that forgot the answer and runs its handler again, as libcoap does, answers something else.
+     */
+    @Test
+    fun rfc9177Section4_7TheAnswerToAFetchWithoutItsBodyIsNotGivenToTheCaller() = runTest {
+        val setup = setup()
+        setup.server.fetch = { if (it.isEmpty()) body(300) else it.reversedArray() }
+        setup.server.maxBlockSize = 64
+        setup.server.script = { _, request ->
+            if (request.options.path == "/search" && request.options.qBlock1 == null) forgetServed("/search")
+            false
+        }
+
+        val failure = assertFailsWith<CoapException> {
+            setup.client.fetch(setup.server.uri("/search"), body(700)) { nonConfirmable() }
+        }
+
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
+        assertEquals(2, setup.server.servedBodies, "the handler ran again for the Continue")
+        setup.assertNothingLeft()
+    }
+
     // ---------------------------------------------------------------- answers that end a body
 
     @Test

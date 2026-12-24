@@ -67,6 +67,10 @@ in [../plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), section 1
 - **2.31 always carries Q-Block1** with the last NUM of the set, M set, because libcoap's client truncates
   the upload without it.
 - **Block 0 is asked for again as `0/M=1`** by GET and FETCH: libcoap runs the handler again for NUM 0.
+  A FETCH uploaded with Q-Block1 asks for `0/M=0`, since its requests for blocks have no body (§4.7) and the
+  handler would answer an empty one, which asks for something else (RFC 8132 §2). Where a server runs it all
+  the same, as libcoap does for block 0 and once its cache forgot the body, the client drops that answer, and
+  a FETCH other than a registration fails.
 - **Resending the last block.** RFC 9177 does not say what a client does when the last block meets
   silence. A PUT, FETCH or iPATCH sends it again on the NON_RECEIVE_TIMEOUT ladder (4, 12, 28 and 60 s),
   which brings the final response from a server that completed the body, or 4.08s from one that lost it;

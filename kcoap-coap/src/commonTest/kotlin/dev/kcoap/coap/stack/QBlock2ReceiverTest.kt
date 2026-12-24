@@ -102,6 +102,29 @@ class QBlock2ReceiverTest {
         assertNull(changed.nextDeadline(), "nothing is asked for again")
     }
 
+    /**
+     * RFC 9177 §4.7 with RFC 8132 §2: a server that runs the handler again for a request for blocks of an uploaded
+     * FETCH (libcoap, once its cache forgot the body) answers an empty body, which is another request. On the token
+     * of a block of the upload, another ETag is the answer to a restarted upload.
+     */
+    @Test
+    fun rfc9177Section4_7AnotherBodyOnARequestForBlocksOfAnUploadedFetchIsNotItsAnswer() {
+        val rerun = receiver(carriesBody = false)
+        rerun.feed(0, 1)
+        assertIs<QBlockAction.Discard>(rerun.onBlock(Duration.ZERO, download(0, size2, etag = 2), isFollowUp = true).single())
+        assertFalse(rerun.isAssembling)
+
+        val restarted = receiver(carriesBody = false)
+        restarted.feed(0, 1)
+        val delivered = restarted.feed(*LongArray(26) { it.toLong() }, etag = 2).last()
+        assertIs<QBlockAction.Deliver<Nothing>>(delivered)
+
+        val get = receiver()
+        get.feed(0, 1)
+        assertEquals(emptyList(), get.onBlock(Duration.ZERO, download(0, size2, etag = 2), isFollowUp = true))
+        assertTrue(get.isAssembling, "a GET asks for the same thing again")
+    }
+
     @Test
     fun rfc9177Section4_4EveryBlockNeedsExactlyOneETag() {
         fun withoutETag(num: Long, size: Int = size2) =

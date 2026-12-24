@@ -986,10 +986,19 @@ class QBlockObserveTest {
         var completed = false
         private var messageId = 0x7000
 
-        /** Starts observing `/obs`, Non-confirmable; the job collects into [received] and records how it ended. */
-        fun observe(test: TestScope): Job = test.backgroundScope.launch {
+        /**
+         * Starts observing `/obs`, Non-confirmable, with a FETCH if there is a [query]; the job collects into
+         * [received] and records how it ended.
+         */
+        fun observe(test: TestScope, query: ByteArray? = null): Job = test.backgroundScope.launch {
+            val request = CoapRequest.Builder(if (query == null) CoapCode.GET else CoapCode.FETCH, CoapUri.parse(server.uri("/obs")))
+            request.nonConfirmable()
+            query?.let {
+                request.payload = it
+                request.contentFormat(ContentFormat.OCTET_STREAM)
+            }
             try {
-                client.observe(server.uri("/obs")) { nonConfirmable() }.collect { received += it }
+                client.observe(request.build()).collect { received += it }
                 completed = true
             } catch (e: CoapException) {
                 failure = e
@@ -1103,6 +1112,32 @@ class QBlockObserveTest {
                 "body 2 is older than body 1 (RFC 7641 §3.4); 0 and 3 are finished, 5 starts without Observe; security $security",
             )
             assertEquals(listOf(5L, 7L, 9L), s.received.map { it.options.observe })
+        }
+    }
+
+    /**
+     * RFC 9177 §4.7: the requests for blocks of a registration uploaded with Q-Block1 leave its body out, so a server
+     * that runs its handler again for one, as libcoap does, answers another query. A GET gets the changed
+     * representation that way.
+     */
+    @Test
+    fun rfc9177Section4_7ANewBodyWithoutObserveIsNoNotificationOfAnUploadedRegistration() = runTest {
+        for (query in listOf(null, body(100, 9))) {
+            val s = scripted()
+            s.observe(this, query)
+            if (query != null) s.requests.receive()
+            val (peer, registration) = s.requests.receive()
+            s.server.send(peer, s.plain(registration.token, 1, "first"))
+            s.server.send(peer, s.block(registration.token, 0, body(192, 2), 2, 2))
+
+            val (_, missing) = s.requests.receive()
+            assertEquals(1L, missing.options.qBlock2List.first().number, "asks for the blocks that did not come")
+            s.sendBody(peer, missing.token, body(128, 3), 3, null)
+            s.sendBody(peer, registration.token, body(128, 4), 4, 4)
+            delay(1.seconds)
+
+            val expected = listOfNotNull("first".encodeToByteArray(), body(128, 3).takeIf { query == null }, body(128, 4))
+            assertEquals(expected.map { it.toList() }, s.received.map { it.payload.toList() }, "query of ${query?.size} bytes")
         }
     }
 
