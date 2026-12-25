@@ -8,7 +8,8 @@ import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
-import dev.kcoap.crypto.CertificateValidationException
+import dev.kcoap.crypto.CertificateRefusal
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyPair
@@ -18,7 +19,6 @@ import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.edhoc.vectors.Rfc9529Trace1
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.cancellation.CancellationException
@@ -142,7 +142,8 @@ class ErrorHandlingTest {
         val impostor = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9).credential
         val wrongType = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 0x32).credential
         val rejectingValidator = TrustedCredentials(
-            backend, emptyList(), CertificateValidator { throw CertificateValidationException("no anchor") },
+            backend, emptyList(),
+            CertificateValidator { CertificateValidation.Refused(CertificateRefusal.UNTRUSTED, "no anchor") },
         )
         val failures = mutableMapOf<String, EdhocException>()
 
@@ -173,7 +174,7 @@ class ErrorHandlingTest {
                 "Credential not trusted",
                 "Verification of Signature_or_MAC_3 failed",
                 "Peer credential does not fit cipher suite 2",
-                "Certificate chain not trusted",
+                "Certificate chain not trusted: no anchor",
             ),
             failures.keys,
         )
@@ -181,7 +182,6 @@ class ErrorHandlingTest {
             assertEquals(authenticationFailed, failure.error, reason)
             assertEquals(authenticationFailed.encode().toHex(), failure.errorMessage!!.toHex(), reason)
         }
-        assertTrue(failures.getValue("Certificate chain not trusted").cause is CertificateValidationException)
     }
 
     /**
@@ -218,7 +218,7 @@ class ErrorHandlingTest {
                 }
                 assertEquals(authenticationFailed, failure.error, case)
                 assertEquals(authenticationFailed.encode().toHex(), failure.errorMessage!!.toHex(), case)
-                assertEquals(identifier is CredentialIdentifier.X509Chain, failure.cause is CertificateFormatException, case)
+                assertEquals("Credential not trusted", failure.message, case)
                 assertEquals(EdhocPhase.ABORTED, if (isInitiator) responder.phase else initiator.phase, case)
             }
         }
@@ -403,7 +403,7 @@ class ErrorHandlingTest {
         val responder = EdhocResponder(responderConfig, backend)
         responder.processMessage1(initiator.createMessage1())
         val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
-        assertEquals("The key_ops of the peer credential do not allow SIGNATURE", failure.message)
+        assertEquals("The keyUsage or key_ops of the peer credential do not allow SIGNATURE", failure.message)
         assertEquals(authenticationFailed, failure.error, "the peer is not told why")
     }
 

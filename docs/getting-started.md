@@ -279,9 +279,9 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
 - EDHOC offers and accepts only the cipher suites the backend runs (`CipherSuite.isSupportedBy(crypto, method)`), so
   a list that names suites a platform lacks still works there. Suites 2 and 3 (P-256) are the ones RFC 9528 makes
   mandatory; suite 0 (X25519, Ed25519) is used here because its credentials are short.
-- Pinning the peer's credential (`TrustedCredentials`) is how kcoap trusts one today: it ships no X.509 path
-  validator yet, so an `x5chain` is trusted by pinning or by a `CertificateValidator` you supply
-  ([kcoap-edhoc](../kcoap-edhoc/README.md)).
+- The example pins the peer's credential (`TrustedCredentials`). To trust whatever certificate an authority issued,
+  give it an `X509PathValidator` with that authority's certificate and the name you expect. It does not check
+  revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)).
 - A production `EdhocServer` bounds its repository and its pending handshakes; the
   [kcoap-edhoc-oscore README](../kcoap-edhoc-oscore/README.md) says how, and what a handler learns about its peer.
 - `runCombined()` and `run()` return the EDHOC session too. It holds secrets from which the OSCORE keys can be derived

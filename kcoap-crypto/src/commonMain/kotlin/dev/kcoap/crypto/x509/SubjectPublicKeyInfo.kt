@@ -1,6 +1,5 @@
 package dev.kcoap.crypto.x509
 
-import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
 
@@ -10,8 +9,8 @@ import dev.kcoap.crypto.Sec1
  * [dev.kcoap.crypto.CryptoBackend.verify] and `keyAgreement` take.
  *
  * Recognized algorithms: Ed25519 and X25519 (RFC 8410), X448, P-256 and P-384 (RFC 5480), ML-DSA-44/65/87
- * (draft-ietf-lamps-dilithium-certificates). Algorithm parameters other than the named curve are not
- * checked.
+ * (RFC 9881). Parameters are what those documents say and nothing else: the named curve for P-256 and P-384, none
+ * for the others.
  */
 public class SubjectPublicKeyInfo private constructor(
     der: ByteArray,
@@ -59,19 +58,16 @@ public class SubjectPublicKeyInfo private constructor(
          */
         internal fun read(spki: DerReader): Pair<KeyType, ByteArray> {
             val algorithm = spki.read(DerReader.SEQUENCE).reader()
-            val oid = algorithm.read(DerReader.OBJECT_IDENTIFIER).content().toHex()
-            val bits = spki.read(DerReader.BIT_STRING).content()
+            val oid = algorithm.readObjectIdentifier()
+            val key = spki.readBytesOfBitString("subject public key")
             spki.expectEnd("the subject public key")
-            if (bits.isEmpty() || bits[0].toInt() != 0) {
-                throw CertificateFormatException("The subject public key must be whole bytes")
-            }
-            val key = bits.copyOfRange(1, bits.size)
             val type = if (oid == OID_EC_PUBLIC_KEY) {
-                val curve = algorithm.read(DerReader.OBJECT_IDENTIFIER).content().toHex()
+                val curve = algorithm.readObjectIdentifier()
                 EC_CURVES[curve] ?: throw CertificateFormatException("Unsupported EC curve OID $curve")
             } else {
                 KEY_ALGORITHMS[oid] ?: throw CertificateFormatException("Unsupported public key algorithm OID $oid")
             }
+            algorithm.expectEnd("the parameters of a $type public key")
             return type to rawKey(type, key)
         }
 

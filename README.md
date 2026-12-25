@@ -192,7 +192,7 @@ More in the [client and server guide](docs/guide-client-server.md).
 |---|---|
 | [`kcoap-bom`](kcoap-bom/README.md) | The bill of materials: one version for every published module, for Gradle and Maven builds |
 | [`kcoap-common`](kcoap-common/README.md) | Logging API and sinks, hex, constant-time helpers, `KcoapException`, the opt-in markers `@InternalKcoapApi` and `@ExperimentalKcoapApi` |
-| [`kcoap-crypto`](kcoap-crypto/README.md) | The `CryptoBackend` SPI (all `suspend`, opaque key handles), AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER, X.509 parsing |
+| [`kcoap-crypto`](kcoap-crypto/README.md) | The `CryptoBackend` SPI (all `suspend`, opaque key handles), AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER, X.509 parsing and path validation |
 | [`kcoap-crypto-default`](kcoap-crypto-default/README.md) | Backend on cryptography-kotlin: JCA on JVM/Android, CryptoKit and CommonCrypto on Apple, OpenSSL on Linux, WebCrypto in browsers and Node.js |
 | [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Post-quantum backend on Bouncy Castle: ML-KEM and ML-DSA (JVM, Android) |
 | [`kcoap-crypto-testsuite`](kcoap-crypto-testsuite/README.md) | Conformance suite for crypto backends, for test source sets: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, a capability report per target |
@@ -312,7 +312,8 @@ pull request; a `v*` tag publishes a release ([releasing](docs/releasing.md)). D
 each suite covers, are in [testing](docs/testing.md).
 
 Test vectors are generated from the RFC texts, NIST's files and Project Wycheproof's by
-`tools/regen-vectors.sh`, `tools/regen-pq-vectors.sh` and `tools/regen-wycheproof-vectors.sh`.
+`tools/regen-vectors.sh`, `tools/regen-pq-vectors.sh`, `tools/regen-wycheproof-vectors.sh` and
+`tools/make-x509-fixtures.sh`.
 
 ## Project status
 

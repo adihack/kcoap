@@ -1,5 +1,7 @@
 package dev.kcoap.dtls
 
+import dev.kcoap.crypto.CertificateRefusal
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.SecurityMode
@@ -64,7 +66,9 @@ class DtlsConfigTest {
             setOf(SecurityMode.RAW_PUBLIC_KEY),
             DtlsCredentials(localCredential = rawPublicKey, rawPublicKeyTrust = RawPublicKeyTrust { _, _ -> true }),
         )
-        val validator = CertificateValidator { }
+        val validator = CertificateValidator {
+            CertificateValidation.Refused(CertificateRefusal.OTHER, "a configuration does not ask")
+        }
         assertFailsWith<IllegalArgumentException> {
             DtlsConfig(
                 setOf(SecurityMode.CERTIFICATE),

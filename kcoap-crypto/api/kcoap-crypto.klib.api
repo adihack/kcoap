@@ -6,6 +6,24 @@
 // - Show declarations: true
 
 // Library unique name: <dev.kcoap:kcoap-crypto>
+final enum class dev.kcoap.crypto.x509/KeyUsage : kotlin/Enum<dev.kcoap.crypto.x509/KeyUsage> { // dev.kcoap.crypto.x509/KeyUsage|null[0]
+    enum entry CONTENT_COMMITMENT // dev.kcoap.crypto.x509/KeyUsage.CONTENT_COMMITMENT|null[0]
+    enum entry CRL_SIGN // dev.kcoap.crypto.x509/KeyUsage.CRL_SIGN|null[0]
+    enum entry DATA_ENCIPHERMENT // dev.kcoap.crypto.x509/KeyUsage.DATA_ENCIPHERMENT|null[0]
+    enum entry DECIPHER_ONLY // dev.kcoap.crypto.x509/KeyUsage.DECIPHER_ONLY|null[0]
+    enum entry DIGITAL_SIGNATURE // dev.kcoap.crypto.x509/KeyUsage.DIGITAL_SIGNATURE|null[0]
+    enum entry ENCIPHER_ONLY // dev.kcoap.crypto.x509/KeyUsage.ENCIPHER_ONLY|null[0]
+    enum entry KEY_AGREEMENT // dev.kcoap.crypto.x509/KeyUsage.KEY_AGREEMENT|null[0]
+    enum entry KEY_CERT_SIGN // dev.kcoap.crypto.x509/KeyUsage.KEY_CERT_SIGN|null[0]
+    enum entry KEY_ENCIPHERMENT // dev.kcoap.crypto.x509/KeyUsage.KEY_ENCIPHERMENT|null[0]
+
+    final val entries // dev.kcoap.crypto.x509/KeyUsage.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kcoap.crypto.x509/KeyUsage> // dev.kcoap.crypto.x509/KeyUsage.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kcoap.crypto.x509/KeyUsage // dev.kcoap.crypto.x509/KeyUsage.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kcoap.crypto.x509/KeyUsage> // dev.kcoap.crypto.x509/KeyUsage.values|values#static(){}[0]
+}
+
 final enum class dev.kcoap.crypto/AeadAlgorithm : kotlin/Enum<dev.kcoap.crypto/AeadAlgorithm> { // dev.kcoap.crypto/AeadAlgorithm|null[0]
     enum entry A128GCM // dev.kcoap.crypto/AeadAlgorithm.A128GCM|null[0]
     enum entry A192GCM // dev.kcoap.crypto/AeadAlgorithm.A192GCM|null[0]
@@ -41,6 +59,25 @@ final enum class dev.kcoap.crypto/AeadAlgorithm : kotlin/Enum<dev.kcoap.crypto/A
     final object Companion { // dev.kcoap.crypto/AeadAlgorithm.Companion|null[0]
         final fun fromCoseId(kotlin/Int): dev.kcoap.crypto/AeadAlgorithm? // dev.kcoap.crypto/AeadAlgorithm.Companion.fromCoseId|fromCoseId(kotlin.Int){}[0]
     }
+}
+
+final enum class dev.kcoap.crypto/CertificateRefusal : kotlin/Enum<dev.kcoap.crypto/CertificateRefusal> { // dev.kcoap.crypto/CertificateRefusal|null[0]
+    enum entry CHAIN // dev.kcoap.crypto/CertificateRefusal.CHAIN|null[0]
+    enum entry CONSTRAINTS // dev.kcoap.crypto/CertificateRefusal.CONSTRAINTS|null[0]
+    enum entry IDENTITY // dev.kcoap.crypto/CertificateRefusal.IDENTITY|null[0]
+    enum entry OTHER // dev.kcoap.crypto/CertificateRefusal.OTHER|null[0]
+    enum entry SIGNATURE // dev.kcoap.crypto/CertificateRefusal.SIGNATURE|null[0]
+    enum entry UNREADABLE // dev.kcoap.crypto/CertificateRefusal.UNREADABLE|null[0]
+    enum entry UNSUPPORTED // dev.kcoap.crypto/CertificateRefusal.UNSUPPORTED|null[0]
+    enum entry UNTRUSTED // dev.kcoap.crypto/CertificateRefusal.UNTRUSTED|null[0]
+    enum entry USAGE // dev.kcoap.crypto/CertificateRefusal.USAGE|null[0]
+    enum entry VALIDITY // dev.kcoap.crypto/CertificateRefusal.VALIDITY|null[0]
+
+    final val entries // dev.kcoap.crypto/CertificateRefusal.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kcoap.crypto/CertificateRefusal> // dev.kcoap.crypto/CertificateRefusal.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kcoap.crypto/CertificateRefusal // dev.kcoap.crypto/CertificateRefusal.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kcoap.crypto/CertificateRefusal> // dev.kcoap.crypto/CertificateRefusal.values|values#static(){}[0]
 }
 
 final enum class dev.kcoap.crypto/EcdhCurve : kotlin/Enum<dev.kcoap.crypto/EcdhCurve> { // dev.kcoap.crypto/EcdhCurve|null[0]
@@ -159,12 +196,27 @@ final enum class dev.kcoap.crypto/SignatureAlgorithm : kotlin/Enum<dev.kcoap.cry
     }
 }
 
+abstract fun interface dev.kcoap.crypto.x509/ExpectedIdentity { // dev.kcoap.crypto.x509/ExpectedIdentity|null[0]
+    abstract suspend fun matches(dev.kcoap.crypto.x509/X509Certificate): kotlin/Boolean // dev.kcoap.crypto.x509/ExpectedIdentity.matches|matches(dev.kcoap.crypto.x509.X509Certificate){}[0]
+
+    final object Companion { // dev.kcoap.crypto.x509/ExpectedIdentity.Companion|null[0]
+        final val NotChecked // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.NotChecked|{}NotChecked[0]
+            final fun <get-NotChecked>(): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.NotChecked.<get-NotChecked>|<get-NotChecked>(){}[0]
+
+        final fun anyOf(kotlin.collections/Collection<dev.kcoap.crypto.x509/ExpectedIdentity>): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.anyOf|anyOf(kotlin.collections.Collection<dev.kcoap.crypto.x509.ExpectedIdentity>){}[0]
+        final fun commonName(kotlin/String): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.commonName|commonName(kotlin.String){}[0]
+        final fun dnsName(kotlin/String): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.dnsName|dnsName(kotlin.String){}[0]
+        final fun ipAddress(kotlin/ByteArray): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.ipAddress|ipAddress(kotlin.ByteArray){}[0]
+        final fun uri(kotlin/String): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/ExpectedIdentity.Companion.uri|uri(kotlin.String){}[0]
+    }
+}
+
 abstract fun interface dev.kcoap.crypto/AesBlockCipher { // dev.kcoap.crypto/AesBlockCipher|null[0]
     abstract suspend fun encryptBlock(kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesBlockCipher.encryptBlock|encryptBlock(kotlin.ByteArray){}[0]
 }
 
 abstract fun interface dev.kcoap.crypto/CertificateValidator { // dev.kcoap.crypto/CertificateValidator|null[0]
-    abstract suspend fun validate(kotlin.collections/List<kotlin/ByteArray>) // dev.kcoap.crypto/CertificateValidator.validate|validate(kotlin.collections.List<kotlin.ByteArray>){}[0]
+    abstract suspend fun validate(kotlin.collections/List<kotlin/ByteArray>): dev.kcoap.crypto/CertificateValidation // dev.kcoap.crypto/CertificateValidator.validate|validate(kotlin.collections.List<kotlin.ByteArray>){}[0]
 }
 
 abstract interface dev.kcoap.crypto/Aead { // dev.kcoap.crypto/Aead|null[0]
@@ -211,6 +263,23 @@ final class dev.kcoap.crypto.x509/CertificateFormatException : dev.kcoap.common/
     constructor <init>(kotlin/String, kotlin/Throwable? = ...) // dev.kcoap.crypto.x509/CertificateFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 }
 
+final class dev.kcoap.crypto.x509/KeyPurpose { // dev.kcoap.crypto.x509/KeyPurpose|null[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.crypto.x509/KeyPurpose.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kcoap.crypto.x509/KeyPurpose.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kcoap.crypto.x509/KeyPurpose.toString|toString(){}[0]
+
+    final object Companion { // dev.kcoap.crypto.x509/KeyPurpose.Companion|null[0]
+        final val ANY // dev.kcoap.crypto.x509/KeyPurpose.Companion.ANY|{}ANY[0]
+            final fun <get-ANY>(): dev.kcoap.crypto.x509/KeyPurpose // dev.kcoap.crypto.x509/KeyPurpose.Companion.ANY.<get-ANY>|<get-ANY>(){}[0]
+        final val CLIENT_AUTH // dev.kcoap.crypto.x509/KeyPurpose.Companion.CLIENT_AUTH|{}CLIENT_AUTH[0]
+            final fun <get-CLIENT_AUTH>(): dev.kcoap.crypto.x509/KeyPurpose // dev.kcoap.crypto.x509/KeyPurpose.Companion.CLIENT_AUTH.<get-CLIENT_AUTH>|<get-CLIENT_AUTH>(){}[0]
+        final val SERVER_AUTH // dev.kcoap.crypto.x509/KeyPurpose.Companion.SERVER_AUTH|{}SERVER_AUTH[0]
+            final fun <get-SERVER_AUTH>(): dev.kcoap.crypto.x509/KeyPurpose // dev.kcoap.crypto.x509/KeyPurpose.Companion.SERVER_AUTH.<get-SERVER_AUTH>|<get-SERVER_AUTH>(){}[0]
+
+        final fun of(kotlin/String): dev.kcoap.crypto.x509/KeyPurpose // dev.kcoap.crypto.x509/KeyPurpose.Companion.of|of(kotlin.String){}[0]
+    }
+}
+
 final class dev.kcoap.crypto.x509/SubjectPublicKeyInfo { // dev.kcoap.crypto.x509/SubjectPublicKeyInfo|null[0]
     final val encoded // dev.kcoap.crypto.x509/SubjectPublicKeyInfo.encoded|{}encoded[0]
         final fun <get-encoded>(): kotlin/ByteArray // dev.kcoap.crypto.x509/SubjectPublicKeyInfo.encoded.<get-encoded>|<get-encoded>(){}[0]
@@ -231,19 +300,55 @@ final class dev.kcoap.crypto.x509/SubjectPublicKeyInfo { // dev.kcoap.crypto.x50
 final class dev.kcoap.crypto.x509/X509Certificate { // dev.kcoap.crypto.x509/X509Certificate|null[0]
     final val encoded // dev.kcoap.crypto.x509/X509Certificate.encoded|{}encoded[0]
         final fun <get-encoded>(): kotlin/ByteArray // dev.kcoap.crypto.x509/X509Certificate.encoded.<get-encoded>|<get-encoded>(){}[0]
+    final val extendedKeyUsage // dev.kcoap.crypto.x509/X509Certificate.extendedKeyUsage|{}extendedKeyUsage[0]
+        final fun <get-extendedKeyUsage>(): kotlin.collections/Set<dev.kcoap.crypto.x509/KeyPurpose>? // dev.kcoap.crypto.x509/X509Certificate.extendedKeyUsage.<get-extendedKeyUsage>|<get-extendedKeyUsage>(){}[0]
+    final val isCertificateAuthority // dev.kcoap.crypto.x509/X509Certificate.isCertificateAuthority|{}isCertificateAuthority[0]
+        final fun <get-isCertificateAuthority>(): kotlin/Boolean // dev.kcoap.crypto.x509/X509Certificate.isCertificateAuthority.<get-isCertificateAuthority>|<get-isCertificateAuthority>(){}[0]
     final val keyType // dev.kcoap.crypto.x509/X509Certificate.keyType|{}keyType[0]
         final fun <get-keyType>(): dev.kcoap.crypto/KeyType // dev.kcoap.crypto.x509/X509Certificate.keyType.<get-keyType>|<get-keyType>(){}[0]
+    final val keyUsage // dev.kcoap.crypto.x509/X509Certificate.keyUsage|{}keyUsage[0]
+        final fun <get-keyUsage>(): kotlin.collections/Set<dev.kcoap.crypto.x509/KeyUsage>? // dev.kcoap.crypto.x509/X509Certificate.keyUsage.<get-keyUsage>|<get-keyUsage>(){}[0]
+    final val notAfter // dev.kcoap.crypto.x509/X509Certificate.notAfter|{}notAfter[0]
+        final fun <get-notAfter>(): kotlin.time/Instant // dev.kcoap.crypto.x509/X509Certificate.notAfter.<get-notAfter>|<get-notAfter>(){}[0]
+    final val notBefore // dev.kcoap.crypto.x509/X509Certificate.notBefore|{}notBefore[0]
+        final fun <get-notBefore>(): kotlin.time/Instant // dev.kcoap.crypto.x509/X509Certificate.notBefore.<get-notBefore>|<get-notBefore>(){}[0]
     final val publicKey // dev.kcoap.crypto.x509/X509Certificate.publicKey|{}publicKey[0]
         final fun <get-publicKey>(): kotlin/ByteArray // dev.kcoap.crypto.x509/X509Certificate.publicKey.<get-publicKey>|<get-publicKey>(){}[0]
+    final val serialNumber // dev.kcoap.crypto.x509/X509Certificate.serialNumber|{}serialNumber[0]
+        final fun <get-serialNumber>(): kotlin/ByteArray // dev.kcoap.crypto.x509/X509Certificate.serialNumber.<get-serialNumber>|<get-serialNumber>(){}[0]
+    final val subjectAlternativeNames // dev.kcoap.crypto.x509/X509Certificate.subjectAlternativeNames|{}subjectAlternativeNames[0]
+        final fun <get-subjectAlternativeNames>(): kotlin.collections/List<dev.kcoap.crypto.x509/SubjectAlternativeName> // dev.kcoap.crypto.x509/X509Certificate.subjectAlternativeNames.<get-subjectAlternativeNames>|<get-subjectAlternativeNames>(){}[0]
     final val subjectCommonName // dev.kcoap.crypto.x509/X509Certificate.subjectCommonName|{}subjectCommonName[0]
         final fun <get-subjectCommonName>(): kotlin/String? // dev.kcoap.crypto.x509/X509Certificate.subjectCommonName.<get-subjectCommonName>|<get-subjectCommonName>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.crypto.x509/X509Certificate.equals|equals(kotlin.Any?){}[0]
+    final fun hasSerialNumber(kotlin/String): kotlin/Boolean // dev.kcoap.crypto.x509/X509Certificate.hasSerialNumber|hasSerialNumber(kotlin.String){}[0]
     final fun hashCode(): kotlin/Int // dev.kcoap.crypto.x509/X509Certificate.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.crypto.x509/X509Certificate.toString|toString(){}[0]
 
     final object Companion { // dev.kcoap.crypto.x509/X509Certificate.Companion|null[0]
         final fun parse(kotlin/ByteArray): dev.kcoap.crypto.x509/X509Certificate // dev.kcoap.crypto.x509/X509Certificate.Companion.parse|parse(kotlin.ByteArray){}[0]
+    }
+}
+
+final class dev.kcoap.crypto.x509/X509PathValidator : dev.kcoap.crypto/CertificateValidator { // dev.kcoap.crypto.x509/X509PathValidator|null[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.crypto.x509/X509Certificate>, dev.kcoap.crypto.x509/ExpectedIdentity, kotlin.collections/Set<dev.kcoap.crypto.x509/KeyPurpose> = ..., kotlin.time/Clock = ..., kotlin/Int = ...) // dev.kcoap.crypto.x509/X509PathValidator.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.crypto.x509.X509Certificate>;dev.kcoap.crypto.x509.ExpectedIdentity;kotlin.collections.Set<dev.kcoap.crypto.x509.KeyPurpose>;kotlin.time.Clock;kotlin.Int){}[0]
+
+    final val identity // dev.kcoap.crypto.x509/X509PathValidator.identity|{}identity[0]
+        final fun <get-identity>(): dev.kcoap.crypto.x509/ExpectedIdentity // dev.kcoap.crypto.x509/X509PathValidator.identity.<get-identity>|<get-identity>(){}[0]
+    final val maxChainLength // dev.kcoap.crypto.x509/X509PathValidator.maxChainLength|{}maxChainLength[0]
+        final fun <get-maxChainLength>(): kotlin/Int // dev.kcoap.crypto.x509/X509PathValidator.maxChainLength.<get-maxChainLength>|<get-maxChainLength>(){}[0]
+    final val purposes // dev.kcoap.crypto.x509/X509PathValidator.purposes|{}purposes[0]
+        final fun <get-purposes>(): kotlin.collections/Set<dev.kcoap.crypto.x509/KeyPurpose> // dev.kcoap.crypto.x509/X509PathValidator.purposes.<get-purposes>|<get-purposes>(){}[0]
+    final val trustAnchors // dev.kcoap.crypto.x509/X509PathValidator.trustAnchors|{}trustAnchors[0]
+        final fun <get-trustAnchors>(): kotlin.collections/List<dev.kcoap.crypto.x509/X509Certificate> // dev.kcoap.crypto.x509/X509PathValidator.trustAnchors.<get-trustAnchors>|<get-trustAnchors>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.crypto.x509/X509PathValidator.toString|toString(){}[0]
+    final suspend fun validate(kotlin.collections/List<kotlin/ByteArray>): dev.kcoap.crypto/CertificateValidation // dev.kcoap.crypto.x509/X509PathValidator.validate|validate(kotlin.collections.List<kotlin.ByteArray>){}[0]
+
+    final object Companion { // dev.kcoap.crypto.x509/X509PathValidator.Companion|null[0]
+        final const val DEFAULT_MAX_CHAIN_LENGTH // dev.kcoap.crypto.x509/X509PathValidator.Companion.DEFAULT_MAX_CHAIN_LENGTH|{}DEFAULT_MAX_CHAIN_LENGTH[0]
+            final fun <get-DEFAULT_MAX_CHAIN_LENGTH>(): kotlin/Int // dev.kcoap.crypto.x509/X509PathValidator.Companion.DEFAULT_MAX_CHAIN_LENGTH.<get-DEFAULT_MAX_CHAIN_LENGTH>|<get-DEFAULT_MAX_CHAIN_LENGTH>(){}[0]
     }
 }
 
@@ -262,10 +367,6 @@ final class dev.kcoap.crypto/AesCcm : dev.kcoap.crypto/Aead { // dev.kcoap.crypt
 
     final suspend fun decrypt(kotlin/ByteArray, kotlin/ByteArray, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesCcm.decrypt|decrypt(kotlin.ByteArray;kotlin.ByteArray;kotlin.ByteArray){}[0]
     final suspend fun encrypt(kotlin/ByteArray, kotlin/ByteArray, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesCcm.encrypt|encrypt(kotlin.ByteArray;kotlin.ByteArray;kotlin.ByteArray){}[0]
-}
-
-final class dev.kcoap.crypto/CertificateValidationException : kotlin/Exception { // dev.kcoap.crypto/CertificateValidationException|null[0]
-    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // dev.kcoap.crypto/CertificateValidationException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
 }
 
 final class dev.kcoap.crypto/Hkdf { // dev.kcoap.crypto/Hkdf|null[0]
@@ -316,6 +417,60 @@ final class dev.kcoap.crypto/UnsupportedAlgorithmException : kotlin/Exception { 
 
     final val algorithm // dev.kcoap.crypto/UnsupportedAlgorithmException.algorithm|{}algorithm[0]
         final fun <get-algorithm>(): kotlin/String // dev.kcoap.crypto/UnsupportedAlgorithmException.algorithm.<get-algorithm>|<get-algorithm>(){}[0]
+}
+
+sealed class dev.kcoap.crypto.x509/SubjectAlternativeName { // dev.kcoap.crypto.x509/SubjectAlternativeName|null[0]
+    final class DnsName : dev.kcoap.crypto.x509/SubjectAlternativeName { // dev.kcoap.crypto.x509/SubjectAlternativeName.DnsName|null[0]
+        final val name // dev.kcoap.crypto.x509/SubjectAlternativeName.DnsName.name|{}name[0]
+            final fun <get-name>(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.DnsName.name.<get-name>|<get-name>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.DnsName.toString|toString(){}[0]
+    }
+
+    final class IpAddress : dev.kcoap.crypto.x509/SubjectAlternativeName { // dev.kcoap.crypto.x509/SubjectAlternativeName.IpAddress|null[0]
+        final val address // dev.kcoap.crypto.x509/SubjectAlternativeName.IpAddress.address|{}address[0]
+            final fun <get-address>(): kotlin/ByteArray // dev.kcoap.crypto.x509/SubjectAlternativeName.IpAddress.address.<get-address>|<get-address>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.IpAddress.toString|toString(){}[0]
+    }
+
+    final class Other : dev.kcoap.crypto.x509/SubjectAlternativeName { // dev.kcoap.crypto.x509/SubjectAlternativeName.Other|null[0]
+        final val number // dev.kcoap.crypto.x509/SubjectAlternativeName.Other.number|{}number[0]
+            final fun <get-number>(): kotlin/Int // dev.kcoap.crypto.x509/SubjectAlternativeName.Other.number.<get-number>|<get-number>(){}[0]
+        final val value // dev.kcoap.crypto.x509/SubjectAlternativeName.Other.value|{}value[0]
+            final fun <get-value>(): kotlin/ByteArray // dev.kcoap.crypto.x509/SubjectAlternativeName.Other.value.<get-value>|<get-value>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.Other.toString|toString(){}[0]
+    }
+
+    final class Uri : dev.kcoap.crypto.x509/SubjectAlternativeName { // dev.kcoap.crypto.x509/SubjectAlternativeName.Uri|null[0]
+        final val uri // dev.kcoap.crypto.x509/SubjectAlternativeName.Uri.uri|{}uri[0]
+            final fun <get-uri>(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.Uri.uri.<get-uri>|<get-uri>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto.x509/SubjectAlternativeName.Uri.toString|toString(){}[0]
+    }
+}
+
+sealed class dev.kcoap.crypto/CertificateValidation { // dev.kcoap.crypto/CertificateValidation|null[0]
+    final class Refused : dev.kcoap.crypto/CertificateValidation { // dev.kcoap.crypto/CertificateValidation.Refused|null[0]
+        constructor <init>(dev.kcoap.crypto/CertificateRefusal, kotlin/String) // dev.kcoap.crypto/CertificateValidation.Refused.<init>|<init>(dev.kcoap.crypto.CertificateRefusal;kotlin.String){}[0]
+
+        final val detail // dev.kcoap.crypto/CertificateValidation.Refused.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.crypto/CertificateValidation.Refused.detail.<get-detail>|<get-detail>(){}[0]
+        final val reason // dev.kcoap.crypto/CertificateValidation.Refused.reason|{}reason[0]
+            final fun <get-reason>(): dev.kcoap.crypto/CertificateRefusal // dev.kcoap.crypto/CertificateValidation.Refused.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto/CertificateValidation.Refused.toString|toString(){}[0]
+    }
+
+    final class Trusted : dev.kcoap.crypto/CertificateValidation { // dev.kcoap.crypto/CertificateValidation.Trusted|null[0]
+        constructor <init>(dev.kcoap.crypto.x509/X509Certificate) // dev.kcoap.crypto/CertificateValidation.Trusted.<init>|<init>(dev.kcoap.crypto.x509.X509Certificate){}[0]
+
+        final val certificate // dev.kcoap.crypto/CertificateValidation.Trusted.certificate|{}certificate[0]
+            final fun <get-certificate>(): dev.kcoap.crypto.x509/X509Certificate // dev.kcoap.crypto/CertificateValidation.Trusted.certificate.<get-certificate>|<get-certificate>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.crypto/CertificateValidation.Trusted.toString|toString(){}[0]
+    }
 }
 
 final object dev.kcoap.crypto/EcdsaSignatureCodec { // dev.kcoap.crypto/EcdsaSignatureCodec|null[0]

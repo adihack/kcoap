@@ -434,8 +434,8 @@ public final class dev/kcoap/edhoc/Message3 {
 }
 
 public final class dev/kcoap/edhoc/TrustedCredentials : dev/kcoap/edhoc/CredentialResolver {
-	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;)V
-	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun resolve (Ldev/kcoap/edhoc/CredentialIdentifier;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

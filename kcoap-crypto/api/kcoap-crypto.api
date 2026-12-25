@@ -51,9 +51,36 @@ public final class dev/kcoap/crypto/AesCcm : dev/kcoap/crypto/Aead {
 	public fun getTagLength ()I
 }
 
-public final class dev/kcoap/crypto/CertificateValidationException : java/lang/Exception {
-	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class dev/kcoap/crypto/CertificateRefusal : java/lang/Enum {
+	public static final field CHAIN Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field CONSTRAINTS Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field IDENTITY Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field OTHER Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field SIGNATURE Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field UNREADABLE Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field UNSUPPORTED Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field UNTRUSTED Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field USAGE Ldev/kcoap/crypto/CertificateRefusal;
+	public static final field VALIDITY Ldev/kcoap/crypto/CertificateRefusal;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/crypto/CertificateRefusal;
+	public static fun values ()[Ldev/kcoap/crypto/CertificateRefusal;
+}
+
+public abstract class dev/kcoap/crypto/CertificateValidation {
+}
+
+public final class dev/kcoap/crypto/CertificateValidation$Refused : dev/kcoap/crypto/CertificateValidation {
+	public fun <init> (Ldev/kcoap/crypto/CertificateRefusal;Ljava/lang/String;)V
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getReason ()Ldev/kcoap/crypto/CertificateRefusal;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/crypto/CertificateValidation$Trusted : dev/kcoap/crypto/CertificateValidation {
+	public fun <init> (Ldev/kcoap/crypto/x509/X509Certificate;)V
+	public final fun getCertificate ()Ldev/kcoap/crypto/x509/X509Certificate;
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class dev/kcoap/crypto/CertificateValidator {
@@ -256,6 +283,73 @@ public final class dev/kcoap/crypto/x509/CertificateFormatException : dev/kcoap/
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public abstract interface class dev/kcoap/crypto/x509/ExpectedIdentity {
+	public static final field Companion Ldev/kcoap/crypto/x509/ExpectedIdentity$Companion;
+	public abstract fun matches (Ldev/kcoap/crypto/x509/X509Certificate;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/crypto/x509/ExpectedIdentity$Companion {
+	public final fun anyOf (Ljava/util/Collection;)Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun commonName (Ljava/lang/String;)Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun dnsName (Ljava/lang/String;)Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun getNotChecked ()Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun ipAddress ([B)Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun uri (Ljava/lang/String;)Ldev/kcoap/crypto/x509/ExpectedIdentity;
+}
+
+public final class dev/kcoap/crypto/x509/KeyPurpose {
+	public static final field Companion Ldev/kcoap/crypto/x509/KeyPurpose$Companion;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/crypto/x509/KeyPurpose$Companion {
+	public final fun getANY ()Ldev/kcoap/crypto/x509/KeyPurpose;
+	public final fun getCLIENT_AUTH ()Ldev/kcoap/crypto/x509/KeyPurpose;
+	public final fun getSERVER_AUTH ()Ldev/kcoap/crypto/x509/KeyPurpose;
+	public final fun of (Ljava/lang/String;)Ldev/kcoap/crypto/x509/KeyPurpose;
+}
+
+public final class dev/kcoap/crypto/x509/KeyUsage : java/lang/Enum {
+	public static final field CONTENT_COMMITMENT Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field CRL_SIGN Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field DATA_ENCIPHERMENT Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field DECIPHER_ONLY Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field DIGITAL_SIGNATURE Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field ENCIPHER_ONLY Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field KEY_AGREEMENT Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field KEY_CERT_SIGN Ldev/kcoap/crypto/x509/KeyUsage;
+	public static final field KEY_ENCIPHERMENT Ldev/kcoap/crypto/x509/KeyUsage;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/crypto/x509/KeyUsage;
+	public static fun values ()[Ldev/kcoap/crypto/x509/KeyUsage;
+}
+
+public abstract class dev/kcoap/crypto/x509/SubjectAlternativeName {
+}
+
+public final class dev/kcoap/crypto/x509/SubjectAlternativeName$DnsName : dev/kcoap/crypto/x509/SubjectAlternativeName {
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/crypto/x509/SubjectAlternativeName$IpAddress : dev/kcoap/crypto/x509/SubjectAlternativeName {
+	public final fun getAddress ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/crypto/x509/SubjectAlternativeName$Other : dev/kcoap/crypto/x509/SubjectAlternativeName {
+	public final fun getNumber ()I
+	public final fun getValue ()[B
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/crypto/x509/SubjectAlternativeName$Uri : dev/kcoap/crypto/x509/SubjectAlternativeName {
+	public final fun getUri ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kcoap/crypto/x509/SubjectPublicKeyInfo {
 	public static final field Companion Ldev/kcoap/crypto/x509/SubjectPublicKeyInfo$Companion;
 	public fun equals (Ljava/lang/Object;)Z
@@ -274,14 +368,38 @@ public final class dev/kcoap/crypto/x509/X509Certificate {
 	public static final field Companion Ldev/kcoap/crypto/x509/X509Certificate$Companion;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEncoded ()[B
+	public final fun getExtendedKeyUsage ()Ljava/util/Set;
 	public final fun getKeyType ()Ldev/kcoap/crypto/KeyType;
+	public final fun getKeyUsage ()Ljava/util/Set;
+	public final fun getNotAfter ()Lkotlin/time/Instant;
+	public final fun getNotBefore ()Lkotlin/time/Instant;
 	public final fun getPublicKey ()[B
+	public final fun getSerialNumber ()[B
+	public final fun getSubjectAlternativeNames ()Ljava/util/List;
 	public final fun getSubjectCommonName ()Ljava/lang/String;
+	public final fun hasSerialNumber (Ljava/lang/String;)Z
 	public fun hashCode ()I
+	public final fun isCertificateAuthority ()Z
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/crypto/x509/X509Certificate$Companion {
 	public final fun parse ([B)Ldev/kcoap/crypto/x509/X509Certificate;
+}
+
+public final class dev/kcoap/crypto/x509/X509PathValidator : dev/kcoap/crypto/CertificateValidator {
+	public static final field Companion Ldev/kcoap/crypto/x509/X509PathValidator$Companion;
+	public static final field DEFAULT_MAX_CHAIN_LENGTH I
+	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/x509/ExpectedIdentity;Ljava/util/Set;Lkotlin/time/Clock;I)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/x509/ExpectedIdentity;Ljava/util/Set;Lkotlin/time/Clock;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getIdentity ()Ldev/kcoap/crypto/x509/ExpectedIdentity;
+	public final fun getMaxChainLength ()I
+	public final fun getPurposes ()Ljava/util/Set;
+	public final fun getTrustAnchors ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+	public fun validate (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/crypto/x509/X509PathValidator$Companion {
 }
 

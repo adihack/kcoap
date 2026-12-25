@@ -70,8 +70,8 @@ messages of another stack, a proxy or a gateway. `kcoap-edhoc-oscore` needs both
 
 | Pattern | Used for |
 |---|---|
-| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
-| SPI with no implementation shipped yet | `CertificateValidator` (EDHOC `x5chain`, later DTLS; a common-code validator is roadmap item 13), `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
+| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
+| SPI with no implementation shipped yet | `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
 | SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server whose contexts are to survive a restart; `EdhocServer` adds one per handshake, and `InMemoryContextRepository` holds those within a bound ([ADR 0019](adr/0019-revocation.md)) |
 | Decorator | `CombinedRequestServer` and `CombinedRequestSecurity` around any `ServerMessageSecurity` and `ClientMessageSecurity`, OSCORE's in practice (RFC 9668); `BouncyCastleCryptoBackend` around the classical backend; a key-store backend around a software one, overriding only the private-key operations (kcoap-crypto README). Backends are final and extended only this way ([ADR 0002](adr/0002-delegation-not-subclassing.md)) |
 | Strategy | EDHOC ephemeral exchange (Diffie-Hellman or KEM); message codecs per framing; `AccessPolicy` per resource (`Public`, `MessageSecurityRequired`, `Authenticated`, or a lambda) |
@@ -511,9 +511,10 @@ runtime failures of any kcoap call, and the subtype says which protocol failed
 
 The signals of the SPIs between the layers stay outside the root, since each layer translates them at its
 boundary: `MessageSecurityException` (the table above, and the server's error response), `CoapFormatException`,
-`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`),
+`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`) and
 `UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, a configuration mistake at
-setup) and `CertificateValidationException` (to `EdhocException`).
+setup). A `CertificateValidator` that does not trust a chain says so in its answer
+(`CertificateValidation.Refused`), which EDHOC turns into an `EdhocException`.
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
@@ -734,8 +735,8 @@ What the DTLS feature itself adds later (roadmap E1): the `DtlsEngine` implement
 drives it, the RFC 6920 identifier and RFC 7252 §9.1.3.3 name check, the TLS 1.2 PRF, a `DatagramTransport`
 capability that says the transport runs DTLS (so the client stops refusing `coaps` for it), and Connection IDs
 (RFC 9146). ECDH and ECDSA on P-256 and the DER↔raw ECDSA conversion (`EcdsaSignatureCodec`) are in place already,
-for EDHOC and X.509; certificate mode also needs the X.509 path validator (roadmap item 13). kcoap-dtls is built
-and tested but not published until then.
+for EDHOC and X.509, and so is `X509PathValidator` for certificate mode. kcoap-dtls is built and tested but not
+published until then.
 
 ### What has to be supported
 
@@ -985,19 +986,17 @@ benchmarks and deployments ask for them.
 - **Credentials**: resolvers for EDHOC credentials, PSKs and raw public keys; one `CertificateValidator`
   shared by EDHOC (`x5chain`) and DTLS/TLS. Certificates and raw public keys are parsed in kcoap-crypto's
   `x509` package (`X509Certificate`, `SubjectPublicKeyInfo`), which both protocols use and which throws
-  only `CertificateFormatException`, whatever a peer sends. Parsing is not validation, and kcoap ships no
-  validator yet: trusting an `x5chain` today means pinning or a validator the application supplies. The
-  planned default is a common-code validator for the RFC 7925 profile, verifying signatures through
-  `CryptoBackend.verify` with an injected clock, so it behaves the same on every platform; validators on the
-  operating system's trust store (JVM `CertPathValidator`, Apple `SecTrust`) may follow as optional adapters
-  ([roadmap](roadmap.md)). What is trusted today:
+  only `CertificateFormatException`, whatever a peer sends. Parsing is not validation: that is
+  `X509PathValidator`, RFC 5280 §6 in the profile of RFC 7925 §4.4, in common code so that it behaves the same on
+  every platform. It verifies signatures through `CryptoBackend.verify`, reads an injected clock, refuses what it does
+  not know, and checks no revocation; validators on the operating system's trust store (JVM `CertPathValidator`, Apple
+  `SecTrust`) may follow as optional adapters ([roadmap](roadmap.md)). What is trusted:
   - `TrustedCredentials` without a validator trusts only its pinned credentials; any other certificate
     chain fails closed.
-  - With a validator, every chain the validator accepts authenticates, whoever its end entity is. A
-    validator authenticates, it does not authorize: the application decides who may connect afterwards,
-    on `EdhocSession.peerCredential` (its `certificate`) and `peerCredentialIdentifier`, or in a
-    `CredentialResolver` that wraps `TrustedCredentials` (kcoap-edhoc README). A stub validator that
-    accepts everything trusts every certificate.
+  - With a validator, every chain the validator accepts authenticates. `X509PathValidator` asks for the
+    expected identity, which can be a decision of the application on the certificate. With
+    `ExpectedIdentity.NotChecked`, the application decides who may connect afterwards, on
+    `EdhocSession.peerCredential` (its `certificate`), before it acts on what the peer sends.
 - **Key stores**: a `CryptoBackend` decorator that overrides `sign`, `keyAgreement` and `decapsulate` for
   its own `PrivateKey` subclass and delegates the rest to a software backend. EDHOC (`LocalCredential`) and
   DTLS (`DtlsLocalCredential`) take the same handles, and protocol code releases the keys it owns with
@@ -1038,7 +1037,7 @@ benchmarks and deployments ask for them.
 |---|---|---|
 | `kcoap-bom` | The bill of materials: one version for every published module, generated from the published-module list | done |
 | `kcoap-common` | Logging API and sinks, hex, constant-time compare and `wipe`, `KcoapException`, the opt-in markers | done |
-| `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package; `CertificateValidator` | done; no validator yet (roadmap item 13) |
+| `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package with `X509PathValidator`; `CertificateValidator` | done |
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
 | `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend; JVM only | done |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |

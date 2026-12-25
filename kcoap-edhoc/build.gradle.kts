@@ -11,10 +11,14 @@ kotlin {
             api(project(":kcoap-cose"))
             api(project(":kcoap-crypto"))
         }
-        commonTest.dependencies {
-            implementation(project(":kcoap-testkit"))
-            // The RFC 9529 traces need real X25519, Ed25519, P-256 and AES; post-quantum uses a test double.
-            implementation(project(":kcoap-crypto-default"))
+        commonTest {
+            // The certificate builders of kcoap-crypto's tests, for handshakes with x5chain.
+            kotlin.srcDir("../kcoap-crypto/src/testCertificates/kotlin")
+            dependencies {
+                implementation(project(":kcoap-testkit"))
+                // The RFC 9529 traces need real X25519, Ed25519, P-256 and AES; post-quantum uses a test double.
+                implementation(project(":kcoap-crypto-default"))
+            }
         }
         jvmTest.dependencies {
             // Real ML-KEM and ML-DSA for the post-quantum suites, on our side of the libedhoc interop too.

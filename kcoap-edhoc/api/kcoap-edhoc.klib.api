@@ -451,7 +451,7 @@ final class dev.kcoap.edhoc/Message3 { // dev.kcoap.edhoc/Message3|null[0]
 }
 
 final class dev.kcoap.edhoc/TrustedCredentials : dev.kcoap.edhoc/CredentialResolver { // dev.kcoap.edhoc/TrustedCredentials|null[0]
-    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?){}[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/ByteArray>> = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?;kotlin.collections.List<kotlin.collections.List<kotlin.ByteArray>>){}[0]
 
     final suspend fun resolve(dev.kcoap.edhoc/CredentialIdentifier): kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential> // dev.kcoap.edhoc/TrustedCredentials.resolve|resolve(dev.kcoap.edhoc.CredentialIdentifier){}[0]
 }

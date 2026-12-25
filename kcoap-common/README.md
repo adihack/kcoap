@@ -51,9 +51,8 @@ try {
 ```
 
 The signals of the SPIs between kcoap's layers (`MessageSecurityException`, `CoapFormatException`,
-`SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-`CertificateValidationException`) do not extend it: each layer translates them at its boundary
-([architecture](../docs/architecture.md#the-coap-endpoint-as-built), "Errors").
+`SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`) do not extend it: each layer
+translates them at its boundary ([architecture](../docs/architecture.md#the-coap-endpoint-as-built), "Errors").
 
 ## Verified by
 
