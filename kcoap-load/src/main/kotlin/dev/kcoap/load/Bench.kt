@@ -78,6 +78,7 @@ class Bench(options: Options) {
         val quick = listOf(
             "--latency=0", "--retransmit=2", "--clients=${clientCounts.max()}",
             "--deduplication=2000000", "--reserved=2000000", "--requests=1024", "--receive-buffer=4000000",
+            "--handshakes=1024",
         )
         RemoteServer(heap, quick, jvm).use { server ->
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -89,6 +90,8 @@ class Bench(options: Options) {
                     eventListener = tally.events("client")
                     parameters = TransmissionParameters(maxLatency = 0.seconds, maxRetransmit = 2)
                     maxReservedMessageIds = 2_000_000
+                    maxDeduplicationEntries = 2_000_000
+                    maxDeduplicationEntriesPerPeer = 1_000_000
                 },
                 requestTimeout = 30.seconds,
             ) { way -> server.ports[maxOf(0, way.ordinal - 1)] }

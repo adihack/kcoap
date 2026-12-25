@@ -230,6 +230,34 @@ The kcoap-to-kcoap soaks run in every unit run on virtual time instead: `QBlockT
 loss, 3000 bytes and 20 KiB, both ways), `QBlockClientSoakTest`, and under OSCORE `OscoreQBlockEndToEndTest`
 (also protected notification bodies at 10 % loss with 20 to 50 ms of latency).
 
+## Load
+
+`kcoap-load` is a program that puts a kcoap server under load over real sockets on the JVM: UDP, TCP and WebSocket, plain,
+with OSCORE, and after EDHOC handshakes. It is a module of the build, so a change of the API that breaks it does not
+compile, but it is not published. Its own tests (`LoadProgramTest`, in every unit run) only show that it works; a run is
+started by hand:
+
+```bash
+./gradlew :kcoap-load:installDist
+kcoap-load/build/install/kcoap-load/bin/kcoap-load                       # the commands and their options
+kcoap-load/build/install/kcoap-load/bin/kcoap-load soak --minutes=60     # with -Xmx256m unless JAVA_OPTS says otherwise
+kcoap-load/build/install/kcoap-load/bin/kcoap-load bench --clients=1,16,256
+kcoap-load/build/install/kcoap-load/bin/kcoap-load devices --peers=10000
+```
+
+| Command | What it does | It fails when |
+|---|---|---|
+| `soak` | Clients of every kind (each way with each protection, some through a proxy that loses, repeats and delays datagrams) GET, PUT and POST, send and fetch 100 KB block-wise, observe, cancel, run EDHOC again, then leave, vanish without a word or fall silent, and come back | a body is not the one asked for, a POST takes effect twice, a notification is older than the last, a call does not end, something fails without loss, a record at ERROR is logged, or, once everybody has left and every lifetime is over, the server still holds something or the heap, the threads or the descriptors are more than before |
+| `bench` | Requests per second, p50 and p99, and CPU time and allocated bytes per request on each side, with the server in a process of its own | a request fails |
+| `devices` | Thousands of clients with a socket each, that ask at intervals and observe, against a server in another process with the protocol's own lifetimes; prints its heap, its descriptors and the bounds it reached | an answer is wrong, a device cannot connect, or nobody is answered for a while |
+
+Every body says which request it belongs to, so a block of another transfer or a mixed-up response is noticed. The soak
+prints one line per interval with the heap after a collection, and writes class histograms (and, when something does not
+end, the threads) to `--report`, by default `build/soak`. Before and after the load it waits for EXCHANGE_LIFETIME (247 s,
+RFC 7252 §4.8.2), for which messages are remembered; `--latency=5` makes that a minute, for a quick look.
+
+The results, and what to set for a server with many devices, are in [performance](performance.md).
+
 ## Build checks
 
 Seven checks guard the build itself. `scripts/test unit` runs all seven after the tests, in the same

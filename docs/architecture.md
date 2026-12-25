@@ -1074,6 +1074,7 @@ benchmarks and deployments ask for them.
 | `kcoap-testkit` | In-memory datagram network and in-memory TCP/WebSocket connections with fault injection, the stress helper, for tests | done |
 | `kcoap-dtls` | DTLS 1.2 engine (and TLS 1.2 stream mode for PSK/RPK over TCP) | interfaces only, not published; engine last (E1) |
 | `kcoap-swift-smoke` | The Swift smoke test: a `KcoapSmoke` framework of kcoap-coap for the Apple targets and a Swift script against it, run by the macOS CI job | test only, not published |
+| `kcoap-load` | The load generator on the JVM: a soak, benchmarks and thousands of devices over real sockets ([testing](testing.md#load)) | test only, not published |
 
 Planned modules, none of which exists yet ([target-architecture.md](target-architecture.md) §4.4):
 

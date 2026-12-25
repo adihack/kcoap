@@ -178,6 +178,7 @@ class Devices(options: Options) {
         val REPORT = 15.seconds
         val SERVER_OPTIONS = listOf(
             "deduplication", "reserved", "requests", "connections", "observers", "contexts", "receive-buffer",
+            "handshakes",
         )
         val seeds = AtomicLong(System.nanoTime())
     }

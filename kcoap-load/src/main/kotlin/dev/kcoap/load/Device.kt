@@ -24,6 +24,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.cio.endpoint
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.network.selector.SelectorManager
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -101,9 +102,13 @@ class DeviceFactory(
             Way.TCP -> "coap+tcp"
             Way.WS -> "coap+ws"
         }
-        val device = Device(client, CoapUri.parse("$scheme://127.0.0.1:${port(way)}"), cable, scope)
+        val server = CoapUri.parse("$scheme://127.0.0.1:${port(way)}")
+        val handshake: (suspend (Boolean) -> Unit)? = peers?.let { security ->
+            { isCombined -> keys.handshake(client, server, security, isCombined, loggers) }
+        }
+        val device = Device(client, server, cable, scope, "${way.name} with ${protection.name}", handshake)
         try {
-            peers?.let { keys.handshake(client, device.server, it, combined, loggers) }
+            device.renew(combined)
         } catch (e: Throwable) {
             device.leave()
             throw e
@@ -118,13 +123,40 @@ class DeviceFactory(
     }
 }
 
-/** One client of the [server], the URI its requests are resolved against. */
+/**
+ * One client of the [server], the URI its requests are resolved against. With EDHOC it has a [handshake], which replaces
+ * its OSCORE context by a new one ([renew]); the argument has message_3 go with the first request.
+ */
 class Device(
     val client: CoapClient,
     val server: CoapUri,
     private val cable: Cable,
     private val observations: CoroutineScope,
+    /** How it talks to the server, for reports. */
+    val kind: String,
+    private val handshake: (suspend (Boolean) -> Unit)? = null,
 ) {
+    private val renewalsBegun = AtomicInteger()
+    private val renewalsEnded = AtomicInteger()
+
+    /** Runs EDHOC again and goes on with the new OSCORE context; false for a client that has no EDHOC. */
+    suspend fun renew(isCombined: Boolean): Boolean {
+        if (handshake == null) return false
+        renewalsBegun.incrementAndGet()
+        try {
+            handshake(isCombined)
+        } finally {
+            renewalsEnded.incrementAndGet()
+        }
+        return true
+    }
+
+    /** Returns a function that says whether the client may have got a new OSCORE context since. */
+    fun watchRenewals(): () -> Boolean {
+        val ended = renewalsEnded.get()
+        return { renewalsBegun.get() > ended }
+    }
+
     fun uri(vararg path: String, query: List<String> = emptyList()): CoapUri =
         CoapUri(server.scheme, server.host, server.port, path.toList(), query)
 

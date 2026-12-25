@@ -41,14 +41,16 @@ not the process. The whole list, with what happens at each, is in
 
 **Duplicates decide how many requests a second a UDP server takes.** It remembers every Confirmable request for 247
 seconds, and every Non-confirmable one for 145, so that a duplicate does not run twice (RFC 7252 §4.5). An answered GET,
-PUT or DELETE in clear is forgotten early when room is needed. A POST is not, and **neither is any request protected by
-OSCORE**, whatever its method. Those get three quarters of the entries, so the default is enough for about 150 of them a
-second, and 40 a second from one address and port. What comes beyond that is dropped without an answer, and the client
-sends it again. For 1 000 OSCORE requests a second over UDP:
+PUT or DELETE in clear is forgotten early when room is needed. A request protected by OSCORE, whatever its method, can
+be forgotten 45 seconds after its answer, when its client does not send it again any more, since OSCORE refuses a later
+copy itself. A POST in clear or over DTLS is kept to the end. What must be kept gets three quarters of the entries, so
+the default is enough for about **800 OSCORE requests or 150 POSTs without OSCORE a second**, and from one address and
+port for 220 or 40. What comes beyond that is dropped without an answer, and the client sends it again. For 1 000 such
+POSTs a second:
 
 ```kotlin
 val busy = CoapEndpointConfig {
-    maxDeduplicationEntries = 330_000 // 1 000 a second × 247 s × 4/3
+    maxDeduplicationEntries = 330_000 // 1 000 a second × 247 s × 4/3; with OSCORE × 45 s, so 60 000
     maxConcurrentRequests = 1_000
 }
 ```
@@ -56,9 +58,14 @@ val busy = CoapEndpointConfig {
 Each entry holds the answer that was sent, for a duplicate to get it again, so 330 000 answers of 1 KiB take 340 MB.
 Requests over TCP, TLS and WebSocket have no Message IDs, and so neither of these two limits.
 
-**The system has a limit of its own.** UDP datagrams wait in the socket's receive buffer, whose size kcoap leaves to the
-system. When it is full, Linux drops datagrams that kcoap never sees, and only the system counts them
-(`UdpRcvbufErrors` in `nstat -az`). If that number grows, raise `net.core.rmem_default`.
+**The system has a limit of its own.** UDP datagrams wait in the socket's receive buffer. When it is full, Linux drops
+datagrams that kcoap never sees, and only the system counts them (`UdpRcvbufErrors` in `nstat -az`). If that number
+grows, ask for a larger one with `KtorUdpTransport.bind(receiveBufferSize = 4_000_000)`, and raise `net.core.rmem_max`,
+beyond which Linux gives nothing. The default holds about 270 small datagrams, fewer than the acknowledgements of one
+notification to a thousand observers.
+
+[Performance](performance.md#thousands-of-devices) has measurements with 10 000 devices, over UDP and TCP: the heap, the
+descriptors, and which of these limits they reach.
 
 ## Logs
 
