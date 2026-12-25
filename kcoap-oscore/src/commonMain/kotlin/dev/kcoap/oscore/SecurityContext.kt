@@ -160,7 +160,8 @@ public class SecurityContext private constructor(
             val stored = sequenceStore.load(name)
             check(stored == persistedLimit || stored == writtenLimit) {
                 "$sequenceStore holds $stored for $name, where this context stored $persistedLimit: another context " +
-                    "uses it under this name, or it does not keep what it is given. Contexts with the same IDs need a store each"
+                    "uses it under this name, or it does not keep what it is given. Contexts with the same IDs need " +
+                    "a store each from the start. An empty one would repeat nonces with these keys: it needs new ones"
             }
             val limit = minOf(number + persistInterval, MAX_SEQUENCE_NUMBER + 1)
             writtenLimit = limit
@@ -263,7 +264,8 @@ public class SecurityContext private constructor(
          *
          * At most one live context may exist per store and context [name][SecurityContextParameters.name]. The name is
          * made of the IDs alone, so a client whose servers all gave it the same ones needs a store, such as a directory,
-         * for each server.
+         * for each server, and that from the start: in an empty store a context begins at 0 again, so one that moves there
+         * needs new keys.
          *
          * Deriving again from the same store, after a restart or within the process, is a restore: it is
          * safe only once the previous context for these parameters is discarded and no call is still
