@@ -137,18 +137,28 @@ private class KtorTcpConnection(
     @Volatile
     private var isClosed = false
 
+    @Volatile
+    private var hasWritten = false
+
     override val peerIdentity: PeerIdentity get() = PeerIdentity.None
 
     private val closing = Closing {
         try {
-            if (withTimeoutOrNull(LINGER_TIMEOUT) { flushAndClose() } == null) reset()
+            val isFlushed = withTimeoutOrNull(LINGER_TIMEOUT) { flush() } != null
+            if (isFlushed && hasWritten) withTimeoutOrNull(PEER_END_TIMEOUT) { awaitPeerEnd() }
+            if (!isFlushed || withTimeoutOrNull(LINGER_TIMEOUT) { closeSocket() } == null) reset()
         } finally {
             onReleased()
         }
     }
 
     override suspend fun read(into: ByteArray, offset: Int, length: Int): Int = try {
-        asFailure { input.readAvailable(into, offset, length) }
+        asFailure {
+            val count = input.readAvailable(into, offset, length)
+            // ktor returns the end also when the connection failed before this call, by a reset for example.
+            if (count < 0) input.closedCause?.let { throw it }
+            count
+        }
     } catch (e: IOException) {
         if (isClosed) -1 else throw e
     }
@@ -156,6 +166,7 @@ private class KtorTcpConnection(
     /** All of [bytes] are in ktor's buffer before this suspends, so one that is cancelled leaves no part of a message out. */
     override suspend fun write(bytes: ByteArray) {
         writeLock.withLock {
+            hasWritten = true
             asFailure {
                 output.writeFully(bytes)
                 output.flush()
@@ -172,7 +183,7 @@ private class KtorTcpConnection(
         closing.await()
     }
 
-    private suspend fun flushAndClose() {
+    private suspend fun flush() {
         try {
             // After a message that is being written: ktor's buffer is not made for two that fill and empty it at once.
             writeLock.withLock { asFailure { output.flushAndClose() } }
@@ -183,26 +194,36 @@ private class KtorTcpConnection(
         }
         // ktor's coroutine goes on writing when the calls above have returned, and ends the stream after it.
         writer.join()
-        discardUnread()
+    }
+
+    private suspend fun closeSocket() {
         socket.close()
         socket.socketContext.join()
     }
 
     /**
-     * Reads what arrived and ktor has not read: closing a socket with unread data resets the connection, which could
-     * cost the peer the last message.
+     * Reads until the peer has ended its side of the stream; ktor ended this one after the last byte. It looks again and
+     * again, since a socket has room for one that waits to read, and that is ktor's own coroutine. Once that one has
+     * seen the end, this does, too.
      */
-    private fun discardUnread() {
+    private suspend fun awaitPeerEnd() {
         val channel = (socket as? Selectable)?.channel as? SocketChannel ?: return
+        val scratch = ByteArray(8192)
+        var pause = 1.milliseconds
         try {
-            val scratch = ByteArray(8192)
-            // Bounded, for a peer that never stops sending. Wrapped each time, since the clear() that ByteBuffer has of
-            // its own since Java 9 is missing on Android 8.
-            for (i in 1..1024) {
-                if (channel.read(ByteBuffer.wrap(scratch)) <= 0) break
+            while (true) {
+                // Wrapped each time, since the clear() that ByteBuffer has of its own since Java 9 is missing on Android 8.
+                val count = channel.read(ByteBuffer.wrap(scratch))
+                if (count < 0) return
+                if (count > 0) {
+                    currentCoroutineContext().ensureActive()
+                } else {
+                    delay(pause)
+                    pause = minOf(pause * 2, 50.milliseconds)
+                }
             }
         } catch (e: IOException) {
-            // The peer has reset the connection, or ktor has closed it.
+            // The peer has reset the connection.
         }
     }
 

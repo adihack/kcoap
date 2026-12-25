@@ -4,6 +4,7 @@ import dev.kcoap.log.Logger
 import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
+import kotlin.time.Duration.Companion.seconds
 
 // What the transports need of a platform's sockets: ktor-network's on the JVM, the operating system's on the
 // native targets (PosixSocket.kt says why). Both wait on a ktor selector.
@@ -51,6 +52,13 @@ internal expect suspend fun bindUdpSocket(address: SocketAddress, selector: Sele
 
 /** Binds a TCP socket to [address] and listens. */
 internal expect suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket
+
+/**
+ * How long a TCP connection that this side closes waits for its peer to end the stream too, and takes what it still
+ * sends. A system answers bytes that come for a closed socket, or that nobody had read, with a reset, and that costs the
+ * peer what it had not received yet: often the last message, with the reason for the close. A peer needs a round trip.
+ */
+internal val PEER_END_TIMEOUT = 1.seconds
 
 /**
  * Opens a TCP connection to [address], which is an address of [peer]. It calls [onReleased] when it is closed and

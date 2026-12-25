@@ -8,6 +8,7 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import io.ktor.network.selector.SelectInterest
 import io.ktor.network.selector.SelectorManager
+import kotlin.concurrent.Volatile
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -25,8 +26,11 @@ import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import platform.posix.ECONNABORTED
 import platform.posix.EHOSTDOWN
@@ -245,6 +249,9 @@ private class PosixTcpConnection(
     /** A message is written in one piece, however many calls that takes. */
     private val writeLock = Mutex()
 
+    @Volatile
+    private var hasWritten = false
+
     init {
         // Small messages, often a request at a time: Nagle's algorithm would only add latency. Darwin fails this for
         // a connection its peer has reset; the first read then reports the end.
@@ -267,6 +274,7 @@ private class PosixTcpConnection(
     }
 
     override suspend fun write(bytes: ByteArray): Unit = writeLock.withLock {
+        hasWritten = true
         var written = 0
         while (written < bytes.size) {
             written += socket.whenReady(SelectInterest.WRITE) { descriptor ->
@@ -275,20 +283,28 @@ private class PosixTcpConnection(
         }
     }
 
-    /**
-     * The system still delivers what [write] has written. What arrived and nobody read is read here: closing a
-     * socket with unread data resets the connection, which could cost the peer the last message.
-     */
-    override suspend fun close() {
-        socket.close { descriptor ->
-            shutdown(descriptor, SHUT_WR)
-            val scratch = ByteArray(8192)
-            scratch.usePinned { pinned ->
-                // Bounded, for a peer that never stops sending.
-                for (i in 1..1024) if (recv(descriptor, pinned.addressOf(0), scratch.size.convert(), 0) <= 0) break
-            }
+    /** The system still delivers what [write] has written, also after this, unless the peer makes it reset the connection. */
+    override suspend fun close(): Unit = withContext(NonCancellable) {
+        try {
+            if (hasWritten) withTimeoutOrNull(PEER_END_TIMEOUT) { endStream() }
+        } catch (e: IOException) {
+            // The peer has gone, or another caller has closed the socket.
         }
+        socket.close()
         onReleased()
+    }
+
+    /** Ends this side of the stream and reads until the peer has ended its own. */
+    private suspend fun endStream() {
+        var isEnded = false
+        val scratch = ByteArray(8192)
+        do {
+            val count = socket.whenReady(SelectInterest.READ) { descriptor ->
+                if (!isEnded) shutdown(descriptor, SHUT_WR)
+                isEnded = true
+                scratch.usePinned { recv(descriptor, it.addressOf(0), scratch.size.convert(), 0).orWouldBlock("recv") }
+            }
+        } while (count > 0)
     }
 
     override fun toString(): String = "KtorTcpConnection($remote)"

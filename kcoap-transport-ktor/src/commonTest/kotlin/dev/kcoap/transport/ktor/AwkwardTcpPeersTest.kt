@@ -10,8 +10,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -26,10 +30,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** What a TCP peer, or the application at an awkward moment, can do to the listener and its connections. */
 class AwkwardTcpPeersTest {
     /** Runs [block] with a listener and closes it. */
-    private fun listening(block: suspend (KtorTcpListener) -> Unit) = real {
+    private fun listening(block: suspend CoroutineScope.(KtorTcpListener) -> Unit) = real {
         val listener = KtorTcpListener.bind("127.0.0.1")
         try {
-            block(listener)
+            coroutineScope { block(listener) }
         } finally {
             listener.close()
         }
@@ -96,6 +100,18 @@ class AwkwardTcpPeersTest {
     }
 
     @Test
+    fun aResetThatCameBeforeTheReadIsNoEndOfTheStream() = listening { listener ->
+        val peer = connectRaw(listener.localEndpoint)
+        val connection = listener.acceptStream()
+        peer.send(ByteArray(10))
+        connection.readExactly(10)
+        peer.reset()
+        delay(0.2.seconds)
+        assertEquals("failure", connection.readOutcome())
+        connection.close()
+    }
+
+    @Test
     fun singleBytesArriveInOrder() = listening { listener ->
         val peer = connectRaw(listener.localEndpoint)
         val connection = listener.acceptStream()
@@ -146,10 +162,38 @@ class AwkwardTcpPeersTest {
             peer.send(ByteArray(100))
             connection.write(message)
             peer.send(ByteArray(100))
-            connection.close()
+            val closing = launch(Dispatchers.IO) { connection.close() }
             assertContentEquals(message, peer.receive(200_001))
             peer.close()
+            closing.join()
         }
+    }
+
+    /** A peer that is in the middle of something hears of the close a round trip later, and must still read why. */
+    @Test
+    fun whatWasWrittenBeforeCloseArrivesAtAPeerThatStillSends() = listening { listener ->
+        val peer = connectRaw(listener.localEndpoint)
+        val connection = listener.acceptStream()
+        connection.write(byteArrayOf(1, 2, 3))
+        val closing = launch(Dispatchers.IO) { connection.close() }
+        repeat(5) {
+            delay(20.milliseconds)
+            peer.send(ByteArray(10_000))
+        }
+        // receive() throws for a connection that was reset, which some systems do not even wait with until the bytes are read.
+        assertContentEquals(byteArrayOf(1, 2, 3), peer.receive(4))
+        peer.close()
+        closing.join()
+    }
+
+    @Test
+    fun aPeerThatDoesNotCloseHoldsUpCloseForAMomentOnly() = listening { listener ->
+        val peer = connectRaw(listener.localEndpoint)
+        val connection = listener.acceptStream()
+        connection.write(byteArrayOf(1))
+        val duration = measureTime { connection.close() }
+        assertTrue(duration < 5.seconds, "$duration")
+        peer.close()
     }
 
     @Test

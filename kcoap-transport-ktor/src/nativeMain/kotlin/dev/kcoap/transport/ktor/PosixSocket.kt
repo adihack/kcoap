@@ -109,11 +109,10 @@ internal class PosixSocket private constructor(
      * Closes the socket and waits until the descriptor is released, so its port is free when this returns. The
      * selector releases it, between two of its calls of pselect.
      */
-    suspend fun close(beforeClosing: (descriptor: Int) -> Unit = {}): Unit = withContext(NonCancellable) {
+    suspend fun close(): Unit = withContext(NonCancellable) {
         lock.withLock {
             if (isClosed) return@withContext
             isClosed = true
-            beforeClosing(descriptor)
         }
         withTimeoutOrNull(RELEASE_TIMEOUT) {
             launch(start = CoroutineStart.UNDISPATCHED) {
