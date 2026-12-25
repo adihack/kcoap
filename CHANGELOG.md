@@ -278,6 +278,9 @@ Sockets:
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations`, and the claims `issuer`, `audience`, `expirationTime`,
   `notBefore` and `issuedAt` of a `CwtClaimsSet`. kcoap does **not** check the times of a claims set; the KDoc shows
   how to.
+- **Independent peers for EDHOC over CoAP**: CI runs the EDHOC + OSCORE request (RFC 9668) in both roles against
+  Eclipse Californium, with cipher suites 0 to 3, and aiocoap. 0.1.0 had tested it against itself only. libcoap and
+  aiocoap also run over a path that loses, repeats and reorders datagrams ([interop](interop/README.md)).
 - **For authors of a crypto backend**: `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
   Project Wycheproof.
 
@@ -335,9 +338,13 @@ OSCORE and EDHOC:
 - **The EDHOC + OSCORE request (RFC 9668) no longer loses the handshake** when the first request is lost, cancelled or
   too large. *Migration:* make the first request a short, Confirmable one, since the others wait for its answer. That
   wait does not count towards `requestTimeout`, so put a `withTimeout` around a call that must end in time.
+- **With Q-Block on, the first request after an EDHOC handshake can have a large body.** The handshake was lost, or the
+  upload refused, since blocks got to the server before the last EDHOC message. It costs one round trip.
 - **OSCORE works with bodies of 64 KiB and more** where the Max-Message-Size allows them.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
+- **A request with a `kid` of 9 bytes and more gets 4.01** from an `OscoreServer` whose `SecurityContextRepository`
+  answers every `kid` with its one context. It failed with an index error.
 - **Several credentials with one `kid` are all tried**, also when one of them has a key that is off its curve.
 
 Sockets:

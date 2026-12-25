@@ -292,8 +292,7 @@ and is skipped otherwise:
 
 - kcoap OSCORE client → libcoap `coap-server -E`: GET `/time`, including libcoap's RFC 8613 B.1.2
   replay-window challenge (protected 4.01 with Echo, answered by repeating the request with Echo).
-- libcoap `coap-client -E` (with a sequence-number file) → a minimal kcoap OSCORE responder: GET and
-  PUT, and the RFC 8613 §8.2 unprotected error response on replay.
+- libcoap `coap-client -E` (with a sequence-number file) → a minimal kcoap OSCORE responder: GET and PUT.
 
 libcoap's own debug log is written to `kcoap-oscore/build/interop-logs/` when an exchange fails.
 

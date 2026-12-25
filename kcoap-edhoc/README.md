@@ -234,5 +234,8 @@ docker build -t kcoap/libedhoc:0363bd3 interop/libedhoc
 Tests named `upstream…` record where libedhoc deviates from RFC 9528, asserting its current behaviour:
 its Responder supports only its last configured suite and skips the §5.2.3 check for a supported suite
 earlier in SUITES_I, and without an EAD callback it accepts unknown critical EAD items (§3.8). No
-deviation was found on kcoap's side. Suites 1, 3, 5 and 6 have no independent peer yet (libedhoc lacks
-them), nor does the private ML-KEM-1024 suite.
+deviation was found on kcoap's side.
+
+Suites 0 to 3 also run against Eclipse Californium with every method, and suite 2 against aiocoap, both over CoAP
+([kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md#verified-by)). Suites 5 and 6 have no independent peer yet, nor
+does the private ML-KEM-1024 suite.

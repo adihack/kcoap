@@ -10,8 +10,9 @@ vectors where they exist and by interop runs against independent implementations
 | Spec | What | Status | Verified by |
 |---|---|---|---|
 | RFC 3610 | AES-CCM, with the limit of its length field: 65,535 bytes with a 13-byte nonce | done | RFC 3610 §8 vectors 1–24; BouncyCastle differential (all tag/nonce lengths, 6-byte AAD length); the limit (`AesCcmTest`, `OscoreMessageSizeTest`); Wycheproof cases |
-| RFC 5869 | HKDF | done | RFC 5869 A.1–A.3 |
-| RFC 7748 §6.1, §6.2 | X25519 and X448: a shared secret of all zeros refused, on every platform | done | `HostileInputConformanceTest` (Wycheproof cases with keys of low order), `AsymmetricTest` |
+| RFC 5869 | HKDF | done | RFC 5869 A.1–A.3; 35 cases of Wycheproof with SHA-384 |
+| RFC 7748, RFC 8032 | X25519 and X448, a shared secret of all zeros refused on every platform (§6.1, §6.2); Ed25519 | done | RFC 7748 §5.2 and §6, RFC 8032 §7.1 (`CurveVectorsTest`); `HostileInputConformanceTest` (Wycheproof cases with keys of low order), `AsymmetricTest` |
+| FIPS 202, SP 800-185 | SHAKE256 and KMAC256, in common code | done | CAVP vectors and the KMAC256 samples 4 to 6 (`KeccakTest`), Bouncy Castle differential |
 | RFC 8949 §4.2 | Deterministic CBOR: written always, demanded on reading as `CborStrictness` says | done; floats, indefinite lengths and integers beyond `Long` refused by decision ([ADR 0017](adr/0017-own-cbor.md)) | every example of Appendix A, accepted (`CborTest`) or refused (`Rfc8949RejectedExamplesTest`, with Appendix F), `CborStrictnessTest`, fuzzing |
 | RFC 8742 | CBOR sequences (EDHOC messages) | done | RFC 9529 traces |
 | RFC 9052 / 9053 | COSE structures and algorithms, as far as OSCORE and EDHOC need them; repeated labels refused (RFC 9052 §9), kty against crv and coordinate lengths (RFC 9053 §7), `key_ops` (RFC 9053 §2.2, §6.3.1) | partial: the `alg` of a key is not compared with the algorithm it is used with (RFC 9052 §7.1) | RFC 8613 C, RFC 9529, `CoseTest`, `CredentialTest` |
@@ -27,7 +28,7 @@ vectors where they exist and by interop runs against independent implementations
 
 | Spec | What | Status | Verified by |
 |---|---|---|---|
-| RFC 7252 §3–4 | Message format, CON/NON/ACK/RST, retransmission, deduplication, Message IDs, NSTART, PROBING_RATE, ping; a Reset matches only a message that was sent, an empty datagram is dropped | done | `UdpMessagingTest` (sans-IO, per section), end-to-end on a lossy simulated network, libcoap |
+| RFC 7252 §3–4 | Message format, CON/NON/ACK/RST, retransmission, deduplication, Message IDs, NSTART, PROBING_RATE, ping; a Reset matches only a message that was sent, an empty datagram is dropped | done | `UdpMessagingTest` (sans-IO, per section), end-to-end on a lossy simulated network, libcoap; aiocoap and libcoap over a path that loses, repeats and reorders datagrams (`ImpairedPathInteropTest`) |
 | RFC 7252 §5 | Tokens, piggybacked / separate / NON responses, matching, critical options (4.02 for requests; a Reset for a separate response, sent after verification), an option of a bad length or repeated against the registry treated like an unknown one, in requests and responses (§5.4.3, §5.4.5), Accept (4.06), Proxy-Uri (5.05), conditional requests (helper), methods | done; deviation from §5.4.1: a request the resource's access policy refuses gets 4.01 or 4.03 even when it carries an unrecognized critical option, and a refused Non-confirmable one gets that response instead of a Reset, since the policy is asked before the option check ([ADR 0008](adr/0008-fail-closed-message-security.md)) | `RequestResponseTest`, `ResponseAcknowledgementTest`, `AccessPolicyTest`, `OptionLengthTest`, `RequestOptionsTest`, `ResponseOptionsTest`, `EndpointMatchingTest` (§5.3.2: a response matches by the address and port the request went to, hosts compared as §6.6 compares them), `ZoneTest` (link-local peers), libcoap |
 | RFC 7252 §5.6, §5.9.1.3, §5.10.5–5.10.7, §11.2 | Caching in the client, for itself alone: 2.05 responses to GET and FETCH under a key of method, peer, options that are not NoCacheKey, FETCH body and security context; fresh for Max-Age, counted from before the request; then validated by ETag, where a 2.03 updates the options; validated again once the client has sent an unsafe request to that path, however that ends, or got a Location that names it (§5.9.1, §5.10.7) | done, off by default (`CoapClientConfig.responseCache`, [ADR 0020](adr/0020-response-cache.md)). By decision errors are not cached, which §5.9.2 and §5.9.3 allow | `ResponseCacheTest`, `ResponseCacheValidationTest`, `ResponseCacheInvalidationTest`, `ResponseCacheSecurityTest`, `ResponseStoreTest`, `ResponseCacheRandomTest` (random requests against the states the server had), `OscoreCacheScopeTest`, `EdhocCacheScopeTest` |
 | RFC 7252 §5.10.6.2 | The server's validation: a GET or FETCH that names the current ETag gets 2.03 without the body, compared with the handler's ETag or one the server derives | done; a body sent with Q-Block2 has the ETag of its transfer and is always sent | `EntityTagValidationTest`, `EntityTagsTest`, libcoap's `coap-client` |
@@ -101,7 +102,7 @@ implemented last; the interfaces and rules around it are in place now (`architec
 | App. B.2 | Context re-derivation (ID Context) | deferred: an optional example protocol; needs the stack to resend on the security layer's request | libcoap (`rfc8613_b_2`) when done |
 | §10 | CoAP-to-CoAP forwarding proxy: kcoap's endpoints through an OSCORE-unaware forward-proxy, the target in Class U options outside (Proxy-Scheme, Uri-Host, Uri-Port), the path inside, Outer Observe (§4.1.3.5) | done as endpoints (kcoap has no proxy); Outer Block options for a fragmenting proxy todo (checklist oscore-2) | libcoap 4.3.5b's `coap-server -P` from `coap+ws` to `coap`: B.1.2 challenge, inner Block1 and Block2, an observation whose registration and notifications carry Observe outside and verify, authorization on the `OscoreIdentity` (`BrowserTopologyInteropTest`, [ADR 0009](adr/0009-browser-topology-interop.md)); pinned: libcoap drops a request with the outer Proxy-Uri of §4.1.3.3, and forwards a deregistration on a new token, so the device keeps notifying |
 | §11 | OSCORE over HTTP | todo | |
-| — | Interop | live, both directions | libcoap v4.3.5b over UDP, raw and through the CoAP stack: B.1.2 challenges both ways, Block1/Block2 and Observe inside OSCORE; kcoap to kcoap through libcoap's forward-proxy; `oscore_testcases.sh` todo |
+| — | Interop | live, both directions | libcoap v4.3.5b over UDP, raw and through the CoAP stack: B.1.2 challenges both ways, Block1/Block2 and Observe inside OSCORE; the CoRE WG's test specification, cases 0 to 17 (`OscoreTestSpecInteropTest`); aiocoap 0.4.18 over UDP and TCP (`AiocoapInteropTest`); kcoap to kcoap through libcoap's forward-proxy |
 
 ## EDHOC (RFC 9528)
 
@@ -109,11 +110,11 @@ implemented last; the interfaces and rules around it are in place now (`architec
 
 | Requirement | Status | Verified by |
 |---|---|---|
-| Cipher suites 2 **and** 3 (MUST) | done | RFC 9529 §3 (suite 2), libedhoc interop (suite 2), round trips (suite 3; libedhoc lacks it) |
-| `kid` credential identifiers (MUST) | done, incl. compact encoding and non-unique kids | RFC 9529 §3, §4.1.6–4.1.7, libedhoc interop (integer and byte-string kids) |
+| Cipher suites 2 **and** 3 (MUST) | done | RFC 9529 §3 (suite 2), libedhoc (suite 2) and Californium (both) |
+| `kid` credential identifiers (MUST) | done, incl. compact encoding and non-unique kids | RFC 9529 §3, §4.1.6–4.1.7, libedhoc interop (integer and byte-string kids), aiocoap, Californium |
 | EDHOC_Exporter (MUST) | done | RFC 9529 §2.6, §3.8, libedhoc interop (exporter, OSCORE secret and salt, before and after key update) |
 | EAD processing (MUST) | done: `EadHandler`, critical labels, padding | round trips, negative tests, libedhoc interop (padding, non-critical items) |
-| Error codes 1 and 2 (MUST) | done, plus 0 and 3 | RFC 9529 §3.2, negotiation tests, libedhoc interop (code 2 negotiation and code 1 in both directions) |
+| Error codes 1 and 2 (MUST) | done, plus 0 and 3 | RFC 9529 §3.2, negotiation tests, libedhoc and Californium interop (code 2 negotiation and code 1 in both directions) |
 | message_4 (MAY, but MUST where no app message flows Responder→Initiator) | done | RFC 9529 §2.4, §3.6, libedhoc interop |
 
 | Section | What | Status |
@@ -131,12 +132,12 @@ implemented last; the interfaces and rules around it are in place now (`architec
 | §9.8 | Revoking the keys of a session | left to the application, which removes the context or withdraws the right; the observations of the client end with it, and `InMemoryContextRepository` bounds the contexts from EDHOC and can limit their lifetime ([guide](guide-client-server.md#revoking-a-client), [ADR 0019](adr/0019-revocation.md)) |
 | App. G | Long PLAINTEXT_2 | done |
 | App. H | EDHOC_KeyUpdate | done (RFC 9529 §2.7, §3.9) |
-| — | Interop with libedhoc 0363bd3: suites 0, 2, 4, 24 × methods 0–3 and -24 × method 0, kid/CCS and x5chain, negotiation, tampering (`interop/README.md`) | live, both roles |
+| — | Interop with libedhoc 0363bd3: suites 0, 2, 4, 24 × methods 0–3 and -24 × method 0, kid/CCS and x5chain, negotiation, tampering. With Eclipse Californium at `fbc0c39`: suites 0–3 × methods 0–3, CCS, x5t and x5chain, message_4, error codes 1 and 2. With aiocoap 0.4.18 (lakers): suite 2 × method 3 ([interop](../interop/README.md)) | live, both roles |
 
 Verified by RFC 9529 traces 1 and 2 (every printed value, both roles), the invalid messages of RFC 9529
 §4, round trips over every method and suite, and live sessions against libedhoc in both roles for every
-suite and method both implement (`LibedhocInteropTest`). Suites 1, 3, 5 and 6 have no independent peer
-yet: libedhoc lacks them. Two libedhoc deviations from RFC 9528 found on the way (its Responder supports
+suite and method both implement (`LibedhocInteropTest`), and against Californium for suites 0 to 3
+(`CaliforniumEdhocInteropTest`). Suites 5 and 6 have no independent peer yet. Two libedhoc deviations from RFC 9528 found on the way (its Responder supports
 only its last configured suite and skips the §5.2.3 prior-suite check; without an EAD callback it accepts
 unknown critical EAD items) are pinned by `upstream…` tests and listed in `interop/README.md`.
 
@@ -144,10 +145,10 @@ unknown critical EAD items) are pinned by `upstream…` tests and listed in `int
 
 | Spec | What | Status |
 |---|---|---|
-| RFC 9528 App. A.1 | EDHOC connection identifiers ↔ OSCORE Sender/Recipient IDs, exporter-derived context | done |
-| RFC 9528 App. A.2.1 | EDHOC over CoAP, forward flow (`/.well-known/edhoc`, prefixes, Content-Formats, A.2.3 errors) | partial: through the client and the server on every link (`EdhocOverLinksTest`), but a server without a free C_R or an algorithm answers 4.00, where A.2.3 recommends 5.00 |
+| RFC 9528 App. A.1 | EDHOC connection identifiers ↔ OSCORE Sender/Recipient IDs, exporter-derived context | done; requests under the derived context against aiocoap and Californium, both roles |
+| RFC 9528 App. A.2.1 | EDHOC over CoAP, forward flow (`/.well-known/edhoc`, prefixes, Content-Formats, A.2.3 errors) | partial: through the client and the server on every link (`EdhocOverLinksTest`), and against aiocoap and Californium in both roles (`AiocoapEdhocInteropTest`, `CaliforniumEdhocInteropTest`), but a server without a free C_R or an algorithm answers 4.00, where A.2.3 recommends 5.00 |
 | RFC 9528 App. A.2.2 | Reverse message flow | todo |
-| RFC 9668 §3 | Combined EDHOC + OSCORE request, client and server, error handling; one request at a time carries message_3 (§3.2.1), which goes alone first when they do not fit together (§3.2.2 step 3.1); neither message_3 on its own nor the wait for it counts towards `requestTimeout` | partial: Outer Block1 is not reassembled first (§3.3.2 step 0); Figure 4 byte for byte, `CombinedFlowTest`, `PostQuantumCombinedFlowTest` |
+| RFC 9668 §3 | Combined EDHOC + OSCORE request, client and server, error handling; one request at a time carries message_3 (§3.2.1), which goes alone first when they do not fit together (§3.2.2 step 3.1); neither message_3 on its own nor the wait for it counts towards `requestTimeout`; a Q-Block body goes after message_3 | partial: Outer Block1 is not reassembled first (§3.3.2 step 0); Figure 4 byte for byte, `CombinedFlowTest`, `QBlockAfterEdhocTest`, `PostQuantumCombinedFlowTest`; aiocoap and Californium in both roles |
 | RFC 9528 App. A.2.1, RFC 9668 §3 through a proxy | The forward flow, an EDHOC error and the combined request (its EDHOC option Safe-to-Forward) from a WebSocket client through a forward-proxy to a UDP server | done, kcoap at both ends through libcoap 4.3.5b's `coap-server -P` (`BrowserTopologyInteropTest`); post-quantum suites wait for libcoap, whose proxy corrupts request bodies of several blocks ([ADR 0009](adr/0009-browser-topology-interop.md)) |
 | RFC 9668 §4 | Connection identifier selection for OSCORE | partial: done on the server, and the client refuses C_R = C_I (§4.1.3); its own C_I is not checked against its other Recipient IDs (§4.1.1) |
 | RFC 9668 §7 | Access control on the rebuilt request knows the authenticated EDHOC peer | partial: `EdhocIdentity` (peer credential and identifier) is the `securityIdentity` of every request a context from EDHOC verifies; EAD not exposed to handlers (checklist edhoc-oscore-x1) |
