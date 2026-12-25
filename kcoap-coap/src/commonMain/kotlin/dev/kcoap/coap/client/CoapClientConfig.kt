@@ -70,7 +70,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
 
     /**
      * Whether a 4.01 with Echo is answered by repeating the request with that Echo value (RFC 9175 §2.3: SHOULD), at
-     * most twice and never with the value the request just had. The blocks of one upload go on with the last value.
+     * most twice and never with the value the request just had. The blocks of one upload go on with the last value, and
+     * the next request to a server returns the one that came with its last response. A value goes only to the endpoint
+     * and the security association it came from. When false, Echo is left to the application.
      */
     public val echoRetry: Boolean = builder.echoRetry
 
@@ -220,8 +222,9 @@ public enum class ObserveCancellation {
 /**
  * Finds the transport endpoint for a URI's host and port. The kind of [Endpoint] it returns picks the
  * endpoint's transport: an [Endpoint.Udp] or [Endpoint.Secure] its datagram transport, an [Endpoint.Tcp] or
- * [Endpoint.WebSocket] a connection. Where an [Endpoint.Udp] or [Endpoint.Tcp] has another address or port than the
- * URI names, the request says so in Uri-Host and Uri-Port (RFC 7252 §6.4), and the server sees the URI's authority.
+ * [Endpoint.WebSocket] a connection. Where an [Endpoint.Udp], [Endpoint.Tcp] or [Endpoint.WebSocket] has another
+ * address or port than the URI names, the request says so in Uri-Host and Uri-Port (RFC 7252 §6.4, RFC 8323 §8.5), and
+ * the server sees the URI's authority.
  *
  * **Errors.** A lookup that fails at runtime, as a DNS lookup does without network or for a name without an
  * address, throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST] and the underlying failure as cause:

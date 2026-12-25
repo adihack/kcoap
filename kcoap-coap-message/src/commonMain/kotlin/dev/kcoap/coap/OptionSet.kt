@@ -7,12 +7,13 @@ package dev.kcoap.coap
  * Typed properties decode the options this library knows; [first] and [all] give raw access to any
  * option, including ones registered by the application.
  *
- * A peer may send any option with a value of any length. RFC 7252 §5.4.3 treats one outside the length range of its
- * definition ([CoapOptions]) like an unrecognized option, so the typed property of an elective option ignores it, as if
- * the option were absent ([maxAge] then has its default). A critical option of a bad length makes its whole message
- * unacceptable (§5.4.1) instead: kcoap-coap's stack rejects such a message before a resource or a caller sees it, and
- * [uriPort], [accept], [block1], [block2], [qBlock1], [qBlock2] and [qBlock2List] throw for a value they cannot decode
- * where the options were not checked, as in a `MessageInterceptor`.
+ * A peer may send any option with any value. RFC 7252 §5.4.3 treats one outside the length range of its definition
+ * ([CoapOptions]) like an unrecognized option, and so does kcoap one that should be a string (§3.2) and is no UTF-8:
+ * the typed property of an elective option ignores it, as if the option were absent ([maxAge] then has its default).
+ * A malformed critical option makes its whole message unacceptable (§5.4.1) instead: kcoap-coap's stack rejects such
+ * a message before a resource or a caller sees it, and [uriPort], [accept], [block1], [block2], [qBlock1], [qBlock2]
+ * and [qBlock2List] throw for a value they cannot decode where the options were not checked, as in a
+ * `MessageInterceptor`.
  */
 public class OptionSet private constructor(private val options: List<CoapOption>) : Iterable<CoapOption> {
 
@@ -29,15 +30,15 @@ public class OptionSet private constructor(private val options: List<CoapOption>
     public fun all(number: Int): List<CoapOption> = options.filter { it.number == number }
 
     /**
-     * The elective option [definition], or null when there is none or RFC 7252 §5.4.3 has it ignored for its length.
+     * The elective option [definition], or null when there is none or it is ignored as malformed (RFC 7252 §5.4.3).
      * Only the first one counts (§5.4.5), also when it is the one ignored.
      */
     private fun elective(definition: OptionDefinition): CoapOption? =
-        first(definition.number)?.takeIf { it.hasRegisteredLength }
+        first(definition.number)?.takeIf { it.isWellFormed }
 
-    /** Every occurrence of the repeatable elective option [definition] that RFC 7252 §5.4.3 does not have ignored. */
+    /** Every occurrence of the repeatable elective [definition] that is not ignored as malformed (RFC 7252 §5.4.3). */
     private fun allElective(definition: OptionDefinition): List<CoapOption> =
-        all(definition.number).filter { it.hasRegisteredLength }
+        all(definition.number).filter { it.isWellFormed }
 
     public val uriHost: String? get() = first(CoapOptions.URI_HOST.number)?.stringValue()
     public val uriPort: Int? get() = first(CoapOptions.URI_PORT.number)?.uintValue()?.toInt()

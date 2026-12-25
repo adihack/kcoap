@@ -9,6 +9,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.stack.BodyLease
+import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.BodyMode
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.LinkCapabilities
@@ -137,6 +138,13 @@ internal class QBlockClient(private val client: CoapClient) {
         suspend fun isFresh(value: Long, isProtected: Boolean): Boolean
 
         /**
+         * A request with Observe 0 went out on [token]. From now on the server may have the client as an observer under
+         * it, answered or not (RFC 7641 §4.1). The last one counts: a server that got all blocks of an upload in order
+         * registers the one that completed the body.
+         */
+        fun onRegistering(token: ByteArray)
+
+        /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641
          * §3.1). [forgets] when the observation ends by forgetting that token rather than deregistering: a
          * registration uploaded with Q-Block1, whose body sent again would need a new Request-Tag (RFC 9175 §3.4).
@@ -152,8 +160,9 @@ internal class QBlockClient(private val client: CoapClient) {
      * bodies (RFC 9177 §4.5) where [send] would use Q-Block. Notifications go to [observer]. Returns the response
      * that ended the observation, one without Observe or an error (RFC 7641 §3.2); or null when RFC 7959 must
      * carry the observation instead: Q-Block does not apply, or the server rejected Q-Block before processing the
-     * registration, or answered it with Block2 (its token is forgotten, so its next notification gets a Reset,
-     * RFC 7641 §3.6). Runs until then; cancelling the caller forgets every token.
+     * registration, or answered it with Block2 (its token is forgotten, so its next notification gets a Reset, RFC 7641
+     * §3.6; where there is no Reset the caller registers again on it, [Observer.onRegistering]). Runs until then;
+     * cancelling the caller forgets every token.
      *
      * @throws CoapException when the registration gets no response, or the observation fails.
      */
@@ -288,8 +297,8 @@ internal class QBlockClient(private val client: CoapClient) {
         /** Continues and requests for missing blocks, oldest first. */
         private val followUps = ArrayDeque<ClientExchange>()
 
-        /** The Echo value a 4.01 asked for (RFC 9175 §2.3), sent on every later message. */
-        private var echo: ByteArray? = null
+        /** The Echo value a 4.01 asked for (RFC 9175 §2.3), sent on every later message over the same association. */
+        private var echo: BoundEcho? = null
 
         /**
          * Whether the server answered any request of the body: a response other than a 4.01 with Echo, or an
@@ -456,7 +465,6 @@ internal class QBlockClient(private val client: CoapClient) {
                     qBlock1(BlockOption(num, more, sender.sizeExponent))
                     size1(body.size.toLong())
                     requestTag(requestTag)
-                    echo?.let { echo(it) }
                 }
             }.build()
             val exchange = try {
@@ -503,7 +511,7 @@ internal class QBlockClient(private val client: CoapClient) {
 
         private suspend fun sendOriginal(message: CoapMessage) {
             originalSentAt = endpoint.now()
-            open(message.withEcho(), sequence = null)
+            open(message, sequence = null)
         }
 
         /** The SZX proposed for response blocks: the configured block size, or the largest that fits. */
@@ -555,7 +563,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 if (isChallenge && blocks != null && !origin.isEchoRetry) {
                     // RFC 9175 §2.3: a server that checks addresses challenges a client whose address changed.
                     logger.debug { "4.01 with Echo to a request for blocks; repeating it with the Echo value" }
-                    echo = echoValue
+                    echo = origin.exchange.echoOf(message)
                     sendFollowUp(blocks, isEchoRetry = true)
                     return
                 }
@@ -564,7 +572,7 @@ internal class QBlockClient(private val client: CoapClient) {
             val original = original
             if (isChallenge && echo == null && original != null) {
                 logger.debug { "4.01 with Echo; repeating the request with it" }
-                echo = echoValue
+                echo = origin.exchange.echoOf(message)
                 // The repeat gets the whole ladder of a request without answer (§7.2).
                 originalResends = 0
                 sendOriginal(original)
@@ -630,7 +638,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 // §7.2: the requests for a Non-confirmable notification body take one NSTART slot for the body.
                 prepare(message, UdpMessageCodec.encode(message).size)
             }
-            val exchange = open(message.withEcho(), sequence = null, blocks = blocks, isEchoRetry = isEchoRetry)
+            val exchange = open(message, sequence = null, blocks = blocks, isEchoRetry = isEchoRetry)
             notification?.requests?.add(exchange.key.token)
             followUps.addLast(exchange)
             while (followUps.size > MAX_OPEN_FOLLOW_UPS) release(followUps.removeFirst().key.token)
@@ -656,7 +664,7 @@ internal class QBlockClient(private val client: CoapClient) {
                             registrationObserve = observe
                         }
                         if (sender != null && sequence != null) {
-                            onUploadEvent(sender, sequence, message)
+                            onUploadEvent(sender, sequence, origin.exchange, message)
                         } else {
                             onDownloadResponse(origin, message)
                         }
@@ -735,14 +743,19 @@ internal class QBlockClient(private val client: CoapClient) {
             throw ClientExchange.unverified(message, "sent without message security")
         }
 
-        private suspend fun onUploadEvent(sender: QBlock1Sender, sequence: Int, message: CoapMessage) {
+        private suspend fun onUploadEvent(
+            sender: QBlock1Sender,
+            sequence: Int,
+            exchange: ClientExchange,
+            message: CoapMessage,
+        ) {
             val echoValue = message.options.echo
             if (message.code == CoapCode.UNAUTHORIZED && echoValue != null) {
                 if (!client.config.echoRetry) {
                     uploadActions(sender.abandon())
                     return done(message)
                 }
-                echo = echoValue
+                echo = exchange.echoOf(message)
             }
             val actions = sender.onResponse(endpoint.now(), sequence, message)
             val isMissingList = message.code == CoapCode.REQUEST_ENTITY_INCOMPLETE &&
@@ -815,8 +828,10 @@ internal class QBlockClient(private val client: CoapClient) {
                 peer, message, confirmable, ResponseMode.Inbox(inbox),
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
                 recognizedOptions = RECOGNIZED_OPTIONS,
+                echo = echo,
             )
             sent[exchange.key.token] = Sent(exchange, sequence, generation, blocks, isEchoRetry)
+            if (message.options.observe == 0L) observer?.onRegistering(exchange.token)
             lastActivity = endpoint.now()
             return exchange
         }
@@ -824,8 +839,6 @@ internal class QBlockClient(private val client: CoapClient) {
         private suspend fun release(token: String) {
             sent.remove(token)?.exchange?.cancel()
         }
-
-        private fun CoapMessage.withEcho(): CoapMessage = echo?.let { value -> toBuilder().options { echo(value) }.build() } ?: this
 
         private fun nonTimeoutRandom(): Duration = lease?.nonTimeoutRandom ?: timing.drawNonTimeoutRandom(endpoint.config.random)
 
@@ -937,7 +950,7 @@ internal class QBlockClient(private val client: CoapClient) {
             val isChallenge = message.code == CoapCode.UNAUTHORIZED && echoValue != null && client.config.echoRetry
             if (isChallenge && blocks != null && !origin.isEchoRetry) {
                 // RFC 9175 §2.3: a server that checks addresses challenges a client whose address changed.
-                echo = echoValue
+                echo = origin.exchange.echoOf(message)
                 sendFollowUp(blocks, isEchoRetry = true)
                 return
             }

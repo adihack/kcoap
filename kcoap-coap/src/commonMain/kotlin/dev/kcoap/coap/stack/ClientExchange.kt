@@ -30,9 +30,9 @@ import kotlinx.coroutines.launch
  * request's delivery ends comes from the link as a [DeliveryOutcome]: an ACK, perhaps with the response
  * piggybacked, a Reset or a timeout over datagrams, or a failure on any link, such as a closed connection.
  * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the
- * exchange with the first one, [ResponseMode.Stream] keeps it open for every notification of an
- * observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to the inbox of a
- * Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
+ * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Stream] keeps it open
+ * for every notification of an observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to
+ * the inbox of a Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
  *
  * Every response is [inspect]ed before the endpoint answers it at the messaging layer: verified by the
  * [ProtectedRequest] of the request, here between the messaging layer and the layers above, where RFC 8613
@@ -70,6 +70,9 @@ internal class ClientExchange(
     /** The request as sent, after protection. */
     var request: CoapMessage? = null
 
+    /** The Echo value the request went out with, the application's or one of [BoundEcho]. */
+    var sentEcho: ByteArray? = null
+
     /** What stands between a response and this exchange. */
     private sealed interface Protection {
         /**
@@ -89,6 +92,10 @@ internal class ClientExchange(
 
     /** The protection of the request, or null without message security, and while it [awaits][install] it. */
     val protectedRequest: ProtectedRequest? get() = (protection as? Protection.Installed)?.request
+
+    /** The Echo value of [response], which this exchange handed on, for requests over the same security association. */
+    fun echoOf(response: CoapMessage): BoundEcho? =
+        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope) }
 
     /** The request is protected by [protected], or goes unprotected on purpose when null; called before it is sent. */
     fun install(protected: ProtectedRequest?) {
@@ -127,10 +134,12 @@ internal class ClientExchange(
 
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
-        ResponseMode.Single -> Channel(Channel.CONFLATED)
+        ResponseMode.Single, ResponseMode.Unwanted -> Channel(Channel.CONFLATED)
         ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
         is ResponseMode.Inbox -> null
     }
+
+    override val hearsOfSending: Boolean get() = mode == ResponseMode.Unwanted
 
     override suspend fun onOutcome(delivery: Delivery, outcome: DeliveryOutcome) {
         when (outcome) {
@@ -140,7 +149,10 @@ internal class ClientExchange(
                     piggybacked != null -> onResponse(piggybacked)
                     mode is ResponseMode.Inbox && isOpen -> report(mode.inbox, ExchangeEvent.Acknowledged(this))
                 }
+                // Also after a piggybacked response that failed verification: the ACK says that the request arrived.
+                if (mode == ResponseMode.Unwanted) finish()
             }
+            DeliveryOutcome.Sent -> finish()
             DeliveryOutcome.Rejected -> end(
                 CoapException("Request rejected with RST by $peer", CoapException.Reason.RESET),
                 ExchangeEvent.Reset(this),
@@ -316,7 +328,7 @@ internal class ClientExchange(
         log.debug { "Response ${response.code}" }
         hasVerifiedResponse = true
         when (mode) {
-            ResponseMode.Single -> {
+            ResponseMode.Single, ResponseMode.Unwanted -> {
                 close()
                 responses?.trySend(response)
                 responses?.close()
@@ -394,6 +406,17 @@ internal class ClientExchange(
             is ResponseMode.Inbox -> report(mode.inbox, event)
             else -> responses?.close(cause)
         }
+    }
+
+    /**
+     * Ends a [ResponseMode.Unwanted] exchange without a response. Its delivery stays with the link, so that a
+     * Non-confirmable request holds its NSTART slot for as long as PROBING_RATE asks, though nobody waits for it (RFC
+     * 7252 §4.7).
+     */
+    private suspend fun finish() {
+        if (!isOpen) return
+        close()
+        responses?.close()
     }
 
     /** Queues [event] in [inbox], in the room [reservation] holds if any; false when it did not fit and was not taken. */

@@ -49,7 +49,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   stops off-path response spoofing (§5.3.1); sequence-number tokens from zero on each DTLS session and TLS
   connection (`coaps+tcp`, `coaps+ws`), where only the peer can answer and a count binds each response to
   its request better than chance (RFC 9175 §4.2); matching by peer `Endpoint` equality and token; piggybacked,
-  separate and Non-confirmable responses; response timeouts; cancellation through coroutines; the
+  separate and Non-confirmable responses; requests that want none (`CoapClient.send`, No-Response of 26, RFC 7967
+  §2.1), which end with their ACK or once sent; response timeouts; cancellation through coroutines; the
   message-security SPI around each message. A separate response is answered only after it was verified
   and its critical options checked: one with an unknown critical option gets a Reset and fails the
   request (§5.4.1). For Q-Block (RFC 9177) exchanges can take several responses on one token into a
@@ -76,8 +77,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   on TCP and WebSockets; partial and cached bodies bounded per peer and in all, and the client's address
   checked before each burst (RFC 9175 §2.4).
 - **Server**: resource tree by Uri-Path with template methods (`handleGet` … `handleIPatch`, 4.05 by
-  default) or a DSL; 4.04; 4.02 with a diagnostic for unrecognized critical options, wrong lengths and
-  repetitions (§5.4.1, §5.4.3, §5.4.5), rejection for NON; 4.06 for Accept (§5.10.4); 5.05 for
+  default) or a DSL; 4.04; 4.02 with a diagnostic for unrecognized critical options, wrong lengths, strings that are
+  no UTF-8 and repetitions (§5.4.1, §5.4.3, §3.2, §5.4.5), rejection for NON; 4.15 for a FETCH, PATCH or iPATCH body
+  without Content-Format (RFC 8132 §2.3.1); 4.06 for Accept (§5.10.4); 5.05 for
   Proxy-Uri / Proxy-Scheme (§5.10.2); an error a handler throws as `CoapResponseException`, from however deep in
   the application, sent as if returned, and a bare 5.00 for any other exception; conditional-request helper (§5.10.8);
   a GET or FETCH that names the ETag of its 2.05 answered with 2.03 Valid, notifications included (§5.10.6.2, RFC
@@ -96,7 +98,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   message-security identity (another identity's registration is answered without Observe), 24-bit
   sequence numbers, at
   most one outstanding notification per client (NSTART) with superseding at the next timeout (§4.5.2),
-  NON notifications rate-limited with a CON at least every 24 hours, observers removed on RST, timeout,
+  NON notifications rate-limited with a CON at least every 24 hours and after at most 100 of them
+  (`CoapServerConfig.maxNonConfirmableNotifications`), observers removed on RST, timeout,
   non-2.xx notification, deregistration, ended session and resource removal, each reported as
   `EndpointEvent.ObserverRemoved` with a `Reason` fit for counting and an optional `detail`; client
   observations shared per target resource (§3.1), for a FETCH per body too (RFC 8132 §2), ordered by §3.4, cancelled
@@ -113,19 +116,23 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   Max-Message-Size on a connection.
 - **RFC 9175 Request-Tag**: requests other than GET that ask one resource for something at the same time, from any client
   of the endpoint, carry a tag each but for the first, so neither their bodies nor their answers mix (§3.5.2). A request
-  that runs alone carries none, unless the one before it did not conclude: a block that arrives late stays out of the
-  next body, under message security for as long as the endpoint lives (§3.5.1). The server keeps bodies and answers apart
-  by it, and refuses an upload in which one block comes twice with different bytes.
+  that runs alone carries none, unless the one before it did not conclude, which one that wants no response never does:
+  a block that arrives late stays out of the next body, under message security for as long as the endpoint lives
+  (§3.5.1). The server keeps bodies and answers apart by it, and refuses an upload in which one block comes twice with
+  different bytes.
 - **Outer Block-wise of proxies** (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)): a protected
   message that a proxy without a security context cut into blocks is put together before message security sees it, by
   the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these
   blocks, so on the server they have `maxConcurrentTransfers` places of their own. Lower both on a device with little memory.
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
-  value it just had, under message security only after a verified one; the blocks of an upload go on with it. The security
-  layer can answer with a challenge instead of the resource (RFC 8613 Appendix B.1.2).
+  value it just had, under message security only after a verified one; the blocks of an upload go on with it, and a value
+  that came with another response goes into the next request. A value returns only to the connection, DTLS session or
+  security context it came from (§2.3). The security layer can answer with a challenge instead of the resource (RFC 8613
+  Appendix B.1.2).
 - **Fresh requests** (RFC 9175 §2.3, [ADR 0021](../docs/adr/0021-fresh-requests.md)): a resource with a
   `RequestFreshness` answers a protected request, or block, without a recent Echo value with 4.01 and one, so that a
-  command an attacker held back does nothing when it arrives late. An unprotected request gets a bare 4.01.
+  command an attacker held back does nothing when it arrives late. A success brings the value for the next request. An
+  unprotected request gets a bare 4.01.
 - **Verified responses**: the client acts only on responses its security layer verified
   (`ResponseVerification`), and drops one that comes while a request is still being protected, which a peer that
   knows the token can send; an unverified error to a protected request fails it with
@@ -235,9 +242,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 DTLS (`coaps`, last on the roadmap; the endpoint already follows the rules in `docs/architecture.md`),
 a TLS listener and a `coaps+tcp` client off the JVM (docs/platforms.md; `coaps+ws` works on the ktor engine's TLS where it
 authenticates the server), multicast, proxying (and with it a cache that several clients share), Hop-Limit, client
-re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), an Echo value kept for the client's next request
-(RFC 9175 §2.3), a per-client rate limiter that answers 4.29 by itself (RFC 8516 §3 leaves it to the
-application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
+re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), a per-client rate limiter that answers 4.29 by
+itself (RFC 8516 §3 leaves it to the application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
 (§8–9), which wait for multicast and proxying.
 
 ## Verified by

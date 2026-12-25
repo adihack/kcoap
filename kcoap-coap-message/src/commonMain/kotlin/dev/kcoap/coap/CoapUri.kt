@@ -252,11 +252,12 @@ public class CoapUri(
         /**
          * Rebuilds a URI like [fromOptions], or returns null where [fromOptions] throws: for the options of a
          * received request, whose Uri-Port of 0 (a valid option, RFC 7252 §5.10.1) or other bad value is the
-         * peer's, not the application's. A Uri-* option whose length is outside its range (§5.4.3) gives null too, and
-         * so does a Uri-Path of "..", which must not reach whatever the path is mapped to (§5.10.1, §11.1).
+         * peer's, not the application's. A Uri-* option whose length is outside its range (§5.4.3) or that is no
+         * UTF-8 (§3.2) gives null too, and so does a Uri-Path of "..", which must not reach whatever the path is
+         * mapped to (§5.10.1, §11.1).
          */
         public fun fromOptionsOrNull(scheme: CoapScheme, destinationHost: String, destinationPort: Int, options: OptionSet): CoapUri? {
-            if (options.any { it.number in URI_OPTIONS && !it.hasRegisteredLength }) return null
+            if (options.any { it.number in URI_OPTIONS && !it.isWellFormed }) return null
             return try {
                 fromOptions(scheme, destinationHost, destinationPort, options)
             } catch (_: MalformedUri) {

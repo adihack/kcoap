@@ -15,7 +15,8 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
 | `kcoap-cose` | RFC 8613 C.4 (AAD), RFC 9529 credentials |
-| `kcoap-coap-message` | RFC 8613 Appendix C messages (codec) |
+| `kcoap-coap-message` | the example messages of RFC 7252 Appendix A, RFC 7641 Appendix A, RFC 7959 §3.4 and RFC 8323 (73 messages, written and read), the URIs of RFC 7252 Appendix B, RFC 8613 Appendix C messages (codec) |
+| `kcoap-coap` | the message flows of RFC 7959 §3.1 to §3.3, message by message with their block options; RFC 9177 §10 and Appendices A and B (Q-Block) |
 | `kcoap-oscore` | RFC 8613 Appendix C.1–C.8, every intermediate value, both sides |
 | `kcoap-edhoc` | RFC 9529 traces |
 

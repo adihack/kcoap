@@ -119,6 +119,7 @@ class QBlockServerTest {
         token = peer.token()
         options {
             uriPath(path)
+            formatFor(code)
             qBlock2.forEach { addQBlock2(it) }
             options()
         }
@@ -138,6 +139,7 @@ class QBlockServerTest {
         this.payload = payload.encodeToByteArray()
         options {
             uriPath(path)
+            formatFor(code)
             qBlock2.forEach { addQBlock2(it) }
             options()
         }
@@ -163,6 +165,7 @@ class QBlockServerTest {
             payload = body.copyOfRange(offset, end)
             options {
                 uriPath(path)
+                formatFor(code)
                 requestTag(requestTag)
                 size1(body.size.toLong())
                 qBlock1(block(num, end < body.size, size))
@@ -1133,6 +1136,7 @@ class QBlockServerTest {
             token = f.peer.token()
             options {
                 uriPath("store")
+                formatFor(CoapCode.FETCH)
                 qBlock2(block(10, true))
             }
         }

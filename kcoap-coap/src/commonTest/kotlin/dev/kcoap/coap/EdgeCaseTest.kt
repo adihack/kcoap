@@ -381,6 +381,7 @@ class EdgeCaseTest {
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxRequestBodySize = 0) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxConcurrentTransfers = 0) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(confirmableNotificationInterval = 0.seconds) }
+        assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxNonConfirmableNotifications = -1) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(nonConfirmableNotificationInterval = (-1).seconds) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(securityReserve = -1) }
         assertTrue(CoapClientConfig.Default.toString().startsWith("CoapClientConfig("))

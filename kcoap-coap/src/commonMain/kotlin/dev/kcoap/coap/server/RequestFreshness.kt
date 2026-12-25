@@ -17,7 +17,8 @@ import kotlin.time.Duration
  * The server answers a covered request without a fresh Echo value with 4.01 and such a value, before anything acts on
  * it, and even if the request asks for no such response (No-Response, RFC 7967). `CoapClient` then repeats the request
  * with the value by itself, so its caller sees one longer call. Only a request that message security (OSCORE), DTLS or
- * TLS protects can be fresh (§2.3); any other gets a 4.01 without Echo. The [AccessPolicy] decides first.
+ * TLS protects can be fresh (§2.3); any other gets a 4.01 without Echo. The [AccessPolicy] decides first. A success
+ * brings the newest value along, so a client that sends one request after the other is asked only once.
  *
  * Every block of an upload must be fresh, and covered requests use Block1 and Block2, never Q-Block. Freshness is no
  * replay protection: until [within] is over a value serves any number of requests (§2.4 item 1). It is OSCORE's replay

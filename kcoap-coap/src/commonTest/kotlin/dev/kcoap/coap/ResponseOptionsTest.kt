@@ -327,7 +327,7 @@ class ResponseOptionsTest {
             val calls = listOf<suspend () -> Any?>(
                 { client.get("$uri/x", type) },
                 { client.put("$uri/x", body, configure = type) },
-                { client.fetch("$uri/x", body, configure = type) },
+                { client.fetch("$uri/x", body, ContentFormat.OCTET_STREAM, type) },
                 {
                     val changes = backgroundScope.launch { while (true) { delay(20.seconds); gauge.notifyObservers() } }
                     // An observation whose notifications were lost to the mutations waits for the next one.

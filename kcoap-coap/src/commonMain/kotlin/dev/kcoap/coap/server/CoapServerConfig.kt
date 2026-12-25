@@ -30,6 +30,10 @@ import kotlin.time.Duration.Companion.seconds
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as
  *   outstanding, so a client gets at most one per interval (RFC 7641 §4.5.1: one every 3 seconds
  *   without an RTT estimate). Changes in between are coalesced into the latest state.
+ * @property maxNonConfirmableNotifications after how many Non-confirmable notifications in a row the next one goes
+ *   Confirmable, for a resource that asks for Non-confirmable ones. Its ACK shows that the client is still there and
+ *   wants them; without one the observation ends (RFC 7641 §4.5). So a client that went away gets this many at most,
+ *   and not those of a day. To a client that nothing authenticated it is 8, unless this is less (§7).
  * @property securityReserve bytes kept free in every message for [security]'s overhead when choosing
  *   block sizes.
  * @property wellKnownCore whether to serve `/.well-known/core` (RFC 6690 §4: MUST on the default port).
@@ -84,6 +88,7 @@ public class CoapServerConfig(
     public val maxConcurrentTransfers: Int = 64,
     public val confirmableNotificationInterval: Duration = 24.hours,
     public val nonConfirmableNotificationInterval: Duration = 3.seconds,
+    public val maxNonConfirmableNotifications: Int = DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS,
     public val securityReserve: Int = 64,
     public val wellKnownCore: Boolean = true,
     public val maxObservers: Int = DEFAULT_MAX_OBSERVERS,
@@ -104,6 +109,9 @@ public class CoapServerConfig(
         require(maxConcurrentTransfers > 0) { "At least one block-wise transfer must be allowed" }
         require(confirmableNotificationInterval.isPositive()) { "Confirmable notification interval must be positive" }
         require(!nonConfirmableNotificationInterval.isNegative()) { "Non-confirmable notification interval must not be negative" }
+        require(maxNonConfirmableNotifications >= 0) {
+            "The number of Non-confirmable notifications must not be negative: $maxNonConfirmableNotifications"
+        }
         require(securityReserve >= 0) { "Security reserve must not be negative: $securityReserve" }
         require(maxObservers > 0) { "At least one observer must be allowed: $maxObservers" }
         require(maxObserversPerResource > 0) { "At least one observer per resource must be allowed: $maxObserversPerResource" }
@@ -114,6 +122,9 @@ public class CoapServerConfig(
     }
 
     public companion object {
+        /** See [maxNonConfirmableNotifications]: 5 minutes of them at one every 3 seconds. */
+        public const val DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS: Int = 100
+
         /** See [maxObservers]. */
         public const val DEFAULT_MAX_OBSERVERS: Int = 10_000
 

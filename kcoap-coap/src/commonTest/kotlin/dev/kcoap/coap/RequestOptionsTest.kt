@@ -64,7 +64,7 @@ class RequestOptionsTest {
         val elective = CoapOptions.all.filter { !it.isCritical }
         for (definition in elective) for (length in 0..9) {
             val option = CoapOption(definition.number, ByteArray(length) { 0 })
-            if (option.hasRegisteredLength) continue
+            if (option.isWellFormed) continue
             val before = events.count { it is EndpointEvent.RequestCompleted }
             val response = client.get(uri) { options { add(option) } }
             assertEquals(CoapCode.CONTENT, response.code, "$option")
@@ -109,6 +109,42 @@ class RequestOptionsTest {
 
         assertEquals(CoapCode.BAD_OPTION, put(noResponse = 2).code, "2.xx responses are not wanted, this is none")
         assertEquals(CoapCode.EMPTY, put(noResponse = 8).code, "4.xx responses are not wanted")
+        assertEquals(emptyList(), errors)
+    }
+
+    /**
+     * RFC 7252 §3.2: a string option is UTF-8, and §5.4.1 answers a critical option that a server cannot process with
+     * 4.02, or rejects it in a Non-confirmable message. Read with U+FFFD in place of what is no UTF-8, every such path
+     * would be one and the same resource.
+     */
+    @Test
+    fun rfc7252Section3_2APathOrQueryThatIsNotUtf8IsRefused() = runTest {
+        val fixture = StackFixture(this)
+        val served = mutableListOf<List<String>>()
+        val server = fixture.server(endpointConfig = fixture.endpointConfig().logged()) {
+            resource("\uFFFD") { get { CoapResponse.content("replaced") } }
+            resource("r") {
+                get {
+                    served += options.uriQuery
+                    CoapResponse.content("ok")
+                }
+            }
+        }
+        val client = RawClient.of(fixture, server)
+        val bad = byteArrayOf(0xFF.toByte())
+        val path = CoapOption(CoapOptions.URI_PATH.number, bad)
+        val query = CoapOption(CoapOptions.URI_QUERY.number, bad)
+        val host = CoapOption(CoapOptions.URI_HOST.number, bad)
+
+        val refused = client.ask(CoapCode.GET, "") { add(path) }
+        assertEquals(CoapCode.BAD_OPTION, refused.code)
+        assertEquals("Unrecognized critical option 11", refused.payloadAsText())
+        assertEquals(CoapCode.BAD_OPTION, client.ask(CoapCode.GET, "r") { add(query) }.code)
+        assertEquals(CoapCode.BAD_OPTION, client.ask(CoapCode.GET, "r") { add(host) }.code)
+        // U+FFFD itself is a character like any other.
+        assertEquals("replaced", client.ask(CoapCode.GET, "\uFFFD").payloadAsText())
+        assertEquals("ok", client.ask(CoapCode.GET, "r") { uriQuery("q=\u00FC\u20AC") }.payloadAsText())
+        assertEquals(listOf(listOf("q=\u00FC\u20AC")), served)
         assertEquals(emptyList(), errors)
     }
 

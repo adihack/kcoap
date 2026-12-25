@@ -128,7 +128,8 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
 - **Policy, freshness, state.** Where a resource asks for fresh requests (`CoapResource.freshness`, RFC 9175 §2.3,
   [ADR 0021](adr/0021-fresh-requests.md)), one without a fresh Echo value is answered with 4.01 and a value after the
   policy permitted it and before anything is kept for it or acts on it. Every Block1 block is checked. Only requests that
-  message security, DTLS or TLS protects can be fresh.
+  message security, DTLS or TLS protects can be fresh. A success brings a value for the next request. The client returns a
+  value only over the link and in the `CacheScope` it came from, which together name the security association (§2.3).
 - **The identity belongs to the security context.** `SecurityContext.identity` is what OSCORE reports for
   every request it verifies: the `OscoreIdentity` by default, the `EdhocIdentity` with the authenticated
   peer credential for a context EDHOC established, or a name a provisioned context was given. A Recipient
@@ -368,8 +369,9 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
-An observer that neither message nor channel security authenticated gets at most eight Non-confirmable
-notifications in a row, then a Confirmable one, whose ACK shows it still wants them (RFC 7641 §7).
+An observer gets at most `CoapServerConfig.maxNonConfirmableNotifications` (100) Non-confirmable notifications in a
+row, and one that neither message nor channel security authenticated at most eight. Then comes a Confirmable one, whose
+ACK shows that it still wants them (RFC 7641 §4.5, §7).
 
 **Address verification** (RFC 9175 §2.4 item 3, §2.6). A server sends a response larger than
 `CoapServerConfig.amplificationFactor` (3) times its request to a client that neither OSCORE nor DTLS

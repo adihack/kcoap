@@ -110,7 +110,7 @@ internal class OuterBlockResponse(
          */
         fun startsWith(response: CoapMessage): Boolean {
             val option = response.options.first(CoapOptions.BLOCK2.number) ?: return false
-            if (!option.hasRegisteredLength || CoapOptions.OSCORE.number !in response.options) return false
+            if (!option.isWellFormed || CoapOptions.OSCORE.number !in response.options) return false
             val block = BlockOption.fromUint(option.uintValue())
             return block.number == 0L && block.more
         }

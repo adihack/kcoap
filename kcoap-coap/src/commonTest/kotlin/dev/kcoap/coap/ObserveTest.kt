@@ -589,10 +589,17 @@ class ObserveTest {
         job.cancel()
     }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.notificationTypes(security: ServerMessageSecurity?): List<CoapMessageType> {
+    private suspend fun kotlinx.coroutines.test.TestScope.notificationTypes(
+        security: ServerMessageSecurity?,
+        most: Int = CoapServerConfig.DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS,
+    ): List<CoapMessageType> {
         val fixture = StackFixture(this)
         val resource = NonCounter()
-        val config = CoapServerConfig(security = security, nonConfirmableNotificationInterval = kotlin.time.Duration.ZERO)
+        val config = CoapServerConfig(
+            security = security,
+            nonConfirmableNotificationInterval = kotlin.time.Duration.ZERO,
+            maxNonConfirmableNotifications = most,
+        )
         val server = fixture.server(config) { add(resource) }
         val client = fixture.client()
         val received = Channel<String>(Channel.UNLIMITED)
@@ -610,10 +617,13 @@ class ObserveTest {
     @Test
     fun rfc7641Section7NonConfirmableNotificationsToAnUnauthenticatedClientAreInterspersedWithConfirmableOnes() = runTest {
         assertEquals(List(8) { CoapMessageType.NON } + CoapMessageType.CON + CoapMessageType.NON, notificationTypes(security = null))
+        val every = List(3) { listOf(CoapMessageType.NON, CoapMessageType.NON, CoapMessageType.CON) }.flatten()
+        assertEquals(every + CoapMessageType.NON, notificationTypes(security = null, most = 2))
     }
 
+    /** RFC 7641 §4.5: a client that went away gets no more than this many, and not those of a day. */
     @Test
-    fun rfc7641Section7AnAuthenticatedClientGetsNonConfirmableNotificationsOnly() = runTest {
+    fun rfc7641Section4_5SoAreThoseToAnAuthenticatedClientAfterAsManyAsTheServerAllows() = runTest {
         val identified = object : ServerMessageSecurity {
             override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) = object : SimpleUnprotected {
                 override val message: CoapMessage = request
@@ -625,6 +635,9 @@ class ObserveTest {
             }
         }
         assertEquals(List(10) { CoapMessageType.NON }, notificationTypes(identified))
+        val every = List(2) { List(4) { CoapMessageType.NON } + CoapMessageType.CON }.flatten()
+        assertEquals(every, notificationTypes(identified, most = 4))
+        assertEquals(List(10) { CoapMessageType.CON }, notificationTypes(identified, most = 0))
     }
 
     @Test
@@ -784,7 +797,8 @@ class ObserveTest {
             }
         }
         val client = fixture.client()
-        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query"))).payload("q").build()
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query")))
+            .payload("q").contentFormat(ContentFormat.TEXT_PLAIN).build()
         val first = client.observe(request).first()
         assertEquals("for q", first.payloadAsText())
         assertIs<ObservableResource>(server.root.child("query"))

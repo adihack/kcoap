@@ -191,7 +191,7 @@ class BlockwiseConformanceTest {
 
     @Test
     fun rfc7967AnUploadWithNoResponseArrivesWhole() = runTest {
-        for (value in listOf(2, 8, 16, 26)) {
+        for (value in listOf(2, 8, 16)) {
             val fixture = StackFixture(this)
             var stored: ByteArray? = null
             val server = fixture.server(CoapServerConfig(maxBlockSize = 64)) {

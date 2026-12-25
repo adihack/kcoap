@@ -70,7 +70,7 @@ internal interface PeerLink {
     /**
      * Sends [request], [address]ed and protected, and reports how it ends to [owner]. [queued] gets its
      * [Delivery] under the link's lock, before anything goes out, so a caller cancelled meanwhile can still
-     * [settle] it. A connection writes it in order and reports nothing ([Delivery.Written]).
+     * [settle] it. A connection writes it in order and reports only that, to an owner that asks ([Delivery.Written]).
      *
      * @throws CoapException with [CoapException.Reason.MESSAGE_TOO_LARGE], with
      *   [CoapException.Reason.IDENTIFIERS_EXHAUSTED] beyond [CoapEndpointConfig.maxExchangesPerPeer] slot
@@ -198,7 +198,12 @@ internal interface PeerLink {
      * every [confirmableInterval] and, to a client that [isAuthenticated] is false for, every few
      * notifications; a connection has no message types and ignores the choice.
      */
-    fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy
+    fun notificationPolicy(
+        registeredAt: Duration,
+        isAuthenticated: Boolean,
+        confirmableInterval: Duration,
+        maxNonConfirmable: Int,
+    ): NotificationPolicy
 }
 
 /**

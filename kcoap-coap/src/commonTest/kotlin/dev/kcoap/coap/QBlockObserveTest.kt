@@ -405,6 +405,7 @@ class QBlockObserveTest {
             payload = query.copyOfRange((num * 1024).toInt(), minOf(query.size, (num * 1024 + 1024).toInt()))
             options {
                 uriPath("obs")
+                formatFor(CoapCode.FETCH)
                 observe(0)
                 requestTag(tag)
                 size1(query.size.toLong())
@@ -424,6 +425,7 @@ class QBlockObserveTest {
                 token = peer.token()
                 options {
                     uriPath("obs")
+                    formatFor(CoapCode.FETCH)
                     qBlock2(BlockOption(10, true, 6))
                 }
             },

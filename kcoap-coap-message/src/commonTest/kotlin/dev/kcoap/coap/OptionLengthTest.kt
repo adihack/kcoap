@@ -15,9 +15,9 @@ import kotlin.test.assertTrue
  * getter of an elective option or `toString`, which every log line of a message runs, throw.
  */
 class OptionLengthTest {
-    /** [definition] with a value of [length] bytes, none of them zero. */
+    /** [definition] with a value of [length] bytes, none of them zero, all of them ASCII. */
     private fun option(definition: OptionDefinition, length: Int) =
-        CoapOption(definition.number, ByteArray(length) { (it + 1).toByte() })
+        CoapOption(definition.number, ByteArray(length) { (it % 127 + 1).toByte() })
 
     /** What the typed getter of each elective option gives for a single option; null or empty when it is ignored. */
     private val electiveGetters: Map<OptionDefinition, (OptionSet) -> Any?> = mapOf(
@@ -78,11 +78,33 @@ class OptionLengthTest {
     }
 
     @Test
-    fun hasRegisteredLengthFollowsTheRegistry() {
-        assertTrue(option(CoapOptions.BLOCK2, 3).hasRegisteredLength)
-        assertEquals(false, option(CoapOptions.BLOCK2, 4).hasRegisteredLength)
-        assertEquals(false, option(CoapOptions.URI_HOST, 0).hasRegisteredLength)
-        assertTrue(CoapOption(65000, ByteArray(300)).hasRegisteredLength, "no range is known for this number")
+    fun isWellFormedFollowsTheRegistry() {
+        assertTrue(option(CoapOptions.BLOCK2, 3).isWellFormed)
+        assertEquals(false, option(CoapOptions.BLOCK2, 4).isWellFormed)
+        assertEquals(false, option(CoapOptions.URI_HOST, 0).isWellFormed)
+        assertTrue(CoapOption(65000, ByteArray(300) { -1 }).isWellFormed, "nothing is known of this number")
+    }
+
+    /** RFC 7252 §3.2: "string: A Unicode string that is encoded using UTF-8 [RFC3629] in Net-Unicode form". */
+    @Test
+    fun rfc7252Section3_2AStringThatIsNotUtf8IsNotWellFormed() {
+        val strings = CoapOptions.all.filter { it.format == OptionFormat.STRING }
+        assertTrue(CoapOptions.URI_PATH in strings && CoapOptions.URI_QUERY in strings)
+        for (definition in strings) {
+            for ((what, bytes) in NOT_UTF8) {
+                val option = CoapOption(definition.number, bytes)
+                assertEquals(false, option.isWellFormed, "$definition: $what")
+                assertTrue(option.toString().startsWith(definition.name))
+            }
+            for (text in listOf("a", "\u007F", "\u00FC", "\u20AC", "\uD83D\uDE00", "\uFFFD")) {
+                assertTrue(CoapOption.string(definition.number, text).isWellFormed, "$definition: $text")
+            }
+        }
+        // Bytes of a number are no text.
+        assertTrue(CoapOption(CoapOptions.ETAG.number, NOT_UTF8.values.first()).isWellFormed)
+        val bad = NOT_UTF8.values.map { CoapOption(CoapOptions.LOCATION_PATH.number, it) }
+        val good = CoapOption.string(CoapOptions.LOCATION_PATH.number, "ok")
+        assertEquals(listOf("ok"), OptionSet.of(bad + good).locationPath)
     }
 
     /**
@@ -126,6 +148,9 @@ class OptionLengthTest {
         assertNull(uri(CoapOption.string(CoapOptions.URI_HOST.number, "h".repeat(256))))
         assertNull(uri(CoapOption.string(CoapOptions.URI_PATH.number, "p".repeat(256))))
         assertNull(uri(CoapOption.string(CoapOptions.URI_QUERY.number, "q".repeat(256))))
+        assertNull(uri(CoapOption(CoapOptions.URI_PATH.number, byteArrayOf(-1))), "not the path of a U+FFFD")
+        assertNull(uri(CoapOption(CoapOptions.URI_QUERY.number, byteArrayOf('a'.code.toByte(), -1))))
+        assertNull(uri(CoapOption(CoapOptions.URI_HOST.number, byteArrayOf(-1))))
         // Options that make no part of the URI do not matter.
         assertNotNull(uri(option(CoapOptions.OBSERVE, 8)))
     }
@@ -133,4 +158,19 @@ class OptionLengthTest {
     /** Every length up to 9 bytes, which is past what a uint can have, and around the option's own bounds. */
     private fun lengthsAround(definition: OptionDefinition): Set<Int> =
         ((0..9) + (definition.maxLength - 1..definition.maxLength + 1)).filter { it >= 0 }.toSet()
+
+    private companion object {
+        private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+        /** RFC 3629 §3 and §4: byte sequences that are no UTF-8. */
+        val NOT_UTF8 = mapOf(
+            "a byte of no character" to bytes(0xFF),
+            "a continuation without its start" to bytes('a'.code, 0x80),
+            "a start without its continuation" to bytes(0xC3),
+            "an overlong slash" to bytes(0xC0, 0xAF),
+            "half of a surrogate pair" to bytes(0xED, 0xA0, 0x80),
+            "beyond U+10FFFF" to bytes(0xF4, 0x90, 0x80, 0x80),
+            "Latin-1" to bytes('T'.code, 0xFC, 'r'.code),
+        )
+    }
 }

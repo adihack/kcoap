@@ -2,6 +2,7 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.stack.scope
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -20,7 +21,7 @@ internal class ScopeWitness : AbstractCoroutineContextElement(ScopeWitness) {
 
     /** An exchange went out as [protected], or unprotected for null. */
     fun saw(protected: ProtectedRequest?) {
-        val seen = if (protected == null) CacheScope.Unprotected else protected.cacheScope
+        val seen = protected.scope
         scope = if (isFirst || scope === seen) seen else null
         isFirst = false
     }

@@ -24,16 +24,33 @@ public class CoapOption(public val number: Int, value: ByteArray) {
     public val definition: OptionDefinition? get() = CoapOptions.byNumber(number)
 
     /**
-     * Whether the value has a length the registry allows for the option ([definition]); true for an option that is
-     * not registered, of which no range is known. RFC 7252 §5.4.3 treats an option outside its range like an
-     * unrecognized one: an elective option is ignored, which the typed properties of [OptionSet] do, and a critical
-     * one is rejected with its message, which kcoap-coap's stack does for requests and responses alike.
+     * Whether the value is one the option ([definition]) can have: of a length in its range, and UTF-8 where it is a
+     * string (RFC 7252 §3.2). True for an option that is not registered, of which nothing is known. §5.4.3 treats an
+     * option outside its length range like an unrecognized one, and kcoap one that is no string in the same way: an
+     * elective option is ignored, which the typed properties of [OptionSet] do, and a critical one is rejected with its
+     * message, which kcoap-coap's stack does for requests and responses alike. Read with U+FFFD in its place instead,
+     * every malformed path would name the same resource.
      */
     @InternalKcoapApi
-    public val hasRegisteredLength: Boolean
-        get() = definition?.let { length in it.minLength..it.maxLength } ?: true
+    public val isWellFormed: Boolean
+        get() {
+            val definition = definition ?: return true
+            return length in definition.minLength..definition.maxLength &&
+                (definition.format != OptionFormat.STRING || isUtf8())
+        }
 
-    /** The value as UTF-8 text, for string-format options. */
+    private fun isUtf8(): Boolean {
+        // Most are ASCII, which costs no decoding.
+        if (bytes.all { it >= 0 }) return true
+        return try {
+            bytes.decodeToString(throwOnInvalidSequence = true)
+            true
+        } catch (_: CharacterCodingException) {
+            false
+        }
+    }
+
+    /** The value as UTF-8 text, for string-format options; what is no UTF-8 reads as U+FFFD. */
     public fun stringValue(): String = bytes.decodeToString()
 
     /**

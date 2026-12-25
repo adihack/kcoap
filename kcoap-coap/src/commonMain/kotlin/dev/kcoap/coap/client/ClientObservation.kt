@@ -117,6 +117,10 @@ internal class ClientObservation(
     @Volatile
     private var qBlockToken: ByteArray? = null
 
+    /** The token that a registration with Q-Block went out on last, whatever came of it; null when none did. */
+    @Volatile
+    private var registeringToken: ByteArray? = null
+
     /** Whether that observation ends by forgetting its token: it was registered with a Q-Block1 upload. */
     @Volatile
     private var forgetsToken = false
@@ -134,6 +138,10 @@ internal class ClientObservation(
             // From the first block of a body on: one that is given up says that the resource changed all the same.
             if (isFresh) markCached()
             return isFresh
+        }
+
+        override fun onRegistering(token: ByteArray) {
+            registeringToken = token
         }
 
         override fun onEstablished(token: ByteArray, forgets: Boolean) {
@@ -318,18 +326,28 @@ internal class ClientObservation(
         // earlier: a registration with Q-Block (RFC 9177) must not carry Block2.
         val preferred = client.config.preferredBlockSize
         val proposes = preferred != null && registration.payloadSize == 0 && CoapOptions.BLOCK2.number !in registration.options
-        var request = if (proposes) registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build() else registration
+        val request = if (proposes) {
+            registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build()
+        } else {
+            registration
+        }
+        // A server that answered the registration with Q-Block in Block2 has the client as an observer already. Over
+        // UDP the next notification to that token gets a Reset. Without one the client takes the token over, which
+        // updates that entry (RFC 7641 §4.1) instead of leaving it for as long as the connection lasts (RFC 8323 §7.4).
+        val token = registeringToken?.takeUnless { capabilities.hasReset }
+        var echo = client.keptEcho(peer)
         var repeats = 0
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
-            val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream)
+            val current =
+                client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = token, echo = echo)
             exchange = current
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
-            val echo = client.echoToReturn(first, request.options.echo, repeats)
-            if (echo == null || phase.load() == Phase.ABANDONED) return current to first
+            val asked = client.echoToReturn(current, first, repeats)
+            if (asked == null || phase.load() == Phase.ABANDONED) return current to first
             current.cancel()
-            request = request.withEcho(echo)
+            echo = asked
             repeats++
         }
     }
@@ -351,7 +369,8 @@ internal class ClientObservation(
      * The endpoint rejected a response to the registration (RFC 7252 §5.4.1) when [cause] is
      * [CoapException.Reason.BAD_RESPONSE], which ended the exchange, or took one it could not verify
      * ([CoapException.Reason.UNVERIFIED_RESPONSE], ADR 0008) in place of the server's answer, or got none in time
-     * ([CoapException.Reason.RESPONSE_TIMEOUT]), which may still be on its way. Over UDP the
+     * ([CoapException.Reason.RESPONSE_TIMEOUT]), which may still be on its way, or not the whole body of the first
+     * notification ([CoapException.Reason.BLOCKWISE_FAILED], with Q-Block). Over UDP the
      * endpoint's Reset ends the observation on the server (RFC 7641 §3.6), or a later notification gets one,
      * its token being forgotten. A reliable transport has no Reset, so there the client MUST deregister
      * (RFC 8323 §7.4), or the server notifies for as long as the connection lasts; it does so at once, whatever
@@ -361,7 +380,7 @@ internal class ClientObservation(
      */
     private fun afterRejection(cause: Throwable) {
         if (capabilities.hasReset || cause !is CoapException || cause.reason !in DEREGISTERING_FAILURES) return
-        val rejected = qBlockToken ?: exchange?.token ?: return
+        val rejected = qBlockToken ?: exchange?.token ?: registeringToken ?: return
         log.debug { "Deregistering after a rejected response (RFC 8323 §7.4)" }
         client.endpoint.launchGuarded("deregister a rejected observation") {
             withContext(NonCancellable) { deregister(rejected) }
@@ -424,11 +443,20 @@ internal class ClientObservation(
         }
     }
 
-    /** §3.6: the registration with [token] and Observe 1, which takes the token over from the observation. */
+    /**
+     * §3.6: the registration with [token] and Observe 1, which takes the token over from the observation. It has the
+     * options of the registration, as §3.6 asks, and its body if that fits: one uploaded in blocks may not.
+     */
     private suspend fun deregister(token: ByteArray) {
-        val deregistration = registration.toBuilder().options { observe(1) }.build()
+        val whole = registration.toBuilder().options { observe(1) }.build()
         try {
-            val exchange = client.openExchange(peer, deregistration, confirmable, ResponseMode.Single, token = token)
+            val exchange = try {
+                client.openExchange(peer, whole, confirmable, ResponseMode.Single, token = token)
+            } catch (e: CoapException) {
+                if (e.reason != CoapException.Reason.MESSAGE_TOO_LARGE || whole.payloadSize == 0) throw e
+                val bare = whole.toBuilder().apply { payload = ByteArray(0) }.build()
+                client.openExchange(peer, bare, confirmable, ResponseMode.Single, token = token)
+            }
             client.endpoint.awaitResponse(exchange, client.requestTimeout)
         } catch (thrown: Throwable) {
             val e = thrown.asException()
@@ -450,6 +478,7 @@ internal class ClientObservation(
             CoapException.Reason.BAD_RESPONSE,
             CoapException.Reason.UNVERIFIED_RESPONSE,
             CoapException.Reason.RESPONSE_TIMEOUT,
+            CoapException.Reason.BLOCKWISE_FAILED,
         )
     }
 }

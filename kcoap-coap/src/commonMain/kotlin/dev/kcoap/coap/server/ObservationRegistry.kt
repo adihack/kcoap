@@ -283,7 +283,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
                 val reason = if (ended) ObserverRemoved.Reason.SESSION_ENDED else ObserverRemoved.Reason.FAILED
                 reason to outcome.cause.message
             }
-            is DeliveryOutcome.Delivered, DeliveryOutcome.Released -> null
+            is DeliveryOutcome.Delivered, DeliveryOutcome.Released, DeliveryOutcome.Sent -> null
         }
     }
 }
@@ -408,12 +408,14 @@ internal class ServerObservation(
 
     /**
      * Whether each notification goes Confirmable (RFC 7641 §4.5, §7): interspersed Confirmable ones on a datagram
-     * link, more of them to a client that neither message nor channel security authenticated; under [mutex].
+     * link, by time and by number, and more of them to a client that neither message nor channel security
+     * authenticated; under [mutex].
      */
     private val policy: NotificationPolicy = link.notificationPolicy(
         registeredAt,
         isAuthenticated = identity != null || link.peerIdentity != PeerIdentity.None,
         confirmableInterval = server.config.confirmableNotificationInterval,
+        maxNonConfirmable = server.config.maxNonConfirmableNotifications,
     )
 
     /**

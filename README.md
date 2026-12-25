@@ -88,7 +88,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 
 | Protocol | RFC | State | Verified by |
 |---|---|---|---|
-| CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: proxying (§5.7) and multicast (§8) to do; Uri-Host and Uri-Port for a WebSocket URI that a resolver maps elsewhere (§6.4) open; DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
+| CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: proxying (§5.7) and multicast (§8) to do; DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
 | Link format, `/.well-known/core` | 6690 | done | RFC 6690 §5 examples; libcoap discovery both directions |
 | Observe | 7641 | partial: a client does not register again when Max-Age ends (MAY, §3.3.1) | `ObserveTest`, `RevocationTest`; libcoap over UDP, TCP and WebSockets |
 | Block-wise transfers | 7959 | partial: a notification does not keep to the block size that a proxy asked for under OSCORE | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |

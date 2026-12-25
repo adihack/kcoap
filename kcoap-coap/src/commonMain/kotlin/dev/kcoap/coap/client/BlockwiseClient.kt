@@ -23,7 +23,14 @@ internal class BlockwiseClient(private val client: CoapClient) {
     private val config = client.config
 
     /** Sends [request] (code, options, payload) and returns the whole response. */
-    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse {
+    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse =
+        checkNotNull(sendOrNull(peer, request, confirmable)) { "No response was wanted" }
+
+    /**
+     * Like [send], but for a [request] that [wants no response][wantsNoResponse] null, once its last block arrived or
+     * went out, or what the server answered all the same, as it came.
+     */
+    suspend fun sendOrNull(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse? {
         val reserve = client.securityReserve
         val limits = client.limits(peer)
         // §2.4 early negotiation: propose the configured block size for the response, unless the application has its own.
@@ -39,7 +46,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val echo = CarriedEcho()
         if (!needsBlock1) {
             val response = try {
-                client.exchange(peer, single, confirmable, carried = echo)
+                client.exchangeOrNull(peer, single, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
                 if (!leavesNoRoom(e, echo, room = 0) || request.payloadSize <= Blockwise.MIN_BLOCK_SIZE) throw e
                 return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
@@ -48,7 +55,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && request.payloadSize > Blockwise.MIN_BLOCK_SIZE) {
                 return upload(peer, request, confirmable, response.options.block1?.size, limits, echo)
             }
-            return complete(peer, single, response, confirmable)
+            return answer(peer, single, response, confirmable)
         }
         return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
     }
@@ -76,7 +83,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         preferredSize: Int?,
         limits: MessageLimits,
         echo: CarriedEcho,
-    ): CoapResponse {
+    ): CoapResponse? {
         if (client.config.security != null && !client.endpoint.capabilities(peer).isOrdered) {
             client.endpoint.requestTags.sendsReplayableBlocks(OperationKey.ofUpload(peer, request))
         }
@@ -89,7 +96,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val header = Blockwise.withLongestToken(base).toBuilder().options {
                 block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
                 size1(body.size.toLong())
-                echo.value?.let { echo(it) }
+                echo.echo?.let { echo(it.value) }
             }.build()
             val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
             return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
@@ -121,9 +128,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     }
                 }
             }.build()
-            val carried = echo.value
+            val carried = echo.echo
             val response = try {
-                client.exchange(peer, block, confirmable, carried = echo)
+                client.exchangeOrNull(peer, block, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
                 if (!leavesNoRoom(e, echo, echoRoom)) throw e
                 sizing = sizingWithEcho()
@@ -140,7 +147,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 restarted = true
                 continue
             }
-            val wasAsked = echo.value !== carried
+            // A value that nobody asked for may have come from another request meanwhile.
+            val wasAsked = echo.echo.let { it != null && it !== carried && !it.isOptional }
             if (response.code == CoapCode.REQUEST_ENTITY_INCOMPLETE && offset > 0 && wasAsked && !isSentAgain) {
                 // The server asked for an Echo value and got this block again with it, but no longer has those before
                 // it: a resource that asks itself, such as an EDHOC resource, does so once it had the whole body.
@@ -150,7 +158,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 isSentAgain = true
                 continue
             }
-            if (!more) return complete(peer, later, response, confirmable)
+            if (!more) return answer(peer, later, response, confirmable)
             val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
             if (!continues) return CoapResponse.from(response)
             // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
@@ -159,6 +167,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
             offset = end
         }
     }
+
+    /** The response to [request] that starts with [first]; nobody waits for the rest of one that was not wanted. */
+    private suspend fun answer(
+        peer: Endpoint,
+        request: CoapMessage,
+        first: CoapMessage,
+        confirmable: Boolean,
+    ): CoapResponse =
+        if (request.options.wantsNoResponse) CoapResponse.from(first) else complete(peer, request, first, confirmable)
 
     /** What came of the attempts at a body whose blocks are fetched one by one. */
     sealed interface Body {
@@ -273,7 +290,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
 
     /** Whether [request] asks for a block after the first. A Block2 option too long to be read is the server's to refuse. */
     private fun asksForLaterBlock(request: CoapMessage): Boolean {
-        val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.hasRegisteredLength == true
+        val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.isWellFormed == true
         return isReadable && (request.options.block2?.number ?: 0) > 0
     }
 
@@ -290,6 +307,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             remove(CoapOptions.BLOCK1.number)
             remove(CoapOptions.SIZE1.number)
             remove(CoapOptions.OBSERVE.number)
+            // Whoever asks for a block wants its answer, an error as well (RFC 7967 §2.1).
+            remove(CoapOptions.NO_RESPONSE.number)
             block2(control)
         }
     }.build()

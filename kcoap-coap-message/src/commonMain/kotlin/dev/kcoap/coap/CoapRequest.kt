@@ -7,6 +7,10 @@ package dev.kcoap.coap
  * requests are equal when method, URI, options, body (by content), [isConfirmable] and [bypassesCache] are, as two
  * [CoapResponse]s are by their parts.
  *
+ * A FETCH has a Content-Format, which RFC 8132 §2.3.1 requires, and so has a PATCH or iPATCH with a body, whose changes
+ * are "represented in a format identified by a media type" (§3): without one the server cannot know what is asked.
+ * Building one without throws [IllegalArgumentException].
+ *
  * @property options options besides those the URI gives, such as Accept or Content-Format.
  * @property isConfirmable whether the request goes in a Confirmable message (RFC 7252 §4.2) or a
  *   Non-confirmable one (§4.3): a hint for datagram transports only, since a reliable transport has no
@@ -27,6 +31,13 @@ public class CoapRequest(
 
     init {
         require(method.isRequest) { "$method is not a request method" }
+        // The typed property, so that a value of a length no Content-Format has counts as none (RFC 7252 §5.4.3).
+        if (options.contentFormat == null) {
+            require(method != CoapCode.FETCH) { "A FETCH needs a Content-Format (RFC 8132 §2.3.1)" }
+            require(payload.isEmpty() || (method != CoapCode.PATCH && method != CoapCode.IPATCH)) {
+                "The body of a PATCH or iPATCH needs a Content-Format (RFC 8132 §3)"
+            }
+        }
     }
 
     /** The whole body; a copy. */
@@ -82,7 +93,7 @@ public class CoapRequest(
         /** Sets a UTF-8 text body. */
         public fun payload(text: String): Builder = apply { payload = text.encodeToByteArray() }
 
-        /** Sets Content-Format (RFC 7252 §5.10.3). */
+        /** Sets Content-Format (RFC 7252 §5.10.3), which a FETCH and the body of a PATCH or iPATCH need. */
         public fun contentFormat(format: Int): Builder = options { contentFormat(format) }
 
         /** Sets Accept (RFC 7252 §5.10.4); the server answers 4.06 if it cannot comply. */
@@ -91,7 +102,10 @@ public class CoapRequest(
         /** Sends the request Non-confirmable (RFC 7252 §4.3). */
         public fun nonConfirmable(): Builder = apply { isConfirmable = false }
 
-        /** The request. */
+        /**
+         * @throws IllegalArgumentException for a FETCH, or a PATCH or iPATCH body, without Content-Format
+         *   (RFC 8132 §2.3.1, §3).
+         */
         public fun build(): CoapRequest = CoapRequest(method, uri, options.build(), payload, isConfirmable, bypassesCache)
     }
 }

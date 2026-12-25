@@ -83,12 +83,39 @@ class RequestAuthorityTest {
         for ((authority, named) in expected) assertEquals(listOf(named), client.namedFor(authority, "coap+tcp"), authority)
     }
 
-    /** A WebSocket endpoint is a URI of its own (RFC 8323 §8.3), which is taken to have the authority of the request's. */
     @Test
-    fun aRequestOverAWebSocketNamesNoAddress() = runTest {
+    fun aRequestOverAWebSocketToItsOwnAddressNamesNone() = runTest {
         val fixture = ReliableFixture(this)
         fixture.server(port = 80, scheme = CoapScheme.COAP_WS, routes = routes)
         val client = fixture.client()
         assertEquals(listOf("null:null"), client.namedFor("127.0.0.1", "coap+ws"))
+        assertEquals(listOf("null:null"), client.namedFor("127.0.0.1:80", "coap+ws"))
+    }
+
+    /**
+     * RFC 8323 §8.5: "For CoAP over WebSockets, the default value of the Uri-Host Option in requests from the WebSocket
+     * client to the WebSocket server is indicated by the Host header field from the WebSocket handshake", which has the
+     * host and the port of the `ws` URI. The request says so where its own URI has others.
+     */
+    @Test
+    fun rfc8323Section8_5SoDoesOneOverAWebSocketThatTheResolverNamed() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server(port = 8080, scheme = CoapScheme.COAP_WS, routes = routes)
+        val expected = mapOf(
+            "127.0.0.1:8080" to "null:null",
+            "127.0.0.1" to "null:80",
+            "127.0.0.1:61616" to "null:61616",
+            "192.0.2.99:8080" to "192.0.2.99:null",
+            "[2001:db8::1]:61616" to "[2001:db8::1]:61616",
+            "device.example" to "device.example:80",
+        )
+        val address = "127.0.0.1:8080"
+        for (gateway in listOf("ws://$address/.well-known/coap", "WS://$address/gateway?a=%zz", "ws://$address")) {
+            val resolved = Endpoint.WebSocket(gateway)
+            val client = fixture.client(CoapClientConfig { resolver = EndpointResolver { resolved } })
+            for ((authority, named) in expected) {
+                assertEquals(listOf(named), client.namedFor(authority, "coap+ws"), "$authority through $gateway")
+            }
+        }
     }
 }

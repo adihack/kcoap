@@ -1,6 +1,6 @@
 # 0021. Resources that ask for fresh requests
 
-Date: 2026-12-24. Status: accepted. Checklist row coap-core-16.
+Date: 2026-12-24, values sent with a success 2026-12-25. Status: accepted. Checklist row coap-core-16.
 
 ## Context
 
@@ -39,6 +39,16 @@ used Echo for a client's address only (§2.4 item 3).
   given up would get into a later one with the same options, and the handler would run on a body of both. So that an
   upload costs one round trip more and not one per block, `CoapClient` carries the value through its blocks (§2.3: "MAY
   include the same Echo option value in several different requests").
+- **A success brings the next value** (§2.3: "An Echo option MAY be sent with a successful response"), so a client that
+  sends one request after the other is asked once and not each time. `CoapClient` keeps the newest value of each server,
+  for up to 64 of them, and returns it once, in its next request. That request may not have needed it; then the server
+  asks. Where the value would make a message too large it is left out.
+- **A value goes back only where it came from.** §2.3 makes that a MUST and counts the security association as part of
+  the endpoint. The client keeps a value with the link it came over, which is a connection, or a DTLS session and epoch,
+  and with the name that message security gives its context (`cacheScope`, ADR 0020). It asks for the name before it
+  protects a request and compares it again afterwards, since a context may be replaced in between; then the request is
+  protected once more without the value. This holds in the middle of an upload too. A security layer that gives no name
+  has its values returned by the repeat and the blocks of the same request only, never by the next one.
 - **No Q-Block for covered requests.** The server answers as where Q-Block is off (RFC 9177 §4.1), and the client falls
   back to Block1 and Block2, where the check is in one place.
 - **The 4.01 ignores No-Response and has Max-Age 0.** A client that wants no 4.xx could never be served otherwise; RFC
@@ -59,11 +69,11 @@ used Echo for a client's address only (§2.4 item 3).
 
 ## Consequences
 
-- A protected request costs one round trip more. kcoap's client keeps no value for the next request, although §2.3 has
-  it echo one that came with another response, and the server sends none with a success: a value may only go back over the
-  security association it came from, and the client does not compare associations for this, though the security SPI can
-  name them since ADR 0020 (`cacheScope`). For the same reason a block may take the value to a new association if the old
-  one is replaced in the middle of an upload, which then ends in 4.08.
+- The first protected request costs one round trip more, and so does one that comes after `within`, or after a request
+  that got no value back, such as a GET.
+- A security association that is replaced in the middle of an upload costs a round trip more: the next block goes
+  without the value and is asked for one. The server keeps an upload for the identity that began it, so under another
+  one it answers that block with 4.08, and the client sends the whole body again, once.
 - On a server without message security, or behind a proxy that ends TLS (ADR 0010), a covered request always gets the
   bare 4.01.
 - After a restart all values are gone, and clients are asked again. A clock that stands still while the device sleeps

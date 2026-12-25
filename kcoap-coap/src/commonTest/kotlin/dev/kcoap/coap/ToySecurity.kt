@@ -1,6 +1,7 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -55,12 +56,23 @@ internal object Toy {
 
 /** The client's side of [Toy], with the context [kid]. */
 internal class ClientSide(private val kid: Byte = 1) : SimpleClientSecurity {
+    /** What names the context: another one is a context established anew, and null a layer that names none. */
+    var scope: CacheScope? = CacheScope()
+
+    /** Whether it names the context before it protects a request, and not only with the protected one. */
+    var answersBeforehand = true
+
+    /** Runs once the stack asked for [scope], before it has the request protected. */
+    var onAsked: () -> Unit = {}
     var protects = 0
     var unprotects = 0
     var failNextResponse = false
 
     /** The token of each request as the stack handed it over, in hex. */
     val tokens = mutableListOf<String>()
+
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? =
+        scope.takeIf { answersBeforehand }.also { onAsked() }
 
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest {
         protects++
@@ -69,6 +81,7 @@ internal class ClientSide(private val kid: Byte = 1) : SimpleClientSecurity {
         val sealed = Toy.seal(request, outerCode, byteArrayOf(kid))
         return object : SimpleProtected {
             override val message: CoapMessage = sealed
+            override val cacheScope: CacheScope? = scope
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
                 unprotects++

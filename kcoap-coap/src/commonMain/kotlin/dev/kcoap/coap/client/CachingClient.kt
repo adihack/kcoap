@@ -28,7 +28,7 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
 
     /** The response to [message], from the store unless [bypasses], or from the server. */
     suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean, bypasses: Boolean): CoapResponse {
-        if (message.code != CoapCode.GET && message.code != CoapCode.FETCH) return write(peer, message, confirmable)
+        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable).first }
         val scope = if (goesAround(message)) null else scopeOf(peer, message)
         if (scope == null) {
             log.debug { "Cache for $peer: not used" }
@@ -59,6 +59,14 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
         }
     }
 
+    /** Sends [message], which wants no response ([wantsNoResponse]) and so gets none from the store. */
+    suspend fun sendSilently(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse? {
+        val send = suspend { client.sendSilently(peer, message, confirmable) }
+        return if (isRead(message)) send() else write(peer, message, send)
+    }
+
+    private fun isRead(message: CoapMessage): Boolean = message.code == CoapCode.GET || message.code == CoapCode.FETCH
+
     /**
      * A notification of the observation [registration] came: what is stored of its resource is no longer known to be the
      * current state (RFC 7641 §3.3.1).
@@ -67,19 +75,20 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
         store.invalidate(peer, registration.options.uriHost, registration.options.uriPath)
 
     /**
-     * Sends [message], whose method may change the resource, and makes what is stored of that and of the Location in the
-     * answer doubtful (RFC 7252 §5.9.1.1, §5.9.1.2, §5.9.1.4, §5.10.7; RFC 8132 §3). Before it goes out, since it may act long
-     * before its answer comes, and again when it is over, however it ended, since a GET in between may have got the old state.
+     * Has [send] send [message], whose method may change the resource, and makes what is stored of that and of the
+     * Location in the answer doubtful (RFC 7252 §5.9.1.1, §5.9.1.2, §5.9.1.4, §5.10.7; RFC 8132 §3). Before it goes
+     * out, since it may act long before its answer comes, and again when it is over, however it ended, since a GET in
+     * between may have got the old state.
      */
-    private suspend fun write(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse {
+    private suspend fun <R : CoapResponse?> write(peer: Endpoint, message: CoapMessage, send: suspend () -> R): R {
         val host = message.options.uriHost
         val path = message.options.uriPath
         store.invalidate(peer, host, path)
         var created: List<String>? = null
         try {
-            val response = witnessed(peer, message, confirmable).first
+            val response = send()
             // Location-Query alone means the root (§5.10.7).
-            if (LOCATION.any { it in response.options }) created = response.options.locationPath
+            if (response != null && LOCATION.any { it in response.options }) created = response.options.locationPath
             return response
         } finally {
             withContext(NonCancellable) {

@@ -2,12 +2,14 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
+import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -44,7 +46,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Every call suspends until the whole response is there: block-wise transfers are done in both
  * directions (RFC 7959, or Q-Block of RFC 9177 when [CoapClientConfig.qBlock] turns it on and the server
  * supports it), separate responses are awaited (RFC 7252 §5.2.2), a request answered by a 4.01 with Echo is
- * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry]), and message
+ * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry], also for a value that
+ * came with a success, which the next request returns), and message
  * security protects each message ([CoapClientConfig.security]). With [CoapClientConfig.responseCache] set, a GET or
  * FETCH may be answered from the client's own cache instead (RFC 7252 §5.6).
  *
@@ -61,8 +64,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   ([CoapException.Reason.TRANSPORT_UNAVAILABLE], [CoapException.Reason.TRANSPORT_FAILED],
  *   [CoapException.Reason.CLOSED]). Lower layers' exceptions arrive as its cause, never on their own.
  * - `IllegalArgumentException` or `IllegalStateException` only for a mistake of the caller: a URI string that
- *   is not a CoAP URI, observing with a method other than GET or FETCH, or a host the configured
- *   [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
+ *   is not a CoAP URI, a FETCH without Content-Format, observing with a method other than GET or FETCH, or a host
+ *   the configured [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
  * - `CancellationException` only when the calling coroutine is cancelled, which cancels the exchange. A lower
  *   layer that cancels itself while the caller is still active, as a resolver whose own `withTimeout` expires
  *   does, fails the call with [CoapException] like any other failure of that layer.
@@ -150,6 +153,9 @@ public class CoapClient private constructor(
     /** Q-Block (RFC 9177), when [CoapClientConfig.qBlock] turns it on. */
     internal val qBlock: QBlockClient? = if (config.qBlock.isEnabled) QBlockClient(this) else null
 
+    /** The Echo values for the next request to each server (RFC 9175 §2.3). */
+    private val echoes = EchoMemory()
+
     /** The response cache, when [CoapClientConfig.responseCache] turns it on. */
     internal val caching: CachingClient? = config.responseCache?.let { CachingClient(this, it) }
 
@@ -194,12 +200,56 @@ public class CoapClient private constructor(
      * is and whether more follow. In every other response the body is whole and Block2 is gone. A Block2 option of
      * block 0 proposes the block size, in place of [CoapClientConfig.preferredBlockSize].
      *
-     * A request with No-Response (RFC 7967) to which the server keeps quiet fails with
-     * [CoapException.Reason.RESPONSE_TIMEOUT], since a lost request looks the same. That goes for a body uploaded in
-     * blocks as well: with 8 in the option's value, a server that takes every block but refuses the whole says nothing.
+     * A request with No-Response (RFC 7967) that leaves some classes of responses open waits for one of those, and
+     * fails with [CoapException.Reason.RESPONSE_TIMEOUT] when the server keeps quiet, since a lost request looks the
+     * same. That goes for a body uploaded in blocks as well: with 8 in the option's value, a server that takes every
+     * block but refuses the whole says nothing. One that wants no response at all goes with [send].
+     *
+     * @throws IllegalArgumentException for a request whose No-Response option suppresses every response.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun request(request: CoapRequest): CoapResponse = outsideSendLimit { resolveAndSend(request) }
+    public suspend fun request(request: CoapRequest): CoapResponse {
+        requireResponse(request)
+        return outsideSendLimit { resolveAndSend(request) }
+    }
+
+    private fun requireResponse(request: CoapRequest) = require(!request.options.wantsNoResponse) {
+        "No-Response ${request.options.noResponse} suppresses every response (RFC 7967 §2.1): use send()"
+    }
+
+    /**
+     * Sends [request] and wants no response (RFC 7967), as for an update that the next one replaces anyway. It gets a
+     * No-Response option of 26, which suppresses every class of them, if it has none.
+     *
+     * Returns when a Confirmable request was acknowledged, which says that it arrived but not what came of it, and when
+     * a Non-confirmable one, or one on a connection, went out, which says nothing at all (§2.1). A body in blocks is
+     * uploaded as always, and only its last block goes unanswered. The result is null, or the response of a server that
+     * answered in its ACK all the same: one that does not know the option, or refuses a block that more follow.
+     *
+     * Non-confirmable requests to one server follow each other at PROBING_RATE (RFC 7252 §4.7), 1 byte per second
+     * unless [dev.kcoap.coap.stack.TransmissionParameters.probingRate] says otherwise, since nothing tells that it gets
+     * them: this waits for its turn. A resource that asks for fresh requests (RFC 9175 §2.3) needs a Confirmable one,
+     * whose ACK can bring the Echo value.
+     *
+     * @throws IllegalArgumentException for a request whose No-Response option leaves a class of responses open.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun send(request: CoapRequest): CoapResponse? {
+        val isSilent = request.options.wantsNoResponse
+        require(isSilent || CoapOptions.NO_RESPONSE.number !in request.options) {
+            "No-Response ${request.options.noResponse} leaves some responses open (RFC 7967 §2.1): use request()"
+        }
+        val silent = if (isSilent) request else request.toBuilder().options { noResponse(NO_RESPONSE_AT_ALL) }.build()
+        return outsideSendLimit {
+            val peer = resolve(silent.uri)
+            log.debug { "${if (config.security == null) "$silent" else "${silent.method}"} to $peer, silently" }
+            val message = message(silent, peer)
+            when (caching) {
+                null -> sendSilently(peer, message, silent.isConfirmable)
+                else -> caching.sendSilently(peer, message, silent.isConfirmable)
+            }
+        }
+    }
 
     private suspend fun resolveAndSend(request: CoapRequest): CoapResponse {
         val peer = resolve(request.uri)
@@ -270,14 +320,14 @@ public class CoapClient private constructor(
     ): CoapResponse = put(CoapUri.parse(uri), payload, contentFormat, configure)
 
     /**
-     * FETCH (RFC 8132 §2): a GET with a request body, whose [contentFormat] says how the server is to read it. RFC 8132
-     * §2.3.1 requires one with a [payload]; without it a server may answer 4.15 Unsupported Content-Format.
+     * FETCH (RFC 8132 §2) of the part of [uri] that [payload] selects, in [contentFormat], which §2.3.1 requires: a
+     * server answers 4.15 Unsupported Content-Format to one it does not know.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun fetch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.FETCH, uri, payload, contentFormat, configure)
 
@@ -285,17 +335,17 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun fetch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = fetch(CoapUri.parse(uri), payload, contentFormat, configure)
 
-    /** PATCH (RFC 8132 §3). */
+    /** PATCH (RFC 8132 §3) of [uri] with the changes in [payload], described in [contentFormat], such as JSON Patch. */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun patch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.PATCH, uri, payload, contentFormat, configure)
 
@@ -303,17 +353,17 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun patch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = patch(CoapUri.parse(uri), payload, contentFormat, configure)
 
-    /** iPATCH (RFC 8132 §3): an idempotent PATCH. */
+    /** iPATCH (RFC 8132 §3): an idempotent PATCH, so changes that may be applied twice. */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun ipatch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.IPATCH, uri, payload, contentFormat, configure)
 
@@ -321,8 +371,8 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun ipatch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = ipatch(CoapUri.parse(uri), payload, contentFormat, configure)
 
@@ -369,6 +419,7 @@ public class CoapClient private constructor(
      */
     public fun observe(request: CoapRequest): Flow<CoapResponse> = flow {
         require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH can be observed" }
+        requireResponse(request)
         val peer = resolve(request.uri)
         val registration = message(request, peer).toBuilder().options { observe(0) }.build()
         val observation = acquire(peer, registration, request.isConfirmable)
@@ -465,14 +516,24 @@ public class CoapClient private constructor(
      *
      * GETs do without. They ask for the same representation, which the server then keeps once for all of them.
      */
-    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse {
-        if (message.code == CoapCode.GET) return transfer(peer, message, confirmable)
+    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
+        withTag(peer, message) { qBlock?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable) }
+
+    /**
+     * Like [send], for a [message] that [wants no response][wantsNoResponse]. Without one the operation did not conclude,
+     * for which "an empty Acknowledgement (ACK) is insufficient" (RFC 9175 §3.5.1), so its key is held.
+     */
+    internal suspend fun sendSilently(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse? =
+        withTag(peer, message) { blockwise.sendOrNull(peer, it, confirmable) }
+
+    private suspend fun <R : CoapResponse?> withTag(peer: Endpoint, message: CoapMessage, send: suspend (CoapMessage) -> R): R {
+        if (message.code == CoapCode.GET) return send(message)
         val key = OperationKey.ofUpload(peer, message)
         val tag = endpoint.requestTags.acquire(key, endpoint.now())
         var isConcluded = false
         try {
             val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
-            return transfer(peer, tagged, confirmable).also { isConcluded = true }
+            return send(tagged).also { isConcluded = it != null }
         } catch (e: CoapException) {
             isConcluded = e.reason in AFTER_EVERY_ANSWER
             throw e
@@ -484,9 +545,6 @@ public class CoapClient private constructor(
             }
         }
     }
-
-    private suspend fun transfer(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
-        qBlock?.send(peer, message, confirmable) ?: blockwise.send(peer, message, confirmable)
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
@@ -536,6 +594,16 @@ public class CoapClient private constructor(
         is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> false
     }
 
+    /**
+     * The `coap+ws` or `coaps+ws` URI with the host and port of this WebSocket's own URI, which has the same default
+     * ports (RFC 8323 §8.3, §8.4), and nothing else of it. Null for a WebSocket whose URI has no host, which no
+     * connector opens.
+     */
+    private fun Endpoint.WebSocket.authority(): CoapUri? {
+        val authority = uri.substringAfter("://", "").substringBefore('/').substringBefore('?').substringAfterLast('@')
+        return CoapUri.parseOrNull("${scheme.scheme}://$authority")
+    }
+
     /** The request message for [peer] without token and Message ID: URI options (RFC 7252 §6.4), options, body. */
     private fun message(request: CoapRequest, peer: Endpoint): CoapMessage = CoapMessage.request(request.method) {
         options {
@@ -544,7 +612,10 @@ public class CoapClient private constructor(
                     // Steps 5 and 7: the authority of the URI is named where the resolver mapped it to another one.
                     is Endpoint.Udp -> request.uri.toOptions(peer.host, peer.port)
                     is Endpoint.Tcp -> request.uri.toOptions(peer.host, peer.port)
-                    is Endpoint.WebSocket, is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
+                    // RFC 8323 §8.5, §8.6: the server knows those of the ws URI, from the Host field and its own port.
+                    is Endpoint.WebSocket ->
+                        peer.authority()?.let { request.uri.toOptions(it.host, it.port) } ?: request.uri.toOptions()
+                    is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
                 },
             )
             addAll(request.options)
@@ -566,31 +637,54 @@ public class CoapClient private constructor(
         confirmable: Boolean,
         recognized: Set<Int> = recognizedOptions,
         carried: CarriedEcho? = null,
-    ): CoapMessage {
-        var current = carried?.value?.let { request.withEcho(it) } ?: request
+    ): CoapMessage =
+        checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried)) { "No response was wanted" }
+
+    /** Like [exchange], but null for a [request] that [wants no response][wantsNoResponse] and got none. */
+    internal suspend fun exchangeOrNull(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        recognized: Set<Int> = recognizedOptions,
+        carried: CarriedEcho? = null,
+    ): CoapMessage? {
+        val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
+        var echo = carried?.echo ?: keptEcho(peer).also { carried?.echo = it }
         var repeats = 0
         while (true) {
-            val exchange = openExchange(peer, current, confirmable, ResponseMode.Single, recognizedOptions = recognized)
-            val response = endpoint.awaitResponse(exchange, requestTimeout)
-            val echo = echoToReturn(response, current.options.echo, repeats) ?: return response
+            val exchange = openExchange(peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo)
+            val response = if (mode == ResponseMode.Single) {
+                endpoint.awaitResponse(exchange, requestTimeout)
+            } else {
+                endpoint.awaitArrival(exchange, requestTimeout) ?: return null
+            }
+            echo = echoToReturn(exchange, response, repeats) ?: return response
             log.debug { "4.01 with Echo from $peer; repeating the request with it" }
-            current = current.withEcho(echo)
-            carried?.value = echo
+            carried?.echo = echo
             repeats++
         }
     }
 
+    /** A value that the server at [peer] sent before asking for one, for the next request to it ([EchoMemory]). */
+    internal fun keptEcho(peer: Endpoint): BoundEcho? = if (config.echoRetry) echoes.take(peer) else null
+
     /**
-     * The Echo value to repeat a request with that [response] answered (RFC 9175 §2.3), or null when the response is the
-     * request's. [sent] is the value the request carried, and [repeats] how often it was repeated already: twice at most,
-     * since a server may ask on two layers, as one with OSCORE does after a restart (RFC 8613 Appendix B.1.2) for a
-     * resource that wants fresh requests; and not when it asks for the value it just got, which it will not take the next
-     * time either. A repeat is safe for POST and PATCH as well: with this answer the request was not processed.
+     * The Echo value to repeat the request of [exchange] with, which [response] answered (RFC 9175 §2.3), or null when
+     * the response is the request's; a value in that is kept for the next one ([keptEcho]).
+     *
+     * [repeats] is how often the request was repeated already: twice at most, since a server may ask on two layers, as
+     * one with OSCORE does after a restart (RFC 8613 Appendix B.1.2) for a resource that wants fresh requests; and not
+     * when it asks for the value it just got, which it will not take the next time either. A repeat is safe for POST
+     * and PATCH as well: with this answer the request was not processed.
      */
-    internal fun echoToReturn(response: CoapMessage, sent: ByteArray?, repeats: Int): ByteArray? {
-        val echo = response.options.echo
-        if (response.code != CoapCode.UNAUTHORIZED || echo == null || !config.echoRetry || repeats >= MAX_ECHO_REPEATS) return null
-        return echo.takeUnless { it.contentEquals(sent) }
+    internal fun echoToReturn(exchange: ClientExchange, response: CoapMessage, repeats: Int): BoundEcho? {
+        if (!config.echoRetry) return null
+        val echo = exchange.echoOf(response) ?: return null
+        if (response.code != CoapCode.UNAUTHORIZED) {
+            echoes.keep(echo)
+            return null
+        }
+        return echo.takeUnless { repeats >= MAX_ECHO_REPEATS || it.value.contentEquals(exchange.sentEcho) }
     }
 
     /**
@@ -616,6 +710,24 @@ public class CoapClient private constructor(
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = this.recognizedOptions,
+        echo: BoundEcho? = null,
+    ): ClientExchange = try {
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo)
+    } catch (e: CoapException) {
+        // Nothing went out. A value nobody asked for must not fail a request that fits without it.
+        if (echo?.isOptional != true || e.reason != CoapException.Reason.MESSAGE_TOO_LARGE) throw e
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null)
+    }
+
+    private suspend fun openOnce(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        mode: ResponseMode,
+        token: ByteArray?,
+        pacing: Pacing,
+        recognizedOptions: Set<Int>,
+        echo: BoundEcho?,
     ): ClientExchange {
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
@@ -623,6 +735,7 @@ public class CoapClient private constructor(
         val open = suspend {
             opened = endpoint.openExchange(
                 peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions, isForSecurity,
+                echo,
             )
         }
         try {

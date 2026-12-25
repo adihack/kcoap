@@ -422,6 +422,16 @@ public class CoapServer private constructor(
         return CoapResponse(e.responseCode, options, body ?: e.diagnostic?.encodeToByteArray() ?: ByteArray(0))
     }
 
+    /**
+     * Whether [request] has a body that only its Content-Format says how to read, and none that can be read itself
+     * (RFC 8132 §2.3.1, §3). One without a body is served: it may ask for a later block of its response
+     * (RFC 7959 §2.7).
+     */
+    private fun lacksFormat(request: CoapMessage): Boolean {
+        if (request.payloadSize == 0 || request.options.contentFormat != null) return false
+        return request.code == CoapCode.FETCH || request.code == CoapCode.PATCH || request.code == CoapCode.IPATCH
+    }
+
     /** The reply to [request] for its [target], or null when the request is rejected without one. */
     private suspend fun answer(inbound: InboundRequest, request: CoapMessage, unprotected: UnprotectedRequest?, target: Target): Reply? {
         val options = request.options
@@ -458,6 +468,11 @@ public class CoapServer private constructor(
         if (!limits.isReliable && (block1?.isBert == true || block2?.isBert == true)) {
             // RFC 7959 §2.2: SZX 7 is reserved and MUST lead to 4.00; it is BERT on RFC 8323 transports only.
             return refused(CoapResponse.error(CoapCode.BAD_REQUEST, "Block size exponent 7 is reserved"))
+        }
+        if (lacksFormat(request)) {
+            // RFC 8132 §2.3.1 and §3.4: the first block of a body is refused already, so nothing is kept of it.
+            val diagnostic = "${request.code.description} body without Content-Format"
+            return refused(CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT, diagnostic))
         }
         val now = endpoint.now()
         val checksAddress = checksAddress(inbound, unprotected)
@@ -565,6 +580,11 @@ public class CoapServer private constructor(
             pending?.let { observations.end(it) }
         }
         block1Control?.let { control -> response = response.withOptions { block1(control) } }
+        if (freshness != null && response.isSuccess && CoapOptions.ECHO.number !in response.options) {
+            // RFC 9175 §2.3: a "preemptive" value, with which the client's next request needs no round trip more.
+            val next = target.echoValues.current(freshness.within, endpoint.config.timeSource)
+            response = response.withOptions { echo(next) }
+        }
         val served = blockwise.serve(key, request.token, block2, response, reserve, now, limits)
         if (observation != null && !served.isSuccess) {
             // A representation that fits no block became 5.00, which ends the client's observation
@@ -1002,7 +1022,7 @@ public class CoapServer private constructor(
     private fun isSuppressed(options: OptionSet, code: CoapCode): Boolean {
         val value = options.noResponse ?: return false
         // Refusals come here too, so what is read may be a Block1 of a length it cannot have (RFC 7252 §5.4.3).
-        if (options.first(CoapOptions.BLOCK1.number)?.hasRegisteredLength == true && options.block1?.more == true) return false
+        if (options.first(CoapOptions.BLOCK1.number)?.isWellFormed == true && options.block1?.more == true) return false
         val mask = when (code.codeClass) {
             2 -> 0x02
             4 -> 0x08

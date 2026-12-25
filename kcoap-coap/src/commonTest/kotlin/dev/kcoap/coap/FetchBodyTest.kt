@@ -109,6 +109,7 @@ class FetchBodyTest {
         val server = fixture.server(CoapServerConfig(maxBlockSize = 64)) { add(resource) }
         val raw = RawClient.of(fixture, server)
         suspend fun block(number: Long, query: String) = raw.ask(CoapCode.FETCH, "query", query.encodeToByteArray()) {
+            formatFor(CoapCode.FETCH)
             block2(BlockOption(number, false, 2))
         }
 
@@ -128,7 +129,11 @@ class FetchBodyTest {
         val config = CoapServerConfig(maxBlockSize = 64, amplification = AmplificationPolicy.OFF, qBlock = QBlockServerConfig(isEnabled = true))
         val server = fixture.server(config) { add(resource) }
         val raw = RawClient.of(fixture, server)
-        suspend fun ask(query: String, block: OptionSet.Builder.() -> Unit) = raw.ask(CoapCode.FETCH, "query", query.encodeToByteArray(), block)
+        suspend fun ask(query: String, block: OptionSet.Builder.() -> Unit) =
+            raw.ask(CoapCode.FETCH, "query", query.encodeToByteArray()) {
+                formatFor(CoapCode.FETCH)
+                block()
+            }
 
         assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, ask("") { block2(BlockOption(1, false, 2)) }.code)
         assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, ask("") { qBlock2(BlockOption(1, false, 2)) }.code)
@@ -172,6 +177,7 @@ class FetchBodyTest {
         val server = fixture.server(CoapServerConfig(maxBlockSize = 64)) { add(resource) }
         val raw = RawClient.of(fixture, server)
         suspend fun block(number: Long, query: String, tag: Int) = raw.ask(CoapCode.FETCH, "query", query.encodeToByteArray()) {
+            formatFor(CoapCode.FETCH)
             block2(BlockOption(number, false, 2))
             requestTag(byteArrayOf(tag.toByte()))
         }
@@ -200,6 +206,7 @@ class FetchBodyTest {
                     payload = query.encodeToByteArray()
                     options {
                         uriPath("query")
+                        formatFor(CoapCode.FETCH)
                         qBlock2(block)
                         requestTag(byteArrayOf(tag.toByte()))
                     }

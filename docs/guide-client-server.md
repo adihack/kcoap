@@ -118,6 +118,13 @@ suspend fun useServer(scope: CoroutineScope) {
 - Every call suspends until the whole response arrived: separate responses are awaited, Block1 and
   Block2 are done for you, a request answered by a 4.01 with Echo is repeated with that Echo, at most twice (under
   message security, only a verified one).
+- `fetch`, `patch` and `ipatch` take a body and its Content-Format, since only that says what is asked
+  (RFC 8132 §2.3.1, §3): `client.fetch(uri, "[1,2]".encodeToByteArray(), ContentFormat.JSON)`. A server refuses such a
+  body without one with 4.15, and `CoapRequest` does not let you build it.
+- `send(request)` is for a request whose answer nobody needs, such as a measurement that the next one replaces. It has
+  the server keep quiet (No-Response, RFC 7967) and returns when a Confirmable request was acknowledged, or when a
+  Non-confirmable one went out. Non-confirmable ones to one server go out at 1 byte per second on average (PROBING_RATE,
+  RFC 7252 §4.7), unless its `TransmissionParameters` say that it can take more.
 - Error codes come back as responses (`response.isSuccess`); everything else that goes wrong throws
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)
@@ -156,8 +163,8 @@ suspend fun useServer(scope: CoroutineScope) {
 
 Every call of `CoapClient`, `CoapEndpoint` and `CoapServer` fails at runtime with `CoapException` only, its
 `cause` the lower layer's exception. `IllegalArgumentException` and `IllegalStateException` mean a mistake in
-the calling code: a URI string that is not a CoAP URI, `observe` with a method other than GET or FETCH, a
-host name given to `EndpointResolver.Default`.
+the calling code: a URI string that is not a CoAP URI, a FETCH without Content-Format, `observe` with a method other
+than GET or FETCH, a host name given to `EndpointResolver.Default`.
 
 | `reason` | What happened | What to do |
 |---|---|---|
@@ -703,7 +710,8 @@ fun ResourceBuilder.lock(door: Door) = resource("lock") {
 ```
 
 The server answers the first PUT with 4.01 and an Echo value before the handler runs, and `CoapClient` repeats the request
-with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call that takes one round trip more.
+with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call that takes one round trip more. The answer
+brings the value for the next request, so a client that goes on within `within` is not asked again.
 [ADR 0021](adr/0021-fresh-requests.md) has the reasons for what follows.
 
 - **What it covers.** Every method but GET and FETCH, or those you name:
@@ -718,7 +726,7 @@ with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call th
   configuration. Call it too when a device wakes up whose clock stood still while it slept.
 - **It is not replay protection.** A value serves any number of requests while it lasts; OSCORE's replay window keeps one
   from running twice.
-- **Large bodies.** Every block of an upload must be fresh, which costs `CoapClient` one round trip per upload, and
+- **Large bodies.** Every block of an upload must be fresh, which costs `CoapClient` one round trip per upload at most, and
   Q-Block counts as off for these requests. libcoap 4.3.5b can send such a resource only what fits one message: asked to
   repeat a later block it sends the first one's payload, which kcoap refuses with 4.08.
 
