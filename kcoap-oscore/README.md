@@ -54,6 +54,8 @@ states, or OSCORE fails open:
    responses are matched by token.
 5. Protect every response to a request, each notification and each Q-Block block included, with the same
    `UnprotectedRequest`, and verify every response to a request with the same `ProtectedRequest`.
+6. Put a message with the OSCORE option and a Block option together before it comes here, with a bound on its size: a
+   proxy cut it (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)). A block alone does not verify.
 
 `OscoreServer` finds contexts through the `SecurityContextRepository` SPI (`find` by Recipient ID and ID
 Context). `MutableSecurityContextRepository` adds `add`, `addIfAbsent` and `remove`, for contexts that come
@@ -208,6 +210,7 @@ B.2 once it is implemented.
 | §7.4 | One response per request, also when it carries a Partial IV. A request carrying an Inner Q-Block1 or Q-Block2 option (RFC 9177) takes the several responses of its body: at most one with the request's nonce, every other with a Partial IV new in a replay window of that request, of the context's size. Outside RFC 8613's single-response model, so the CoAP stack uses it only where both sides opt in (`withMessageSecurity`). §7.4.1 for a registration carrying Inner Q-Block (RFC 9177 §4.5), whose notification bodies come one notification per block: its notifications are checked against a replay window of the registration rather than only above the Notification Number, every Partial IV that verified is recorded as received before freshness is decided, and below the Notification Number only blocks of the freshest body (the ETag of the block holding it) pass |
 | §4 | Inner/Outer option split from the option registry; unknown options are Class E |
 | §4.1.3.3 | Proxy-Uri decomposition |
+| §4.1.3.4, §8.2.1, §8.4.1 | Inner Block-wise, and Outer Block-wise of proxies: the CoAP stack does both, above and below this module ([ADR 0022](../docs/adr/0022-outer-blocks.md)). MAX_UNFRAGMENTED_SIZE is `CoapEndpointConfig.maxUnfragmentedSize`: larger messages go in Inner Blocks, and are dropped when a proxy's blocks add up to more |
 | §4.1.3.5 | Observe: Inner and Outer, FETCH / 2.05 outer codes, notification Partial IVs, freshness and replay of notifications. Without Inner Q-Block notifications are taken in strictly increasing Partial IV order. With it, freshness is per body (§4.1.3.5.2): the body whose block holds the highest Partial IV is the freshest, and its other blocks are taken in any order. The notification without a Partial IV counts as the oldest, so once a later one was taken it is dropped |
 | §4.1.3.7 | A message that has an OSCORE option already is not protected again (`OscoreError.ALREADY_PROTECTED`) |
 | §4.2 | Outer Code POST / 2.04 |
@@ -218,8 +221,7 @@ B.2 once it is implemented.
 | App. B.1.1 | Sequence-number persistence through the application's `SequenceNumberStore`: blocks reserved ahead, each durable before its first number is used; a failed or cancelled write hands out nothing and is retried |
 | App. B.1.2 | Echo freshness proof for contexts whose replay window may be lost (`FreshnessPolicy`, `AUTO` by default), surfaced to the stack as `UnprotectedRequest.challenge` |
 
-Not yet: Appendix B.2
-(context re-derivation), outer Block-wise for proxies, OSCORE over HTTP (§11).
+Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
 
 ## Verified by
 
@@ -229,6 +231,8 @@ Not yet: Appendix B.2
 - The end of the sequence numbers (§7.2.1): the last one works, then a server answers 4.01 and protects nothing, also
   through a client and a server; a message with an OSCORE option is not protected, and one inside gets 4.02; numbers
   and the replay window used from many threads (`OscorePartsTest`, `OscoreOverLinksTest`).
+- Outer Blocks (§4.1.3.4.2) with real keys through a proxy that cuts requests and responses, on top of Inner Blocks too:
+  three clients at once, a replayed and a changed block, and MAX_UNFRAGMENTED_SIZE on both sides (`OscoreOuterBlockTest`).
 - Q-Block bodies (RFC 9177) under OSCORE: the blocks of a set in any order, a replayed block, a second
   response to a request without Q-Block, a block beyond the window, forged blocks, unprotected errors handed
   on as unverified and other unprotected responses dropped (`OscoreQBlockTest`, every target); kcoap's Q-Block

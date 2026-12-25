@@ -29,6 +29,8 @@ The security layer only verifies and reports, so a caller that skips one of thes
    further response can come, whatever ended the exchange, and `prepareBody` before a Q-Block body (RFC 9177) takes the
    peer's NSTART slot or sends several blocks, and again without `mayWait` once it has the slot (EDHOC + OSCORE needs all
    three, RFC 9668 §3.2).
+7. Put a protected message that a proxy cut into blocks together before `unprotectRequest` or `unprotectResponse` gets it
+   ([ADR 0022](../docs/adr/0022-outer-blocks.md)).
 
 ## Packages
 

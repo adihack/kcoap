@@ -14,6 +14,12 @@ internal data class ToyIdentity(val kid: Byte) : SecurityIdentity {
 }
 
 /**
+ * Marks the messages of a toy layer that leaves them readable; elective, from the numbers for experiments (RFC 7252 §12.2).
+ * The OSCORE option does not do for that: the stack takes a Block option next to it for a proxy's (RFC 8613 §4.1.3.4.2).
+ */
+internal const val TOY_MARK: Int = 65_008
+
+/**
  * A toy protection for tests of what surrounds message security: the inner message (code, options, payload) is encoded
  * and XORed into the payload of an outer POST or 2.04 with an OSCORE option, as OSCORE moves Class E options inside.
  */

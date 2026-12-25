@@ -89,7 +89,9 @@ internal class DatagramLink(
         private set
 
     /** What one datagram may be (RFC 7252 §4.6): the transport's datagram size, in the UDP framing. */
-    val limits: MessageLimits = MessageLimits(transport.maxDatagramSize, UdpMessageCodec, allowsBert = false, isReliable = false)
+    val limits: MessageLimits = MessageLimits(
+        transport.maxDatagramSize, UdpMessageCodec, allowsBert = false, isReliable = false, config.maxUnfragmentedSize,
+    )
 
     /** The link to [peer] over this transport. Links to one peer are equal, so they match the same exchanges. */
     fun to(peer: Endpoint): PeerLink = Peer(peer)

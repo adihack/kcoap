@@ -133,24 +133,24 @@ class ResponseCacheRandomTest {
             val used = current
             if (used.role == '-') return null
             return object : SimpleProtected {
-                override val message = request.toBuilder().options { oscore(byteArrayOf(used.role.code.toByte())) }.build()
+                override val message = request.toBuilder().options { add(CoapOption(TOY_MARK, byteArrayOf(used.role.code.toByte()))) }.build()
                 override val cacheScope: CacheScope? get() = scopeOf(used)
 
                 override suspend fun unprotectResponse(response: CoapMessage) =
-                    ResponseVerification.Verified(response.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build())
+                    ResponseVerification.Verified(response.toBuilder().options { remove(TOY_MARK) }.build())
             }
         }
     }
 
     private object ServerLayer : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
-            val role = request.options.oscore ?: return null
+            val role = request.options.first(TOY_MARK)?.value ?: return null
             return object : SimpleUnprotected {
-                override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
+                override val message = request.toBuilder().options { remove(TOY_MARK) }.build()
                 override val identity: SecurityIdentity = Role(role.single().toInt().toChar())
 
                 override suspend fun protectResponse(response: CoapMessage) =
-                    response.toBuilder().options { oscore(ByteArray(0)) }.build()
+                    response.toBuilder().options { add(CoapOption(TOY_MARK, ByteArray(0))) }.build()
             }
         }
     }

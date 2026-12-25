@@ -50,6 +50,22 @@ class MessageLimitsTest {
         assertTrue(limits.fits(message(2_000), reserve = 0))
     }
 
+    /**
+     * RFC 8613 §4.1.3.4.2: "Messages exceeding this size SHOULD be fragmented by the sending endpoint using Inner Block
+     * options". The size is MAX_UNFRAGMENTED_SIZE.
+     */
+    @Test
+    fun rfc8613Section4_1_3_4_2AProtectedMessageIsAtMostMaxUnfragmentedSize() {
+        val limits = MessageLimits(
+            65_536, ReliableMessageCodec.Tcp, allowsBert = true, isReliable = true, maxUnfragmentedSize = 2_048,
+        )
+        val largest = payloadFor(2_048 - reserve)
+        assertEquals(2_048, limits.maxProtectedSize)
+        assertTrue(limits.fits(message(largest), reserve))
+        assertFalse(limits.fits(message(largest + 1), reserve))
+        assertTrue(limits.fits(message(10_000), reserve = 0), "only message security has this limit")
+    }
+
     /** RFC 8323 §6: the guide's Max-Message-Size takes 64 blocks in one message, and 63 when it is protected. */
     @Test
     fun rfc8323Section6ABertMessageLeavesRoomForItsProtection() {

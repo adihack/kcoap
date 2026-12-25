@@ -163,6 +163,10 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
   error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
   repeated for this, because the server may have acted on it.
 
+A proxy may cut the combined request into blocks: the server puts it together before it looks for message_3 (§3.3.2
+step 0, [ADR 0022](../docs/adr/0022-outer-blocks.md)). `CoapEndpointConfig.maxUnfragmentedSize` of the client bounds
+what message_3 and the request may have together (§3.2.2 step 3.1).
+
 When message_3 on its own gets no answer, or an EDHOC error, the request that sent it and those that waited for it
 fail with `CoapException.Reason.SECURITY`, whose cause says what happened: a `CoapException` with its own reason, such
 as `TRANSMISSION_TIMEOUT` (`RESPONSE_TIMEOUT` under a `requestTimeout` of less than 93 s), after which the next request
@@ -233,6 +237,8 @@ the first request after it probes.
   other gets them.
 - A resolver's or repository's own timeout, on either side, is a failure that is answered and raised; the caller's
   cancellation stays one (`ForeignCancellationTest`).
+- The combined request through a proxy that cuts it into blocks, and both sides of MAX_UNFRAGMENTED_SIZE
+  (`CombinedOuterBlockTest`).
 - The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
   virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that

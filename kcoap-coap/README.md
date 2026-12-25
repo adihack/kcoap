@@ -116,6 +116,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   that runs alone carries none, unless the one before it did not conclude: a block that arrives late stays out of the
   next body, under message security for as long as the endpoint lives (§3.5.1). The server keeps bodies and answers apart
   by it, and refuses an upload in which one block comes twice with different bytes.
+- **Outer Block-wise of proxies** (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)): a protected
+  message that a proxy without a security context cut into blocks is put together before message security sees it, by
+  the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these
+  blocks, so on the server they have `maxConcurrentTransfers` places of their own. Lower both on a device with little memory.
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
   value it just had, under message security only after a verified one; the blocks of an upload go on with it. The security
   layer can answer with a challenge instead of the resource (RFC 8613 Appendix B.1.2).
@@ -254,6 +258,8 @@ application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
   nothing buffered, registered or burst for a refused request, identity-keyed observations, filtered
   discovery), and forged unprotected errors to protected requests, CON and NON, Block1, Q-Block and
   Observe, none acted on (`UnverifiedResponseTest`).
+- Outer Blocks (`OuterBlocksTest`, `OuterBlockResponseTest`): the bounds on size, number and time, blocks of two
+  requests and of two senders, repeated, stray and forged blocks, notifications, and what the answers tell a stranger.
 - Live interop with libcoap v4.3.5b in both directions (`src/jvmTest/.../interop`, see
   `interop/README.md`).
 - The client's error contract (`ClientErrorContractTest`): an exchange opened while `close()` runs fails

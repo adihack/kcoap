@@ -11,12 +11,18 @@ import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 
 /**
  * One request on the wire and the responses it gets, matched by peer [Endpoint] and token
@@ -42,6 +48,8 @@ import kotlinx.coroutines.channels.ChannelResult
  * a [ResponseMode.Single] exchange, and a [ResponseMode.Stream] one that has no verified response yet, with
  * [CoapException.Reason.UNVERIFIED_RESPONSE]; an observation that has its verified registration response drops
  * it; an inbox exchange reports it as [ExchangeEvent.Unverified] for the Q-Block layer to decide.
+ *
+ * A protected response that a proxy cut into blocks is put together before it is verified ([reassemble]).
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class ClientExchange(
@@ -171,6 +179,12 @@ internal class ClientExchange(
          * would cancel an observation, which RFC 8613 §8.4.2 says an error in one notification does not do.
          */
         data object Dropped : Inspection
+
+        /**
+         * It is the first of several outer blocks (RFC 8613 §8.4.1), so there is nothing to verify yet: the endpoint
+         * acknowledges a Confirmable one, and [reassemble] fetches the others.
+         */
+        class Fragment(val first: CoapMessage) : Inspection
     }
 
     /**
@@ -182,6 +196,7 @@ internal class ClientExchange(
             Protection.Pending -> return drop(MessageSecurityException("It came before its request was protected"))
             is Protection.Installed -> current.request
         }
+        if (security != null && OuterBlockResponse.startsWith(outer)) return Inspection.Fragment(outer)
         val inner = if (security == null) {
             outer
         } else {
@@ -236,8 +251,49 @@ internal class ClientExchange(
             is Inspection.Accepted -> accept(inspection.response)
             is Inspection.Rejected -> refuse(inspection.cause)
             is Inspection.Unverified -> acceptUnverified(inspection.response, inspection.reason)
+            is Inspection.Fragment -> reassemble(inspection.first)
             Inspection.Dropped -> Unit
         }
+    }
+
+    /** Fetches the other blocks of a response that came in outer blocks; null while none is under way. */
+    private val reassembly = AtomicReference<Job?>(null)
+
+    /**
+     * Fetches the rest of an [Inspection.Fragment] in the background, then takes the whole as if it had come in one
+     * message ([onResponse]). When that fails, the response counts as one that did not verify. One at a time: a server
+     * sends the next notification only when it no longer needs the last one, so a newer first block replaces the older.
+     *
+     * The request stops being retransmitted, as with any separate response (RFC 7252 §5.2.2). That nobody verified this one
+     * yields nothing a forged ACK would not.
+     */
+    suspend fun reassemble(first: CoapMessage) {
+        val sent = request ?: return
+        settleRequest()
+        val job = endpoint.scope.launch(CoroutineName("coap-outer-blocks"), CoroutineStart.LAZY) {
+            var whole: CoapMessage? = null
+            var failure: Exception? = null
+            try {
+                whole = OuterBlockResponse(endpoint, this@ClientExchange, sent, endpoint.config.maxUnfragmentedSize)
+                    .complete(first)
+            } catch (thrown: Throwable) {
+                failure = failureOf(thrown)
+            }
+            // From here on closing the exchange, which taking the response does, must not cancel this coroutine.
+            if (!reassembly.compareAndSet(coroutineContext.job, null)) return@launch
+            if (whole != null) {
+                onResponse(whole)
+            } else {
+                drop(MessageSecurityException("Incomplete response: ${failure?.message}", cause = failure))
+            }
+        }
+        reassembly.exchange(job)?.cancel()
+        // Closed before this or after it, one of the two sees the other.
+        if (isOpen) job.start() else cancelReassembly()
+    }
+
+    private fun cancelReassembly() {
+        reassembly.exchange(null)?.cancel()
     }
 
     /**
@@ -357,6 +413,7 @@ internal class ClientExchange(
 
     private suspend fun close() {
         isOpen = false
+        cancelReassembly()
         endpoint.forget(this)
     }
 

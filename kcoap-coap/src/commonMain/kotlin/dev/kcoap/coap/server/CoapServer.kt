@@ -41,7 +41,9 @@ import kotlinx.coroutines.SupervisorJob
  *
  * For each request, in the order of RFC 8613 Figure 1:
  * 1. message security verifies and decrypts it ([CoapServerConfig.security]); a failure is answered
- *    unprotected with Max-Age 0 (RFC 8613 §8.2), a freshness challenge replaces the response;
+ *    unprotected with Max-Age 0 (RFC 8613 §8.2), a freshness challenge replaces the response. A protected request
+ *    that a proxy cut into blocks is put together first, up to [CoapEndpointConfig.maxUnfragmentedSize] bytes
+ *    (RFC 8613 §4.1.3.4.2, §8.2.1);
  * 2. the [AccessPolicy] of the resource decides whether the request may be served, before any work for it
  *    (ADR 0008): a refusal is a 4.01, or a 4.03 to a request message security authenticated, and a path
  *    that does not exist is answered as its nearest existing ancestor would refuse it, so protected names do
@@ -137,6 +139,13 @@ public class CoapServer private constructor(
     private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime, entityTags) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
+
+    /** Protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2). */
+    private val outerBlocks = OuterBlocks(
+        config, endpoint.config.maxUnfragmentedSize, endpoint.parameters.exchangeLifetime, entityTags, endpoint::now,
+    ) { peer ->
+        endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
+    }
     internal val addressVerification = AddressVerification(config, endpoint.parameters.exchangeLifetime, endpoint::report)
     private val reserve = if (config.security != null) config.securityReserve else 0
 
@@ -166,6 +175,7 @@ public class CoapServer private constructor(
             override suspend fun onSessionEnded(peer: Endpoint) {
                 observations.sessionEnded(peer)
                 blockwise.forget(peer)
+                outerBlocks.forget(peer)
                 qBlock.forget(peer)
             }
 
@@ -197,8 +207,8 @@ public class CoapServer private constructor(
      */
     public fun stats(): ServerStats = ServerStats(
         observers = observations.size,
-        block1Transfers = blockwise.uploadCount,
-        block2Transfers = blockwise.representationCount,
+        block1Transfers = blockwise.uploadCount + outerBlocks.uploadCount,
+        block2Transfers = blockwise.representationCount + outerBlocks.responseCount,
         qBlock1Bodies = qBlock.partialBodyCount,
         qBlock2Bodies = qBlock.servedBodyCount,
     )
@@ -247,6 +257,7 @@ public class CoapServer private constructor(
     private suspend fun process(inbound: InboundRequest) {
         val started = endpoint.now()
         val security = config.security
+        if (security != null && OuterBlocks.areIn(inbound.message.options) && !isWhole(inbound, started)) return
         val unprotected = if (security == null) {
             null
         } else {
@@ -308,6 +319,34 @@ public class CoapServer private constructor(
             if (inbound.isAnswered) Answer.NONE else answerUnprotected(inbound, internalError())
         }
         completed(inbound, request.code, request.options.uriPath.takeIf { resource != null }, unprotected?.identity, answer, started)
+    }
+
+    /**
+     * Processes the Outer Block options of [inbound] before message security sees it (RFC 8613 §8.2.1). False when that is
+     * the end of this request, which was one block of several, and it is answered.
+     */
+    private suspend fun isWhole(inbound: InboundRequest, started: Duration): Boolean {
+        val options = inbound.message.options
+        // RFC 7252 §5.4.1, §5.4.3: with every option recognized, those left are too long or repeated, and unreadable.
+        val unreadable = options.unrecognizedCritical(options.map { it.number }.toSet())
+        val numbers = unreadable.joinToString { it.number.toString() }
+        val response = if (unreadable.isEmpty()) {
+            outerBlocks.receive(inbound) ?: return true
+        } else {
+            CoapResponse.error(CoapCode.BAD_OPTION, "Unrecognized critical option $numbers")
+        }
+        // A duplicate gets the same answer or a 4.08, and changes nothing that came before it. So a flood of blocks from
+        // forged addresses does not fill the deduplication cache with entries that must stay, which would keep out requests.
+        inbound.isRepeatable = true
+        val answer = if (unreadable.isNotEmpty() && !inbound.isConfirmable) {
+            inbound.reject(EndpointEvent.MessageRejected.Reason.UNRECOGNIZED_CRITICAL_OPTION, "options $numbers")
+            Answer.NONE
+        } else {
+            log.debug { "${response.code} to an outer block from ${inbound.peer}" }
+            answerUnprotected(inbound, response)
+        }
+        completed(inbound, inbound.message.code, null, null, answer, started)
+        return false
     }
 
     /**

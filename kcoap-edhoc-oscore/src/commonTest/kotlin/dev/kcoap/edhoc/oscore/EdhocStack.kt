@@ -35,7 +35,8 @@ import kotlin.time.Duration
  * other requests under [security]: both real, on [link], in virtual time.
  *
  * - `/lights` answers "on"; `/slow` answers once [slowGate] opens; `/firmware` keeps what is PUT to it in [stored].
- * - [edhocStack] takes a `link` to run on, or with `udp` a network on which the two see each other's bare addresses.
+ * - [edhocStack] takes a `link` to run on, or with `udp` a network on which the two see each other's bare addresses;
+ *   `via` puts something between them: it gets the server's URI and returns the one the client uses.
  * - [sent] holds the client's messages as it sends them, before anything the network does to them.
  */
 internal class EdhocStack private constructor(
@@ -93,6 +94,7 @@ internal class EdhocStack private constructor(
             link: InMemoryLink = InMemoryLink.Datagrams(InMemoryNetwork(backgroundScope, Random(1))),
             peers: Peers? = null,
             udp: InMemoryNetwork? = null,
+            via: suspend (String) -> String = { it },
             edhocName: String = "edhoc",
             unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
             allowUnprotected: Boolean = false,
@@ -169,7 +171,7 @@ internal class EdhocStack private constructor(
                     }
                 },
             )
-            val origin = serverTransport?.localEndpoint?.let { "coap://${it.host}:${it.port}" } ?: link.uri
+            val origin = via(serverTransport?.localEndpoint?.let { "coap://${it.host}:${it.port}" } ?: link.uri)
             return EdhocStack(
                 credentials, contexts, edhocServer, origin, server, client, security, sent, received, stored, handled, slowGate, crypto,
             )

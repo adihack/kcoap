@@ -184,7 +184,25 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      */
     public val maxExchanges: Int = builder.maxExchanges
 
+    /**
+     * MAX_UNFRAGMENTED_SIZE of RFC 8613 §4.1.3.4.2, in bytes: how large a message protected by OSCORE may get, header
+     * included. A larger body goes in blocks that are protected one by one (Inner Block options), whatever the link would
+     * carry. When a proxy cuts a protected message into blocks on the way here (Outer Block options), at most this much of
+     * it is put together: a longer request gets 4.13, a longer response is dropped, and so is what came of it. Nobody has
+     * verified those blocks, so the bound is also what a sender without a key can make this endpoint keep, for each of
+     * `CoapServerConfig.maxConcurrentTransfers` messages.
+     *
+     * The default, 65 535, is the most AES-CCM-16-64-128, the default AEAD of OSCORE (RFC 8613 §3.2), protects at once
+     * (RFC 3610 §2). Set less where memory is short, and on both sides: what one side sends whole, the other must
+     * accept if a proxy fragments it. EDHOC + OSCORE sends message_3 on its own when it does not fit with the request
+     * (RFC 9668 §3.2.2 step 3.1).
+     */
+    public val maxUnfragmentedSize: Int = builder.maxUnfragmentedSize
+
     init {
+        require(maxUnfragmentedSize in MIN_UNFRAGMENTED_SIZE..DEFAULT_MAX_UNFRAGMENTED_SIZE) {
+            "MAX_UNFRAGMENTED_SIZE (RFC 8613 §4.1.3.4.2) must be in $MIN_UNFRAGMENTED_SIZE..$DEFAULT_MAX_UNFRAGMENTED_SIZE: $maxUnfragmentedSize"
+        }
         require(separateResponseDelay == null || !separateResponseDelay.isNegative()) {
             "Separate response delay must not be negative: $separateResponseDelay"
         }
@@ -269,6 +287,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
          */
         public var maxReservedMessageIdsPerPeer: Int = DEFAULT_MAX_RESERVED_MESSAGE_IDS_PER_PEER
 
+        /** See [CoapEndpointConfig.maxUnfragmentedSize]. Default: [DEFAULT_MAX_UNFRAGMENTED_SIZE]. */
+        public var maxUnfragmentedSize: Int = DEFAULT_MAX_UNFRAGMENTED_SIZE
+
         internal constructor(config: CoapEndpointConfig) : this() {
             parameters = config.parameters
             separateResponseDelay = config.separateResponseDelay
@@ -287,6 +308,7 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
             maxExchanges = config.maxExchanges
             maxReservedMessageIds = config.maxReservedMessageIds
             maxReservedMessageIdsPerPeer = config.maxReservedMessageIdsPerPeer
+            maxUnfragmentedSize = config.maxUnfragmentedSize
         }
 
         /**
@@ -294,7 +316,7 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
          * does not change configurations already built.
          *
          * @throws IllegalArgumentException when a value is out of range: a negative [separateResponseDelay],
-         *   a bound below 1, or [maxReservedMessageIdsPerPeer] above 65 536.
+         *   a bound below 1, [maxReservedMessageIdsPerPeer] above 65 536, or [maxUnfragmentedSize] outside 256..65 535.
          */
         public fun build(): CoapEndpointConfig = CoapEndpointConfig(this)
     }
@@ -326,6 +348,12 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
 
         /** See [maxExchangesPerPeer]. */
         public const val DEFAULT_MAX_EXCHANGES_PER_PEER: Int = 256
+
+        /** What AES-CCM with a 2-byte length field protects at once (RFC 3610 §2); see [maxUnfragmentedSize]. */
+        public const val DEFAULT_MAX_UNFRAGMENTED_SIZE: Int = 65_535
+
+        /** Leaves room for a block next to the options and what `securityReserve` keeps free. */
+        private const val MIN_UNFRAGMENTED_SIZE: Int = 256
 
         /**
          * Every value at its default. It can serve several endpoints, since each one then makes its own token

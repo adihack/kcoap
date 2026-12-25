@@ -37,6 +37,7 @@ not the process. The whole list, with what happens at each, is in
 | `InMemoryContextRepository(maxEstablishedContexts)` | 20 000 | memory, against clients that run EDHOC again and again | the clients that keep a session. One evicted has to run EDHOC again |
 | `EdhocServer(maxPendingSessions)` | 64 | CPU: each handshake costs key operations | the clients that come at once after a restart ([below](#sessions-made-with-edhoc)) |
 | `CoapServerConfig.maxRequestBodySize`, `maxConcurrentTransfers` | 1 MiB, 64 | memory: up to 64 uploads of 1 MiB at a time, and as many answers kept for clients that fetch them in blocks | the largest body you take. Lower it for a server that takes small ones |
+| `CoapEndpointConfig.maxUnfragmentedSize` | 65 535 bytes | memory, on a server with OSCORE: a protected request that a proxy cut into blocks is kept until it is whole, before anybody can tell who sent it, so strangers can fill `maxConcurrentTransfers` places of this size, about 4 MiB with the defaults | the largest protected message your clients send whole; a larger one that comes in a proxy's blocks gets 4.13 |
 
 **Duplicates decide how many requests a second a UDP server takes.** It remembers every Confirmable request for 247
 seconds, and every Non-confirmable one for 145, so that a duplicate does not run twice (RFC 7252 §4.5). An answered GET,
