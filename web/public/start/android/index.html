@@ -89,6 +89,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 30 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">Not run on a device yet</span>
           <p>kcoap 0.1.0 is on Maven Central. API level 26 is held by checks of every jar against the API 26 signature and by the sample’s R8 build in CI, not yet by a run on an emulator or a phone. Whether the X25519 and Ed25519 probes answer on API levels 26 to 32 is still open.</p>

@@ -283,6 +283,8 @@ Central Portal deployment is published and the artifacts are on Maven Central
   Maven Central and GitHub Packages cards. A release with a checklist of its own gets a record like "What
   0.1.0 needed".
 - On the home page, the hero's status line and the release card.
+- The red boxes "Do not use 0.1.0 in production" on `/`, `/start/`, `/releases/` and in the six guides, and the two links
+  "to try out only" that lead to them. They go when the site names 0.2.0.
 - The meta descriptions of `/start/`, `/start/jvm/` and `/releases/`, and the `lastmod` dates in
   `sitemap.xml`.
 

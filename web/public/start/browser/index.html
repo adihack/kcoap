@@ -90,6 +90,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 30 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
           <p>kcoap 0.1.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests on Node.js, whose WebCrypto is the browsers’ API, and the js WebSocket client in headless Chrome against a JVM server. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
@@ -258,7 +262,7 @@ session.edhoc.<span class="tok-f">destroy</span>()  <span class="tok-c">// the O
         <ul>
           <li>An npm package, <code>@JsExport</code> and TypeScript declarations, for use from JavaScript.</li>
           <li>The proxy cross-test from a real browser, a client proxy setting, and the <code>wasmJs</code> WebSocket engine against a real server.</li>
-          <li>OSCORE over HTTP, and a size budget for the JavaScript bundle.</li>
+          <li>OSCORE over HTTP.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
