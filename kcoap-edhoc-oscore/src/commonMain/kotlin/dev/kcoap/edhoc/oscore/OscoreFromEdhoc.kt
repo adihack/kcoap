@@ -3,6 +3,7 @@ package dev.kcoap.edhoc.oscore
 import dev.kcoap.common.KcoapException
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.EdhocSession
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.FreshnessPolicy
@@ -32,16 +33,24 @@ import kotlin.coroutines.cancellation.CancellationException
  * the default of all three, left no record of its sequence numbers: derived again, it would start at 0
  * and reuse AEAD nonces (RFC 8613 Appendix B.1.1). Run EDHOC again instead.
  *
- * @param keyLength the OSCORE key length, by default that of the application AEAD.
- * @param saltLength the OSCORE Master Salt length, 8 by default.
+ * @param keyLength the length of the Master Secret, oscore_key_length: by default the key length of the application AEAD,
+ *   and not less. The peers "MAY agree out-of-band on a longer oscore_key_length than the default".
+ * @param saltLength the length of the Master Salt, oscore_salt_length: 8 by default, or one the peers agreed on, "shorter
+ *   or longer".
  */
 public suspend fun EdhocSession.oscoreParameters(
     keyLength: Int = cipherSuite.appAead.keyLength,
     saltLength: Int = DEFAULT_SALT_LENGTH,
-): SecurityContextParameters = oscoreParametersFrom(
-    exportMasterSecret = { oscoreMasterSecret(keyLength) },
-    exportMasterSalt = { oscoreMasterSalt(saltLength) },
-)
+): SecurityContextParameters {
+    val least = cipherSuite.appAead.keyLength
+    require(keyLength >= least) {
+        "The OSCORE key length of suite ${cipherSuite.value} is at least $least, not $keyLength"
+    }
+    return oscoreParametersFrom(
+        exportMasterSecret = { oscoreMasterSecret(keyLength) },
+        exportMasterSalt = { oscoreMasterSalt(saltLength) },
+    )
+}
 
 /**
  * [oscoreParameters] over the two exports, which this function owns and wipes: the parameters keep their
@@ -51,9 +60,7 @@ internal suspend fun EdhocSession.oscoreParametersFrom(
     exportMasterSecret: suspend () -> ByteArray,
     exportMasterSalt: suspend () -> ByteArray,
 ): SecurityContextParameters {
-    require(!cipherSuite.appHash.isXof) {
-        "Suite ${cipherSuite.value} has no HMAC-based application hash, which OSCORE's HKDF needs"
-    }
+    requireHkdf(cipherSuite)
     val masterSecret = exportMasterSecret()
     var masterSalt: ByteArray? = null
     try {
@@ -70,6 +77,14 @@ internal suspend fun EdhocSession.oscoreParametersFrom(
         masterSecret.wipe()
         masterSalt?.wipe()
     }
+}
+
+/**
+ * RFC 8613 §3.1: OSCORE's HKDF is HMAC-based, and no HMAC is defined for an extendable-output function such as the
+ * SHAKE256 of suite 25. A function of its own for the tests, since kcoap runs no such suite yet.
+ */
+internal fun requireHkdf(suite: CipherSuite): Unit = require(!suite.appHash.isXof) {
+    "Suite ${suite.value} has no HMAC-based application hash, which OSCORE's HKDF needs"
 }
 
 /**

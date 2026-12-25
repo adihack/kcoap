@@ -6,6 +6,7 @@ import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyType
+import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CipherSuite
@@ -87,6 +88,32 @@ internal class Peers private constructor(
             )
             val peers = create(backend)
             return Peers(peers.client.named(1), peers.server.named(2), EdhocMethod.SIGNATURE_SIGNATURE, backend)
+        }
+
+        /** As [create], with the signature keys that [suite] takes. */
+        suspend fun signing(backend: CryptoBackend, suite: CipherSuite): Peers {
+            suspend fun credential(subject: String, id: Byte): LocalCredential {
+                val pair = backend.generateKeyPair(suite.signature.keyType)
+                val kid = byteArrayOf(id)
+                val key = when (suite.signature) {
+                    SignatureAlgorithm.EDDSA -> CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, pair.publicKey, kid = kid)
+                    SignatureAlgorithm.ES256 -> ec2(CoseCurve.P_256, pair.publicKey, kid)
+                    SignatureAlgorithm.ES384 -> ec2(CoseCurve.P_384, pair.publicKey, kid)
+                    else -> CoseKey(
+                        CoseKeyType.AKP, null, pair.publicKey, kid = kid, algorithm = suite.signature.coseId,
+                    )
+                }
+                val credential = AuthenticationCredential.ccs(CwtClaimsSet(subject, key))
+                return LocalCredential.signature(credential, CredentialIdentifier.KeyId(kid), pair.privateKey)
+            }
+            return of(credential("client", 0x0c), credential("server", 0x05), backend)
+        }
+
+        /** [point] is `04 || x || y`. */
+        private fun ec2(curve: CoseCurve, point: ByteArray, kid: ByteArray): CoseKey {
+            val length = (point.size - 1) / 2
+            val x = point.copyOfRange(1, 1 + length)
+            return CoseKey(CoseKeyType.EC2, curve, x, point.copyOfRange(1 + length, point.size), kid = kid)
         }
 
         /** Peers with the given credentials that sign, for suites [create]'s do not fit. */
