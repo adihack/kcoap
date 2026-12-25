@@ -372,6 +372,46 @@ class ConnectionFailureTest {
         assertEquals(emptyList(), fixture.sent(byServer = true).filter { !it.isSignaling }, "RFC 8323 has no Reset")
     }
 
+    /**
+     * A peer that ends the connection says why, and a write may fail before that is read. The request then fails with
+     * the peer's reason, and not with that of the write, which says nothing; one that comes later says the same.
+     */
+    @Test
+    fun aWriteThatFailsLeavesTheReasonToThePeersLastWords() = runTest {
+        val fixture = ReliableFixture(this)
+        fixture.server { resource("r") { get { CoapResponse.content("ok") } } }
+        var opened: InMemoryByteStream? = null
+        var ended = false
+        val connector = object : Connector by fixture.connections.connector {
+            override suspend fun connect(peer: Endpoint): Connection {
+                val stream = fixture.connections.connector.connect(peer) as InMemoryByteStream
+                opened = stream
+                return object : ByteStreamConnection by stream {
+                    override suspend fun write(bytes: ByteArray) {
+                        check(!ended) { "Broken pipe" }
+                        stream.write(bytes)
+                    }
+
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        val count = stream.read(buffer, offset, length)
+                        if (count >= 0) return count
+                        delay(100.milliseconds)
+                        error("The peer said: go away")
+                    }
+                }
+            }
+        }
+        val client = CoapClient(CoapEndpoint(backgroundScope, fixture.endpointConfig(), connectors = listOf(connector)))
+        assertEquals("ok", client.get(fixture.uri("/r")).payloadAsText())
+        ended = true
+        opened?.close()
+        val error = assertFailsWith<CoapException> { client.get(fixture.uri("/r")) }
+        assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
+        assertTrue("The peer said: go away" in error.message.orEmpty(), error.message)
+        val reasons = fixture.events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.detail }
+        assertTrue(reasons.none { "writing failed" in it }, "$reasons")
+    }
+
     /** RFC 8323 §7.4: a notification that cannot be written any more ends its observation. */
     @Test
     fun rfc8323Section7_4ANotificationOnAConnectionThatFailsRemovesTheObserver() = runTest {
