@@ -183,6 +183,7 @@ class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore
 On Android, put the directory under `Context.noBackupFilesDir`, which Auto Backup skips. `java.nio.file`
 needs API 26, kcoap's minSdk; the value is read as bytes because `Files.readString` came only with API 33.
 [samples/android-consumer](../samples/android-consumer/README.md) compiles this store at API 26.
+`FileSequenceNumberStoreTest` runs it on real files, also in a process that is killed at any moment and started again.
 
 **iOS and macOS.** The same steps over POSIX from Kotlin/Native: `open`, `write`,
 `fcntl(fd, F_FULLFSYNC)` (on Apple platforms `fsync` does not flush the drive's cache), `close`,
