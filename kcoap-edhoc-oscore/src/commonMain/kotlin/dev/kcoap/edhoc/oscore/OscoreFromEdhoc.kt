@@ -80,8 +80,9 @@ internal suspend fun EdhocSession.oscoreParametersFrom(
  * Without that, a durable store would make [FreshnessPolicy.AUTO] challenge the first request, which
  * breaks the combined EDHOC + OSCORE request of RFC 9668.
  *
- * Call it once per session. [EdhocServer] and [EdhocClientHandshake] already do, with their
- * `sequenceStore`, and return or register the result; deriving a second context from the same session gives two
+ * Call it once per session, and once after each [EdhocSession.keyUpdate], whose new keys the new context has (RFC 9528
+ * Appendix H; kcoap-edhoc-oscore's README shows both sides). [EdhocServer] and [EdhocClientHandshake] already do, with their
+ * `sequenceStore`, and return or register the result; deriving a second context from the same keys gives two
  * contexts with the same keys that both start at sequence number 0, so their nonces repeat. Only an
  * application that drives [dev.kcoap.edhoc.EdhocInitiator] or [dev.kcoap.edhoc.EdhocResponder] itself
  * derives the context here.

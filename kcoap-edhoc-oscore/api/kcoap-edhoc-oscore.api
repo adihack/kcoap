@@ -160,6 +160,12 @@ public final class dev/kcoap/edhoc/oscore/EdhocTransferException : dev/kcoap/edh
 	public final fun getResponse ()Ldev/kcoap/coap/CoapResponse;
 }
 
+public final class dev/kcoap/edhoc/oscore/OneContextPerCredential : dev/kcoap/edhoc/oscore/EdhocSessionListener {
+	public fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun onEstablished (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class dev/kcoap/edhoc/oscore/OscoreFromEdhocKt {
 	public static final fun oscoreContext (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/SequenceNumberStore;IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun oscoreContext$default (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/SequenceNumberStore;IILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

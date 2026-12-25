@@ -108,21 +108,9 @@ name of the server in front of the context names, used again for the restore), a
 share its store with contexts outside its repository.
 
 A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it.
-kcoap does not replace it by itself, since several devices may share a credential. Where each device has its own, a
-listener keeps one context per credential, and the observations of the old one end with it
-([ADR 0019](../docs/adr/0019-revocation.md)):
-
-```kotlin
-class OneContextPerClient(private val contexts: MutableSecurityContextRepository) : EdhocSessionListener {
-    private val lock = Mutex()
-    private val latest = HashMap<AuthenticationCredential, SecurityContext>()
-
-    override suspend fun onEstablished(session: EdhocSession, context: SecurityContext) {
-        lock.withLock { latest.put(session.peerCredential, context) }?.let { contexts.remove(it) }
-        session.destroy() // the listener owns the session (RFC 9528 §9.8)
-    }
-}
-```
+kcoap does not replace it by itself, since several devices may share a credential. Where each device has its own,
+`EdhocServer(..., listener = OneContextPerCredential(contexts))` keeps one context per credential, and the observations of
+the old one end with it ([ADR 0019](../docs/adr/0019-revocation.md)).
 
 `CoapServer.recheckObservations()` ends those observations at once instead of at the next change. How to withdraw a right,
 or a context, and tell the client is in the [guide](../docs/guide-client-server.md#revoking-a-client).
@@ -188,6 +176,26 @@ Random identifiers get longer than one byte when all 48 of those are taken; a `C
 is asked again up to 16 times, and when it has nothing else the run fails before anything is sent. A client without
 `PeerSecurity`, or with one wrapped in a `ClientMessageSecurity` of its own, makes a `ClientContexts`, passes it to every
 handshake as `contexts`, and removes the contexts it no longer uses from its `repository`.
+
+**New keys without a handshake.** `EdhocSession.keyUpdate(context)` (RFC 9528 Appendix H) replaces the keys of a session
+that both sides kept, and `oscoreContext` derives the next OSCORE context from them, with the same identifiers. Both need
+the same `context`, which kcoap leaves to the application: here the client chooses it and sends it under the old keys.
+
+```kotlin
+// Server: the handler of a resource "rekey", with the session its EdhocSessionListener kept for this client.
+session.keyUpdate(payload)
+val fresh = session.oscoreContext(crypto)
+contexts.remove(old)
+contexts.addIfAbsent(fresh)
+CoapResponse.changed() // goes out under the old context, as the request came
+
+// Client, after the 2.04:
+session.edhoc.keyUpdate(context)
+security.install(client, server, OscoreClient(session.edhoc.oscoreContext(crypto)))
+```
+
+When the answer is lost, the client cannot tell which keys the server has, and runs EDHOC again. That is also what gives
+the stronger guarantee: whoever has a session's PRK_out has all keys that later updates make from it.
 
 `EdhocClientHandshake` takes a `suspend (CoapRequest) -> CoapResponse` function, the shape of
 `CoapClient.request`, which `over` passes; any other carrier, or a test double such as
@@ -268,6 +276,8 @@ the first request after it probes.
 - C_I (`ClientContextsTest`): not that of another context, with or without an ID Context, nor of a session in progress;
   one at a time through the cipher suite negotiation; free again after a run that failed, was cancelled or whose context
   was replaced; longer ones when the short ones are used up; and a repository that fails or that somebody else writes to.
+- New keys (`RenewedContextTest`): a second handshake replaces the context of the first on both sides, its observation
+  ends, and the old keys are refused; the same after EDHOC_KeyUpdate; other credentials keep their contexts.
 - Errors from the client (`InitiatorErrorsTest`): 20 attempts with a wrong trust anchor leave no session on the
   server; message_4 that does not decrypt, a C_R equal to C_I and a context that cannot be derived are reported; a
   report that fails or hangs changes nothing; nothing is sent in reply to an error or after cancellation.
