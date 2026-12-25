@@ -66,6 +66,9 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
 
     private fun Throwable?.mentions(text: String) = text in this?.message.orEmpty().lowercase()
 
+    /** Whether it is the alert of a server that wants another certificate, or one. Android 10 does not call it an alert. */
+    private fun Throwable.saysWhyItWasRefused() = mentions("alert") || isAlert("certificate_required")
+
     private suspend fun shakeHands(client: Side, server: Side) = coroutineScope {
         launch { client.stream.handshake(5.seconds) }
         launch { server.stream.handshake(5.seconds) }
@@ -254,7 +257,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             assertIs<SSLException>(ofServer, version)
             // In TLS 1.3 the client is done before the server has looked at what it sent.
             val alert = ofClient ?: assertFailsWith<SSLException>(version) { stranger.readOne() }
-            assertTrue(alert.mentions("alert") || alert.isAlert("certificate_required"), "$version: ${alert.message}")
+            assertTrue(alert.saysWhyItWasRefused(), "$version: ${alert.message}")
         }
     }
 
@@ -277,9 +280,9 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             stranger.pipe.close()
             repeat(2) {
                 val error = assertFailsWith<IOException> { stranger.stream.write(byteArrayOf(1)) }
-                assertTrue(error.mentions("alert"), "read before: $isRead, ${error.message}")
+                assertTrue(error.saysWhyItWasRefused(), "read before: $isRead, ${error.message}")
             }
-            assertTrue(assertFailsWith<SSLException> { stranger.readOne() }.mentions("alert"))
+            assertTrue(assertFailsWith<SSLException> { stranger.readOne() }.saysWhyItWasRefused())
         }
     }
 
