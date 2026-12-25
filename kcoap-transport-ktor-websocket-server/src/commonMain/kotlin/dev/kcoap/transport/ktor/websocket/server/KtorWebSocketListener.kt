@@ -12,6 +12,7 @@ import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnection
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.application.pluginOrNull
@@ -46,6 +47,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
@@ -119,7 +121,7 @@ public class KtorWebSocketListener(
     /** The WebSockets handed to [accept] that nobody has closed yet. */
     private val open = MutableStateFlow(0)
 
-    /** The WebSockets whose session ktor still runs, a closed one until its Close frame is out. */
+    /** The handshakes that [track] counts and the WebSockets whose session runs, a closed one until [end] is done with it. */
     private val running = MutableStateFlow(0)
 
     @Volatile
@@ -156,7 +158,7 @@ public class KtorWebSocketListener(
         }
     }
 
-    /** Stops [server], after a moment for the Close frames of WebSockets just closed. */
+    /** Stops [server], after a moment for the WebSockets just closed: ktor drops what it has not sent by then. */
     private suspend fun stop(server: EmbeddedServer<*, *>) {
         withTimeoutOrNull(STOP_TIMEOUT_MILLIS) { running.first { it == 0 } }
         server.stopSuspend(gracePeriodMillis = 0, timeoutMillis = STOP_TIMEOUT_MILLIS)
@@ -196,6 +198,15 @@ public class KtorWebSocketListener(
     }
 
     /**
+     * Counts the handshake of [call] before it is answered. A client that has the answer has a WebSocket, and is owed a
+     * Close frame from a listener that closes before [serve] has seen it.
+     */
+    internal fun track(call: ApplicationCall) {
+        running.update { it + 1 }
+        call.coroutineContext.job.invokeOnCompletion { running.update { it - 1 } }
+    }
+
+    /**
      * Hands [session] to [accept] and keeps it open, as ktor ends a session when its handler returns. A `coaps+ws`
      * listener first closes a session that did not arrive over TLS. One that finds the listener closed, or [MAX_PENDING]
      * others waiting, is closed with 1001.
@@ -209,8 +220,7 @@ public class KtorWebSocketListener(
         val arrivedOver = session.call.request.local.scheme
         if (scheme == CoapScheme.COAPS_WS && arrivedOver.lowercase() !in TLS_REQUEST_SCHEMES) {
             log.warn { "Refused a WebSocket from $peer: this listener serves coaps+ws, but it arrived over $arrivedOver" }
-            session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "coaps+ws needs TLS"))
-            return
+            return end(session, CloseReason(CloseReason.Codes.VIOLATED_POLICY, "coaps+ws needs TLS"))
         }
         val connection = Accepted(KtorWebSocketConnection(session, peer))
         // Counted before it can be accepted, so that a listener closed meanwhile sees it.
@@ -219,21 +229,31 @@ public class KtorWebSocketListener(
         running.update { it + 1 }
         try {
             if (pending.trySend(connection).isFailure) {
-                session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
-                return
+                return end(session, CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
             }
             log.debug { "Accepted a WebSocket from $peer" }
             select {
                 session.closeReason.onAwait { }
                 connection.over.onAwait { }
             }
-            // ktor flushes the session when this returns, and waits for a peer that takes nothing without a limit.
-            // Cancelled, it ends the session and closes the connection under it.
-            withTimeoutOrNull(STOP_TIMEOUT_MILLIS) { session.flush() } ?: throw CancellationException("$peer takes no data")
+            end(session, CloseReason(CloseReason.Codes.NORMAL, ""))
         } finally {
             connection.over.complete(Unit)
             running.update { it - 1 }
         }
+    }
+
+    /**
+     * Closes [session] for [reason], unless it is closing already, and waits for the client's Close frame or the end of
+     * its connection, for a second at most. Nothing else tells that this side's last frames have arrived (RFC 6455
+     * §7.1.1): ktor's flush returns while they are in its own memory, and a server that stops then drops them. ktor itself
+     * would wait without a limit; cancelled, it ends the session and closes the connection under it.
+     */
+    private suspend fun end(session: DefaultWebSocketServerSession, reason: CloseReason) {
+        withTimeoutOrNull(STOP_TIMEOUT_MILLIS) {
+            session.close(reason)
+            session.coroutineContext.job.join()
+        } ?: throw CancellationException("The client did not close the WebSocket")
     }
 
     /**
@@ -360,8 +380,10 @@ public fun Route.coapOverWebSockets(listener: KtorWebSocketListener) {
         // On a node of its own, so that the check covers these handshakes and nothing that the application has here.
         createChild(HandshakeSelector()).apply {
             install(
-                createRouteScopedPlugin("CoapOriginCheck") {
-                    onCall { call -> if (!listener.admits(call.request)) call.respond(HttpStatusCode.Forbidden) }
+                createRouteScopedPlugin("CoapHandshake") {
+                    onCall { call ->
+                        if (listener.admits(call.request)) listener.track(call) else call.respond(HttpStatusCode.Forbidden)
+                    }
                 },
             )
             webSocket(protocol = CoapScheme.WEBSOCKET_SUBPROTOCOL) { listener.serve(this) }

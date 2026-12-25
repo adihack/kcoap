@@ -11,6 +11,7 @@ import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.PeerIdentity
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
@@ -491,6 +492,8 @@ internal class ConnectionDriver(
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
             log.debug { "Writing failed: ${e.message}" }
+            // A peer that ends the connection may have said why, in a Release, an Abort, a TLS alert or a Close frame.
+            withTimeoutOrNull(REASON_TIMEOUT) { closed.await() }
             withMessaging { onTransportClosed("writing failed: ${e.message}") }
         } finally {
             closeTransport()
@@ -585,6 +588,9 @@ internal class ConnectionDriver(
     companion object {
         /** How long a peer may take nothing once the connection is over, and how long the transport may take to close. */
         val CLOSE_TIMEOUT = 10.seconds
+
+        /** How long after a failed write the reader may take to find the peer's reason, which has mostly arrived. */
+        private val REASON_TIMEOUT = 500.milliseconds
 
         private const val READ_BUFFER_SIZE = 8192
 

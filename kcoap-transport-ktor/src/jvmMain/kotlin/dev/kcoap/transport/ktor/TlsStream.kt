@@ -145,22 +145,28 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
      */
     suspend fun read(into: ByteArray, offset: Int, length: Int): Int = readLock.withLock {
         if (length == 0) return 0
-        if (isClosed) return -1
+        if (!awaitData()) return -1
+        val count = minOf(length, plainEnd - plainStart)
+        plain.copyInto(into, offset, plainStart, plainStart + count)
+        plainStart += count
+        count
+    }
+
+    /** Returns once there is something to read, and false at the end of the stream. Fails as [read]. Needs [readLock]. */
+    private suspend fun awaitData(): Boolean {
+        if (isClosed) return false
         try {
             failure?.let { throw it }
-            while (plainStart == plainEnd) if (!receiveData()) return -1
+            while (plainStart == plainEnd) if (!receiveData()) return false
         } catch (e: IOException) {
-            if (isClosed) return -1
+            if (isClosed) return false
             if (failure == null) {
                 failure = e
                 sendAlert()
             }
             throw e
         }
-        val count = minOf(length, plainEnd - plainStart)
-        plain.copyInto(into, offset, plainStart, plainStart + count)
-        plainStart += count
-        count
+        return true
     }
 
     /** Takes a record after the handshake, which may bring data; false when it was the peer's close_notify. */
@@ -214,14 +220,22 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
     /**
      * Writes all of [bytes].
      *
+     * @throws SSLException when the peer has ended the connection with an alert, as [read] throws it.
      * @throws IOException when the connection is closed or fails.
      */
     suspend fun write(bytes: ByteArray) {
-        writeLock.withLock {
-            if (isClosed) throw IOException("The connection is closed")
-            val source = ByteBuffer.wrap(bytes)
-            send(source)
-            if (source.hasRemaining()) throw IOException("The TLS connection is closed")
+        try {
+            writeLock.withLock {
+                if (isClosed) throw IOException("The connection is closed")
+                val source = ByteBuffer.wrap(bytes)
+                send(source)
+                if (source.hasRemaining()) throw IOException("The TLS connection is closed")
+            }
+        } catch (e: IOException) {
+            // A peer that went may have said why, and only a read tells. With TLS 1.3 a client learns that way, and after
+            // its handshake, that its certificate was refused (RFC 8446 §4.4.2), and what it writes meanwhile fails.
+            if (!isClosed) withTimeoutOrNull(NOTIFY_TIMEOUT) { readLock.withLock { awaitData() } }
+            throw e
         }
     }
 

@@ -125,6 +125,9 @@ internal class ReliableMessaging(
 
     private var phase = Phase.NEW
 
+    /** Why the connection closed, for those that still want to use it. */
+    private var closeReason = ""
+
     /** The peer's settings: base values until its first CSM (§5.3). */
     var peerSettings: PeerSettings = PeerSettings.BASE
         private set
@@ -362,7 +365,7 @@ internal class ReliableMessaging(
     fun send(now: Duration, message: CoapMessage, isRefusal: Boolean = false) {
         require(message.isRequest || message.isResponse) { "Only requests and responses are sent this way: $message" }
         check(phase != Phase.NEW) { "Not started" }
-        if (phase == Phase.CLOSED) throw CoapException("The connection to $peer is closed", CoapException.Reason.CONNECTION_CLOSED)
+        if (phase == Phase.CLOSED) throw CoapException("The connection to $peer closed: $closeReason", CoapException.Reason.CONNECTION_CLOSED)
         if (message.isRequest && isReleasing) {
             throw CoapException("The connection to $peer is being released", CoapException.Reason.CONNECTION_CLOSED)
         }
@@ -416,7 +419,7 @@ internal class ReliableMessaging(
      */
     fun ping(now: Duration, custody: Boolean = false): PendingPing {
         check(phase != Phase.NEW) { "Not started" }
-        if (phase == Phase.CLOSED) throw CoapException("The connection to $peer is closed", CoapException.Reason.CONNECTION_CLOSED)
+        if (phase == Phase.CLOSED) throw CoapException("The connection to $peer closed: $closeReason", CoapException.Reason.CONNECTION_CLOSED)
         val ping = PendingPing(minimalUnsignedBytes(nextPingToken++), custody, now)
         pings.addLast(ping)
         sendSignal(Signal.Ping(custody), ping.token, ping)
@@ -538,6 +541,7 @@ internal class ReliableMessaging(
     private fun close(reason: String) {
         if (phase == Phase.CLOSED) return
         phase = Phase.CLOSED
+        closeReason = reason
         log.debug { "Connection closed: $reason" }
         pings.forEach { effects += ConnectionEffect.PingFailed(it) }
         pings.clear()

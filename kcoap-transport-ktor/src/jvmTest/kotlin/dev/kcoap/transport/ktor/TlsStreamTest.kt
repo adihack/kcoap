@@ -257,6 +257,39 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
         }
     }
 
+    /**
+     * RFC 8446 §4.4.2: a client of TLS 1.3 that is refused learns it after its handshake, when it writes already. The
+     * write fails too, and says why, whether the alert was read before or is still waiting.
+     */
+    @Test
+    fun rfc8446Section4_4_2AWriteThatFailsSaysWhyThePeerRefusedTheClient() = real {
+        val required = TlsClientCertificates.Required(trust)
+        for (isRead in listOf(true, false)) {
+            val refusing = serverContext(required).serverEngine(required, Alpn.Platform)
+            val (stranger, strict) = sides("TLSv1.3", server = refusing)
+            val (ofClient, ofServer) = outcomes(stranger, strict)
+            assertEquals(null, ofClient)
+            assertIs<SSLException>(ofServer)
+            if (isRead) assertFailsWith<SSLException> { stranger.readOne() }
+            // As a socket whose peer has gone: the first write after that fails.
+            stranger.pipe.close()
+            repeat(2) {
+                val error = assertFailsWith<IOException> { stranger.stream.write(byteArrayOf(1)) }
+                assertTrue(error.mentions("alert"), "read before: $isRead, ${error.message}")
+            }
+            assertTrue(assertFailsWith<SSLException> { stranger.readOne() }.mentions("alert"))
+        }
+    }
+
+    /** Nor does a write that fails lose what the peer had sent before it went. */
+    @Test
+    fun aWriteThatFailsLeavesWhatHasArrivedToTheReader() = connected { _, client, server ->
+        server.stream.write(byteArrayOf(1, 2))
+        client.pipe.close()
+        assertFailsWith<IOException> { client.stream.write(byteArrayOf(3)) }
+        assertContentEquals(byteArrayOf(1, 2), client.readExactly(2))
+    }
+
     /** RFC 8446 §6.2: a client that does not take the server's certificate says so, which an operator then sees. */
     @Test
     fun rfc8446Section6_2AServerLearnsThatItsCertificateWasRefused() = real {

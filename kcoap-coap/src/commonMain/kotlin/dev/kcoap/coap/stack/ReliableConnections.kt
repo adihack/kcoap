@@ -102,6 +102,9 @@ internal class ReliableConnections(
      * Release (§5.5) cannot start before the caller's request goes out; the caller counts it out again with
      * [PeerLink.exchangeClosed]. A connection that started releasing meanwhile is skipped, and the next one
      * opens once it is gone.
+     *
+     * @throws CoapException as [linkFor], and with [CoapException.Reason.CONNECTION_CLOSED] when the peer ends the
+     *   connection opened for this as soon as it is established: it would do that to the next one, too.
      */
     suspend fun reservedLinkFor(peer: Endpoint): ConnectionLink = find(peer, reserve = true).link
 
@@ -134,6 +137,7 @@ internal class ReliableConnections(
                 is Step.Join -> {
                     val driver = join(step.attempt, reserve)
                     if (!reserve || step.attempt.isReserved) return driver
+                    throw connectionClosed(peer, driver.closed.await())
                 }
                 is Step.Use -> if (!reserve || step.driver.reserve()) return step.driver
                 // Accepted and not established yet, or released: a new connection opens once this one is gone.
@@ -141,6 +145,9 @@ internal class ReliableConnections(
             }
         }
     }
+
+    private fun connectionClosed(peer: Endpoint, reason: String) =
+        CoapException("The connection to $peer closed: $reason", CoapException.Reason.CONNECTION_CLOSED)
 
     /** Waits for [attempt]; a caller cancelled meanwhile gives its reservation back. */
     private suspend fun join(attempt: Attempt, reserved: Boolean): ConnectionDriver {
@@ -471,7 +478,7 @@ internal class ReliableConnections(
             // RFC 8323 §3.4, §7.4: the connection's exchanges fail, and its observers and transfers are dropped,
             // before the slot frees, so a new connection never sees their state.
             log.debug { "Connection to ${driver.peer} closed: $reason" }
-            val cause = CoapException("The connection to ${driver.peer} closed: $reason", CoapException.Reason.CONNECTION_CLOSED)
+            val cause = connectionClosed(driver.peer, reason)
             endpoint.onLinkEnded(driver.link, cause)
         } finally {
             // However that ended: a slot that stayed taken would keep the peer unreachable for good.
