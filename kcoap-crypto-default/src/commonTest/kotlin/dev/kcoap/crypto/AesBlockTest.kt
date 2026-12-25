@@ -76,6 +76,7 @@ class AesBlockTest {
     fun manyBlocksInOneCallAreEncryptedLikeSingleOnes() = runTest {
         val random = Random(38_00)
         for (keyLength in listOf(16, 24, 32)) {
+            if (keyLength == 24 && !has192BitKeys()) continue
             val key = random.nextBytes(keyLength)
             val ctr = provider.get(AES.CTR)
             val single = PlatformAesBlock.fromCtr(ctr, key)
