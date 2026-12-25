@@ -23,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -138,6 +139,47 @@ class CredentialTest {
     }
 
     /**
+     * RFC 9052 §7.1: "If this parameter is present in the key structure, the application MUST verify that this algorithm
+     * matches the algorithm for which the key is being used. If the algorithms do not match, then this key object MUST
+     * NOT be used to perform the cryptographic operation."
+     */
+    @Test
+    fun rfc9052Section7_1TheAlgorithmOfAKeyMustBeTheOneItIsUsedWith() {
+        fun usable(curve: CoseCurve, kind: AuthenticationKind, suite: CipherSuite, algorithm: Int?): Boolean {
+            val x = curve.pointSize().let { ByteArray(it) { 7 } }
+            val isEc2 = curve == CoseCurve.P_256 || curve == CoseCurve.P_384
+            val type = if (isEc2) CoseKeyType.EC2 else CoseKeyType.OKP
+            val key = CoseKey(type, curve, x, y = x.takeIf { isEc2 }, algorithm = algorithm)
+            val credential = AuthenticationCredential.ccs(CwtClaimsSet("x", key).encoded)
+            return Handshake.isUsable(credential, kind, suite)
+        }
+        val signing = listOf(
+            Triple(CoseCurve.ED25519, CipherSuite.SUITE_0, setOf(-8, -19)),
+            Triple(CoseCurve.P_256, CipherSuite.SUITE_2, setOf(-7, -9)),
+            Triple(CoseCurve.P_384, CipherSuite.SUITE_24, setOf(-35, -51)),
+        )
+        // ES256, EdDSA, ESP256, Ed25519, ES384, ES512, ESP384, ESP512, Ed448, ECDH-SS + HKDF-256, A128GCM, unassigned.
+        val algorithms = listOf(-7, -8, -9, -19, -35, -36, -51, -52, -53, -27, 1, 0)
+        for ((curve, suite, matching) in signing) {
+            assertTrue(usable(curve, AuthenticationKind.SIGNATURE, suite, null))
+            for (algorithm in algorithms) {
+                val isUsable = usable(curve, AuthenticationKind.SIGNATURE, suite, algorithm)
+                assertEquals(algorithm in matching, isUsable, "$curve with $algorithm")
+            }
+        }
+        // EDHOC's static DH is none of COSE's algorithms, and a P-256 key for signatures is not for it either.
+        val agreeing = listOf(CoseCurve.X25519 to CipherSuite.SUITE_0, CoseCurve.P_256 to CipherSuite.SUITE_2)
+        for ((curve, suite) in agreeing) {
+            assertTrue(usable(curve, AuthenticationKind.STATIC_DH, suite, null))
+            for (algorithm in algorithms) {
+                assertFalse(usable(curve, AuthenticationKind.STATIC_DH, suite, algorithm), "$curve with $algorithm")
+            }
+        }
+    }
+
+    private fun CoseCurve.pointSize(): Int = if (this == CoseCurve.P_384) 48 else 32
+
+    /**
      * An own credential whose `key_ops` rule out its use authenticates to no peer that checks them, so it is refused
      * where it is configured, with the reason: a Responder would otherwise turn away every message_1.
      */
@@ -155,7 +197,7 @@ class CredentialTest {
             }
             assertTrue(local(null).isUsableFor(kind, CipherSuite.SUITE_0))
             val failure = assertFailsWith<IllegalArgumentException>("$kind") { local(operations) }
-            assertEquals("The key_ops of the credential do not allow $kind (RFC 9052 §7.1)", failure.message)
+            assertEquals("The key_ops or alg of the credential do not allow $kind (RFC 9052 §7.1)", failure.message)
         }
     }
 

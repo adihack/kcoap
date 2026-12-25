@@ -234,7 +234,7 @@ class CertificateHandshakeTest {
             val refused = assertFailsWith<EdhocException> {
                 Handshake.resolvePeer(trust, identifier, otherKind, CipherSuite.SUITE_2)
             }
-            assertEquals("The keyUsage or key_ops of the peer credential do not allow $otherKind", refused.message)
+            assertEquals("The keyUsage, key_ops or alg of the peer credential do not allow $otherKind", refused.message)
             assertEquals("Authentication failed", refused.error.diagnostic)
         }
     }
