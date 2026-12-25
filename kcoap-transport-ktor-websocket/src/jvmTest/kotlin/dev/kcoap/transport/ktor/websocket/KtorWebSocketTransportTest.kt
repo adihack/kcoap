@@ -22,6 +22,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.ByteBuffer
@@ -232,6 +233,33 @@ class KtorWebSocketTransportTest {
             assertEquals("The peer closed the WebSocket with 1001 GOING_AWAY: not accepting", turnedAway.message)
         } finally {
             connector.close()
+            app.stopSuspend(0, 1000)
+        }
+    }
+
+    /** ktor waits for a client's Close frame without a limit, and would keep the socket of each that sends none. */
+    @Test
+    fun aClientThatIsTurnedAwayAndDoesNotAnswerIsCutOff() = real {
+        val listener = KtorWebSocketListener()
+        val app = embeddedServer(CIO, port = 0, host = "127.0.0.1") {
+            install(ServerWebSockets)
+            routing { coapOverWebSockets(listener) }
+        }
+        app.startSuspend(wait = false)
+        try {
+            listener.close()
+            val port = app.engine.resolvedConnectors().first().port
+            RawWebSocket(Endpoint.WebSocket.of("127.0.0.1", port)).use { silent ->
+                // The start of a message, which ktor cannot answer. Its bytes go through until the server has let go.
+                silent.write(byteArrayOf(0x82.toByte(), 0xFE.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0, 0, 0, 0))
+                assertFailsWith<IOException> {
+                    while (true) {
+                        delay(50.milliseconds)
+                        silent.write(byteArrayOf(0))
+                    }
+                }
+            }
+        } finally {
             app.stopSuspend(0, 1000)
         }
     }
