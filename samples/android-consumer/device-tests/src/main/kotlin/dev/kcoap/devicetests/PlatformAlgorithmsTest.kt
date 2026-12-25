@@ -28,11 +28,19 @@ class PlatformAlgorithmsTest {
         assertEquals(setOf(KeyType.P256, KeyType.P384) + xdh, KeyType.entries.filter { crypto.supports(it) }.toSet())
     }
 
-    /** RFC 9528 §3.6. Suites 0 and 1 have X25519 with EdDSA, 2 and 3 are P-256 with ES256, 24 is P-384 with ES384. */
+    /**
+     * RFC 9528 §3.6. Suites 2, 3 and 5 have P-256 with ES256, the last with ChaCha20/Poly1305; 24 has P-384 with ES384 and
+     * 6 X25519 with ES256. The others need EdDSA where a side signs.
+     */
     @Test
-    fun theCipherSuitesWithP256AndP384Run() = real {
+    fun theCipherSuitesOfThisApiLevelRun() = real {
+        val expected = when {
+            Build.VERSION.SDK_INT >= 36 -> setOf(2, 3, 5, 6, 24)
+            Build.VERSION.SDK_INT >= 29 -> setOf(2, 3, 5, 24)
+            else -> setOf(2, 3, 24)
+        }
         val runnable = CipherSuite.registered.filter { it.isSupportedBy(crypto, EdhocMethod.SIGNATURE_SIGNATURE) }
-        assertEquals(setOf(2, 3, 24), runnable.map { it.value }.toSet() - 6)
+        assertEquals(expected, runnable.map { it.value }.toSet())
     }
 
     /** With Bouncy Castle, which adds what Android lacks: every suite but 25, whose Ed448 kcoap does not have. */

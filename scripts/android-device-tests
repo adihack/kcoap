@@ -65,7 +65,7 @@ sample() {
     "$adb" shell am force-stop "$package"
     echo "== The sample app, $flavor, shrunk by R8, on API level $level"
     sed '/^-----/d; /^$/d' <<<"$report" | tee "$reports/sample-$flavor.txt"
-    if ! grep -qE '^OSCORE GET .*: 2\.05 Hello under OSCORE' <<<"$report"; then
+    if ! grep -qE '^OSCORE GET .*: 2\.05 Content Hello under OSCORE' <<<"$report"; then
         echo "The sample app ($flavor) did not get through its tour on API level $level" >&2
         failed=1
     fi
