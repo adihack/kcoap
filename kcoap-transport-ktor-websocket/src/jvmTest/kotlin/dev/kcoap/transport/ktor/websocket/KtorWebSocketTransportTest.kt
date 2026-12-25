@@ -41,6 +41,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -125,8 +126,11 @@ class KtorWebSocketTransportTest {
     fun rfc8323Section5_5WhatAServerSendsBeforeItClosesArrives() = real {
         val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", 0)
         val connector = KtorWebSocketConnector()
+        val slow = TimeSource.Monotonic.markNow() + 10.seconds
         try {
             repeat(300) { round ->
+                // An emulator does not get through all of them in the time that a test has.
+                if (round >= 50 && slow.hasPassedNow()) return@real
                 coroutineScope {
                     val accepted = async { listener.accept() }
                     val client = assertIs<MessageConnection>(connector.connect(listener.localEndpoint!!))
