@@ -25,7 +25,7 @@ import kotlinx.io.IOException
  * ```
  *
  * @param selector the ktor selector to use, which must stay open as long as the connections; when null, the
- *   connector creates one on `Dispatchers.IO` and closes it when it and its connections are closed.
+ *   connector creates one, on a thread of its own, and closes it when it and its connections are closed.
  * @throws IOException on a native target when it cannot create one, because the process has too many sockets and
  *   files open.
  */
@@ -126,7 +126,7 @@ public class KtorTcpListener private constructor(
          * the default, does on the JVM, but serves only IPv4 on the native targets.
          *
          * @param selector the ktor selector to use, which must stay open as long as the listener and its connections;
-         *   when null, the listener creates one on `Dispatchers.IO` and closes it when it and they are closed.
+         *   when null, the listener creates one, on a thread of its own, and closes it when it and they are closed.
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
          * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */

@@ -162,7 +162,11 @@ public interface ServerMessageSecurity {
      * (kcoap-coap's server) permits it reach (with message security configured, the default policy refuses it,
      * ADR 0008).
      *
-     * @throws MessageSecurityException when the request is protected but invalid; the stack answers with
+     * A request it has verified once must not verify again, or a copy of it could take effect twice: when the
+     * stack needs the room, it remembers a verified request only while its client may send it again
+     * (MAX_TRANSMIT_SPAN after the answer), not for all of EXCHANGE_LIFETIME (RFC 7252 §4.5, §4.8.2).
+     *
+     * @throws MessageSecurityException when the request is protected but invalid, or a replay; the stack answers with
      *   [MessageSecurityException.responseCode], unprotected, as RFC 8613 §8.2 requires.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)

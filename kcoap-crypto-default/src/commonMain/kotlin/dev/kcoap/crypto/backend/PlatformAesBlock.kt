@@ -5,22 +5,26 @@ import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.AES
+import dev.whyoleg.cryptography.operations.IvCipher
 
 /**
- * The single-block AES encryption that the common-code CCM runs on, built from whichever AES mode the
- * provider offers; the choice is a capability check, the same code on every platform.
+ * The AES encryption that the common-code CCM runs on, built from whichever AES modes the provider offers; the choice
+ * is a capability check, the same code on every platform.
  *
- * - **AES-ECB** when the provider has it (JCA, CommonCrypto, OpenSSL): one block in, one block out.
+ * - **AES-ECB** when the provider has it (JCA, CommonCrypto, OpenSSL): blocks in, blocks out, all of the CTR step of
+ *   CCM in one call.
  * - **AES-CTR** when it does not (WebCrypto deliberately offers no ECB). CTR mode encrypts a block `P`
  *   as `P xor AES_K(counter)` (NIST SP 800-38A §6.5), so encrypting one all-zero block with the input
  *   block as the initial counter yields exactly `AES_K(input)`. Only one block is ever encrypted per
  *   call, so the counter is never incremented and the counter width the platform uses makes no
  *   difference.
+ * - **AES-CBC** for the CBC-MAC step, which is its last block (NIST SP 800-38A §6.2), in one call as well. With padding,
+ *   which WebCrypto always adds: the block of padding after the last one is dropped. Without CBC the step goes block by
+ *   block.
  *
- * Either way the result is the raw AES permutation of FIPS 197, used one block at a time by CCM's
- * CBC-MAC and CTR steps (RFC 3610 §2), never as a mode of operation on messages. Where the platform's
- * cryptography is asynchronous (WebCrypto) every block is one asynchronous call: slower than a native
- * block, but fine for CoAP-sized messages.
+ * Either way the results are those of the raw AES permutation of FIPS 197, for CCM's CBC-MAC and CTR steps
+ * (RFC 3610 §2), never a mode of operation on messages. A call costs more than a block of AES, since the JDK computes
+ * the key schedule for each and WebCrypto's are asynchronous.
  *
  * A failure of the platform leaves as an [Exception]; `DefaultCryptoBackend.aesBlockCipher` finds out whether it
  * means that the platform lacks AES with that key length.
@@ -29,31 +33,59 @@ import dev.whyoleg.cryptography.algorithms.AES
 internal object PlatformAesBlock {
     private const val BLOCK_SIZE = 16
 
-    /** ECB when [provider] has it, otherwise the CTR construction. */
+    /** ECB when [provider] has it, otherwise the CTR construction, and CBC for the CBC-MAC when it has that. */
     suspend fun create(provider: CryptographyProvider, key: ByteArray): AesBlockCipher {
+        val cbc = provider.getOrNull(AES.CBC)
         val ecb = provider.getOrNull(AES.ECB)
-        if (ecb != null) return fromEcb(ecb, key)
+        if (ecb != null) return fromEcb(ecb, key, cbc)
         val ctr = provider.getOrNull(AES.CTR) ?: throw UnsupportedAlgorithmException("AES")
-        return fromCtr(ctr, key)
+        return fromCtr(ctr, key, cbc)
     }
 
-    suspend fun fromEcb(ecb: AES.ECB, key: ByteArray): AesBlockCipher {
+    suspend fun fromEcb(ecb: AES.ECB, key: ByteArray, cbc: AES.CBC? = null): AesBlockCipher {
         val algorithm = checkKey(key)
         val cipher = platformCall(algorithm) {
             ecb.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher(padding = false)
         }
-        return AesBlockCipher { block ->
-            checkBlock(block)
-            platformCall(algorithm) { cipher.encrypt(block) }
+        val macCipher = cbcOf(cbc, algorithm, key)
+        return object : MacCipher(algorithm, macCipher) {
+            override suspend fun encryptBlock(block: ByteArray): ByteArray {
+                checkBlock(block)
+                return platformCall(algorithm) { cipher.encrypt(block) }
+            }
+
+            override suspend fun encryptBlocks(blocks: ByteArray): ByteArray {
+                checkBlocks(blocks)
+                if (blocks.isEmpty()) return ByteArray(0)
+                return platformCall(algorithm) { cipher.encrypt(blocks) }
+            }
         }
     }
 
-    suspend fun fromCtr(ctr: AES.CTR, key: ByteArray): AesBlockCipher {
+    suspend fun fromCtr(ctr: AES.CTR, key: ByteArray, cbc: AES.CBC? = null): AesBlockCipher {
         val algorithm = checkKey(key)
         val cipher = platformCall(algorithm) { ctr.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher() }
-        return AesBlockCipher { block ->
-            checkBlock(block)
-            platformCall(algorithm) { cipher.encryptWithIv(iv = block, plaintext = ByteArray(BLOCK_SIZE)) }
+        val macCipher = cbcOf(cbc, algorithm, key)
+        return object : MacCipher(algorithm, macCipher) {
+            override suspend fun encryptBlock(block: ByteArray): ByteArray {
+                checkBlock(block)
+                return platformCall(algorithm) { cipher.encryptWithIv(iv = block, plaintext = ByteArray(BLOCK_SIZE)) }
+            }
+        }
+    }
+
+    private suspend fun cbcOf(cbc: AES.CBC?, algorithm: String, key: ByteArray): IvCipher? = cbc?.let {
+        platformCall(algorithm) { it.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher(padding = true) }
+    }
+
+    /** The CBC-MAC by [cbc], or block by block without it. */
+    private abstract class MacCipher(private val algorithm: String, private val cbc: IvCipher?) : AesBlockCipher {
+        override suspend fun cbcMac(state: ByteArray, blocks: ByteArray): ByteArray {
+            if (cbc == null || blocks.isEmpty()) return super.cbcMac(state, blocks)
+            checkBlocks(blocks)
+            checkBlock(state)
+            val ciphertext = platformCall(algorithm) { cbc.encryptWithIv(iv = state, plaintext = blocks) }
+            return ciphertext.copyOfRange(blocks.size - BLOCK_SIZE, blocks.size)
         }
     }
 
@@ -65,5 +97,9 @@ internal object PlatformAesBlock {
 
     private fun checkBlock(block: ByteArray) {
         require(block.size == BLOCK_SIZE) { "AES block must be $BLOCK_SIZE bytes, got ${block.size}" }
+    }
+
+    private fun checkBlocks(blocks: ByteArray) {
+        require(blocks.size % BLOCK_SIZE == 0) { "${blocks.size} bytes are not whole AES blocks" }
     }
 }

@@ -180,6 +180,60 @@ class CoapModelTest {
     }
 
     @Test
+    fun messagesAndResponsesShareTheirPayloadWithNobodyWhoCouldChangeIt() {
+        val given = byteArrayOf(1, 2, 3)
+        val message = CoapMessage(CoapMessageType.CON, CoapCode.CONTENT, 1, byteArrayOf(9), OptionSet.EMPTY, given)
+        val response = CoapResponse(CoapCode.CONTENT, payload = given)
+        val derived = listOf(
+            message.toBuilder().apply { messageId = 2 }.build(),
+            response.toMessage(byteArrayOf(9)),
+            CoapResponse.from(message).toMessage(byteArrayOf(9)),
+            response.withOptions { maxAge(1) }.toMessage(byteArrayOf(9)),
+        )
+        val handedOut = listOf(given, message.payload, response.payload, CoapResponse.from(message).payload) +
+            derived.map { it.payload }
+        handedOut.forEach { it.fill(0) }
+        val builder = message.toBuilder()
+        builder.payload[0] = 7
+        builder.token[0] = 7
+
+        assertContentEquals(byteArrayOf(7, 2, 3), builder.build().payload, "The builder's copy may change")
+        for (each in derived + message) {
+            assertContentEquals(byteArrayOf(1, 2, 3), each.payload)
+            assertContentEquals(byteArrayOf(9), each.token)
+        }
+        assertContentEquals(byteArrayOf(1, 2, 3), response.payload)
+    }
+
+    @Test
+    fun aBuildersArraysAreCopiedWhenItBuilds() {
+        val payload = byteArrayOf(1, 2, 3)
+        val builder = CoapMessage.build { code = CoapCode.POST }.toBuilder().apply { this.payload = payload }
+        val first = builder.build()
+        payload[0] = 7
+
+        assertContentEquals(byteArrayOf(1, 2, 3), first.payload)
+        assertContentEquals(byteArrayOf(7, 2, 3), builder.build().payload)
+    }
+
+    @Test
+    fun aRequestsBuilderDoesNotChangeTheRequest() {
+        val request = CoapRequest(CoapCode.PUT, CoapUri.parse("coap://h/a"), payload = byteArrayOf(1, 2, 3))
+        request.toBuilder().payload[0] = 7
+
+        assertContentEquals(byteArrayOf(1, 2, 3), request.payload)
+    }
+
+    @Test
+    fun aResponseGivesOutASliceOfItsBody() {
+        val response = CoapResponse(CoapCode.CONTENT, payload = byteArrayOf(1, 2, 3, 4))
+
+        assertContentEquals(byteArrayOf(2, 3), response.payloadSlice(1, 3))
+        assertContentEquals(ByteArray(0), response.payloadSlice(4, 4))
+        assertFailsWith<IndexOutOfBoundsException> { response.payloadSlice(3, 5) }
+    }
+
+    @Test
     fun uriDecomposition() {
         val uri = CoapUri.parse("coap://Example.COM:5683/~sensors/temp%20a?first=1&rt=x%26y")
         assertEquals(CoapScheme.COAP, uri.scheme)

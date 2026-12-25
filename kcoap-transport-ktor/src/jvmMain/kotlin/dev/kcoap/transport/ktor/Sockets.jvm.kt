@@ -30,7 +30,6 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -44,10 +43,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 
-internal actual fun openSelector(): SelectorManager = SelectorManager(Dispatchers.IO)
+internal actual fun openSelector(): SelectorManager = SelectorManager(selectorDispatcher())
 
-internal actual suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager): UdpSocket =
-    KtorUdpSocket(aSocket(selector).udp().bind(address.toKtor()))
+internal actual suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket {
+    val socket = aSocket(selector).udp().bind(address.toKtor()) {
+        receiveBufferSize?.let { this.receiveBufferSize = it }
+    }
+    return KtorUdpSocket(socket)
+}
 
 internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket =
     // The JDK sets SO_REUSEADDR where it lets a listener restart, and not on Windows, where it lets others in.

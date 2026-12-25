@@ -282,6 +282,7 @@ public class CoapServer private constructor(
                 return
             }
         }
+        inbound.isVerified = unprotected != null
         val request = unprotected?.message ?: inbound.message
         val challenge = unprotected?.challenge
         if (unprotected != null && challenge != null) {
@@ -528,6 +529,33 @@ public class CoapServer private constructor(
                 }
             }
         }
+        return handled(inbound, request, effective, block1Control, unprotected, target, key, now)
+    }
+
+    /**
+     * The reply of the resource of [target] to [request], after the checks of [answer]. [effective] is the request with
+     * its whole body, [block1Control] the Block1 option that acknowledges its last block, if it came in blocks.
+     *
+     * A function of its own because HotSpot never compiles one with more than 8,000 bytes of bytecode: as a part of
+     * [answer] this had both run in the interpreter for every request.
+     */
+    private suspend fun handled(
+        inbound: InboundRequest,
+        request: CoapMessage,
+        effective: CoapMessage,
+        block1Control: BlockOption?,
+        unprotected: UnprotectedRequest?,
+        target: Target,
+        key: OperationKey,
+        now: Duration,
+    ): Reply {
+        val options = request.options
+        val peer = inbound.peer
+        val resource = checkNotNull(target.resource) { "A request without a resource is answered before" }
+        val block2 = options.block2
+        val limits = inbound.link.limits
+        val checksAddress = checksAddress(inbound, unprotected)
+        val freshness = target.freshness?.takeIf { it.covers(request.code) }
 
         val observable = resource as? ObservableResource
         val observe = options.observe
@@ -538,7 +566,7 @@ public class CoapServer private constructor(
         val registering = observe == OBSERVE_REGISTER && isObserveMethod && observable != null &&
             observable.isObservable && (block2 == null || block2.number == 0L)
         if (registering && checksAddress && config.amplification == AmplificationPolicy.ALL_RESPONSES &&
-            !addressVerification.verify(peer, echo, now)
+            !addressVerification.verify(peer, options.echo, now)
         ) {
             // RFC 7641 §7: one registration has notifications sent to its address for as long as it lasts. The
             // GET or FETCH is idempotent, so once answered its duplicate may be processed again anyway (§4.5).

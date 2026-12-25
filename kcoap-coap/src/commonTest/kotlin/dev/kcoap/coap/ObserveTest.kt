@@ -562,6 +562,30 @@ class ObserveTest {
         job.cancel()
     }
 
+    /** RFC 7252 §4.5: however many notifications a server sends in NON_LIFETIME, the client takes them all. */
+    @Test
+    fun rfc7252Section4_5NotificationsDoNotFillTheClientsDeduplicationCache() = runTest {
+        val fixture = StackFixture(this)
+        val resource = NonCounter()
+        val server = fixture.server { add(resource) }
+        val bounded = fixture.endpointConfig().toBuilder().apply { maxDeduplicationEntriesPerPeer = 5 }.build()
+        val client = fixture.client(endpointConfig = bounded)
+
+        val received = mutableListOf<String>()
+        val job = launch { client.observe(fixture.uri(server, "/non")).collect { received += it.payloadAsText() } }
+        runCurrent()
+        delay(1.seconds)
+        for (value in 1..20) {
+            resource.value = value
+            resource.notifyObservers()
+            delay(4.seconds)
+        }
+
+        assertEquals((0..20).map { "$it" }, received)
+        assertEquals(emptyList(), fixture.events.filterIsInstance<EndpointEvent.LimitReached>())
+        job.cancel()
+    }
+
     /**
      * RFC 7641 §4.5: only a resource that asks for Non-confirmable notifications gets them; any other type an
      * [ObservableResource] subclass names, an ACK for instance, asks for Confirmable ones, as before PeerLink.

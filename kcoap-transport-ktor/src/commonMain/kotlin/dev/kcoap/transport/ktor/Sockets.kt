@@ -5,6 +5,9 @@ import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 
 // What the transports need of a platform's sockets: ktor-network's on the JVM, the operating system's on the
 // native targets (PosixSocket.kt says why). Both wait on a ktor selector.
@@ -41,14 +44,26 @@ internal interface TcpServerSocket {
 }
 
 /**
- * A selector of a transport's own, on `Dispatchers.IO`.
+ * A selector of a transport's own, on a thread of its own.
  *
  * @throws kotlinx.io.IOException on a native target when the process has too many sockets and files open.
  */
 internal expect fun openSelector(): SelectorManager
 
-/** Binds a UDP socket to [address]. */
-internal expect suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager): UdpSocket
+/**
+ * What a selector of its own runs on. ktor's selector occupies a thread while a socket waits, on the JVM for half a
+ * second at a time, natively until a datagram comes. On `Dispatchers.IO` itself, 64 of them take every thread, and
+ * nothing in the process that needs one runs any more: no other transport, and nothing of the application. A view of it
+ * has threads beyond those 64.
+ */
+internal fun selectorDispatcher(): CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "kcoap-selector")
+
+/** Binds a UDP socket to [address], after asking for [receiveBufferSize] bytes (SO_RCVBUF) unless it is null. */
+internal expect suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket
 
 /** Binds a TCP socket to [address] and listens. */
 internal expect suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket

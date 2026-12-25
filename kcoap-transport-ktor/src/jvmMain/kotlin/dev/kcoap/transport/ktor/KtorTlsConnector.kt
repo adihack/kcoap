@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
  *
  * @property config the trust, the pinning hook, the client's own certificate and the ALPN exception.
  * @param selector the ktor selector to use, which must stay open as long as the connections; when null, the connector
- *   creates one on `Dispatchers.IO` and closes it when it and its connections are closed.
+ *   creates one, on a thread of its own, and closes it when it and its connections are closed.
  */
 public class KtorTlsConnector(
     public val config: TlsClientConfig = TlsClientConfig.Default,

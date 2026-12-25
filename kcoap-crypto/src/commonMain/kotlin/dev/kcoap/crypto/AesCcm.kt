@@ -39,8 +39,7 @@ public class AesCcm(
         }
         val tag = cbcMac(nonce, associatedData, plaintext)
         val output = ByteArray(plaintext.size + tagLength)
-        ctrXor(nonce, plaintext, output)
-        val s0 = block.encryptBlock(counterBlock(nonce, 0))
+        val s0 = ctrXor(nonce, plaintext, plaintext.size, output)
         for (i in 0 until tagLength) {
             output[plaintext.size + i] = (tag[i].toInt() xor s0[i].toInt()).toByte()
         }
@@ -54,9 +53,8 @@ public class AesCcm(
         if (messageLength > maxMessageLength) throw AeadAuthenticationException()
 
         val plaintext = ByteArray(messageLength)
-        ctrXor(nonce, ciphertext.copyOfRange(0, messageLength), plaintext)
+        val s0 = ctrXor(nonce, ciphertext, messageLength, plaintext)
         val tag = cbcMac(nonce, associatedData, plaintext)
-        val s0 = block.encryptBlock(counterBlock(nonce, 0))
 
         val expectedTag = ByteArray(tagLength) { i -> (tag[i].toInt() xor s0[i].toInt()).toByte() }
         val receivedTag = ciphertext.copyOfRange(messageLength, ciphertext.size)
@@ -71,65 +69,72 @@ public class AesCcm(
         require(nonce.size == nonceLength) { "CCM nonce must be $nonceLength bytes, got ${nonce.size}" }
     }
 
-    /** CBC-MAC over B0 || encoded AAD || message (RFC 3610 §2.2). Returns the full 16-byte MAC state. */
+    /**
+     * CBC-MAC over B0 || encoded AAD || message (RFC 3610 §2.2), the last two padded with zeros to whole blocks. Returns
+     * the full 16-byte MAC state. One call of the cipher for messages up to [SEGMENT], and one more for each further
+     * segment, so that a long message is not copied as a whole.
+     */
     private suspend fun cbcMac(nonce: ByteArray, aad: ByteArray, message: ByteArray): ByteArray {
-        val b0 = ByteArray(BLOCK)
+        val aadLength = if (aad.isEmpty()) ByteArray(0) else encodeAadLength(aad.size)
+        val head = BLOCK + BLOCK * blocksIn(aadLength.size + aad.size)
+        var end = minOf(message.size, SEGMENT)
+        val first = ByteArray(head + BLOCK * blocksIn(end))
         val adataFlag = if (aad.isNotEmpty()) 0x40 else 0
-        b0[0] = (adataFlag or (((tagLength - 2) / 2) shl 3) or (lengthFieldSize - 1)).toByte()
-        nonce.copyInto(b0, destinationOffset = 1)
-        writeBigEndian(message.size.toLong(), b0, offset = 1 + nonceLength, size = lengthFieldSize)
+        first[0] = (adataFlag or (((tagLength - 2) / 2) shl 3) or (lengthFieldSize - 1)).toByte()
+        nonce.copyInto(first, destinationOffset = 1)
+        writeBigEndian(message.size.toLong(), first, offset = 1 + nonceLength, size = lengthFieldSize)
+        aadLength.copyInto(first, BLOCK)
+        aad.copyInto(first, BLOCK + aadLength.size)
+        message.copyInto(first, head, 0, end)
 
-        var x = block.encryptBlock(b0)
-        if (aad.isNotEmpty()) {
-            x = absorb(x, encodeAadLength(aad.size) + aad)
+        var mac = block.cbcMac(ByteArray(BLOCK), first)
+        while (end < message.size) {
+            val start = end
+            end = start + minOf(message.size - start, SEGMENT)
+            val blocks = ByteArray(BLOCK * blocksIn(end - start))
+            message.copyInto(blocks, 0, start, end)
+            mac = block.cbcMac(mac, blocks)
         }
-        if (message.isNotEmpty()) {
-            x = absorb(x, message)
-        }
-        return x
+        return mac
     }
 
-    /** XORs [data] into the CBC-MAC state block by block, zero-padding the last block. */
-    private suspend fun absorb(state: ByteArray, data: ByteArray): ByteArray {
-        var x = state
-        var offset = 0
-        while (offset < data.size) {
-            val chunk = minOf(BLOCK, data.size - offset)
-            val input = x.copyOf()
-            for (i in 0 until chunk) {
-                input[i] = (input[i].toInt() xor data[offset + i].toInt()).toByte()
-            }
-            x = block.encryptBlock(input)
-            offset += chunk
+    /**
+     * CTR mode (RFC 3610 §2.3): XORs the first [size] bytes of [input] with the key stream from counter 1 on, into
+     * [output]. Returns S_0, the block of counter 0, which hides the tag. As few calls of the cipher as [cbcMac] makes.
+     */
+    private suspend fun ctrXor(nonce: ByteArray, input: ByteArray, size: Int, output: ByteArray): ByteArray {
+        var end = minOf(size, SEGMENT)
+        val first = keyStream(nonce, 0, 1 + blocksIn(end))
+        for (i in 0 until end) output[i] = (input[i].toInt() xor first[BLOCK + i].toInt()).toByte()
+        while (end < size) {
+            val start = end
+            end = start + minOf(size - start, SEGMENT)
+            val stream = keyStream(nonce, 1L + start / BLOCK, blocksIn(end - start))
+            for (i in start until end) output[i] = (input[i].toInt() xor stream[i - start].toInt()).toByte()
         }
-        return x
+        return first.copyOf(BLOCK)
     }
 
-    /** CTR-mode keystream starting at counter 1 (counter 0 is reserved for the tag). */
-    private suspend fun ctrXor(nonce: ByteArray, input: ByteArray, output: ByteArray) {
-        var counter = 1L
-        var offset = 0
-        while (offset < input.size) {
-            val keystream = block.encryptBlock(counterBlock(nonce, counter))
-            val chunk = minOf(BLOCK, input.size - offset)
-            for (i in 0 until chunk) {
-                output[offset + i] = (input[offset + i].toInt() xor keystream[i].toInt()).toByte()
-            }
-            offset += chunk
-            counter++
+    /** The key stream blocks of [count] counters from [first] on: A_i of RFC 3610 §2.3, encrypted. */
+    private suspend fun keyStream(nonce: ByteArray, first: Long, count: Int): ByteArray {
+        val counters = ByteArray(BLOCK * count)
+        for (i in 0 until count) {
+            val offset = BLOCK * i
+            counters[offset] = (lengthFieldSize - 1).toByte()
+            nonce.copyInto(counters, destinationOffset = offset + 1)
+            writeBigEndian(first + i, counters, offset = offset + 1 + nonceLength, size = lengthFieldSize)
         }
-    }
-
-    private fun counterBlock(nonce: ByteArray, counter: Long): ByteArray {
-        val a = ByteArray(BLOCK)
-        a[0] = (lengthFieldSize - 1).toByte()
-        nonce.copyInto(a, destinationOffset = 1)
-        writeBigEndian(counter, a, offset = 1 + nonceLength, size = lengthFieldSize)
-        return a
+        return block.encryptBlocks(counters)
     }
 
     private companion object {
         const val BLOCK = 16
+
+        /** Whole blocks, and as much as an OSCORE message can have (AES-CCM-16-*). */
+        const val SEGMENT = 1 shl 16
+
+        /** How many blocks [size] bytes take, the last one padded. */
+        fun blocksIn(size: Int): Int = size / BLOCK + if (size % BLOCK == 0) 0 else 1
 
         /** RFC 3610 §2.2: 2-byte length below 2^16 - 2^8, otherwise 0xFFFE followed by a 4-byte length. */
         fun encodeAadLength(length: Int): ByteArray =

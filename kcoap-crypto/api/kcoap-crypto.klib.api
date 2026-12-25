@@ -213,6 +213,8 @@ abstract fun interface dev.kcoap.crypto.x509/ExpectedIdentity { // dev.kcoap.cry
 
 abstract fun interface dev.kcoap.crypto/AesBlockCipher { // dev.kcoap.crypto/AesBlockCipher|null[0]
     abstract suspend fun encryptBlock(kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesBlockCipher.encryptBlock|encryptBlock(kotlin.ByteArray){}[0]
+    open suspend fun cbcMac(kotlin/ByteArray, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesBlockCipher.cbcMac|cbcMac(kotlin.ByteArray;kotlin.ByteArray){}[0]
+    open suspend fun encryptBlocks(kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto/AesBlockCipher.encryptBlocks|encryptBlocks(kotlin.ByteArray){}[0]
 }
 
 abstract fun interface dev.kcoap.crypto/CertificateValidator { // dev.kcoap.crypto/CertificateValidator|null[0]

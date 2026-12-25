@@ -131,7 +131,12 @@ public class DefaultCryptoBackend internal constructor(
         PlatformAesBlock.checkKey(key)
         val operation = PlatformOperation.BlockEncryption(key.size)
         val cipher = using(operation) { PlatformAesBlock.create(provider, key) }
-        return AesBlockCipher { block -> using(operation) { cipher.encryptBlock(block) } }
+        return object : AesBlockCipher {
+            override suspend fun encryptBlock(block: ByteArray) = using(operation) { cipher.encryptBlock(block) }
+            override suspend fun encryptBlocks(blocks: ByteArray) = using(operation) { cipher.encryptBlocks(blocks) }
+            override suspend fun cbcMac(state: ByteArray, blocks: ByteArray) =
+                using(operation) { cipher.cbcMac(state, blocks) }
+        }
     }
 
     override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead {

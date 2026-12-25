@@ -73,6 +73,7 @@ internal class UdpMessaging(
     private val received = DeduplicationCache(
         parameters.exchangeLifetime,
         parameters.nonLifetime,
+        parameters.maxTransmitSpan,
         maxDeduplicationEntries,
         maxDeduplicationEntriesPerPeer,
     )
@@ -353,9 +354,9 @@ internal class UdpMessaging(
     // ---------------------------------------------------------------- answering received messages
 
     /** Accepts a delivered Confirmable message with an Empty ACK; no effect for Non-confirmable ones. */
-    fun acknowledge(from: Endpoint, messageId: Int) {
+    fun acknowledge(now: Duration, from: Endpoint, messageId: Int) {
         val entry = received[MessageKey(from, messageId)] ?: return
-        if (entry.type == CoapMessageType.CON && entry.state == InboundEntry.State.PENDING) sendEmptyAck(entry)
+        if (entry.type == CoapMessageType.CON && entry.state == InboundEntry.State.PENDING) sendEmptyAck(now, entry)
     }
 
     /**
@@ -383,6 +384,14 @@ internal class UdpMessaging(
     }
 
     /**
+     * Message security verified the request [messageId] from [from], which gets no response (RFC 7967): like
+     * [respond] with its `verified`.
+     */
+    fun markVerified(now: Duration, from: Endpoint, messageId: Int) {
+        received[MessageKey(from, messageId)]?.let { received.markSettled(it, now) }
+    }
+
+    /**
      * Rejects a delivered message with a Reset (§4.2, §4.3), remembered for duplicates of a Confirmable one, and
      * reports it as [EndpointEvent.MessageRejected] for [reason], with [detail] for a log.
      */
@@ -398,8 +407,10 @@ internal class UdpMessaging(
      * response (§5.2.2, §5.2.3) of [separateType] for a Confirmable request, or Non-confirmable for a
      * Non-confirmable one. Returns the transmission of a separate response, or null if piggybacked.
      * [repeatable] says that nothing acted on the request, so the deduplication cache may forget it for room
-     * (§4.5); an idempotent request may be forgotten once answered anyway. A response to a Non-confirmable request
-     * is droppable for [allocateMessageId]: §5.2.3 lets it be lost, and its client asks again.
+     * (§4.5), and [verified] that message security verified it, so that the cache may forget it once its client
+     * does not send it again ([DeduplicationCache]); an idempotent request may be forgotten once answered anyway.
+     * A response to a Non-confirmable request is droppable for [allocateMessageId]: §5.2.3 lets it be lost, and
+     * its client asks again.
      *
      * @throws CoapException with [CoapException.Reason.IDENTIFIERS_EXHAUSTED] when a separate response finds no
      *   Message ID or no room, as [allocateMessageId] and [send] do.
@@ -413,9 +424,11 @@ internal class UdpMessaging(
         owner: TransmissionOwner? = null,
         separateType: CoapMessageType = CoapMessageType.CON,
         repeatable: Boolean = false,
+        verified: Boolean = false,
     ): Transmission? {
         val entry = received[MessageKey(from, requestMessageId)]
         if (entry != null && repeatable) received.markRepeatable(entry)
+        if (entry != null && verified) received.markSettled(entry, now)
         if (requestType == CoapMessageType.CON && entry != null && entry.state == InboundEntry.State.PENDING) {
             val ack = response.withHeader(CoapMessageType.ACK, requestMessageId)
             val bytes = encodeForSending(from, ack)
@@ -534,13 +547,13 @@ internal class UdpMessaging(
         val key = MessageKey(from, message.messageId)
         received[key]?.let { return onDuplicate(it) }
         // Pings and reserved codes are reset at once, and idempotent requests are answered, so their entries
-        // become repeatable; other requests must be remembered for their whole lifetime. So must a response that
-        // matches an exchange, but one that matches none, which is all a forged source can send, is reset at
+        // become repeatable; other requests must be remembered for their whole lifetime. A response that matches an
+        // exchange must be for a while, but one that matches none, which is all a forged source can send, is reset at
         // once: responses therefore do not count against the share of requests that must be kept.
         val idempotent = message.isIdempotentRequest
         val mustBeKept = message.isRequest && !idempotent
         received.admit(from, now, mustBeKept)?.let { return dropForLimit(from, message, it) }
-        val entry = received.add(key, CoapMessageType.CON, now, idempotent)
+        val entry = received.add(key, CoapMessageType.CON, now, idempotent, message.isResponse)
         schedule(entry.expiresAt)
         when {
             // §4.2, §4.3: an Empty Confirmable message elicits a Reset ("CoAP ping").
@@ -574,7 +587,7 @@ internal class UdpMessaging(
         val idempotent = message.isIdempotentRequest
         val mustBeKept = message.isRequest && !idempotent
         received.admit(from, now, mustBeKept)?.let { return dropForLimit(from, message, it) }
-        schedule(received.add(key, CoapMessageType.NON, now, idempotent).expiresAt)
+        schedule(received.add(key, CoapMessageType.NON, now, idempotent, message.isResponse).expiresAt)
         effects += if (message.isRequest) {
             MessagingEffect.DeliverRequest(from, message)
         } else {
@@ -644,7 +657,7 @@ internal class UdpMessaging(
             val deadline = entry.ackDeadline
             if (deadline == null || deadline > now) break
             debug(entry.key.peer, entry.key.messageId) { "No response yet; sending an Empty ACK" }
-            sendEmptyAck(entry)
+            sendEmptyAck(now, entry)
         }
         received.prune(now)
         messageIds.prune(now)
@@ -851,7 +864,7 @@ internal class UdpMessaging(
         if (window.outstanding == 0 && window.queue.isEmpty()) windows.remove(holder.peer)
     }
 
-    private fun sendEmptyAck(entry: InboundEntry) {
+    private fun sendEmptyAck(now: Duration, entry: InboundEntry) {
         val ack = CoapMessage.empty(CoapMessageType.ACK, entry.key.messageId)
         val bytes = encodeForSending(entry.key.peer, ack)
         entry.state = InboundEntry.State.ACKNOWLEDGED
@@ -859,6 +872,8 @@ internal class UdpMessaging(
         received.pending.remove(entry)
         // §4.5: a duplicate of an idempotent request may be processed again.
         if (entry.isIdempotent) received.markRepeatable(entry)
+        // One of a response has no effect any more, but gets the same ACK for as long as its sender may repeat it.
+        if (entry.isResponse) received.markSettled(entry, now)
         if (bytes != null) transmit(entry.key.peer, ack, bytes)
     }
 

@@ -76,8 +76,8 @@ public final class dev/kcoap/transport/ktor/KtorUdpTransport : dev/kcoap/transpo
 }
 
 public final class dev/kcoap/transport/ktor/KtorUdpTransport$Companion {
-	public final fun bind (Ljava/lang/String;IILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun bind$default (Ldev/kcoap/transport/ktor/KtorUdpTransport$Companion;Ljava/lang/String;IILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun bind (Ljava/lang/String;IILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun bind$default (Ldev/kcoap/transport/ktor/KtorUdpTransport$Companion;Ljava/lang/String;IILio/ktor/network/selector/SelectorManager;Ldev/kcoap/log/LoggerFactory;Ljava/lang/Integer;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public abstract interface class dev/kcoap/transport/ktor/TlsClientCertificates {

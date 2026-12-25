@@ -24,8 +24,6 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +49,7 @@ import platform.posix.SOCK_DGRAM
 import platform.posix.SOCK_STREAM
 import platform.posix.SOL_SOCKET
 import platform.posix.SO_ERROR
+import platform.posix.SO_RCVBUF
 import platform.posix.SO_REUSEADDR
 import platform.posix.TCP_NODELAY
 import platform.posix.accept
@@ -78,11 +77,17 @@ internal actual fun openSelector(): SelectorManager = memScoped {
     close(pipe[0])
     close(pipe[1])
     if (pipe[1] >= FD_SETSIZE) throw DescriptorLimitException(pipe[1])
-    SelectorManager(Dispatchers.IO)
+    SelectorManager(selectorDispatcher())
 }
 
-internal actual suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager): UdpSocket =
+internal actual suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket =
     usingSocket(address, SOCK_DGRAM, selector) { socket ->
+        // Linux gives as much as it may, Darwin refuses what is more than that: the socket works with its default too.
+        receiveBufferSize?.let { setOption(socket.descriptor, SOL_SOCKET, SO_RCVBUF, it) }
         bindTo(socket.descriptor, address)
         PosixUdpSocket(socket, localAddress(socket.descriptor))
     }

@@ -29,7 +29,11 @@ internal class MessageLimits(
     fun size(message: CoapMessage): Int = codec.encode(message).size
 
     /** Whether [message] fits with [reserve] bytes to spare for message security. */
-    fun fits(message: CoapMessage, reserve: Int): Boolean = size(message) + reserve <= ceiling(reserve)
+    fun fits(message: CoapMessage, reserve: Int): Boolean {
+        val ceiling = ceiling(reserve)
+        // A payload that is too large alone need not be encoded to find out.
+        return message.payloadSize <= ceiling && size(message) + reserve <= ceiling
+    }
 
     /**
      * Payload bytes that fit next to [header] (its payload is ignored) and [reserve]: the header, token,

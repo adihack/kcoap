@@ -27,7 +27,7 @@ public object UdpMessageCodec : MessageCodec {
         out.append(message.code.value)
         out.appendBigEndian(message.messageId.toLong(), 2)
         out.append(token)
-        OptionCodec.write(message.options, message.payload, out)
+        OptionCodec.write(message.options, message.payloadBytes, out)
         return out.toByteArray()
     }
 
@@ -57,6 +57,6 @@ public object UdpMessageCodec : MessageCodec {
 
         val token = bytes.copyOfRange(HEADER_LENGTH, HEADER_LENGTH + tokenLength)
         val rest = OptionCodec.read(bytes, HEADER_LENGTH + tokenLength, bytes.size, fail)
-        return CoapMessage(type, code, messageId, token, rest.options, rest.payload)
+        return CoapMessage.sharing(type, code, messageId, token, rest.options, rest.payload)
     }
 }

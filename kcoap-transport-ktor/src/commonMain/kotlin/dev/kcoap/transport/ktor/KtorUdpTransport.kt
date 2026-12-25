@@ -101,8 +101,13 @@ public class KtorUdpTransport private constructor(
          * `::` serves IPv4 and IPv6 peers. So does the default, `0.0.0.0`, on the JVM, unless the
          * `java.net.preferIPv4Stack` property is set; on the native targets it serves IPv4 only.
          *
-         * @param selector the ktor selector to use; when null, the transport creates one on
-         *   `Dispatchers.IO` and closes it with the transport.
+         * @param selector the ktor selector to use; when null, the transport creates one and closes it with the
+         *   transport. A selector takes a thread, so a process with many transports gives them all the same one.
+         * @param receiveBufferSize the bytes of arrived datagrams the system is asked to keep until they are read
+         *   (SO_RCVBUF); null leaves its default. What arrives while the buffer is full is lost, and comes again only
+         *   seconds later (RFC 7252 §4.2). A server wants more than the default: when a resource with a thousand
+         *   observers changes, a thousand ACKs arrive at once, and Linux keeps about 270 small datagrams by default. It
+         *   gives at most `net.core.rmem_max`, and takes the memory only while datagrams wait.
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
          * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
@@ -113,13 +118,17 @@ public class KtorUdpTransport private constructor(
             maxDatagramSize: Int = DEFAULT_MAX_DATAGRAM_SIZE,
             selector: SelectorManager? = null,
             loggerFactory: LoggerFactory = LoggerFactory.Global,
+            receiveBufferSize: Int? = null,
         ): KtorUdpTransport {
             require(port in 0..65535) { "Port out of range: $port" }
             require(maxDatagramSize in MIN_DATAGRAM_SIZE..MAX_UDP_PAYLOAD) { "Datagram size out of range: $maxDatagramSize" }
+            require(receiveBufferSize == null || receiveBufferSize > 0) {
+                "Receive buffer size out of range: $receiveBufferSize"
+            }
             val address = SocketAddress(HostLookup().bindAddressOf(host), port)
             val owned = if (selector == null) openSelector() else null
             val socket = try {
-                bindUdpSocket(address, selector ?: owned!!)
+                bindUdpSocket(address, selector ?: owned!!, receiveBufferSize)
             } catch (e: Throwable) {
                 owned?.close()
                 throw e

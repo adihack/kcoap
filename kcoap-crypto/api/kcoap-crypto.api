@@ -40,7 +40,14 @@ public final class dev/kcoap/crypto/AeadAuthenticationException : java/lang/Exce
 }
 
 public abstract interface class dev/kcoap/crypto/AesBlockCipher {
+	public fun cbcMac ([B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun encryptBlock ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun encryptBlocks ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/crypto/AesBlockCipher$DefaultImpls {
+	public static fun cbcMac (Ldev/kcoap/crypto/AesBlockCipher;[B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun encryptBlocks (Ldev/kcoap/crypto/AesBlockCipher;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/crypto/AesCcm : dev/kcoap/crypto/Aead {

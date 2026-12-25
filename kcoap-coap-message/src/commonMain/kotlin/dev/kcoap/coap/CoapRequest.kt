@@ -48,7 +48,7 @@ public class CoapRequest(
     /** A builder starting from this request. */
     public fun toBuilder(): Builder = Builder(method, uri).also {
         it.options { addAll(options) }
-        it.payload = body
+        it.payload = body.copyOf()
         it.isConfirmable = isConfirmable
         it.bypassesCache = bypassesCache
     }

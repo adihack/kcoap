@@ -11,8 +11,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 
 class KtorUdpTransportTest {
@@ -64,9 +70,56 @@ class KtorUdpTransportTest {
             assertFailsWith<IllegalArgumentException> { a.send(secure, ByteArray(1)) }
             assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(port = 70000) }
             assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(maxDatagramSize = 10) }
+            assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(receiveBufferSize = 0) }
         } finally {
             a.close()
             selector.close()
+        }
+    }
+
+    @Test
+    fun theSystemKeepsAsManyUnreadDatagramsAsTheReceiveBufferHolds() = real {
+        // Fewer than any system's default holds, and many times what 4 KiB do.
+        val sent = 150
+        suspend fun kept(receiveBufferSize: Int?): Int {
+            val receiver = KtorUdpTransport.bind("127.0.0.1", receiveBufferSize = receiveBufferSize)
+            val sender = KtorUdpTransport.bind("127.0.0.1")
+            try {
+                repeat(sent) { sender.send(receiver.localEndpoint, ByteArray(100)) }
+                var count = 0
+                while (withTimeoutOrNull(500.milliseconds) { receiver.receive() } != null) count++
+                return count
+            } finally {
+                sender.close()
+                receiver.close()
+            }
+        }
+        assertEquals(sent, kept(receiveBufferSize = null))
+        assertEquals(sent, kept(receiveBufferSize = 1 shl 20))
+        val few = kept(receiveBufferSize = 4096)
+        assertTrue(few in 1 until sent / 2, "4 KiB held $few datagrams of 100 bytes")
+    }
+
+    /**
+     * A gateway with a client per device, each with a selector of its own. A selector occupies a thread for half a
+     * second at a time, natively until a datagram comes. If that is one of the 64 of `Dispatchers.IO`, the rounds take
+     * more than the 20 seconds of [real], natively for ever.
+     */
+    @Test
+    fun moreTransportsThanDispatchersIoHasThreadsReceiveAtOnce() = real {
+        val transports = List(160) { KtorUdpTransport.bind("127.0.0.1") }
+        suspend fun round() = coroutineScope {
+            val received = transports.map { async { (it.receive() as DatagramEvent.Received).datagram.single() } }
+            // Until every selector waits for its socket.
+            delay(200.milliseconds)
+            val sender = transports.first()
+            transports.forEachIndexed { index, to -> sender.send(to.localEndpoint, byteArrayOf(index.toByte())) }
+            assertEquals(List(160) { it.toByte() }, received.awaitAll())
+        }
+        try {
+            repeat(8) { round() }
+        } finally {
+            transports.forEach { it.close() }
         }
     }
 

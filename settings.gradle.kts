@@ -81,6 +81,8 @@ include(
     ":kcoap-edhoc-oscore",
     // Unpublished, Apple targets only. The framework the Swift smoke test of the macOS CI job runs against.
     ":kcoap-swift-smoke",
+    // Unpublished, JVM only. The load generator: a soak and benchmarks over real sockets (docs/performance.md).
+    ":kcoap-load",
     // Published, no code (kcoap.bom). The bill of materials: one version for every published module, its
     // constraints generated from the modules above that kcoap.publishing publishes.
     ":kcoap-bom",
