@@ -269,6 +269,10 @@ the certificate there ([which, and how](platforms.md#terminating-tls-in-front-of
   does not read the PROXY protocol. Where a `KtorWebSocketListener` is mounted in your own ktor application, ktor's
   `XForwardedHeaders` plugin gives it the address from the HTTP header; install it only if no request can come past the
   proxy.
+- A `coap+ws` server that strangers reach needs a proxy without TLS too. Set a send timeout in it, because ktor's CIO
+  engine keeps the socket of a client that never reads, outside `maxConnections`. On native targets also limit its
+  connections: one that never becomes a WebSocket does not count, and about a thousand sockets end the process
+  ([sockets](platforms.md#udp-and-tcp-sockets-per-target)).
 - For [web pages](guide-client-server.md#web-pages) that the proxy serves under the same name, it has to pass the browser's
   `Host` on, or the pages are refused until `allowedOrigins` has their origin.
 - The limits per connection still count per client, as long as the proxy opens one connection for each. For one that
@@ -285,8 +289,9 @@ Connections over TCP, TLS and WebSocket stay where they are; a client that conne
 **NAT.** A router forgets a UDP client that was quiet for a while, often after 30 seconds to 5 minutes. Then:
 
 - Notifications no longer reach it, and neither side is told. The server finds out with the next Confirmable
-  notification, at least one every 24 hours. Set `CoapServerConfig.confirmableNotificationInterval` lower to forget such
-  observers sooner. The client has to register again from time to time.
+  notification: at least one every 24 hours, and one after 100 others. Set `confirmableNotificationInterval` or
+  `maxNonConfirmableNotifications` in `CoapServerConfig` lower to forget such observers sooner. The client has to
+  register again from time to time.
 - The client's next request comes from another port, and is another client to the server, except for OSCORE: its context
   does not depend on the address.
 - Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below

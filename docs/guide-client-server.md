@@ -186,9 +186,9 @@ for one, so a `when` over it keeps an `else` branch for the reasons it does not 
 
 `CoapException` extends `KcoapException`, like the exceptions of OSCORE, EDHOC and CBOR, so code that runs EDHOC
 and then requests can catch `KcoapException` once. From Swift, the requests, `ping` and `discover` throw an
-`NSError` whose `userInfo["KotlinException"]` is the `CoapException`, and `CoapUri.parse` throws one for a
-malformed URI; a mistake of the caller ends the process, as a failed precondition does in Swift, so parse a URI
-that is typed in before passing it.
+`NSError` whose `userInfo["KotlinException"]` is the `CoapException`. `CoapUri.parse`, and the calls that take a URI
+as a string, throw one for a malformed URI too, with an `IllegalArgumentException` in it. Any other mistake of the caller
+ends the process, as a failed precondition does in Swift.
 
 ### Caching responses
 
