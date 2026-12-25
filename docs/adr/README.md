@@ -27,6 +27,7 @@ implemented. New records take the next number.
 | [0019](0019-revocation.md) | Observations end when their security context or their permission does; the contexts that peers establish are bounded | Accepted |
 | [0020](0020-response-cache.md) | The client's response cache is private, above message security, and keyed by security context | Accepted |
 | [0021](0021-fresh-requests.md) | Resources may ask for fresh requests: shared random Echo values, for protected requests only, checked on every block | Accepted |
+| [0023](0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds

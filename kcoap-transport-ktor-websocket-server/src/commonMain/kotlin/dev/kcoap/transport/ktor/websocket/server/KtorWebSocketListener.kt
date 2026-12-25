@@ -9,6 +9,10 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import dev.kcoap.transport.MessageConnection
 import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnection
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.application.pluginOrNull
 import io.ktor.server.engine.ApplicationEngine
@@ -16,8 +20,14 @@ import io.ktor.server.engine.ApplicationEngineFactory
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.origin
+import io.ktor.server.request.ApplicationRequest
+import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.RouteSelector
+import io.ktor.server.routing.RouteSelectorEvaluation
+import io.ktor.server.routing.RoutingResolveContext
 import io.ktor.server.routing.application
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
@@ -55,6 +65,22 @@ import kotlinx.coroutines.withTimeoutOrNull
  * routing { coapOverWebSockets(listener) }
  * ```
  *
+ * **Web pages.** Any page that a browser shows may open a WebSocket to any server the browser reaches. The same-origin
+ * policy does not prevent it, and neither does a listener bound to 127.0.0.1 or a home network: the page runs on a
+ * machine that is inside. The browser only names the page in the `Origin` header, so the listener checks that (RFC 6455
+ * §10.2) and answers a handshake with 403 unless it has
+ * - no `Origin`: a browser always sends one, so this is another client;
+ * - one of the `allowedOrigins`; or
+ * - the origin of this server itself, which is the request's `Host`: over `https`, or over `http` where the host is an
+ *   IP address or `localhost`. A page over `http` under a name of this server's own, such as `http://gateway.local`, has
+ *   to be in `allowedOrigins`: with DNS rebinding, a page of any other server can look just like it.
+ *
+ * So a page that the same application or the same reverse proxy serves works by itself, if the proxy passes the
+ * browser's `Host` on, and a page from anywhere else, another port included, has to be listed. The first refusal is
+ * logged as a warning with the origin to list, further ones at DEBUG. This decides about pages, not about who a client
+ * is, since other programs send what they like: that takes message security (OSCORE, EDHOC) and access policies
+ * (docs/adr/0023-web-origins.md).
+ *
  * Each accepted peer is an [Endpoint.WebSocket] named after the scheme and the client's address, such as
  * `ws://192.0.2.7:52144`.
  *
@@ -66,9 +92,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * so the listener there serves `coap+ws` (docs/adr/0010-server-side-tls.md).
  *
  * @property scheme [CoapScheme.COAP_WS], or [CoapScheme.COAPS_WS] when the server runs TLS.
+ * @param allowedOrigins the web pages that may connect besides this server's own, each as a browser names it (RFC 6454
+ *   §6.2): scheme, host and any port that is not the scheme's default, such as `https://app.example` or
+ *   `http://localhost:3000`. There is no wildcard, and no way to list `null`, which any page can be made to send.
+ * @throws IllegalArgumentException for another scheme, or an entry of [allowedOrigins] that is not such an origin.
  */
 public class KtorWebSocketListener(
     override val scheme: CoapScheme = CoapScheme.COAP_WS,
+    allowedOrigins: List<String> = emptyList(),
     loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) : ConnectionListener {
     init {
@@ -76,6 +107,11 @@ public class KtorWebSocketListener(
     }
 
     internal val log = loggerFactory.logger(LogTags.TRANSPORT)
+
+    private val originCheck = OriginCheck(allowedOrigins, servesTls = scheme == CoapScheme.COAPS_WS)
+
+    /** Whether a page was refused before. */
+    private val hasRefused = MutableStateFlow(false)
 
     /** An accept() cancelled just as it gets a WebSocket drops it, and nobody else would ever close it. */
     private val pending = Channel<Accepted>(MAX_PENDING) { it.over.complete(Unit) }
@@ -140,6 +176,23 @@ public class KtorWebSocketListener(
         }
 
         override fun toString(): String = connection.toString()
+    }
+
+    /** Whether the handshake [request] may go on, as far as the page that sent it is concerned (RFC 6455 §10.2). */
+    internal fun admits(request: ApplicationRequest): Boolean {
+        val origins = request.headers.getAll(HttpHeaders.Origin).orEmpty()
+        val hosts = request.headers.getAll(HttpHeaders.Host).orEmpty()
+        val refusal = originCheck.refusal(origins, hosts) ?: return true
+        // The address of the connection, which no header can change.
+        val line = "Refused a WebSocket from ${request.local.remoteAddress}: $refusal"
+        // The first is likely to be the application's own page during development, so it shows at the default level. A
+        // page can cause any number of them, so the others do not.
+        if (hasRefused.compareAndSet(expect = false, update = true)) {
+            log.warn { "$line. Further refusals are logged at DEBUG" }
+        } else {
+            log.debug { line }
+        }
+        return false
     }
 
     /**
@@ -231,6 +284,10 @@ public class KtorWebSocketListener(
          * refused by the WebSocket layer with 1009, until the endpoint takes the WebSocket over: then the limit follows
          * its Max-Message-Size, above which CoAP itself aborts ([KtorWebSocketConnection.limitMessageSize]).
          *
+         * Web pages may connect only if [allowedOrigins] has their origin, whatever [host] is: a page in a browser on
+         * this machine reaches 127.0.0.1 too ([KtorWebSocketListener]). A server started here serves no pages, so those
+         * of its own can only come from a reverse proxy in front of it.
+         *
          * The engine is the application's choice and dependency: `io.ktor.server.cio.CIO` from
          * `io.ktor:ktor-server-cio` runs on the JVM and the native targets, Netty on the JVM.
          *
@@ -239,19 +296,20 @@ public class KtorWebSocketListener(
          * often names `::1` first, is bound to 127.0.0.1. Another host name is given to ktor as it is; give the address
          * instead of a name that has an IPv6 address.
          *
-         * @throws IllegalArgumentException for a port outside 0..65535, a frame size that is not positive, or an IPv6
-         *   address on the native targets.
+         * @throws IllegalArgumentException for a port outside 0..65535, a frame size that is not positive, an entry of
+         *   [allowedOrigins] that is not an origin, or an IPv6 address on the native targets.
          */
         public suspend fun <TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration> start(
             engineFactory: ApplicationEngineFactory<TEngine, TConfiguration>,
             host: String = "0.0.0.0",
             port: Int = DEFAULT_PORT,
             maxFrameSize: Long = DEFAULT_MAX_FRAME_SIZE,
+            allowedOrigins: List<String> = emptyList(),
             loggerFactory: LoggerFactory = LoggerFactory.Global,
         ): KtorWebSocketListener {
             require(port in 0..65535) { "Port out of range: $port" }
             require(maxFrameSize > 0) { "Frame size must be positive: $maxFrameSize" }
-            val listener = KtorWebSocketListener(CoapScheme.COAP_WS, loggerFactory)
+            val listener = KtorWebSocketListener(CoapScheme.COAP_WS, allowedOrigins, loggerFactory)
             val server = embeddedServer(engineFactory, port = port, host = bindableHost(host, engineBindsIpv6Addresses)) {
                 install(WebSockets) {
                     // RFC 8323 §4.4: WebSocket pings SHOULD NOT be used; CoAP pings test the connection.
@@ -292,8 +350,29 @@ public class KtorWebSocketListener(
  * ```
  *
  * Once the endpoint takes a session over, its frame limit follows the endpoint's Max-Message-Size.
+ *
+ * A handshake that a web page of a foreign origin opened is answered with 403 before the upgrade
+ * ([KtorWebSocketListener]). Whatever else the application serves is not checked.
  */
 public fun Route.coapOverWebSockets(listener: KtorWebSocketListener) {
     application.pluginOrNull(WebSockets)?.let(listener::check)
-    webSocket(CoapScheme.WEBSOCKET_PATH, protocol = CoapScheme.WEBSOCKET_SUBPROTOCOL) { listener.serve(this) }
+    route(CoapScheme.WEBSOCKET_PATH, HttpMethod.Get) {
+        // On a node of its own, so that the check covers these handshakes and nothing that the application has here.
+        createChild(HandshakeSelector()).apply {
+            install(
+                createRouteScopedPlugin("CoapOriginCheck") {
+                    onCall { call -> if (!listener.admits(call.request)) call.respond(HttpStatusCode.Forbidden) }
+                },
+            )
+            webSocket(protocol = CoapScheme.WEBSOCKET_SUBPROTOCOL) { listener.serve(this) }
+        }
+    }
+}
+
+/** Matches whatever its children match. Each is a node of its own, unlike that of a path, which ktor would share. */
+private class HandshakeSelector : RouteSelector() {
+    override suspend fun evaluate(context: RoutingResolveContext, segmentIndex: Int): RouteSelectorEvaluation =
+        RouteSelectorEvaluation.Transparent
+
+    override fun toString(): String = "(CoAP handshake)"
 }
