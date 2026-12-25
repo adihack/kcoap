@@ -76,13 +76,13 @@ suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig, por
 }
 
 suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig, port: Int): String {
-    val security = PeerSecurity()
-    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+    val peers = PeerSecurity()
+    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
     try {
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
         val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
-        security.install(client, server, protection)
+        peers.install(client, server, protection)
         session.edhoc.destroy() // the OSCORE context has its own keys
         return client.get("coap://127.0.0.1:$port/lights").payloadAsText()
     } finally {

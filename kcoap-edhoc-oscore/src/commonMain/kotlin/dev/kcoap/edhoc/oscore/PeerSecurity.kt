@@ -20,11 +20,11 @@ import kotlinx.coroutines.sync.withLock
  * ([unprotectedPaths]) go out unprotected.
  *
  * ```
- * val security = PeerSecurity()
- * val client = CoapClient(transport, scope, CoapClientConfig { this.security = security })
+ * val peers = PeerSecurity()
+ * val client = CoapClient(transport, scope, CoapClientConfig { security = peers })
  * val server = CoapUri.parse("coap://192.0.2.1")
  * val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
- * security.install(client, server, protection)
+ * peers.install(client, server, protection)
  * session.edhoc.destroy() // the OSCORE context has its own keys
  * client.get("coap://192.0.2.1/lights")
  * ```

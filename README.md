@@ -149,12 +149,12 @@ With EDHOC instead of pre-shared OSCORE keys, the client runs the handshake firs
 request carries EDHOC message_3 (RFC 9668), two round trips in all:
 
 ```kotlin
-val security = PeerSecurity()
-val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+val peers = PeerSecurity()
+val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
 val server = CoapUri.parse("coap://192.0.2.1")
 val (session, protection) =
     EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
-security.install(client, server, protection)
+peers.install(client, server, protection)
 session.edhoc.destroy() // the OSCORE context has its own keys
 client.get("coap://192.0.2.1/lights")
 ```

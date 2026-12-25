@@ -130,12 +130,12 @@ or a context, and tell the client is in the [guide](../docs/guide-client-server.
 ## Client
 
 ```kotlin
-val security = PeerSecurity()
-val client = CoapClient(transport, scope, CoapClientConfig { this.security = security })
+val peers = PeerSecurity()
+val client = CoapClient(transport, scope, CoapClientConfig { security = peers })
 val server = CoapUri.parse("coap://192.0.2.1")
 // Two round trips in total (RFC 9668): message_1 and message_2 here, message_3 with the first request.
 val (session, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
-security.install(client, server, protection)
+peers.install(client, server, protection)
 session.edhoc.destroy() // wipes PRK_out and PRK_exporter; the OSCORE context has its own keys
 client.get("coap://192.0.2.1/lights")
 ```

@@ -140,7 +140,8 @@ suspend fun helloClient(scope: CoroutineScope) {
   `KcoapException`, so one `catch` covers kcoap. `IllegalArgumentException` and `IllegalStateException` mean a
   mistake in the calling code, such as a string that is not a CoAP URI.
 - `CoapClientConfig { ... }` and `CoapEndpointConfig { ... }` are builders: set what you need, the rest keeps its
-  default.
+  default. In the block an option's name means the option, so a value from a property of your class with the same name
+  is `this@YourClass.security` ([guide](guide-client-server.md#tuning-the-endpoint)).
 
 The [client and server guide](guide-client-server.md) goes on from here: Observe, block-wise bodies, discovery,
 TCP and WebSockets, Q-Block, endpoint tuning and tests on virtual time.
@@ -263,12 +264,12 @@ suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig): Co
 }
 
 suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
-    val security = PeerSecurity()
-    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+    val peers = PeerSecurity()
+    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
     val server = CoapUri.parse("coap://127.0.0.1:5683")
     // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
     val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
-    security.install(client, server, protection)
+    peers.install(client, server, protection)
     session.edhoc.destroy() // the OSCORE context has its own keys
     println(client.get("coap://127.0.0.1:5683/lights").payloadAsText())
     client.close()
@@ -307,7 +308,7 @@ message_3 exceed a UDP datagram and travel block-wise. So message_3 never fits a
 
 ```kotlin
 val session = EdhocClientHandshake.over(client, server, config, postQuantum).run() // message_1 to message_3
-security.install(client, server, OscoreClient(session.oscore))
+peers.install(client, server, OscoreClient(session.oscore))
 session.edhoc.destroy() // the OSCORE context has its own keys
 ```
 
