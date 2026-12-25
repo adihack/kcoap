@@ -156,6 +156,7 @@ abstract class OscoreOverLinksTest {
         serverContext: SecurityContext,
         repository: MutableSecurityContextRepository = InMemoryContextRepository(),
         isPermitted: () -> Boolean = { true },
+        deduplicationEntries: Int? = null,
         decorate: (ServerMessageSecurity) -> ServerMessageSecurity = { it },
     ): Setup {
         val link = link(InMemoryNetwork(backgroundScope, Random(1)), InMemoryConnections(chunkSize = 7))
@@ -164,6 +165,7 @@ abstract class OscoreOverLinksTest {
         val config = CoapEndpointConfig {
             timeSource = testScheduler.timeSource
             random = Random(1)
+            deduplicationEntries?.let { maxDeduplicationEntries = it }
             eventListener = EndpointEventListener { events += it }
         }
         val side = link.server()
@@ -221,6 +223,25 @@ abstract class OscoreOverLinksTest {
         val messages = setup.wire.filter { it.isRequest || it.isResponse }
         assertTrue(messages.isNotEmpty() && messages.all { it.options.oscore != null }, "every request and response is protected")
         assertTrue(messages.none { it.options.uriPath.isNotEmpty() }, "Uri-Path is inner (Class E)")
+    }
+
+    /**
+     * RFC 7252 §4.5, RFC 8613 §7.4: protected requests are not idempotent for deduplication, so three quarters of
+     * the entries hold them. A server whose clients all use OSCORE goes on answering at a rate that would fill the
+     * cache many times in EXCHANGE_LIFETIME.
+     */
+    @Test
+    fun aServerWithAFullDeduplicationCacheKeepsAnsweringProtectedRequests() = runTest {
+        val setup = setup(ephemeralContext(serverParameters, crypto), deduplicationEntries = 4)
+        val client = protectedClient(setup)
+
+        repeat(12) {
+            assertEquals(CoapCode.CHANGED, client.post(setup.uri("/hatch")).code, "request $it")
+            delay(20.seconds)
+        }
+
+        assertEquals(12, setup.door.hatchOpened)
+        assertEquals(emptyList(), setup.events.filterIsInstance<EndpointEvent.LimitReached>())
     }
 
     /** RFC 8613 §4.1.3.4.1: inner Block-wise, so OSCORE protects each block, both ways and on every link. */

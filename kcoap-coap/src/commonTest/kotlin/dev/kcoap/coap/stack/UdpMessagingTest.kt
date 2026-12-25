@@ -921,6 +921,64 @@ class UdpMessagingTest {
         assertEquals(listOf(2), messaging.takeEffects().delivered())
     }
 
+    /** RFC 7252 §4.8.2, RFC 8613 §7.4: after MAX_TRANSMIT_SPAN only a replay can come, which message security refuses. */
+    @Test
+    fun rfc8613Section7_4AVerifiedRequestMayBeForgottenOnceItsClientSendsItNoMore() {
+        val messaging = messaging(maxDeduplicationEntries = 4)
+        for (id in 1..3) messaging.receive(Duration.ZERO, post(CoapMessageType.CON, id))
+        for (id in 1..2) {
+            val ack = response(CoapMessageType.ACK, id, token = "c3d4")
+            messaging.respond(1.seconds, peer, id, CoapMessageType.CON, ack, verified = true)
+        }
+        // Request 3 gets no response (RFC 7967), only the Empty ACK.
+        messaging.acknowledge(peer, 3)
+        messaging.markVerified(1.seconds, peer, 3)
+        messaging.markVerified(1.seconds, peer, 99)
+        val answered = messaging.takeEffects().transmitted()
+        assertEquals(3, answered.size)
+
+        // Until then every copy gets the same answer, and new requests must wait.
+        val last = 1.seconds + params.maxTransmitSpan - 1.milliseconds
+        messaging.receive(last, post(CoapMessageType.CON, 4))
+        assertEquals(listOf(EndpointEvent.LimitReached.Limit.DEDUPLICATION_ENTRIES), messaging.takeEffects().limits())
+        messaging.receive(last, post(CoapMessageType.CON, 1))
+        val duplicate = messaging.takeEffects()
+        assertEquals(emptyList(), duplicate.delivered())
+        assertEquals(listOf(answered.first()), duplicate.transmitted())
+
+        // Then they make room, oldest first, and only as far as it is needed.
+        val later = 1.seconds + params.maxTransmitSpan
+        messaging.receive(later, post(CoapMessageType.CON, 4))
+        messaging.receive(later, post(CoapMessageType.CON, 5))
+        val admitted = messaging.takeEffects()
+        assertEquals(listOf(4, 5), admitted.delivered())
+        assertEquals(emptyList(), admitted.limits())
+        assertEquals(4, messaging.stateSizes.first)
+        messaging.receive(later, post(CoapMessageType.CON, 2))
+        assertEquals(emptyList(), messaging.takeEffects().delivered(), "request 2 is still remembered")
+
+        messaging.onTimer(later + params.exchangeLifetime)
+        assertEquals(0, messaging.stateSizes.first)
+        assertEquals(0, messaging.repeatableEntries)
+    }
+
+    @Test
+    fun rfc8613Section7_4AVerifiedRequestIsKeptUntilItIsAnswered() {
+        val messaging = messaging(maxDeduplicationEntriesPerPeer = 1)
+        messaging.receive(Duration.ZERO, post(CoapMessageType.CON, 1))
+        messaging.takeEffects()
+        val answeredAt = params.maxTransmitSpan
+        messaging.receive(answeredAt, post(CoapMessageType.CON, 2))
+        assertEquals(emptyList(), messaging.takeEffects().delivered(), "request 1 is still being worked on")
+
+        val separate = response(CoapMessageType.CON, 0, token = "c3d4")
+        messaging.respond(answeredAt, peer, 1, CoapMessageType.CON, separate, verified = true)
+        messaging.receive(answeredAt + params.maxTransmitSpan - 1.milliseconds, post(CoapMessageType.CON, 2))
+        assertEquals(emptyList(), messaging.takeEffects().delivered())
+        messaging.receive(answeredAt + params.maxTransmitSpan, post(CoapMessageType.CON, 2))
+        assertEquals(listOf(2), messaging.takeEffects().delivered())
+    }
+
     @Test
     fun rfc7252Section11_3AQuarterOfTheCacheIsKeptForMessagesThatMayBeProcessedAgain() {
         val messaging = messaging(maxDeduplicationEntries = 4)

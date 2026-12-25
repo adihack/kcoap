@@ -22,6 +22,11 @@ import kotlin.time.Duration
  *   answered with a Reset, and a request the server answered or dropped before anything acted on it
  *   ([markRepeatable]). §4.5 lets deduplication be relaxed for such requests, so a later duplicate of a
  *   forgotten one is processed as a new message.
+ * - A request that message security verified becomes repeatable [retransmissionSpan] after its answer
+ *   ([markVerified]). Until then its client may send it again and must get that answer; afterwards only the network
+ *   can bring a copy, and message security refuses it as a replay (RFC 8613 §7.4), so it still takes effect once.
+ *   Kept for all of EXCHANGE_LIFETIME, the requests of a server whose clients all use OSCORE would fill the
+ *   default bound at 150 a second, and nobody would be served for minutes.
  * - When nothing repeatable is left, it refuses the new message, which is then dropped without state or
  *   answer: every remembered message must still be processed at most once.
  * - A quarter of [maxEntries] is kept for repeatable entries: a non-idempotent request, whose entry must be
@@ -35,6 +40,8 @@ import kotlin.time.Duration
 internal class DeduplicationCache(
     private val exchangeLifetime: Duration,
     private val nonLifetime: Duration,
+    /** MAX_TRANSMIT_SPAN (RFC 7252 §4.8.2): how long after its first copy a sender may send a message again. */
+    private val retransmissionSpan: Duration,
     private val maxEntries: Int = Int.MAX_VALUE,
     private val maxEntriesPerPeer: Int = Int.MAX_VALUE,
 ) {
@@ -45,6 +52,9 @@ internal class DeduplicationCache(
     /** The repeatable entries of every peer, in the order they became repeatable. */
     private val repeatable = LinkedChain<InboundEntry>()
     private val peers = HashMap<Endpoint, PeerEntries>()
+
+    /** Answered requests that message security verified, in the order in which they become repeatable. */
+    private val verified = LinkedChain<InboundEntry>()
 
     /** The most entries that must be kept: [maxEntries] less the quarter kept for repeatable ones. */
     private val maxKept = maxEntries - maxEntries / 4
@@ -107,6 +117,16 @@ internal class DeduplicationCache(
     }
 
     /**
+     * Message security verified the request of [entry], which is answered at [now]: the entry becomes repeatable
+     * once the client does not send the request again any more, since a later copy is refused as a replay.
+     */
+    fun markVerified(entry: InboundEntry, now: Duration) {
+        if (entry.verifiedNode != null || entry.repeatableNode != null || entries[entry.key] !== entry) return
+        entry.repeatableAt = now + retransmissionSpan
+        entry.verifiedNode = verified.addLast(entry)
+    }
+
+    /**
      * Forgets the message with [key], as if it had never arrived, so the next one with its Message ID is new.
      */
     fun remove(key: MessageKey) {
@@ -124,6 +144,13 @@ internal class DeduplicationCache(
     fun prune(now: Duration) {
         prune(confirmableExpiries, now)
         prune(nonConfirmableExpiries, now)
+        while (true) {
+            val entry = verified.first() ?: return
+            if (entry.repeatableAt > now) return
+            entry.verifiedNode?.let(verified::remove)
+            entry.verifiedNode = null
+            markRepeatable(entry)
+        }
     }
 
     val size: Int get() = entries.size
@@ -153,6 +180,8 @@ internal class DeduplicationCache(
         entry.expiryNode = null
         entry.repeatableNode?.let(repeatable::remove)
         entry.repeatableNode = null
+        entry.verifiedNode?.let(verified::remove)
+        entry.verifiedNode = null
         val share = peers[entry.key.peer]
         entry.peerRepeatableNode?.let { node -> share?.repeatable?.remove(node) }
         entry.peerRepeatableNode = null
@@ -183,6 +212,10 @@ internal class InboundEntry(
     /** Its place among the repeatable entries of all peers, and of its peer; null while it must be kept. */
     internal var repeatableNode: LinkedChain.Node<InboundEntry>? = null
     internal var peerRepeatableNode: LinkedChain.Node<InboundEntry>? = null
+
+    /** Its place among the verified entries that become repeatable at [repeatableAt]; null for all others. */
+    internal var verifiedNode: LinkedChain.Node<InboundEntry>? = null
+    internal var repeatableAt: Duration = Duration.INFINITE
 
     enum class State {
         /** Delivered upwards; nothing sent yet. */

@@ -87,9 +87,10 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * ends the same way: a request with an idempotent method (GET, PUT, DELETE, FETCH, iPATCH) once answered or
      * acknowledged, a message answered with a Reset, or a request answered or dropped before anything acted on
      * it (a message-security failure, an access refusal, an unknown path, an unrecognized critical option, an
-     * overload refusal). A request message security verified is never repeatable: OSCORE records its Partial
-     * IV in the replay window (RFC 8613 §7.4), so processing it again would end in a replay error. A duplicate
-     * of a forgotten message is processed as a new one (§4.5 "relaxed" deduplication). When nothing repeatable
+     * overload refusal). A request message security verified becomes repeatable MAX_TRANSMIT_SPAN (45 s) after
+     * its answer, whatever its method: its client does not send it again by then, and a later copy is refused
+     * as a replay, since OSCORE recorded its Partial IV (RFC 8613 §7.4). A duplicate of a forgotten message is
+     * processed as a new one (§4.5 "relaxed" deduplication). When nothing repeatable
      * is left, a new message is dropped silently, without state and without an answer that would go to a
      * possibly spoofed source (§11.3), and reported as [EndpointEvent.LimitReached] with
      * `DEDUPLICATION_ENTRIES`; its sender retransmits a Confirmable one, and duplicates of remembered messages
@@ -97,6 +98,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * is dropped once three quarters hold messages that must be remembered, so a flood of POSTs never keeps a
      * GET out, nor the responses to the endpoint's own requests, which do not count against that share (a
      * response that matches no exchange, all a forged source can send, is reset at once).
+     *
+     * So a server takes at most three quarters of this in unprotected POSTs per EXCHANGE_LIFETIME (247 s), 150 a
+     * second with the default, and in protected requests of any method per MAX_TRANSMIT_SPAN, 830 a second.
      */
     public val maxDeduplicationEntries: Int = builder.maxDeduplicationEntries
 

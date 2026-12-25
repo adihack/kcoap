@@ -73,6 +73,7 @@ internal class UdpMessaging(
     private val received = DeduplicationCache(
         parameters.exchangeLifetime,
         parameters.nonLifetime,
+        parameters.maxTransmitSpan,
         maxDeduplicationEntries,
         maxDeduplicationEntriesPerPeer,
     )
@@ -383,6 +384,14 @@ internal class UdpMessaging(
     }
 
     /**
+     * Message security verified the request [messageId] from [from], which gets no response (RFC 7967): like
+     * [respond] with its `verified`.
+     */
+    fun markVerified(now: Duration, from: Endpoint, messageId: Int) {
+        received[MessageKey(from, messageId)]?.let { received.markVerified(it, now) }
+    }
+
+    /**
      * Rejects a delivered message with a Reset (§4.2, §4.3), remembered for duplicates of a Confirmable one, and
      * reports it as [EndpointEvent.MessageRejected] for [reason], with [detail] for a log.
      */
@@ -398,8 +407,10 @@ internal class UdpMessaging(
      * response (§5.2.2, §5.2.3) of [separateType] for a Confirmable request, or Non-confirmable for a
      * Non-confirmable one. Returns the transmission of a separate response, or null if piggybacked.
      * [repeatable] says that nothing acted on the request, so the deduplication cache may forget it for room
-     * (§4.5); an idempotent request may be forgotten once answered anyway. A response to a Non-confirmable request
-     * is droppable for [allocateMessageId]: §5.2.3 lets it be lost, and its client asks again.
+     * (§4.5), and [verified] that message security verified it, so that the cache may forget it once its client
+     * does not send it again ([DeduplicationCache]); an idempotent request may be forgotten once answered anyway.
+     * A response to a Non-confirmable request is droppable for [allocateMessageId]: §5.2.3 lets it be lost, and
+     * its client asks again.
      *
      * @throws CoapException with [CoapException.Reason.IDENTIFIERS_EXHAUSTED] when a separate response finds no
      *   Message ID or no room, as [allocateMessageId] and [send] do.
@@ -413,9 +424,11 @@ internal class UdpMessaging(
         owner: TransmissionOwner? = null,
         separateType: CoapMessageType = CoapMessageType.CON,
         repeatable: Boolean = false,
+        verified: Boolean = false,
     ): Transmission? {
         val entry = received[MessageKey(from, requestMessageId)]
         if (entry != null && repeatable) received.markRepeatable(entry)
+        if (entry != null && verified) received.markVerified(entry, now)
         if (requestType == CoapMessageType.CON && entry != null && entry.state == InboundEntry.State.PENDING) {
             val ack = response.withHeader(CoapMessageType.ACK, requestMessageId)
             val bytes = encodeForSending(from, ack)

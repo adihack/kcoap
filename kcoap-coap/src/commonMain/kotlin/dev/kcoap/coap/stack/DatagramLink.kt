@@ -234,7 +234,10 @@ internal class DatagramLink(
         owner: TransmissionOwner?,
         separateType: CoapMessageType,
         repeatable: Boolean = false,
-    ): Transmission? = withMessaging { now -> respond(now, peer, requestMessageId, requestType, response, owner, separateType, repeatable) }
+        verified: Boolean = false,
+    ): Transmission? = withMessaging { now ->
+        respond(now, peer, requestMessageId, requestType, response, owner, separateType, repeatable, verified)
+    }
 
     /** Accepts a Confirmable message from [peer] with an Empty ACK (RFC 7252 §5.2.2); nothing for others. */
     suspend fun acknowledge(peer: Endpoint, messageId: Int) {
@@ -505,7 +508,8 @@ internal class DatagramLink(
         override suspend fun respond(request: InboundRequest, response: CoapMessage, owner: DeliveryOwner?, confirmable: Boolean): Delivery? {
             val separateType = if (confirmable) CoapMessageType.CON else CoapMessageType.NON
             return this@DatagramLink.respond(
-                peer, request.message.messageId, request.message.type, response, owner?.forTransmissions(), separateType, request.isRepeatable,
+                peer, request.message.messageId, request.message.type, response, owner?.forTransmissions(),
+                separateType, request.isRepeatable, request.isVerified,
             )
         }
 
@@ -516,6 +520,7 @@ internal class DatagramLink(
         /** RFC 7967: an Empty ACK for a Confirmable request, nothing for a Non-confirmable one. */
         override suspend fun finishWithoutResponse(request: InboundRequest) {
             acknowledge(request)
+            if (request.isVerified) withMessaging { now -> markVerified(now, peer, request.message.messageId) }
         }
 
         override suspend fun reject(request: InboundRequest, reason: EndpointEvent.MessageRejected.Reason, detail: String?) {

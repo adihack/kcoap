@@ -282,6 +282,7 @@ public class CoapServer private constructor(
                 return
             }
         }
+        inbound.isVerified = unprotected != null
         val request = unprotected?.message ?: inbound.message
         val challenge = unprotected?.challenge
         if (unprotected != null && challenge != null) {
