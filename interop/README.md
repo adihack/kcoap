@@ -501,6 +501,44 @@ for what libcoap checks above: kcoap as client and as server, over UDP and over 
 under OSCORE with a provisioned context. Every run has GET (over UDP also NON), POST, a 3000-byte body each way in blocks,
 Observe, a separate response, 4.04 and `/.well-known/core`. No deviation was found on either side.
 
+### An impaired path
+
+`ImpairedPathInteropTest` (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`) puts a relay (`ImpairedPath`) between kcoap
+and a peer. It loses 15 % of the datagrams, sends 15 % twice, holds 15 % back for 60 ms so that later ones overtake
+them, and delays each by up to 20 ms, in both directions. At most 4 of any 10 datagrams that follow each other get lost,
+so an exchange that is alone on the path never runs out of retransmissions. The seed that each test names fixes what
+happens to the n-th datagram. Which message that is depends on both programs' timing, so a run is nearly the same as the
+one before, and not always. Every test asserts that the path did lose and duplicate datagrams, and where several messages
+are under way at once, that some overtook others.
+
+| Tests | Peer | What runs |
+|---|---|---|
+| `kcoapClientAgainstAiocoap`, `aiocoapClientAgainstKcoap`, each also `…UnderOscore` | aiocoap | GET, Block-wise both ways, Observe, a separate response, and POSTs that are counted: each runs once although its request arrives twice (RFC 7252 §4.5) |
+| `rfc9668CombinedRequestAs{Client,Server}AgainstAiocoap` | aiocoap | EDHOC and the EDHOC + OSCORE request: one session each, whatever arrives twice |
+| `kcoapClientAgainstLibcoap`, `libcoapClientAgainstKcoap`, each also `…UnderOscore` | libcoap | twelve GETs at once, Block-wise both ways, Observe; POSTs that are counted with kcoap as the server |
+
+With aiocoap everything succeeds at the first attempt. libcoap 4.3.5b does not get through a message that comes twice,
+which happens whenever a response is lost, so its tests repeat what broke. Four tests make one fault each on purpose and
+pin what libcoap does:
+
+- **Its server runs a duplicated Confirmable request again** (`upstreamLibcoapServerRunsADuplicatedRequestAgain`), where
+  RFC 7252 §4.5 has it processed once and the answer repeated, unless the request is idempotent. It knows duplicates only
+  of requests it proxies. A second copy of the last block of an upload becomes a body of its own, which replaces the
+  one just stored, and the client has been told 2.04.
+- **Under OSCORE it takes the copy for a replay** and answers 4.01 "Replay detected", unprotected, so a request whose
+  response was lost fails, although it was served (`upstreamLibcoapServerTakesARetransmissionUnderOscoreForAReplay`).
+  kcoap's client reports it as `UNVERIFIED_RESPONSE`, with the response: whether the request ran is then unknown.
+- **After a start its server answers only one of several first requests** under OSCORE
+  (`upstreamLibcoapServerNeverAnswersARequestWithAnOlderEcho`). It remembers the last Echo value it gave out. A request
+  with an earlier one gets an Empty ACK, which announces a response (RFC 7252 §5.2.2), and nothing after it. A client
+  should send its first request alone.
+- **`coap-client` ends when a response under OSCORE arrives twice** (`upstreamLibcoapClientEndsWhenAResponseUnderOscoreComesTwice`),
+  with "Security Context association not found" and status 0, also in the middle of an upload. The same happens
+  with aiocoap as the server.
+
+`coap-client` also prints notifications as they arrive, older ones and copies included, and leaves their order (RFC 7641
+§3.4) to the reader; the test reads it from the Observe values.
+
 ### The browser topology through libcoap's proxy
 
 A browser has only WebSockets, so it reaches devices on UDP through a gateway. `BrowserTopologyInteropTest`

@@ -102,7 +102,8 @@ Containers built from `interop/` run the reference implementations, and JVM test
 sockets, with kcoap in each role: CoAP client and server against libcoap, over UDP, TCP, WebSockets and TLS
 (`coaps+ws` as a client only), OSCORE client and server against libcoap, EDHOC Initiator and Responder against
 libedhoc, post-quantum suite included. EDHOC over CoAP and the EDHOC + OSCORE request (RFC 9668), which neither has,
-run against aiocoap and Eclipse Californium. See `interop/README.md`.
+run against aiocoap and Eclipse Californium. `ImpairedPathInteropTest` puts a relay between the peers that loses,
+duplicates, delays and reorders datagrams, drawn from a seed. See `interop/README.md`.
 
 Whether a missing Docker or image counts is a Gradle property:
 
