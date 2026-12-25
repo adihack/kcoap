@@ -6,8 +6,9 @@
 </head>
 <body>
 <!--
-  The page of BrowserAgainstJvmListenerTest. It loads the Kotlin/JS test module named by ?module= from
-  /kotlin/, runs its tests with mocha (/mocha.js), and posts one line per test to /report: "pass",
+  The page of BrowserAgainstJvmListenerTest and of scripts/browser-tests. It loads the Kotlin/JS or
+  Kotlin/Wasm test module named by ?module= from /kotlin/, runs its tests with mocha (/mocha.js), only
+  those with ?part= in their title if that is given, and posts one line per test to /report: "pass",
   "pending" or "fail", a tab and the test's full title, and for a failure a tab and the error. A module
   that cannot be loaded is reported as one "error" line.
 -->
@@ -81,8 +82,15 @@
     return modules[url];
   }
 
-  var module = new URLSearchParams(location.search).get('module');
-  load(new URL('/kotlin/' + module, location.href).href).then(
+  var parameters = new URLSearchParams(location.search);
+  var module = parameters.get('module');
+  if (parameters.get('part')) mocha.fgrep(parameters.get('part'));
+  var url = new URL('/kotlin/' + module, location.href).href;
+  // Kotlin/Wasm's is an ES module, whose tests register themselves with mocha when it is asked to start them.
+  var loading = /\.mjs$/.test(module)
+    ? import(url).then(function (exports) { exports.startUnitTests(); })
+    : load(url);
+  loading.then(
     function () { mocha.run(); },
     function (error) { report('error\t' + oneLine(error)); }
   );

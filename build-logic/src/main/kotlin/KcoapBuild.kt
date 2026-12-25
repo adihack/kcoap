@@ -211,9 +211,9 @@ private fun KotlinMultiplatformExtension.validateAbi() {
 
 /**
  * Browsers for applications and Node.js for both applications and the tests. The common tests run on
- * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers; a browser run
- * would need a headless browser on every machine that runs `check`, so `jsBrowserTest` and
- * `wasmJsBrowserTest` are off.
+ * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers. `jsBrowserTest` and
+ * `wasmJsBrowserTest` are off: they would need a headless browser on every machine that runs `check`, and
+ * Karma, which is no longer developed. `scripts/test browser` runs the same compiled tests in a browser instead.
  */
 private fun KotlinJsTargetDsl.webEnvironments() {
     browser {

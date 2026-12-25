@@ -153,6 +153,8 @@ the job's summary page:
 | `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
+| `scripts/test browser [command]` | the js tests of `kcoap-transport-ktor-websocket` in a headless browser against a JVM listener, then the `js` and `wasmJs` tests of every other module that has them in the same browser ([below](#the-same-tests-on-every-target)) | Chrome, Chromium or Firefox |
+| `scripts/test android [part of a name]` | the JVM and common tests of every module, and the sample app, [on an Android device or emulator](#on-an-android-device) | the Android SDK, and a device or `scripts/android-emulator` |
 | `scripts/test images` | only builds the images of the interop peers | Docker |
 | `scripts/test all` | unit, interop, coverage | Docker |
 
@@ -305,7 +307,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 | Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
-| WebSocket client in headless Chrome | Linux | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in the runner's Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`) |
+| Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |
 | Browser consumer | Linux, with the runner's Chrome | `publishToMavenLocal`, then [samples/js-consumer](../samples/js-consumer/README.md), a build of its own through `kcoap-bom`: `build -Pkcoap.browser=google-chrome`, which bundles the page with webpack in production mode, fails when the bundle exceeds its size budget (`checkBundleSize`), and runs the page's code on the JVM, the minified bundle on Node.js and the bundle in headless Chrome against the sample server, reading a resource with OSCORE over CoAP over WebSockets (WP-P1) |
 | API reference | Linux | `dokkaGenerate` |
 | Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1) |
@@ -347,10 +349,18 @@ On Demand.
 The common tests are one suite for every target: `linuxX64`, `js` and `wasmJs` run the same ones, but for
 the few of a platform's own (the job summary has the numbers). The JVM adds its own, such as the
 differential and interop tests. Gradle downloads Node.js for the web tests; the browser test tasks are
-off, because Node.js has the same WebCrypto API and a browser run would need a headless browser wherever
-`check` runs. The one exception is the WebSocket client, whose js tests CI's browser job runs in Chrome
-against a JVM listener (`scripts/test browser`, which also takes `firefox`); its own page and a ktor
-server in a JVM test drive the browser, so no Karma or bundler is involved.
+off, because a browser run would need a headless browser wherever `check` runs. In browsers the same compiled
+tests run with `scripts/test browser`, in CI in Chrome and Firefox. No Karma or bundler is involved: a page of
+kcoap's own (`browser-tests.html`) loads the test executable and runs it with mocha, and
+[`scripts/browser-tests`](../scripts/browser-tests) serves the page, starts the browser with a new profile for each
+module and target, and writes the results as JUnit XML. The js tests of the WebSocket client need a server, so there
+a ktor server in a JVM test does the same (`BrowserAgainstJvmListenerTest`).
+
+```bash
+scripts/test browser firefox                                          # compiles, then runs everything
+scripts/browser-tests firefox kcoap-crypto-default kcoap-edhoc        # two modules, as they were compiled last
+scripts/browser-tests --part HandshakeTest firefox kcoap-edhoc        # the tests with that in their name
+```
 
 A test never asks which target it is on. Where a platform may lack an algorithm, the test asks the
 backend (`crypto.supports(algorithm)`, `CipherSuite.isSupportedBy(crypto, method)`) and covers what is
