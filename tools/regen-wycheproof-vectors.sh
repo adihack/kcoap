@@ -8,7 +8,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 for name in aes_ccm aes_gcm chacha20_poly1305 ecdh_secp256r1_ecpoint ecdh_secp384r1_ecpoint x25519 x448 \
   ecdsa_secp256r1_sha256_p1363 ecdsa_secp384r1_sha384_p1363 ed25519; do
-  curl -sfL "https://raw.githubusercontent.com/C2SP/wycheproof/${commit}/testvectors_v1/${name}_test.json" \
+  curl -sSfL --retry 3 "https://raw.githubusercontent.com/C2SP/wycheproof/${commit}/testvectors_v1/${name}_test.json" \
     -o "$work/${name}_test.json"
 done
 python3 -I "$here/gen_wycheproof_vectors.py" "$work" \

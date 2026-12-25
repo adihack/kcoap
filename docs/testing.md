@@ -20,7 +20,9 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-edhoc` | RFC 9529 traces |
 
 Scripts in `tools/` extract the vectors from the RFC text, NIST's files and Wycheproof's; they are not typed in by
-hand.
+hand. `tools/check-vectors.sh` runs them all in a copy and fails when a committed file under a `vectors/` directory
+differs from what they write or comes from none of them. CI runs it when the vectors or the scripts change, and once a
+week (`vectors.yml`).
 
 Every crypto backend also runs the conformance suite of `kcoap-crypto-testsuite`: its `supports` answers must
 hold (what it says it runs works and reproduces the known answers, what it says it lacks throws

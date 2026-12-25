@@ -110,7 +110,8 @@ Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore
 
 - **RFC vectors first.** Where an RFC or a NIST document publishes examples, the code is checked
   against them byte for byte, in tests named after the section they come from. Vectors are extracted
-  from the source documents by the scripts in `tools/`, not typed in by hand. A vector source kcoap
+  from the source documents by the scripts in `tools/`, not typed in by hand, and `tools/check-vectors.sh`, which CI
+  runs, fails when the scripts write something else than what is committed. A vector source kcoap
   did not use before is also recorded in [third-party material](docs/third-party.md).
 - **Then every public behaviour and every error path.** Common tests run on every target, so choose
   algorithms by capability (`crypto.supports(...)`), never by target.
