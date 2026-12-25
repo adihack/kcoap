@@ -37,7 +37,7 @@ under load and against peers that somebody else wrote.
 | Package | What it is about | State |
 |---|---|---|
 | **P1** Real platforms | Android emulators from API level 26 to 36, the browser modules in real browsers, both in CI | merged |
-| **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | code merged, the numbers in work |
+| **P2** Load | A soak over real sockets with a small heap, benchmarks, [numbers for operators](performance.md) | merged |
 | **P3** Independent peers | EDHOC over CoAP against aiocoap and Californium, the OSCORE test specification, a bad network | merged |
 | **P4** Open CoAP requirements | Content-Format on FETCH and PATCH, Echo per security association, No-Response, URIs, deregistration, the RFCs' example messages | merged |
 | **P5** Open OSCORE and EDHOC requirements | Outer Block-wise ([ADR 0022](adr/0022-outer-blocks.md)), connection identifiers, algorithms of keys, replaced contexts | merged |
@@ -48,10 +48,10 @@ under load and against peers that somebody else wrote.
 | **Review** | The packages V2-K to V2-R read together, and what that found fixed | merged |
 | **Unstable tests** | Why some tests failed once in a while: five faults of the library in connections that end | merged |
 | **ktor 3.6.3** | The update from 3.6.1, and what the documents say about ktor checked again | merged |
+| **Cross-reviews** | Security, the transports and the CoAP core read once more, and what that found fixed | merged |
 
 ## Before the release
 
-- The packages in work, with their entries in the changelog and the checklist.
 - One CI run of the release's commit without a failure, cross-tests included.
 - The ABI dumps compared with those of `v0.1.0`, and a migration note in the changelog for every line that is gone.
 - A release candidate, since the release workflow changed and has not run yet

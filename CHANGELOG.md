@@ -90,6 +90,9 @@ CoAP clients (kcoap-coap):
   running. And the end of that observation went out in the new context, where the server ignores it, so over TCP and
   WebSockets it went on sending. Each context has observations of its own now, and they end in the context that began
   them. *Migration:* a `ClientMessageSecurity` of your own that changes contexts names each in `cacheScope`.
+- **After a new EDHOC handshake, the rest of a large notification came in the new security context**, so those who had
+  observed under the old one could get what only the new one may see. It is fetched in the context of the observation
+  now, which fails where that cannot be used any more.
 - **Blocks of two uploads to one resource could mix, under OSCORE too.** A block of a failed or cancelled upload that
   the network or somebody on the path had held back could end up in the next one, which the server then acknowledged.
   The client now marks the later upload with a Request-Tag (RFC 9175 §3.5).
@@ -373,7 +376,7 @@ Everything else:
 - **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable
   (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
 - **Large bodies take less memory and processor time.** A body is no longer copied for each of its blocks, and AES-CCM
-  hands all blocks of a message to the platform in one call.
+  hands all blocks of a message to the platform in one call ([performance](docs/performance.md)).
 - **kcoap builds with ktor 3.6.3** instead of 3.6.1. A Gradle build that has an older ktor of its own gets this one
   ([ktor's releases](https://github.com/ktorio/ktor/releases)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
@@ -391,7 +394,9 @@ CoAP:
 - **Uploads in blocks work with If-None-Match and No-Response**, and a server answers 4.08 when a block comes again
   with other bytes.
 - **An upload in blocks reaches a handler that asks for an Echo value itself.** The client repeated only the last block
-  with the value and got 4.08; now all go again.
+  with the value, which the server refused; now all go again, with Q-Block too.
+- **A request answers two Echo challenges in a row**, such as that of OSCORE after a restart of the server and then one
+  of the resource. The caller got the second 4.01.
 - **Downloads and observations go on when the resource changes meanwhile**, and an observation outlives a large
   notification that cannot be downloaded.
 - **Block-wise bodies with a wrong or missing block are refused.** They were returned shifted or without their start.
@@ -419,8 +424,9 @@ CoAP:
   now; raise `maxDeduplicationEntriesPerPeer` for more.
 - **With Q-Block on**, a client falls back when the server acknowledges a request before it rejects Q-Block. A
   Non-confirmable request works when the round trip takes more than 4 seconds. An observation by FETCH goes on when an
-  empty first answer is lost. A server registers and notifies observers that asked for one block. Over TCP and
-  WebSockets a registration that timed out leaves no observer behind.
+  empty first answer is lost. A download no longer waits 45 seconds when its second block overtakes the first. A server
+  registers and notifies observers that asked for one block. Over TCP and WebSockets a registration that timed out
+  leaves no observer behind.
 - **A path or query that is not UTF-8 is refused** with 4.02 (RFC 7252 §3.2). The bad bytes were replaced, so different
   paths led to one resource.
 - **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
@@ -434,6 +440,9 @@ OSCORE and EDHOC:
   wait does not count towards `requestTimeout`, so put a `withTimeout` around a call that must end in time.
 - **With Q-Block on, the first request after an EDHOC handshake can have a large body**, for one more round trip. The
   handshake was lost, or the upload refused, since blocks got to the server before the last EDHOC message.
+- **A transfer in blocks ends in the security context it began in** when a new EDHOC handshake replaces that meanwhile.
+  An upload failed with 4.08, and a download went on as the new identity. Where the old context cannot be used any more,
+  the call begins again in the new one, unless a POST or PATCH may have run by then. With Q-Block it fails.
 - **OSCORE works with bodies of 64 KiB and more** where the Max-Message-Size allows them.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
