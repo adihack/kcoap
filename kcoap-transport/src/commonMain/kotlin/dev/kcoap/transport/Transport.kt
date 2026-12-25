@@ -63,6 +63,10 @@ public class SessionEndedException(
  * so tokens and signaling state (CSM, Ping, Release, Abort) are scoped to it (RFC 8323 §3.3, §4.3).
  *
  * Opened by a [Connector] or accepted by a [ConnectionListener]; [close] may be called more than once.
+ *
+ * A CoAP endpoint reads a connection from one coroutine and writes it from another, on any thread. So an implementation
+ * must allow one read and one write at the same time, and [close] during both. It never gets two reads or two writes at
+ * the same time from an endpoint, which puts its messages in order itself.
  */
 public sealed interface Connection {
     /** The peer. For a connection a [Connector] opened, the [Endpoint] it was asked to connect to. */
@@ -91,7 +95,8 @@ public interface ByteStreamConnection : Connection {
     override val peerIdentity: PeerIdentity
 
     /**
-     * Reads up to [length] bytes into [into] at [offset]. Returns the count, or -1 at end of stream.
+     * Reads up to [length] bytes into [into] at [offset]. Returns the count, or -1 at end of stream. The endpoint uses
+     * [into] again for its next read, so an implementation must not keep it.
      *
      * @throws Exception of the transport's own kind when the connection failed; its message becomes the reason that
      *   callers see.
@@ -162,12 +167,18 @@ public interface Connector {
      * a TLS connector the handshake, offering ALPN [CoapScheme.ALPN] where its TLS stack can (RFC 8323 §8.2
      * requires it on every port but 5684).
      *
+     * The endpoint makes one attempt at a time for each peer, but attempts for different peers run at the same time. It
+     * cancels an attempt that takes too long, which must leave no connection open.
+     *
      * @throws IllegalArgumentException for an endpoint of a scheme not in [schemes].
      * @throws Exception of the transport's own kind when the connection cannot be opened.
      */
     public suspend fun connect(peer: Endpoint): Connection
 
-    /** Releases what the connector holds, such as a socket selector. Open connections stay open. */
+    /**
+     * Releases what the connector holds, such as a socket selector. Open connections stay open. A call of [connect] may
+     * still be running.
+     */
     public suspend fun close() {}
 }
 
@@ -180,13 +191,14 @@ public interface ConnectionListener {
     public val scheme: CoapScheme
 
     /**
-     * The next connection, or null once the listener is closed, and only then.
+     * The next connection, or null once the listener is closed, and only then. The endpoint calls it from one
+     * coroutine, one call at a time.
      *
      * @throws Exception of the transport's own kind when this attempt failed, for example because the process may open
      *   no more descriptors. The listener goes on: the endpoint calls again after a pause.
      */
     public suspend fun accept(): Connection?
 
-    /** Stops accepting. Connections already accepted stay open. Idempotent. */
+    /** Stops accepting, also while a call of [accept] waits. Connections already accepted stay open. Idempotent. */
     public suspend fun close()
 }

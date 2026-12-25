@@ -66,7 +66,7 @@
       </ol></nav>
       <p class="eyebrow">Get started</p>
       <h1>Get started with kcoap</h1>
-      <p class="lede">kcoap 0.1.0 is on Maven Central. Add the modules you need through the bill of materials, then follow the guide for your platform.</p>
+      <p class="lede">kcoap 0.1.0 is on Maven Central. It is there <a href="#install-status">to try out only</a>. Add the modules you need through the bill of materials, then follow the guide for your platform.</p>
       <ul class="fact-tiles" aria-label="Install status">
         <li class="fact-tile"><span class="fact-tile-label">Version</span><span class="fact-tile-value"><code>0.1.0</code></span></li>
         <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">6 November 2026</span></li>
@@ -182,6 +182,10 @@ kcoap = [
           <p class="btn-row"><a class="btn btn-primary" href="/start/jvm/">Start with the JVM <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a> <a class="btn btn-secondary" href="#platform-matrix">Compare platforms</a></p>
         </li>
       </ol>
+      <div id="install-status" class="callout callout-warning mt-2">
+        <span class="callout-title">Do not use 0.1.0 in production</span>
+        <p>0.2.0, which is not out yet, closes more than 30 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+      </div>
       <div class="callout callout-status mt-2">
         <span class="callout-title">On Maven Central</span>
         <p>The coordinates are <code>dev.kcoap:&lt;module&gt;:0.1.0</code> from <code>mavenCentral()</code>, under the verified <code>dev.kcoap</code> namespace, and the release key signs every artifact. Each release also goes to GitHub Packages, which needs a GitHub token to read. <a href="/releases/">Releases</a> lists the versions.</p>
@@ -202,7 +206,7 @@ kcoap = [
           <tbody>
             <tr><th scope="row"><code>kcoap-coap</code></th><td><code>CoapClient</code> and <code>CoapServer</code>; brings the message model, the transport interfaces and kotlinx.coroutines</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-crypto-default</code></th><td>The platform’s cryptography. No other module brings it: every app adds it, or a classical backend of its own</td><td data-label="Targets">all</td></tr>
-            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets on ktor-network; on the JVM, also TLS (<code>coaps+tcp</code>), client and server</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
+            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets on ktor-network; on the JVM and Android, also TLS (<code>coaps+tcp</code>), client and server</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket</code></th><td>The WebSocket client (<code>coap+ws</code>; <code>coaps+ws</code> on Apple platforms and the web, or on an HTTP client you pass whose engine checks host names, such as OkHttp, not CIO)</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket-server</code></th><td>The WebSocket server, with a ktor server engine you add, such as <code>io.ktor:ktor-server-cio</code></td><td data-label="Targets">JVM, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-oscore</code></th><td>OSCORE with pre-shared keys; add <code>kcoap-coap</code> too to run it through the client and server</td><td data-label="Targets">all</td></tr>
@@ -235,12 +239,12 @@ kcoap = [
             <tr><th scope="row">Cryptography</th><td>JCA</td><td>JCA</td><td>CryptoKit, CommonCrypto</td><td>OpenSSL 3, linked in</td><td>WebCrypto</td><td>WebCrypto</td></tr>
             <tr><th scope="row">EDHOC suites</th><td>0–6, 24<small>0, 2, 4, 24 cross-tested; −24 with <code>kcoap-crypto-bc</code></small></td><td>not run yet<small>the device’s providers decide; −24 with <code>kcoap-crypto-bc</code></small></td><td>in CI only<small>the macOS job’s capability report</small></td><td>0–6, 24<small>OpenSSL 3</small></td><td>0–3, 6, 24<small>where X25519 and Ed25519 exist, else 2, 3, 24; no ChaCha20-Poly1305</small></td><td>0–3, 6, 24<small>no ChaCha20-Poly1305</small></td></tr>
             <tr><th scope="row">Post-quantum EDHOC</th><td><span class="badge badge-done">yes</span><small><code>kcoap-crypto-bc</code></small></td><td><span class="badge badge-partial">builds</span><small><code>kcoap-crypto-bc</code>; not run on a device</small></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td></tr>
-            <tr><th scope="row">Tested in CI</th><td>common tests, real sockets, interop with libcoap and libedhoc</td><td>API level 26 checks; a sample app built with R8 and lint; no device run yet</td><td>common tests on macOS and the iOS simulator; a Swift smoke test; no iPhone run yet</td><td>common tests as native code; WebSocket loopback</td><td>common tests on Node.js; the js WebSocket client in headless Chrome</td><td>common tests; the WebSocket client against an npm <code>ws</code> server</td></tr>
+            <tr><th scope="row">Tested in CI</th><td>common tests, real sockets, interop with libcoap, libedhoc, aiocoap and Californium</td><td>API level 26 checks; a sample app built with R8 and lint; no device run yet</td><td>common tests on macOS and the iOS simulator; a Swift smoke test; no iPhone run yet</td><td>common tests as native code; WebSocket loopback</td><td>common tests on Node.js; the js WebSocket client in headless Chrome</td><td>common tests; the WebSocket client against an npm <code>ws</code> server</td></tr>
             <tr><th scope="row">Guide</th><td><a href="/start/jvm/">JVM</a></td><td><a href="/start/android/">Android</a></td><td><a href="/start/apple/">iOS and macOS</a></td><td><a href="/start/linux/">Linux</a></td><td><a href="/start/browser/">Browsers</a></td><td><a href="/start/node/">Node.js</a></td></tr>
           </tbody>
         </table>
       </div>
-      <p class="muted">On the JVM kcoap serves <code>coaps+tcp</code> itself; everywhere else servers terminate TLS at a reverse proxy (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#tls-support-per-runtime">TLS per runtime</a>). EDHOC asks the backend which suites it can run and offers only those, so a suite that a platform lacks is never offered there. The algorithms each target reports, and the suites that follow, are in <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">algorithms and EDHOC suites per target</a>.</p>
+      <p class="muted">On the JVM and Android kcoap serves <code>coaps+tcp</code> itself; everywhere else servers terminate TLS at a reverse proxy (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#tls-support-per-runtime">TLS per runtime</a>). EDHOC asks the backend which suites it can run and offers only those, so a suite that a platform lacks is never offered there. The algorithms each target reports, and the suites that follow, are in <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">algorithms and EDHOC suites per target</a>.</p>
     </div>
   </section>
 

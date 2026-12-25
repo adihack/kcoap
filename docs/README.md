@@ -62,6 +62,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0019](adr/0019-revocation.md) | An observation ends when its security context or its permission does |
 | [ADR 0020](adr/0020-response-cache.md) | An optional response cache in the client, of whole representations, off by default |
 | [ADR 0021](adr/0021-fresh-requests.md) | A resource asks for fresh requests, which the server and the client settle with an Echo value |
+| [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 
 ## Protocol compliance and interop

@@ -67,7 +67,7 @@
       </ol></nav>
       <p class="eyebrow">Get started · JVM</p>
       <h1>JVM servers and desktop</h1>
-      <p class="lede">The JVM is where kcoap is tested most: every common test, real sockets, and the live interop with libcoap and libedhoc. This guide sets up a Kotlin/JVM application and runs a first server and client.</p>
+      <p class="lede">The JVM is where kcoap is tested most: every common test, real sockets, and the live interop with four other implementations. This guide sets up a Kotlin/JVM application and runs a first server and client.</p>
       <ul class="fact-tiles" aria-label="The JVM at a glance">
         <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>jvm</code>, Java 17 bytecode</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, TLS, WebSocket; client and server</span></li>
@@ -88,6 +88,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 30 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">On Maven Central</span>
           <p>kcoap 0.1.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
@@ -338,11 +342,11 @@ on</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>From the KDoc of <code>KtorTlsConnector</code>; names checked. <code>KcoapClientAgainstLibcoapTlsTest</code> runs the connector against libcoap in CI.</span></p>
         <p><code>KtorTlsListener</code> serves <code>coaps+tcp</code>, with optional or required client certificates, which handlers see as <code>peerIdentity</code>. A TLS-terminating reverse proxy in front of <code>KtorTcpListener</code> works too (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a>).</p>
         <h3>Cryptography</h3>
-        <p><code>DefaultCryptoBackend()</code> uses the JDK’s own providers through JCA. The JVM runs every EDHOC suite kcoap implements; suites 0, 2, 4 and 24 and the post-quantum suite −24 are cross-tested against libedhoc here.</p>
+        <p><code>DefaultCryptoBackend()</code> uses the JDK’s own providers through JCA. The JVM runs every EDHOC suite kcoap implements; suites 0, 2, 4 and 24 and the post-quantum suite −24 are cross-tested against libedhoc here, and suites 0 to 3 against Californium.</p>
         <h3>Not done yet on the JVM</h3>
         <ul>
           <li>TLS with pre-shared or raw public keys, and a TLS server for <code>coaps+ws</code>. DTLS for <code>coaps://</code> comes last.</li>
-          <li>No benchmarks, no metrics adapter, no Java-friendly facade and no server guide yet. Each endpoint has one socket and one lock.</li>
+          <li>No benchmarks and no Java-friendly facade yet. Each endpoint has one socket and one lock. <a href="https://github.com/adihack/kcoap/blob/main/docs/operating.md">Running a server</a> covers limits, metrics, restarts and keys.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
