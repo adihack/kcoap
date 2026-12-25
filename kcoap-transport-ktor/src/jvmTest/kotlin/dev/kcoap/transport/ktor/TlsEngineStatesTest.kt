@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor
 
 import java.io.IOException
+import java.io.EOFException
 import java.nio.ByteBuffer
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLEngineResult
@@ -94,6 +95,23 @@ class TlsEngineStatesTest {
     private fun streamOf(engine: SSLEngine) = TlsStream(MemoryPipe(Channel<ByteArray>().apply { close() }, sent), engine)
 
     private fun wrote(status: Status, handshake: HandshakeStatus, bytes: Int = 0) = SSLEngineResult(status, handshake, 0, bytes)
+
+    /**
+     * Android 8.1 throws for the peer's close_notify (RFC 8446 §6.1). It is no cut: the engine sees records only, and
+     * not that the connection has ended.
+     */
+    @Test
+    fun aCloseNotifyThatIsThrownIsTheEndOfTheStream() = real {
+        val thrown = SSLException(EOFException("Read error"))
+        val stream = streamOf(ScriptedEngine(HandshakeStatus.NOT_HANDSHAKING, failure = thrown))
+        stream.handshake(5.seconds)
+        repeat(2) { assertEquals(-1, stream.read(ByteArray(1), 0, 1)) }
+        assertTrue(sent.isEmpty)
+
+        val early = streamOf(ScriptedEngine(HandshakeStatus.NEED_UNWRAP, failure = thrown))
+        val error = assertFailsWith<SSLHandshakeException> { early.handshake(5.seconds) }
+        assertEquals("The peer ended the connection during the TLS handshake", error.message)
+    }
 
     /** Every Android: after the peer's last flight, one wrap without bytes says that the handshake is over. */
     @Test

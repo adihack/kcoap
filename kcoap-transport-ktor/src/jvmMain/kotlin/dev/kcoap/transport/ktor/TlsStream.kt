@@ -4,6 +4,7 @@ import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.nio.ByteBuffer
 import javax.net.ssl.SSLEngine
@@ -191,7 +192,13 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
     /** Decrypts the next record into [plain], which must be empty; null when the peer has closed the stream. */
     private suspend fun receiveRecord(): SSLEngineResult? {
         while (true) {
-            val result = engine.unwrap(ByteBuffer.wrap(received, 0, receivedCount), ByteBuffer.wrap(plain))
+            val result = try {
+                engine.unwrap(ByteBuffer.wrap(received, 0, receivedCount), ByteBuffer.wrap(plain))
+            } catch (e: SSLException) {
+                // How Android 8.1 says close_notify. Of a connection that was cut, the engine knows nothing.
+                if (e.cause is EOFException) return null
+                throw e
+            }
             received.copyInto(received, 0, result.bytesConsumed(), receivedCount)
             receivedCount -= result.bytesConsumed()
             plainStart = 0
