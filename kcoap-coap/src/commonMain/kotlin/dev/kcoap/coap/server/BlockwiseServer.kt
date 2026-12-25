@@ -32,6 +32,8 @@ internal class BlockwiseServer(
      * representations apart (RFC 7959 §2.4, RFC 9175 §3.8).
      */
     private val entityTags: EntityTags,
+    /** Told that a transfer was kept, so that somebody calls [expire] in time; called under the lock. */
+    private val onKept: () -> Unit,
     /** Told of each transfer dropped for a new one, with the peer that lost it; called without the lock. */
     private val onEvicted: (Endpoint) -> Unit,
 ) {
@@ -128,7 +130,14 @@ internal class BlockwiseServer(
             // is never assembled with them (RFC 7959 §2.3).
             val upload = if (block.number == 0L) {
                 // A body of one block is done with this one: it needs no room, but ends an upload it takes the place of.
-                Upload(options.ifNoneMatch).also { if (block.more) evicted = uploads.put(key, it, now) else uploads.remove(key) }
+                Upload(options.ifNoneMatch).also {
+                    if (block.more) {
+                        evicted = uploads.put(key, it, now)
+                        onKept()
+                    } else {
+                        uploads.remove(key)
+                    }
+                }
             } else {
                 uploads.get(key, now)
                     ?.also { it.isUnderWay = true }
@@ -247,7 +256,9 @@ internal class BlockwiseServer(
             BlockOption(0, false, requested.sizeExponent).takeIf { response.payloadSize > it.size }
         }
         val cut = cut(token, from, response, reserve, limits)
-        cut.representation?.let { whole -> locked { representations.put(key, Representation(whole), now) }?.let(onEvicted) }
+        cut.representation?.let { whole ->
+            locked { representations.put(key, Representation(whole), now).also { onKept() } }?.let(onEvicted)
+        }
         return cut.block
     }
 
@@ -301,6 +312,9 @@ internal class BlockwiseServer(
         }
         return Cut(CoapResponse(full.code, options, full.payloadSlice(offset.toInt(), end)), representation)
     }
+
+    /** Drops the expired transfers; returns when the next one expires, or null when none is left. */
+    suspend fun expire(now: Duration): Duration? = locked { listOfNotNull(uploads.prune(now), representations.prune(now)).minOrNull() }
 
     /** Drops every transfer of [peer], whose endpoint is gone. */
     suspend fun forget(peer: Endpoint) {

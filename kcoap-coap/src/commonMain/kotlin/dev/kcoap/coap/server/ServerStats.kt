@@ -12,8 +12,8 @@ package dev.kcoap.coap.server
  *   [CoapServerConfig.maxObservers].
  * @property block1Transfers the Block1 request bodies being assembled (RFC 7959 §2.5), at most
  *   [CoapServerConfig.maxConcurrentTransfers], with message security as many of clients that nothing verified, and as
- *   many protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2); one that expired after
- *   EXCHANGE_LIFETIME may count until the next transfer starts.
+ *   many protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2); each for EXCHANGE_LIFETIME after
+ *   its last block.
  * @property block2Transfers the response bodies kept for their later Block2 blocks (RFC 7959 §2.4), bounded and
  *   expiring like [block1Transfers].
  * @property qBlock1Bodies the Q-Block1 request bodies being assembled (RFC 9177 §4.3), at most

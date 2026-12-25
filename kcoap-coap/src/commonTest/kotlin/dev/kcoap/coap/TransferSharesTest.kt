@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -119,6 +120,28 @@ class TransferSharesTest {
 
         reader.part("r50", 1)
         assertEquals(1, fixture.evicted().size, "the transfer just started is still there")
+    }
+
+    /** RFC 7959 §2.4, §2.5: the transfers of verified clients and those of the others, when nobody asks any more. */
+    @Test
+    fun bothKindsOfTransfersExpireOnAServerWithMessageSecurity() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(security = ServerSide())) {
+            resource("open") {
+                access = AccessPolicy.Public
+                get { CoapResponse.content(ByteArray(5000)) }
+            }
+            resource("r") { get { CoapResponse.content(ByteArray(5000)) } }
+        }
+        fixture.client().get(fixture.uri(server, "/open"))
+        delay(10.seconds)
+        fixture.client(CoapClientConfig { security = ClientSide() }).get(fixture.uri(server, "/r"))
+        assertEquals(2, server.stats().block2Transfers)
+
+        delay(server.endpoint.parameters.exchangeLifetime - 5.seconds)
+        assertEquals(1, server.stats().block2Transfers, "the first one is over")
+        delay(10.seconds)
+        assertEquals(0, server.stats().block2Transfers)
     }
 
     /**
