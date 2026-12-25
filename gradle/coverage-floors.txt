@@ -12,21 +12,21 @@
 #
 # module                                  line  branch
 total                                        98       91
-kcoap-common                                 87       75
-kcoap-crypto                                 95       84
-kcoap-crypto-default                         96       81
-kcoap-crypto-bc                              96       87
+kcoap-common                                 92       77
+kcoap-crypto                                 96       91
+kcoap-crypto-default                         96       83
+kcoap-crypto-bc                              96       89
 kcoap-crypto-testsuite                       90       63  test-support
 kcoap-cbor                                   98       92
-kcoap-cose                                   97       84
+kcoap-cose                                   97       87
 kcoap-transport                              98       91
 kcoap-testkit                                94       88  test-support
 kcoap-transport-ktor                         97       90
 kcoap-transport-ktor-websocket               98       93
-kcoap-transport-ktor-websocket-server        97       83  tested-by:kcoap-transport-ktor-websocket
+kcoap-transport-ktor-websocket-server        97       90  tested-by:kcoap-transport-ktor-websocket
 kcoap-dtls                                   97       84
-kcoap-coap-message                           94       88
+kcoap-coap-message                           95       88
 kcoap-coap                                   98       91
 kcoap-oscore                                 98       94
 kcoap-edhoc                                  99       93
-kcoap-edhoc-oscore                           98       90
+kcoap-edhoc-oscore                           98       91
