@@ -150,9 +150,12 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
   holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
   `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
-  asks once more, and gives the slot back if a new handshake came in between. A decorator of
-  either interface passes all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so
-  the compiler asks a decorator for each.
+  asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
+  all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
+  compiler asks a decorator for each.
+- **An observation stays in the context that registered it.** The server ends one only for the identity that made it
+  (ADR 0008), so the client protects the deregistration with `ProtectedRequest.protectInSameContext` of the registration,
+  also when new requests go out in another context by then, and a new collector gets a registration of its own.
 
 ## The CoAP endpoint as built
 

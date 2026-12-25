@@ -55,6 +55,7 @@ class MessageSecurityTypesTest {
             ) = object : ProtectedRequest {
                 override val message = request
                 override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+                override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
                 override suspend fun onExchangeEnded() {}
             }
         }

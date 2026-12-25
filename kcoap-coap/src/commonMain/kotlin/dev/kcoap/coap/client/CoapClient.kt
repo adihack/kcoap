@@ -10,6 +10,7 @@ import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
 import dev.kcoap.coap.security.CacheScope
+import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -711,12 +712,13 @@ public class CoapClient private constructor(
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = this.recognizedOptions,
         echo: BoundEcho? = null,
+        security: ClientMessageSecurity? = config.security,
     ): ClientExchange = try {
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo)
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo, security)
     } catch (e: CoapException) {
         // Nothing went out. A value nobody asked for must not fail a request that fits without it.
         if (echo?.isOptional != true || e.reason != CoapException.Reason.MESSAGE_TOO_LARGE) throw e
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null)
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null, security)
     }
 
     private suspend fun openOnce(
@@ -728,18 +730,19 @@ public class CoapClient private constructor(
         pacing: Pacing,
         recognizedOptions: Set<Int>,
         echo: BoundEcho?,
+        security: ClientMessageSecurity?,
     ): ClientExchange {
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
         val isForSecurity = currentCoroutineContext()[SendLimit] != null
         val open = suspend {
             opened = endpoint.openExchange(
-                peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions, isForSecurity,
+                peer, request, confirmable, security, mode, token, pacing, recognizedOptions, isForSecurity,
                 echo,
             )
         }
         try {
-            if (config.security == null) {
+            if (security == null) {
                 withTimeoutOrNull(requestTimeout) { open() }
             } else {
                 SendLimit(requestTimeout).run(open)

@@ -24,7 +24,8 @@ The security layer only verifies and reports, so a caller that skips one of thes
    observation on `Unverified`.
 4. Assign the token and the Message ID before `protectRequest`, and keep them.
 5. Use one `UnprotectedRequest` for every response to its request, notifications and Q-Block blocks
-   included, and one `ProtectedRequest` for every response it verifies.
+   included, and one `ProtectedRequest` for every response it verifies. Protect the end of an observation with
+   `ProtectedRequest.protectInSameContext` of its registration: the server takes it from no other context.
 6. Give `protectRequest` the largest message the link carries, call `ProtectedRequest.onExchangeEnded()` once no
    further response can come, whatever ended the exchange, and `prepareBody` before a Q-Block body (RFC 9177) takes the
    peer's NSTART slot or sends several blocks, and again without `mayWait` once it has the slot (EDHOC + OSCORE needs all

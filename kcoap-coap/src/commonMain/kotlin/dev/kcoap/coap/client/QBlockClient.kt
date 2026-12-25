@@ -8,6 +8,7 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.BodyLease
 import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.BodyMode
@@ -138,18 +139,19 @@ internal class QBlockClient(private val client: CoapClient) {
         suspend fun isFresh(value: Long, isProtected: Boolean): Boolean
 
         /**
-         * A request with Observe 0 went out on [token]. From now on the server may have the client as an observer under
-         * it, answered or not (RFC 7641 §4.1). The last one counts: a server that got all blocks of an upload in order
-         * registers the one that completed the body.
+         * A request with Observe 0 went out on [token], protected by [protection], null without message security. From
+         * now on the server may have the client as an observer under it, answered or not (RFC 7641 §4.1). The last one
+         * counts: a server that got all blocks of an upload in order registers the one that completed the body.
          */
-        fun onRegistering(token: ByteArray)
+        fun onRegistering(token: ByteArray, protection: ProtectedRequest?)
 
         /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641
-         * §3.1). [forgets] when the observation ends by forgetting that token rather than deregistering: a
-         * registration uploaded with Q-Block1, whose body sent again would need a new Request-Tag (RFC 9175 §3.4).
+         * §3.1). [protection] protected the request on it, null without message security. [forgets] when the
+         * observation ends by forgetting that token rather than deregistering: a registration uploaded with Q-Block1,
+         * whose body sent again would need a new Request-Tag (RFC 9175 §3.4).
          */
-        fun onEstablished(token: ByteArray, forgets: Boolean)
+        fun onEstablished(token: ByteArray, protection: ProtectedRequest?, forgets: Boolean)
 
         /** A whole notification: one per body (RFC 9177 §4.5). */
         suspend fun onNotification(response: CoapResponse)
@@ -831,7 +833,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 echo = echo,
             )
             sent[exchange.key.token] = Sent(exchange, sequence, generation, blocks, isEchoRetry)
-            if (message.options.observe == 0L) observer?.onRegistering(exchange.token)
+            if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
             lastActivity = endpoint.now()
             return exchange
         }
@@ -916,7 +918,7 @@ internal class QBlockClient(private val client: CoapClient) {
             isObserving = true
             logger.debug { "Observing on token $token" }
             (first.options.observe ?: registrationObserve)?.let { observer.isFresh(it, kept.isProtected) }
-            observer.onEstablished(kept.exchange.token, forgets)
+            observer.onEstablished(kept.exchange.token, kept.exchange.protectedRequest, forgets)
             observer.onNotification(first)
         }
 

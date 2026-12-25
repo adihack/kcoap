@@ -2,11 +2,14 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
@@ -21,8 +24,8 @@ import kotlinx.coroutines.test.runTest
 /** Observations of a client whose security context changes, as with a new EDHOC handshake. */
 class ObservationContextTest {
     /** A security context, which is an identity of its own on the server. A [scope] of null is one that nobody tells. */
-    private class Context(kid: Byte, val scope: CacheScope? = CacheScope()) {
-        val security = ClientSide(kid)
+    private class Context(kid: Byte, val scope: CacheScope? = CacheScope(), isPassedOn: Boolean = true) {
+        val security = ClientSide(kid, protectsInSameContext = isPassedOn)
     }
 
     /** Protects each request with the [context] of that moment, or not at all for null. */
@@ -99,5 +102,60 @@ class ObservationContextTest {
 
         assertEquals(List(2) { listOf("0 for kid 1", "1 for kid 1") }, received)
         assertEquals(1, state.observerCount)
+    }
+
+    /**
+     * Observes under [first] over a connection, goes on under another context and stops collecting. Returns how many
+     * observers the server has then.
+     */
+    private suspend fun TestScope.observersAfterAChange(first: Context?, qBlock: QBlockClientConfig?): Int {
+        val fixture = ReliableFixture(this, chunkSize = 4096)
+        val state = State()
+        fixture.server(
+            config = CoapServerConfig(
+                security = ServerSide(kids = setOf(1, 2)),
+                qBlock = QBlockServerConfig(isEnabled = qBlock != null, withMessageSecurity = true),
+            ),
+        ) { add(state) }
+        val security = Changing(first)
+        val client = fixture.client(
+            CoapClientConfig {
+                this.security = security
+                qBlock?.let { this.qBlock = it }
+            },
+        )
+        val received = mutableListOf<String>()
+        val collector = collect(client, fixture.uri("/state"), received)
+        security.context = Context(2)
+        state.change()
+        assertEquals(2, received.size)
+        assertEquals(1, state.observerCount)
+
+        collector.cancel()
+        delay(1.seconds)
+
+        assertEquals(CoapCode.CONTENT, client.get(fixture.uri("/state")).code, "the connection is still open")
+        return state.observerCount
+    }
+
+    @Test
+    fun rfc8323Section7_4ADeregistrationGoesOutInTheContextOfItsRegistration() = runTest {
+        val qBlock = QBlockClientConfig(
+            QBlockMode.ASSUME_SUPPORTED,
+            onReliableTransports = true,
+            withMessageSecurity = true,
+        )
+        for (first in listOf(Context(1), null)) {
+            for (config in listOf(null, qBlock)) {
+                val name = "registered in a context: ${first != null}, with Q-Block: ${config != null}"
+                assertEquals(0, observersAfterAChange(first, config), name)
+            }
+        }
+    }
+
+    /** What [ProtectedRequest.protectInSameContext] returning null means: the request goes the way of every other. */
+    @Test
+    fun aLayerThatCannotUseTheOldContextProtectsTheDeregistrationLikeAnyRequest() = runTest {
+        assertEquals(1, observersAfterAChange(Context(1, isPassedOn = false), qBlock = null))
     }
 }

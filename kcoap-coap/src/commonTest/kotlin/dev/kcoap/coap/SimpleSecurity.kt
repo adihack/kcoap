@@ -14,10 +14,11 @@ internal interface SimpleClientSecurity : ClientMessageSecurity {
 }
 
 /**
- * A request of a test's own security layer, to which it does not matter when the exchange ends. For the innermost layer
- * only: a decorator delegates (`by`), so that it passes on what the layer it wraps relies on.
+ * A request of a test's own security layer, which has one context, and to which it does not matter when the exchange ends.
+ * For the innermost layer only: a decorator delegates (`by`), so that it passes on what the layer it wraps relies on.
  */
 internal interface SimpleProtected : ProtectedRequest {
+    override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest? = null
     override suspend fun onExchangeEnded() {}
 }
 

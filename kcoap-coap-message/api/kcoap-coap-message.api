@@ -581,6 +581,7 @@ public abstract interface class dev/kcoap/coap/security/ProtectedRequest {
 	public fun getCacheScope ()Ldev/kcoap/coap/security/CacheScope;
 	public abstract fun getMessage ()Ldev/kcoap/coap/CoapMessage;
 	public abstract fun onExchangeEnded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun protectInSameContext (Ldev/kcoap/coap/CoapMessage;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun unprotectResponse (Ldev/kcoap/coap/CoapMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

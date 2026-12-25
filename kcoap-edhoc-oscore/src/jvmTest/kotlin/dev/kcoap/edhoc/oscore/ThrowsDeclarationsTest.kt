@@ -129,6 +129,7 @@ class ThrowsDeclarationsTest {
         val ofClient = ClientMessageSecurity::class.java.methodsNamed("protectRequest", "prepareBody", "cacheScope")
         assertDeclares(spiFailures, ofClient)
         assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("unprotectResponse"))
+        assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("protectInSameContext"))
         assertDeclares(spiFailures, ServerMessageSecurity::class.java.methodsNamed("unprotectRequest"))
         assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("protectResponse"))
         assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("isCurrent"))

@@ -457,6 +457,8 @@ class CombinedFlowTest {
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
                 if (response.options.oscore != null) ResponseVerification.Verified(response) else ResponseVerification.Unverified(response, "toy")
 
+            override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
+
             override suspend fun onExchangeEnded() {}
         }
     }

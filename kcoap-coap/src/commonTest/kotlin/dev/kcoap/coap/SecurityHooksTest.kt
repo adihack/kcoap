@@ -66,6 +66,8 @@ class SecurityHooksTest {
 
                 override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
 
+                override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
+
                 override suspend fun onExchangeEnded() {
                     ended += request.options.path
                     failure?.let { throw it }

@@ -35,9 +35,12 @@ class EdhocCacheScopeTest {
             request: CoapMessage,
             peer: Endpoint,
             maxMessageSize: Int,
-        ) = object : ProtectedRequest {
+        ): ProtectedRequest = object : ProtectedRequest {
             override val message: CoapMessage get() = request
             override val cacheScope: CacheScope? get() = scope
+
+            override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest =
+                protectRequest(request, peer, maxMessageSize)
 
             override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
             override suspend fun onExchangeEnded() {}
@@ -55,6 +58,16 @@ class EdhocCacheScopeTest {
         assertTrue(checkNotNull(combined).message.options.edhoc, "message_3 goes along")
         assertSame(scope, combined.cacheScope)
         assertNull(CombinedRequestSecurity(Scoped(null), message3 = byteArrayOf(1)).cacheScope(get, peer))
+    }
+
+    @Test
+    fun theContextOfTheCombinedRequestIsOfUseOnceTheServerHasMessage3() = runTest {
+        val security = CombinedRequestSecurity(Scoped(CacheScope()), message3 = byteArrayOf(1))
+        val combined = checkNotNull(security.protectRequest(get, peer))
+
+        assertNull(combined.protectInSameContext(get, maxMessageSize = 1152), "the server would not know it")
+        combined.unprotectResponse(CoapMessage.response(get, CoapCode.CONTENT))
+        assertSame(get, combined.protectInSameContext(get, maxMessageSize = 1152)?.message)
     }
 
     @Test
