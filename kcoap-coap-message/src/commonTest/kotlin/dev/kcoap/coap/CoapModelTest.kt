@@ -291,6 +291,11 @@ class CoapModelTest {
         assertEquals(request, request())
         assertEquals(request.hashCode(), request().hashCode())
         assertEquals(request, request.toBuilder().build())
+        assertEquals(request, CoapRequest(CoapCode.POST, uri, request.options, request.payload))
+        assertEquals(
+            request { bypassesCache = true },
+            CoapRequest(CoapCode.POST, uri, request.options, request.payload, bypassesCache = true),
+        )
         val different = listOf(
             CoapRequest.Builder(CoapCode.PUT, uri).payload("body").accept(50).build(),
             request { bypassesCache = true },
