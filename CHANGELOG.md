@@ -6,14 +6,19 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
+**Highlights.** kcoap is a Kotlin library for CoAP, the web protocol for small devices and weak networks. OSCORE
+protects the messages end to end, and EDHOC agrees on the keys. Clients and servers run on the JVM, Android, iOS, macOS
+and Linux, and clients also in browsers and on Node.js, through a proxy. New in 0.2.0:
+
+- Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
+- `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
+- A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
+- The client can cache responses, and a [guide](docs/operating.md) tells how to run a server.
+- EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
+
 **Do not use 0.1.0.** *Security* lists more than 30 weaknesses in it. With some, anybody who reaches a server can stop
 it; with others, somebody on the path gets past the protection that you switched on. 0.2.0 closes them, but for what is
 marked *Not fixed*.
-
-0.2.0 is about one thing: a server or client that stays up and stays right when peers are hostile, slow or broken and
-networks lose, repeat and hold back messages. It also brings a `coaps+tcp` server, validation of X.509 certificate
-chains, revocation of clients that observe, resources that ask for fresh requests, a response cache, and a [guide for
-running a server](docs/operating.md) with its limits, logs, metrics, restarts, proxies and keys.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; CoAP proxies and
@@ -77,6 +82,9 @@ CoAP clients (kcoap-coap):
   request was still being protected. On any transport a forged response could complete the end of a protected
   observation.
 - **A server could keep a download going for ever** with empty blocks that announce more.
+- **A server that ended every new connection at once made the client connect again and again**, without a pause and
+  without an end, over TCP, TLS and WebSockets; `requestTimeout` did not count while it connected. The request now
+  fails with `CONNECTION_CLOSED` and the reason that the server gave.
 - **`.` and `..` in a URI went to the server as they were**, which may map a path onto files. `CoapUri` resolves them
   (RFC 3986 §5.2.4), and `OptionSet.Builder` refuses them. (kcoap-coap-message)
 
@@ -138,6 +146,9 @@ Sockets and WebSockets (kcoap-transport-ktor):
   announced 2 GiB. *Migration:* [give limits](kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own)
   to a ktor server or `HttpClient` of your own. (kcoap-transport-ktor-websocket,
   kcoap-transport-ktor-websocket-server)
+- **A WebSocket client that the listener turned away could keep its connection for as long as it liked**, and
+  `maxConnections` did not count it. That was one that came without TLS to a listener for `coaps+ws`, or after the
+  listener was closed. It is dropped after a second now. (kcoap-transport-ktor-websocket-server)
 - **A WebSocket client that never reads holds a socket on ktor's CIO server engine. Not fixed:** kcoap drops the client,
   but CIO keeps the socket, outside `maxConnections`. *Migration:* put a reverse proxy with a send timeout in front of
   a `coap+ws` server that strangers reach. (kcoap-transport-ktor-websocket-server)
@@ -306,7 +317,8 @@ Everything else:
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so
   nothing asks DNS unless you choose to.
 - **`KtorUdpTransport.bind(receiveBufferSize = ...)`** asks the system to keep more of the datagrams that arrive in a
-  burst, such as the acknowledgements of a thousand observers.
+  burst, such as the acknowledgements of a thousand observers. *Migration:* a call from Swift has to pass
+  `receiveBufferSize: nil`, or a size.
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
@@ -330,6 +342,8 @@ Everything else:
   (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
 - **Large bodies take less memory and processor time.** A body is no longer copied for each of its blocks, and AES-CCM
   hands all blocks of a message to the platform in one call.
+- **kcoap builds with ktor 3.6.3** instead of 3.6.1. A Gradle build that has an older ktor of its own gets this one
+  ([ktor's releases](https://github.com/ktorio/ktor/releases)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
 - **The minified bundle of a small browser client** has grown from 1 149 569 to 1 257 021 bytes (339 107 with gzip).
@@ -404,7 +418,10 @@ Sockets:
   Each ended the process.
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0`. *Migration:* code
   that stores such an endpoint sees the zone.
-- **A WebSocket that ends says why**, and `connect` fails at once when its `HttpClient` is closed.
+- **Closing a `KtorWebSocketListener` no longer cuts its clients off.** Its server stopped before the last messages and
+  the Close frames had gone out. It now waits for the clients' own Close frames, for a second at most.
+- **A connection that ends says why**, also when a write failed first: the error has the reason of the peer's Abort,
+  Release or WebSocket Close frame. A WebSocket's `connect` fails at once when its `HttpClient` is closed.
 - **A TLS handshake that stalls fails after 10 seconds** (`TlsClientConfig.handshakeTimeout`).
 
 ### Building kcoap
