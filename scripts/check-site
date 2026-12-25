@@ -40,8 +40,9 @@ The directory defaults to web/public next to this script. Every HTML page in it 
 - sitemap.xml listing every page except 404.html, and nothing that is not a page; robots.txt allowing
   everything and naming the sitemap;
 - _headers: at most 100 rules and 2,000 characters a line, splats only at the end of a path, one /* rule
-  with the security headers and exactly the site's Content-Security-Policy, and no file that two rules give
-  the same header, which Cloudflare would join with a comma.
+  with the security headers and exactly the site's Content-Security-Policy, no file that two rules give
+  the same header, which Cloudflare would join with a comma, and no X-Robots-Tag that reaches kcoap.dev:
+  only a rule for the previews' host may set it.
 
 Exit status: 0 when the site passes, 1 when anything fails, 2 for a missing directory. Needs only the
 Python 3 standard library.
@@ -499,6 +500,12 @@ def header_rule_regex(path):
     return re.compile("^" + "".join(out) + "$")
 
 
+def reaches_the_site(host):
+    """Whether a _headers rule applies to kcoap.dev: a rule without a host does; a :placeholder is one label."""
+    labels = [r"[^./]+" if label.startswith(":") else re.escape(label) for label in host.split(".")]
+    return not host or re.fullmatch(r"\.".join(labels), urlsplit(SITE).netloc) is not None
+
+
 def check_headers(root, served_paths):
     """The _headers file: Cloudflare's limits, the security headers, the CSP, and no header set twice."""
     errors = []
@@ -516,11 +523,11 @@ def check_headers(root, served_paths):
             if not (stripped.startswith("/") or stripped.startswith("https://")):
                 errors.append(f"_headers: line {n}: a rule starts with / or https://: {stripped!r}")
                 continue
-            path = urlsplit(stripped).path if stripped.startswith("https://") else stripped
+            host, path = urlsplit(stripped)[1:3] if stripped.startswith("https://") else ("", stripped)
             if path.count("*") > 1 or ("*" in path and not path.endswith("*")):
                 errors.append(f"_headers: line {n}: {stripped} has a splat that is not at the end of the path, "
                               f"which Cloudflare's documentation does not describe")
-            rules.append((path, n, []))
+            rules.append((path, n, [], host))
             continue
         if not rules:
             errors.append(f"_headers: line {n}: a header before any rule")
@@ -533,7 +540,12 @@ def check_headers(root, served_paths):
     if len(rules) > MAX_HEADER_RULES:
         errors.append(f"_headers: {len(rules)} rules, over Cloudflare's {MAX_HEADER_RULES}")
 
-    everything = [r for r in rules if r[0] == "/*"]
+    for _, _, headers, host in rules:
+        for name, _, n in headers:
+            if name == "x-robots-tag" and reaches_the_site(host):
+                errors.append(f"_headers: line {n}: X-Robots-Tag would reach {SITE}; only the previews' host may get it")
+
+    everything = [r for r in rules if r[0] == "/*" and not r[3]]
     if len(everything) != 1:
         errors.append(f"_headers: needs exactly one /* rule with the security headers, has {len(everything)}")
     else:
@@ -565,7 +577,7 @@ def check_headers(root, served_paths):
                 if name not in directives:
                     errors.append(f"_headers: line {n}: the CSP has no {name}")
 
-    compiled = [(header_rule_regex(path), path, headers) for path, _, headers in rules]
+    compiled = [(header_rule_regex(path), path, headers) for path, _, headers, _ in rules]
     for url_path in sorted(served_paths):
         seen = {}
         for regex, path, headers in compiled:
