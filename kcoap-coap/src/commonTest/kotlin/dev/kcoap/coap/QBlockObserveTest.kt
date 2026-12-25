@@ -680,7 +680,6 @@ class QBlockObserveTest {
         assertEquals(1, setup.client.endpoint.exchangeCount(), "§4.4: the observation's token alone stays")
     }
 
-    /** RFC 7641 §3.6, RFC 9177 §4.5: every block is a notification, and a Reset to any of them removes the observer. */
     /**
      * RFC 9177 §4.4: Q-Block2 with M unset asks for that block alone, also in a registration. Its response is then out,
      * so a change is notified, and an observer that no longer answers is found out (RFC 7641 §4.5).
@@ -712,6 +711,75 @@ class QBlockObserveTest {
         }
     }
 
+    /**
+     * RFC 9177 §4.5: a request for a missing block carries no Observe. One for block 0 with Observe registers or
+     * deregisters (RFC 7641 §3.1, §3.6), also while the body it could be a missing block of is still kept.
+     */
+    @Test
+    fun rfc9177Section4_5ARequestForBlock0WithObserveIsNoRequestForAMissingBlock() = runTest {
+        for (requestType in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            val s = setup({ body(200, it) }, type = CoapMessageType.NON)
+            val peer = QBlockPeer.of(s.fixture, s.server)
+            fun get(token: ByteArray, observe: Long) = CoapMessage.request(CoapCode.GET) {
+                type = requestType
+                this.token = token
+                options {
+                    uriPath("obs")
+                    observe(observe)
+                    qBlock2(BlockOption(0, false, 2))
+                }
+            }
+            val token = peer.token()
+            peer.send(get(token, 0))
+            assertNotNull(peer.next()?.options?.observe, "$requestType")
+            assertEquals(1, s.resource.observerCount, "$requestType")
+
+            peer.send(get(token, 1))
+            val farewell = peer.next()
+            assertEquals(CoapCode.CONTENT, farewell?.code, "$requestType")
+            assertEquals(null, farewell?.options?.observe, "$requestType: the deregistration is no notification")
+            assertEquals(0, s.resource.observerCount, "$requestType: deregistered")
+
+            // The state changes unseen, and the client registers anew while the older body is still kept.
+            s.resource.change()
+            val second = peer.token()
+            peer.send(get(second, 0))
+            val registration = peer.next()
+            assertNotNull(registration?.options?.observe, "$requestType")
+            assertContentEquals(body(200, 1).copyOf(64), registration?.payload, "$requestType: the state of now")
+            assertEquals(1, s.resource.observerCount, "$requestType: registered again")
+            delay(5.seconds)
+            s.resource.change()
+            val notification = peer.next()
+            assertNotNull(notification?.options?.observe, "$requestType")
+            assertTrue(notification.hasToken(second), "$requestType: $notification")
+        }
+    }
+
+    /** The control: without Observe, block 0 alone is a missing block, which comes from the kept body (§4.4). */
+    @Test
+    fun rfc9177Section4_4ARequestForBlock0WithoutObserveIsAnsweredFromTheKeptBody() = runTest {
+        val s = setup({ body(200, it) }, type = CoapMessageType.NON)
+        val peer = QBlockPeer.of(s.fixture, s.server)
+        fun get(more: Boolean) = CoapMessage.request(CoapCode.GET) {
+            type = CoapMessageType.NON
+            token = peer.token()
+            options {
+                uriPath("obs")
+                qBlock2(BlockOption(0, more, 2))
+            }
+        }
+        peer.send(get(more = true))
+        val first = peer.drain(1.seconds).first()
+        s.resource.change()
+        peer.send(get(more = false))
+
+        val again = peer.drain(1.seconds).single()
+        assertContentEquals(first.payload, again.payload)
+        assertContentEquals(first.options.etags.single(), again.options.etags.single())
+    }
+
+    /** RFC 7641 §3.6, RFC 9177 §4.5: every block is a notification, and a Reset to any of them removes the observer. */
     @Test
     fun rfc7641Section3_6AResetToAnyBlockRemovesTheObserver() = runTest {
         for (reset in listOf(0, 4, 12, 23)) {

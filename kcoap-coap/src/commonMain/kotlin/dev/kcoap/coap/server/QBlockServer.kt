@@ -77,12 +77,12 @@ import kotlinx.coroutines.withContext
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next
  *   set; Confirmable blocks one after the other as each is acknowledged, the first piggybacked; on a
  *   connection all at once. The body stays for its Continues and requests of missing blocks. A GET or FETCH
- *   asking for `0/M=1` runs the handler again, except a FETCH uploaded with Q-Block1, whose follow-ups carry its
- *   Request-Tag instead of its body: it gets the cached body again. For other methods only a request without
- *   payload continues a cached body: a Continue, a request of missing blocks (4.08 when nothing is cached), or `0/M=1` with the
- *   body's Request-Tag. Every other request of theirs is a new one whose handler runs, also one with a
- *   payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the response to a payload); a
- *   payload next to a later Q-Block2 block gets 4.00.
+ *   asking for `0/M=1`, or for block 0 with Observe, runs the handler again, except a FETCH uploaded with
+ *   Q-Block1, whose follow-ups carry its Request-Tag instead of its body: it gets the cached body again. For other
+ *   methods only a request without payload continues a cached body: a Continue, a request of missing blocks (4.08
+ *   when nothing is cached), or `0/M=1` with the body's Request-Tag. Every other request of theirs is a new one
+ *   whose handler runs, also one with a payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the
+ *   response to a payload); a payload next to a later Q-Block2 block gets 4.00.
  * - **Amplification** (RFC 9175 §2.4 item 3). Before a burst to a client whose address
  *   [CoapServer.mustVerifyAddress] wants verified, the request gets a 4.01 with Echo instead; libcoap's probe,
  *   a single 16-byte block, stays within the factor. What counts is everything sent in answer to one
@@ -463,9 +463,11 @@ internal class QBlockServer(
             // §4.1, §4.4: a payload makes it a new request, which asks for the start of its response body.
             return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "A request with a payload asks for Q-Block2 block 0"))
         }
+        // §4.5: a request for a missing block carries no Observe, so one for block 0 with it registers or deregisters.
+        val changesObserver = ref.carriesObserve && single?.number == 0L
         val isFollowUp = when {
             // §4.4: 0/M=1 runs a GET or FETCH again; everything else of theirs continues the cached body.
-            isSafe -> !isWholeBody || lacksBody
+            isSafe -> lacksBody || !(isWholeBody || changesObserver)
             // A payload is a new request of an unsafe method, never a follow-up (§4.4, §4.7: those carry none).
             hasPayload -> false
             // 0/M=1 asks for an unsafe method's body again from the cache only with that body's Request-Tag.
