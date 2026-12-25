@@ -264,10 +264,12 @@ Names and parameters:
   `loggerFactory`.** *Migration:* pass them by name.
 - **`EdhocServer.handle` needs the Echo option of the request**, so that an EDHOC resource of your own is protected from
   floods too. *Migration:* `handle(payload, peer, request.options.echo)`.
-- **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the defaults are false
-  for `custody` of `ping` and `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and
-  `receiveBufferSize` of `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of
-  `Cbor.decode` and `decodeSequence`.
+- **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the
+  [API reference](https://adihack.github.io/kcoap/) shows each default. It is false for `custody` of `ping` and
+  `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and `receiveBufferSize` of
+  `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of `CborReader`,
+  `Cbor.decode` and `decodeSequence`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
+  `ReliableTransportConfig` and `CoapServerConfig` have new ones too.
 
 Certificates and keys:
 
