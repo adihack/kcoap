@@ -72,6 +72,9 @@ class UdpMessagingTest {
     private fun List<MessagingEffect>.malformed(): List<EndpointEvent.MalformedMessage> =
         filterIsInstance<MessagingEffect.Event>().mapNotNull { it.event as? EndpointEvent.MalformedMessage }
 
+    private fun List<MessagingEffect>.responses(): List<Int> =
+        filterIsInstance<MessagingEffect.DeliverResponse>().map { it.message.messageId }
+
     private fun List<MessagingEffect>.delivered(): List<Int> =
         filterIsInstance<MessagingEffect.DeliverRequest>().map { it.message.messageId }
 
@@ -372,7 +375,7 @@ class UdpMessagingTest {
     fun separateResponsesCanBeNonConfirmable() {
         val messaging = messaging()
         messaging.receive(Duration.ZERO, request(CoapMessageType.CON, 5))
-        messaging.acknowledge(peer, 5)
+        messaging.acknowledge(Duration.ZERO, peer, 5)
         messaging.takeEffects()
         messaging.respond(
             Duration.ZERO, peer, 5, CoapMessageType.CON, response(CoapMessageType.CON, 0),
@@ -397,7 +400,7 @@ class UdpMessagingTest {
         assertEquals(1, messaging.takeEffects().filterIsInstance<MessagingEffect.DeliverRequest>().size)
         messaging.receive(1.seconds, request(CoapMessageType.NON, 9))
         assertEquals(emptyList(), messaging.takeEffects().filterNot { it is MessagingEffect.Event }, "duplicate NON ignored")
-        messaging.acknowledge(peer, 9)
+        messaging.acknowledge(Duration.ZERO, peer, 9)
         assertEquals(emptyList(), messaging.takeEffects())
 
         messaging.respond(1.seconds, peer, 9, CoapMessageType.NON, response(CoapMessageType.CON, 0))
@@ -429,7 +432,7 @@ class UdpMessagingTest {
         val messaging = messaging()
         messaging.receive(Duration.ZERO, response(CoapMessageType.CON, 11))
         assertEquals(1, messaging.takeEffects().filterIsInstance<MessagingEffect.DeliverResponse>().size)
-        messaging.acknowledge(peer, 11)
+        messaging.acknowledge(Duration.ZERO, peer, 11)
         assertEquals(listOf(CoapMessage.empty(CoapMessageType.ACK, 11)), messaging.takeEffects().transmitted())
 
         messaging.receive(Duration.ZERO, response(CoapMessageType.CON, 12))
@@ -450,7 +453,7 @@ class UdpMessagingTest {
         messaging.reject(peer, 13, EndpointEvent.MessageRejected.Reason.UNKNOWN_TOKEN)
         assertEquals(listOf(CoapMessage.empty(CoapMessageType.RST, 13)), messaging.takeEffects().transmitted())
         messaging.reject(otherPeer, 13, EndpointEvent.MessageRejected.Reason.UNKNOWN_TOKEN)
-        messaging.acknowledge(otherPeer, 13)
+        messaging.acknowledge(Duration.ZERO, otherPeer, 13)
         assertEquals(emptyList(), messaging.takeEffects())
     }
 
@@ -470,7 +473,7 @@ class UdpMessagingTest {
         assertEquals(0, messaging.stateSizes.first, "nor remembered")
         messaging.receive(2.seconds, response(CoapMessageType.CON, 11))
         assertEquals(listOf(11), delivered(), "the retransmission is new")
-        messaging.acknowledge(peer, 11)
+        messaging.acknowledge(Duration.ZERO, peer, 11)
         assertEquals(listOf(CoapMessage.empty(CoapMessageType.ACK, 11)), messaging.takeEffects().transmitted())
         assertEquals(2.seconds + params.exchangeLifetime, messaging.nextDeadline(), "the forgotten message's expiry went with it")
         messaging.forgetUnanswered(peer, 11)
@@ -487,6 +490,46 @@ class UdpMessagingTest {
         messaging.onTimer(params.exchangeLifetime + 5.seconds)
         assertEquals(0, messaging.stateSizes.first)
         assertNull(messaging.nextDeadline())
+    }
+
+    /**
+     * RFC 7252 §4.5: nobody sends a Non-confirmable response again, and a copy finds no exchange or is no newer
+     * notification, so responses make room for others. A client would lose those of a busy server otherwise.
+     */
+    @Test
+    fun rfc7252Section4_5ANonConfirmableResponseMakesRoomForTheNext() {
+        val messaging = messaging(maxDeduplicationEntries = 8, maxDeduplicationEntriesPerPeer = 2)
+        for (id in 1..5) messaging.receive(Duration.ZERO, response(CoapMessageType.NON, id))
+        val effects = messaging.takeEffects()
+        assertEquals(listOf(1, 2, 3, 4, 5), effects.responses())
+        assertEquals(emptyList(), effects.limits())
+        assertEquals(2, messaging.stateSizes.first)
+
+        messaging.receive(1.seconds, response(CoapMessageType.NON, 5))
+        assertEquals(emptyList(), messaging.takeEffects().responses(), "a copy of what is remembered is still ignored")
+    }
+
+    /** RFC 7252 §4.5: a Confirmable response makes room once its sender does not send it again, and not before. */
+    @Test
+    fun rfc7252Section4_5AnAcknowledgedResponseMakesRoomOnceItsSenderSendsItNoMore() {
+        val messaging = messaging(maxDeduplicationEntriesPerPeer = 2)
+        for (id in 1..2) messaging.receive(Duration.ZERO, response(CoapMessageType.CON, id))
+        messaging.acknowledge(1.seconds, peer, 1)
+        messaging.takeEffects()
+
+        val last = 1.seconds + params.maxTransmitSpan - 1.milliseconds
+        messaging.receive(last, response(CoapMessageType.CON, 3))
+        messaging.receive(last, response(CoapMessageType.CON, 1))
+        val before = messaging.takeEffects()
+        assertEquals(listOf(EndpointEvent.LimitReached.Limit.DEDUPLICATION_ENTRIES_PER_PEER), before.limits())
+        assertEquals(listOf(CoapMessage.empty(CoapMessageType.ACK, 1)), before.transmitted(), "the same ACK again")
+        assertEquals(emptyList(), before.responses())
+
+        val later = 1.seconds + params.maxTransmitSpan
+        for (id in 3..4) messaging.receive(later, response(CoapMessageType.CON, id))
+        val after = messaging.takeEffects()
+        assertEquals(listOf(3), after.responses(), "in the place of 1; 2 is not answered yet")
+        assertEquals(listOf(EndpointEvent.LimitReached.Limit.DEDUPLICATION_ENTRIES_PER_PEER), after.limits())
     }
 
     @Test
@@ -931,7 +974,7 @@ class UdpMessagingTest {
             messaging.respond(1.seconds, peer, id, CoapMessageType.CON, ack, verified = true)
         }
         // Request 3 gets no response (RFC 7967), only the Empty ACK.
-        messaging.acknowledge(peer, 3)
+        messaging.acknowledge(Duration.ZERO, peer, 3)
         messaging.markVerified(1.seconds, peer, 3)
         messaging.markVerified(1.seconds, peer, 99)
         val answered = messaging.takeEffects().transmitted()
@@ -1059,7 +1102,7 @@ class UdpMessagingTest {
 
         // The last quarter is left for a message that must go, here a separate response to a Confirmable request.
         messaging.receive(Duration.ZERO, request(CoapMessageType.CON, 9))
-        messaging.acknowledge(peer, 9)
+        messaging.acknowledge(Duration.ZERO, peer, 9)
         messaging.takeEffects()
         val separate = messaging.respond(1.seconds, peer, 9, CoapMessageType.CON, response(CoapMessageType.CON, 0))
         assertEquals(CoapMessageType.CON, separate?.message?.type)

@@ -241,7 +241,7 @@ internal class DatagramLink(
 
     /** Accepts a Confirmable message from [peer] with an Empty ACK (RFC 7252 §5.2.2); nothing for others. */
     suspend fun acknowledge(peer: Endpoint, messageId: Int) {
-        withMessaging { acknowledge(peer, messageId) }
+        withMessaging { now -> acknowledge(now, peer, messageId) }
     }
 
     /**

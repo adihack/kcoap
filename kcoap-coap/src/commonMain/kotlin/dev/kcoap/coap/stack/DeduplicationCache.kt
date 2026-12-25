@@ -23,10 +23,14 @@ import kotlin.time.Duration
  *   ([markRepeatable]). §4.5 lets deduplication be relaxed for such requests, so a later duplicate of a
  *   forgotten one is processed as a new message.
  * - A request that message security verified becomes repeatable [retransmissionSpan] after its answer
- *   ([markVerified]). Until then its client may send it again and must get that answer; afterwards only the network
+ *   ([markSettled]). Until then its client may send it again and must get that answer; afterwards only the network
  *   can bring a copy, and message security refuses it as a replay (RFC 8613 §7.4), so it still takes effect once.
  *   Kept for all of EXCHANGE_LIFETIME, the requests of a server whose clients all use OSCORE would fill the
  *   default bound at 150 a second, and nobody would be served for minutes.
+ * - A response to a request of this endpoint is repeatable at once if it is Non-confirmable, which nobody sends
+ *   again, and [retransmissionSpan] after its ACK if it is Confirmable. A later copy finds no exchange with its token,
+ *   or an observation that already has this state or a newer one (RFC 7641 §3.4). Kept for all of NON_LIFETIME, 70
+ *   notifications a second from one server would fill its peer's share, and the client would lose what follows.
  * - When nothing repeatable is left, it refuses the new message, which is then dropped without state or
  *   answer: every remembered message must still be processed at most once.
  * - A quarter of [maxEntries] is kept for repeatable entries: a non-idempotent request, whose entry must be
@@ -53,8 +57,8 @@ internal class DeduplicationCache(
     private val repeatable = LinkedChain<InboundEntry>()
     private val peers = HashMap<Endpoint, PeerEntries>()
 
-    /** Answered requests that message security verified, in the order in which they become repeatable. */
-    private val verified = LinkedChain<InboundEntry>()
+    /** The entries that become repeatable once nobody sends their messages again ([markSettled]), in that order. */
+    private val settled = LinkedChain<InboundEntry>()
 
     /** The most entries that must be kept: [maxEntries] less the quarter kept for repeatable ones. */
     private val maxKept = maxEntries - maxEntries / 4
@@ -92,16 +96,24 @@ internal class DeduplicationCache(
 
     /**
      * Remembers the message with [key] that arrived at [now] as [type]. A Non-confirmable request with an
-     * [idempotent] method is repeatable at once; a Confirmable one once it is answered or acknowledged.
+     * [idempotent] method is repeatable at once, and so is a Non-confirmable [response]; a Confirmable request once it
+     * is answered or acknowledged, and a Confirmable response [retransmissionSpan] after that.
      */
-    fun add(key: MessageKey, type: CoapMessageType, now: Duration, idempotent: Boolean): InboundEntry {
+    fun add(
+        key: MessageKey,
+        type: CoapMessageType,
+        now: Duration,
+        idempotent: Boolean,
+        response: Boolean,
+    ): InboundEntry {
         val confirmable = type == CoapMessageType.CON
-        val entry = InboundEntry(key, type, now + if (confirmable) exchangeLifetime else nonLifetime, idempotent)
+        val expiresAt = now + if (confirmable) exchangeLifetime else nonLifetime
+        val entry = InboundEntry(key, type, expiresAt, idempotent, response)
         entries.remove(key)?.let(::unlink)
         entries[key] = entry
         entry.expiryNode = (if (confirmable) confirmableExpiries else nonConfirmableExpiries).addLast(entry)
         peers.getOrPut(key.peer) { PeerEntries() }.count++
-        if (!confirmable && idempotent) markRepeatable(entry)
+        if (!confirmable && (idempotent || response)) markRepeatable(entry)
         return entry
     }
 
@@ -117,13 +129,14 @@ internal class DeduplicationCache(
     }
 
     /**
-     * Message security verified the request of [entry], which is answered at [now]: the entry becomes repeatable
-     * once the client does not send the request again any more, since a later copy is refused as a replay.
+     * The message of [entry] is answered at [now], and a copy that arrives when its sender does not send it again any
+     * more has no effect, so the entry becomes repeatable then. That is a request that message security verified, whose
+     * copy is refused as a replay, or a response.
      */
-    fun markVerified(entry: InboundEntry, now: Duration) {
-        if (entry.verifiedNode != null || entry.repeatableNode != null || entries[entry.key] !== entry) return
+    fun markSettled(entry: InboundEntry, now: Duration) {
+        if (entry.settledNode != null || entry.repeatableNode != null || entries[entry.key] !== entry) return
         entry.repeatableAt = now + retransmissionSpan
-        entry.verifiedNode = verified.addLast(entry)
+        entry.settledNode = settled.addLast(entry)
     }
 
     /**
@@ -145,10 +158,10 @@ internal class DeduplicationCache(
         prune(confirmableExpiries, now)
         prune(nonConfirmableExpiries, now)
         while (true) {
-            val entry = verified.first() ?: return
+            val entry = settled.first() ?: return
             if (entry.repeatableAt > now) return
-            entry.verifiedNode?.let(verified::remove)
-            entry.verifiedNode = null
+            entry.settledNode?.let(settled::remove)
+            entry.settledNode = null
             markRepeatable(entry)
         }
     }
@@ -180,8 +193,8 @@ internal class DeduplicationCache(
         entry.expiryNode = null
         entry.repeatableNode?.let(repeatable::remove)
         entry.repeatableNode = null
-        entry.verifiedNode?.let(verified::remove)
-        entry.verifiedNode = null
+        entry.settledNode?.let(settled::remove)
+        entry.settledNode = null
         val share = peers[entry.key.peer]
         entry.peerRepeatableNode?.let { node -> share?.repeatable?.remove(node) }
         entry.peerRepeatableNode = null
@@ -197,6 +210,8 @@ internal class InboundEntry(
     val expiresAt: Duration,
     /** Whether the message is a request with an idempotent method (RFC 7252 §5.1, RFC 8132 §2, §3). */
     val isIdempotent: Boolean = false,
+    /** Whether the message is a response. */
+    val isResponse: Boolean = false,
 ) {
     var state: State = State.PENDING
 
@@ -213,8 +228,8 @@ internal class InboundEntry(
     internal var repeatableNode: LinkedChain.Node<InboundEntry>? = null
     internal var peerRepeatableNode: LinkedChain.Node<InboundEntry>? = null
 
-    /** Its place among the verified entries that become repeatable at [repeatableAt]; null for all others. */
-    internal var verifiedNode: LinkedChain.Node<InboundEntry>? = null
+    /** Its place among the settled entries that become repeatable at [repeatableAt]; null for all others. */
+    internal var settledNode: LinkedChain.Node<InboundEntry>? = null
     internal var repeatableAt: Duration = Duration.INFINITE
 
     enum class State {

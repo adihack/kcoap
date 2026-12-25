@@ -89,7 +89,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * it (a message-security failure, an access refusal, an unknown path, an unrecognized critical option, an
      * overload refusal). A request message security verified becomes repeatable MAX_TRANSMIT_SPAN (45 s) after
      * its answer, whatever its method: its client does not send it again by then, and a later copy is refused
-     * as a replay, since OSCORE recorded its Partial IV (RFC 8613 §7.4). A duplicate of a forgotten message is
+     * as a replay, since OSCORE recorded its Partial IV (RFC 8613 §7.4). A response the endpoint took is
+     * repeatable at once if it was Non-confirmable, else MAX_TRANSMIT_SPAN after its ACK, since a copy finds no
+     * exchange, or an observation that has this state already. A duplicate of a forgotten message is
      * processed as a new one (§4.5 "relaxed" deduplication). When nothing repeatable
      * is left, a new message is dropped silently, without state and without an answer that would go to a
      * possibly spoofed source (§11.3), and reported as [EndpointEvent.LimitReached] with
