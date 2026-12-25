@@ -126,6 +126,8 @@ class ClientSecurityStressTest {
     @Test
     fun protectionsInstalledAtOnceAreAllThere() = runTest {
         val protection = object : ClientMessageSecurity {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
             override suspend fun protectRequest(
                 request: CoapMessage, peer: Endpoint, maxMessageSize: Int,
             ): ProtectedRequest? = null

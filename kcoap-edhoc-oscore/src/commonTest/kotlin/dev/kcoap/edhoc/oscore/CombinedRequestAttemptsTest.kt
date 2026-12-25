@@ -36,6 +36,8 @@ class CombinedRequestAttemptsTest {
 
     /** Marks a request instead of protecting it. */
     private object Marking : ClientMessageSecurity {
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
         override suspend fun protectRequest(
             request: CoapMessage, peer: Endpoint, maxMessageSize: Int,
         ): ProtectedRequest = object : ProtectedRequest {
@@ -107,6 +109,8 @@ class CombinedRequestAttemptsTest {
     fun aRequestThatGoesUnprotectedHoldsNobody() = runTest {
         var protects = false
         val sometimes = object : ClientMessageSecurity {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
             override suspend fun protectRequest(
                 request: CoapMessage, peer: Endpoint, maxMessageSize: Int,
             ): ProtectedRequest? = if (protects) Marking.protectRequest(request, peer, maxMessageSize) else null
