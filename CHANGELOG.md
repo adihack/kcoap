@@ -42,6 +42,9 @@ CoAP servers (kcoap-coap):
   and WebSockets: their observers stayed until the resource next changed and used up the limits.
 - **One client, or a flood of first blocks from forged addresses, could end the block-wise transfers of everybody
   else.** A client that has many now loses its own first.
+- **A UDP server whose clients use OSCORE stopped answering for minutes** when they sent more than about 150 requests a
+  second. It remembered each for 247 seconds and dropped what came once it had no room; now each makes room after 45.
+  *Migration:* a `ServerMessageSecurity` of your own must refuse a request that it verified before.
 - **A request with an 8-byte No-Response option got no answer and wrote a stack trace to the log.**
 - **A client that the access policy no longer permits went on receiving notifications.** The policy is now asked before
   each one, and the observation ends with a protected 4.03. *Migration:* keep a policy of your own quick.
@@ -59,6 +62,11 @@ CoAP clients (kcoap-coap):
   since the name meant the option itself. `access` in a resource and `payloadDumps` in `LogConfig` had the same trap.
   The mistake no longer compiles. *Migration:* write `security = this@YourClass.security`, or give the value another
   name. (also kcoap-common)
+- **After a new EDHOC handshake, `observe` could deliver what only the old security context may see**, such as an
+  administrator's view to a guest, or nothing at all: it joined an observation of the old context that was still
+  running. And the end of that observation went out in the new context, where the server ignores it, so over TCP and
+  WebSockets it went on sending. Each context has observations of its own now, and they end in the context that began
+  them. *Migration:* a `ClientMessageSecurity` of your own that changes contexts names each in `cacheScope`.
 - **Blocks of two uploads to one resource could mix, under OSCORE too.** A block of a failed or cancelled upload that
   the network or somebody on the path had held back could end up in the next one, which the server then acknowledged.
   The client now marks the later upload with a Request-Tag (RFC 9175 §3.5).
@@ -102,9 +110,12 @@ EDHOC, COSE and cryptography:
   So were keys whose `key_ops`, `alg` or certificate allows no such use. (kcoap-cose, kcoap-edhoc)
 - **A `CertificateValidator` trusted every chain for which it threw no exception**, so a check whose result nobody
   looked at let everybody in. It has to answer with the certificate it trusts now. (kcoap-crypto, kcoap-edhoc)
-- **Derived keys stayed in memory after their last use.** They are wiped, after a failure too. *Migration:* call
-  `destroy()` on each `EdhocSession` you take once you need no more keys from it; the OSCORE context has its own.
-  (kcoap-crypto, kcoap-edhoc)
+- **Derived keys stayed in memory after their last use.** They are wiped now, after a failure too, and those of an
+  EDHOC session when the handshake is over; a `SecurityContext` no longer keeps the Master Secret. *Migration:* for keys
+  from `exporter` or `keyUpdate` later on, pass `keepsSessionKeys = true` to `EdhocClientHandshake` or `EdhocServer`,
+  and call `destroy()` on the session yourself, as on one from `EdhocInitiator` or `EdhocResponder`. For keys that you
+  bring, call the new `SecurityContextParameters.destroy()` after `derive`. (kcoap-crypto, kcoap-edhoc,
+  kcoap-edhoc-oscore, kcoap-oscore)
 - **On the JVM and Android a missing algorithm looked like a forgery.** Valid messages were refused where the platform
   has no ChaCha20-Poly1305 or Ed25519, as on old Android versions. (kcoap-crypto-default)
 - **`CryptoBackend.keyAgreement` accepted X25519 and X448 keys of low order**, which give a shared secret of zeros, and
@@ -209,11 +220,14 @@ Names and parameters:
   may come from a peer. Every `reason` is an enum now, that of `SessionEnded` too, which is new. *Migration:* read
   `detail`, and never use it as the label of a metric.
 - **`TransmissionParameters.defaultLeisure` is gone**; nothing read it. *Migration:* leave it out.
-- **`EdhocServer` and `KtorWebSocketListener` have new parameters before `loggerFactory`.** *Migration:* pass it by
-  name.
+- **The optional parameters of `EdhocServer` have a new order, and `KtorWebSocketListener` has new ones before
+  `loggerFactory`.** *Migration:* pass them by name.
+- **`EdhocServer.handle` needs the Echo option of the request**, so that an EDHOC resource of your own is protected from
+  floods too. *Migration:* `handle(payload, peer, request.options.echo)`.
 - **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the defaults are false
-  for `custody` of `ping` and `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey`, and `LENIENT` and
-  `Int.MAX_VALUE` for `strictness` and `maxItems` of `Cbor.decode` and `decodeSequence`.
+  for `custody` of `ping` and `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and
+  `receiveBufferSize` of `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of
+  `Cbor.decode` and `decodeSequence`.
 
 Certificates and keys:
 
@@ -228,8 +242,10 @@ Certificates and keys:
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
-  valid, and `SecurityContext.derive` throws `UnsupportedAlgorithmException` for an AEAD that the platform lacks.
-  *Migration:* catch the exceptions there.
+  valid. *Migration:* catch the exceptions there.
+- **`SecurityContext.derive` and `EdhocSession.oscoreContext` throw an `OscoreException` with `CONTEXT_NOT_DERIVED`**
+  when the sequence number store or the crypto backend fails, or the platform lacks the AEAD. *Migration:* catch that,
+  and look at its `cause`.
 - **`TrustedCredentials.resolve` throws `EdhocException` for a certificate that it cannot use.** *Migration:* catch
   that instead of `CertificateFormatException`.
 - **`CborMap.sortedDeterministically()` also sorts the maps inside.** *Migration:* make hashes and signatures of such
@@ -289,6 +305,8 @@ Everything else:
   next one replaces. It returns when the request was acknowledged, or went out where nothing acknowledges it.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so
   nothing asks DNS unless you choose to.
+- **`KtorUdpTransport.bind(receiveBufferSize = ...)`** asks the system to keep more of the datagrams that arrive in a
+  burst, such as the acknowledgements of a thousand observers.
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
@@ -298,7 +316,7 @@ Everything else:
   request (RFC 9668) in both roles against Eclipse Californium and aiocoap. libcoap and aiocoap also run over a path
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
 - **For authors of a crypto backend**: `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
-  Project Wycheproof.
+  Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override.
 
 ### Changed
 
@@ -310,6 +328,8 @@ Everything else:
   such as a version, where downloads have to go on.
 - **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable
   (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
+- **Large bodies take less memory and processor time.** A body is no longer copied for each of its blocks, and AES-CCM
+  hands all blocks of a message to the platform in one call.
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
 - **The minified bundle of a small browser client** has grown from 1 149 569 to 1 257 021 bytes (339 107 with gzip).
@@ -345,9 +365,13 @@ CoAP:
 - **Two busy peers on one connection no longer stop reading each other**, and a slow link is not taken for a dead one,
   down to about 17 KB/s.
 - **A request names the address of its URI when a resolver sends it to another one**, in Uri-Host and Uri-Port.
-- **With Q-Block on**, a client falls back when the server acknowledges a request before it rejects Q-Block, and a
-  server notifies observers that asked for one block. Over TCP and WebSockets a registration that timed out leaves no
-  observer on the server.
+- **A client that gets many messages from one server no longer drops what follows**, answers included. About 70
+  Non-confirmable or 40 Confirmable notifications a second were enough. The default has room for 220 Confirmable ones
+  now; raise `maxDeduplicationEntriesPerPeer` for more.
+- **With Q-Block on**, a client falls back when the server acknowledges a request before it rejects Q-Block. A
+  Non-confirmable request works when the round trip takes more than 4 seconds. An observation by FETCH goes on when an
+  empty first answer is lost. A server registers and notifies observers that asked for one block. Over TCP and
+  WebSockets a registration that timed out leaves no observer behind.
 - **A path or query that is not UTF-8 is refused** with 4.02 (RFC 7252 §3.2). The bad bytes were replaced, so different
   paths led to one resource.
 - **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
@@ -374,7 +398,10 @@ Sockets:
 - **A TCP connection that the peer reset is a failure on the JVM and Android**, not an orderly end.
 - **On Linux native and Apple a `KtorTcpListener` can bind its port again right after a restart**, and small messages
   are sent at once.
-- **Swift can catch a malformed URI given to a request, and a port that is taken.** Both ended the process.
+- **More than 64 transports, connectors or listeners no longer stop the whole process.** Each held a thread of
+  `Dispatchers.IO`. Where there are many, still give them one `SelectorManager`.
+- **Swift can catch a malformed URI given to a request, a port that is taken, and a sequence number store that fails.**
+  Each ended the process.
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0`. *Migration:* code
   that stores such an endpoint sees the zone.
 - **A WebSocket that ends says why**, and `connect` fails at once when its `HttpClient` is closed.
@@ -383,8 +410,8 @@ Sockets:
 ### Building kcoap
 
 For contributors: checks of the style, the documents and the coverage of each module, cross-tests that fail instead of
-skipping, a fuzzer for running clients and servers, soaks every night, and a release that can be run again
-([CONTRIBUTING.md](CONTRIBUTING.md), [testing](docs/testing.md), [releasing](docs/releasing.md)).
+skipping, a fuzzer and a load generator for running clients and servers, soaks every night, and a release that can be
+run again ([CONTRIBUTING.md](CONTRIBUTING.md), [testing](docs/testing.md), [releasing](docs/releasing.md)).
 
 ## 0.1.0 - 2026-11-06
 
