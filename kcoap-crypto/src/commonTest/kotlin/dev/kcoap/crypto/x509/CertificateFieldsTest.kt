@@ -263,6 +263,34 @@ class CertificateFieldsTest {
     }
 
     @Test
+    fun x690Section10_1LengthsHaveOneEncoding() {
+        fun content(header: String, size: Int): ByteArray =
+            DerReader(header.hexToBytes() + ByteArray(size)).read(DerReader.OCTET_STRING).content()
+        for ((header, size) in listOf("0400" to 0, "047f" to 127, "048180" to 128, "04820100" to 256)) {
+            assertEquals(size, content(header, size).size, header)
+        }
+        val wrong = listOf("0480" to 0, "048100" to 0, "04817f" to 127, "04820080" to 128, "0483000100" to 256)
+        for ((header, size) in wrong + listOf("048400000100" to 256, "04ff" to 127, "0481" to 0, "0401" to 0)) {
+            assertFailsWith<CertificateFormatException>(header) { content(header, size) }
+        }
+    }
+
+    @Test
+    fun uniqueIdentifiersCameWithVersion2() {
+        val identifiers = "81020001".hexToBytes()
+        refused("in v1") {
+            version = ByteArray(0)
+            uniqueIdentifiers = identifiers
+        }
+        val certificate = parse {
+            version = "a003020101".hexToBytes()
+            uniqueIdentifiers = identifiers
+        }
+        assertEquals(2, certificate.version)
+        assertTrue(certificate.hasUniqueIdentifiers)
+    }
+
+    @Test
     fun objectIdentifiersHaveOneEncoding() {
         for (wrong in listOf("", "2a80", "2a8003", "802a", "2a83")) {
             refused(wrong) { extensions += extension(wrong, ByteArray(0)) }

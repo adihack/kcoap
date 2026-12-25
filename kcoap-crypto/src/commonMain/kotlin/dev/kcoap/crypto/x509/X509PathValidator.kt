@@ -26,8 +26,8 @@ import kotlin.time.Instant
  * **It does not check revocation.** There is no OCSP and no CRL, as in RFC 7925 §4.4.3: a certificate whose private key
  * was stolen stays valid until it expires. Issue short-lived certificates, or refuse the serial numbers you know to be
  * revoked in [identity] ([X509Certificate.hasSerialNumber]). Do not go by a hash of the certificate: whoever has one
- * that is signed with ECDSA can turn that signature into a second valid one. A revoked authority goes with the trust
- * anchor above it.
+ * that is signed with ECDSA can turn that signature into a second valid one. [identity] sees only the peer's own
+ * certificate: to distrust an authority between it and a trust anchor, replace that anchor.
  *
  * A chain is accepted when all of this holds:
  *

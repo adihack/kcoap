@@ -290,6 +290,22 @@ class X509PathValidatorTest {
     }
 
     @Test
+    fun rfc5280Section4_2_1_3TheUsageHasToBeOneOfTheKeysOwn() = runTest {
+        val pki = pki()
+        val validator = validator(pki.root)
+        // digitalSignature and keyAgreement, of which each of these keys can do one.
+        for ((type, usage, other) in listOf(Triple(KeyType.ED25519, 0, 4), Triple(KeyType.X25519, 4, 0))) {
+            val device = backend.generateKeyPair(type)
+            suspend fun chain(vararg bits: Int): List<ByteArray> = listOf(
+                pki.authority.issue("device", device) { extensions[0] = keyUsage(*bits) }, pki.authority.certificate,
+            )
+            validator.accepts(chain(usage), "$type")
+            validator.accepts(chain(0, 4), "$type")
+            validator.refuses(CertificateRefusal.USAGE, chain(other), "neither", "$type")
+        }
+    }
+
+    @Test
     fun anAuthorityOutOfProfileIsRefused() = runTest {
         val constraints = CertificateRefusal.CONSTRAINTS
         val cases = mapOf<String, Triple<CertificateRefusal, String, CertificateFields.() -> Unit>>(
@@ -350,6 +366,7 @@ class X509PathValidatorTest {
             listOf(null, null, null) to true,
             listOf(2, 1, 0) to true,
             listOf(1, null, null) to false,
+            listOf(1, 5, 5) to false, // An authority cannot raise the limit of the one above it.
             listOf(0, null, null) to false,
             listOf(null, 1, null) to true,
             listOf(null, 0, null) to false,

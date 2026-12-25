@@ -267,6 +267,28 @@ class CertificateHandshakeTest {
         assertFailsWith<IllegalArgumentException> { trusting(expected, listOf(emptyList())) }
     }
 
+    /** An identifier picks one of the chains this side knows, however many of them the validator would trust. */
+    @Test
+    fun aThumbprintNamesOneOfTheKnownChains() = runTest {
+        val fleet = fleet()
+        val validated = mutableListOf<List<ByteArray>>()
+        val everyDevice = X509PathValidator(
+            backend, listOf(X509Certificate.parse(fleet.root.certificate)), ExpectedIdentity.NotChecked, clock = clock,
+        )
+        val validator = CertificateValidator { chain -> everyDevice.validate(chain).also { validated += chain } }
+        val peers = listOf("one.example", "two.example", "three.example").map { name ->
+            fleet.peer(name, AuthenticationKind.SIGNATURE, CipherSuite.SUITE_2, byReference = true)
+        }
+        val resolver = trusting(validator, peers.take(2).map { (_, chain) -> chain })
+        for ((peer, chain) in peers.take(2)) {
+            assertEquals(listOf(peer.credential), resolver.resolve(peer.identifier))
+            assertContentEquals(chain.first(), validated.single().first())
+            validated.clear()
+        }
+        assertEquals(emptyList(), resolver.resolve(peers.last().first.identifier))
+        assertEquals(emptyList(), validated)
+    }
+
     /** A validator of the application's own may fail, or answer for a certificate that nobody showed it. */
     @Test
     fun aValidatorThatMisbehavesIsNoTrust() = runTest {
