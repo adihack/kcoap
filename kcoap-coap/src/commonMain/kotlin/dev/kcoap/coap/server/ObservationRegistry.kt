@@ -39,7 +39,8 @@ import kotlinx.coroutines.withContext
  * replaced on every change of that resource, so notifying the observers of a resource touches only them.
  * Once [close]d, after the server stopped, it takes no new observers. It keeps at most
  * [CoapServerConfig.maxObservers], [CoapServerConfig.maxObserversPerPeer] per client endpoint and
- * [CoapServerConfig.maxObserversPerResource] per resource.
+ * [CoapServerConfig.maxObserversPerResource] per resource, and with message security as many again that nothing
+ * verified.
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class ObservationRegistry(private val server: CoapServer) {
@@ -92,8 +93,41 @@ internal class ObservationRegistry(private val server: CoapServer) {
     /** The one entry per client endpoint and token (RFC 7641 §4.1), of whichever identity registered it. */
     private val byKey = HashMap<ExchangeKey, ServerObservation>()
 
-    /** How many of [byKey] each client endpoint has; under [lock]. */
-    private val perPeer = HashMap<Endpoint, Int>()
+    /** How many of [byKey] there are, and how many each client endpoint has, for the bounds; under [lock]. */
+    private class Share {
+        private val perPeer = HashMap<Endpoint, Int>()
+        var size = 0
+            private set
+
+        fun of(peer: Endpoint): Int = perPeer[peer] ?: 0
+
+        fun add(peer: Endpoint) {
+            perPeer[peer] = of(peer) + 1
+            size++
+        }
+
+        fun remove(peer: Endpoint) {
+            if (of(peer) > 1) perPeer[peer] = of(peer) - 1 else perPeer.remove(peer)
+            size--
+        }
+
+        fun clear() {
+            perPeer.clear()
+            size = 0
+        }
+    }
+
+    private val verified = Share()
+
+    /**
+     * With message security, the observers that nothing verified. Anyone can register them from any address, also from
+     * that of a verified client, which would then get an answer without Observe and never hear of a change.
+     */
+    private val strangers = if (server.config.security == null) verified else Share()
+
+    private fun shareOf(observation: ServerObservation): Share =
+        if (server.isStranger(observation.unprotected, observation.link)) strangers else verified
+
     private var isClosed = false
 
     /** The size of [byKey], written under [lock] and read without it by [CoapServer.stats]. */
@@ -127,16 +161,24 @@ internal class ObservationRegistry(private val server: CoapServer) {
             if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             if (previous != null && previous.identity != observation.identity) return Registration.IDENTITY_CONFLICT
-            if (previous == null && byKey.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
+            val share = shareOf(observation)
             // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
-            if (previous == null && (perPeer[observation.peer] ?: 0) >= config.maxObserversPerPeer) return Registration.TOO_MANY_FOR_PEER
-            if (previous?.resource !== observation.resource && observersOf(observation.resource).size >= config.maxObserversPerResource) {
+            if (previous == null && share.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
+            if (previous == null && share.of(observation.peer) >= config.maxObserversPerPeer) {
+                return Registration.TOO_MANY_FOR_PEER
+            }
+            if (previous?.resource !== observation.resource &&
+                observersOf(observation.resource).count { shareOf(it) === share } >= config.maxObserversPerResource
+            ) {
                 return Registration.TOO_MANY_FOR_RESOURCE
             }
             byKey[observation.key] = observation
             size = byKey.size
-            if (previous == null) perPeer[observation.peer] = (perPeer[observation.peer] ?: 0) + 1
-            previous?.let(::unindex)
+            share.add(observation.peer)
+            previous?.let {
+                shareOf(it).remove(it.peer)
+                unindex(it)
+            }
             index(observation)
             previous
         }
@@ -194,8 +236,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
             if (registered) {
                 byKey.remove(observation.key)
                 size = byKey.size
-                val remaining = (perPeer[observation.peer] ?: 1) - 1
-                if (remaining > 0) perPeer[observation.peer] = remaining else perPeer.remove(observation.peer)
+                shareOf(observation).remove(observation.peer)
                 unindex(observation)
             }
             registered
@@ -222,7 +263,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
     fun count(resource: ObservableResource): Int = observersOf(resource).size
 
     /** How many observers [peer] has, for tests. */
-    internal suspend fun count(peer: Endpoint): Int = lock.withLock { perPeer[peer] ?: 0 }
+    internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }
 
     /** RFC 7641 §3.2: a removed resource sends 4.04 to its observers and forgets them. */
     fun removed(resource: ObservableResource) {
@@ -243,7 +284,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val dropped = lock.withLock {
             isClosed = true
             byResource.store(emptyMap())
-            perPeer.clear()
+            for (share in setOf(verified, strangers)) share.clear()
             size = 0
             byKey.values.toList().also { byKey.clear() }
         }

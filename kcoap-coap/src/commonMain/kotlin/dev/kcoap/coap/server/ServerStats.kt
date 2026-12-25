@@ -9,7 +9,7 @@ package dev.kcoap.coap.server
  * any thread at any rate, and two values may be from moments a few requests apart.
  *
  * @property observers the observers registered on all resources (RFC 7641 §4.1), at most
- *   [CoapServerConfig.maxObservers].
+ *   [CoapServerConfig.maxObservers], with message security as many of clients that nothing verified.
  * @property block1Transfers the Block1 request bodies being assembled (RFC 7959 §2.5), at most
  *   [CoapServerConfig.maxConcurrentTransfers], with message security as many of clients that nothing verified, and as
  *   many protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2); each for EXCHANGE_LIFETIME after

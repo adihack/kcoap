@@ -161,7 +161,7 @@ public class CoapServer private constructor(
     }
 
     /** Whether nothing verified the client on [link], whose request message security verified as [unprotected]. */
-    private fun isStranger(unprotected: UnprotectedRequest?, link: PeerLink): Boolean =
+    internal fun isStranger(unprotected: UnprotectedRequest?, link: PeerLink): Boolean =
         unprotected == null && link.peerIdentity == PeerIdentity.None
 
     /** Where the transfers of a client on [link] are, whose request message security verified as [unprotected]. */
