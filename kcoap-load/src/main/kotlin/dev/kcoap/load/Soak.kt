@@ -101,6 +101,7 @@ class Soak(options: Options) {
                 launch { live(server, devices, way, protection, context, started + 10.seconds) }
             }
         }
+        fillContexts(devices)
         val before = settled(server, "before")
         println("Before: $before")
 
@@ -137,6 +138,16 @@ class Soak(options: Options) {
         println("Counted\n${tally.describe()}")
         println(if (tally.problemCount == 0L) "PASSED after $duration" else "FAILED\n${tally.describeProblems()}")
         return tally.problemCount == 0L
+    }
+
+    /**
+     * Runs EDHOC until the server has as many contexts as it ever keeps. The clients get it there too, in some minutes,
+     * and more than 1 MB that stays by design would count as growth of the heap.
+     */
+    private suspend fun fillContexts(devices: DeviceFactory) {
+        val device = devices.connect(Way.UDP, Protection.EDHOC)
+        repeat(LoadServer.MAX_CONTEXTS) { device.renew(isCombined = false) }
+        device.leave()
     }
 
     /** A pre-shared context for client [number], known to the server too; one for the client's whole life. */

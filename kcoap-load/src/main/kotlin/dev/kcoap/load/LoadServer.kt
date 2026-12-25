@@ -110,6 +110,9 @@ class LoadServer private constructor(
         /** The ticker that changes when a POST asks it to, and not by itself. */
         const val ON_REQUEST = 4
 
+        /** How many contexts from EDHOC the server keeps, unless told otherwise. */
+        const val MAX_CONTEXTS = 500
+
         /**
          * Starts it in [scope], with its sockets on [selector]. [maxContexts] bounds the contexts that EDHOC adds, which
          * stay until they are evicted. An observer that vanished is found by the next Confirmable notification only, which
@@ -123,7 +126,7 @@ class LoadServer private constructor(
             endpointConfig: CoapEndpointConfig,
             host: String = "127.0.0.1",
             port: Int = 0,
-            maxContexts: Int = 500,
+            maxContexts: Int = MAX_CONTEXTS,
             maxObservers: Int = CoapServerConfig.DEFAULT_MAX_OBSERVERS,
             confirmableInterval: Duration = 24.hours,
             receiveBufferSize: Int? = null,
