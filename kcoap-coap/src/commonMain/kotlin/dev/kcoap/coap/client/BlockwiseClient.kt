@@ -90,6 +90,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val body = request.payload
         val base = request.toBuilder().apply { payload = ByteArray(0) }.build()
         val reserve = client.securityReserve
+        // What the server names holds for the whole upload, also when that starts over with a value.
+        var agreedSize = preferredSize
         var echoRoom = 0
         fun sizingWithEcho(): BlockSizing {
             echoRoom = echo.size
@@ -98,8 +100,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 size1(body.size.toLong())
                 echo.echo?.let { echo(it.value) }
             }.build()
-            val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
-            return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
+            val bert = if (agreedSize == null) Blockwise.bertSizing(limits, header, reserve) else null
+            return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, agreedSize ?: Blockwise.MAX_BLOCK_SIZE)
                 ?.let(BlockSizing::of)
                 ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
         }
@@ -143,6 +145,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             ) {
                 // §2.9.3: 4.13 with a smaller SZX is a hint to start over with that size.
                 sizing = BlockSizing.of(control.size)
+                agreedSize = control.size
                 offset = 0
                 restarted = true
                 continue
@@ -163,7 +166,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (!continues) return CoapResponse.from(response)
             // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
             // SZX in answer to BERT blocks asks for plain blocks (RFC 8323 §6).
-            if (control != null && !control.isBert && control.size < sizing.chunk) sizing = BlockSizing.of(control.size)
+            if (control != null && !control.isBert && control.size < sizing.chunk) {
+                sizing = BlockSizing.of(control.size)
+                agreedSize = control.size
+            }
             offset = end
         }
     }

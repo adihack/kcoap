@@ -453,6 +453,42 @@ class RequestFreshnessTest {
         assertEquals(2, answers)
     }
 
+    /** RFC 7959 §2.9.3: a 4.13 that names a block size is a hint for the whole upload, also when all blocks go again. */
+    @Test
+    fun anUploadThatGoesAgainWithTheValueKeepsTheBlockSizeOfTheServer() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        val echo = byteArrayOf(7)
+        val held = mutableListOf<Long>()
+        val bodies = mutableListOf<List<Long>>()
+        fixture.scripted(transport) { request ->
+            val block = request.options.block1!!
+            if (block.number == 0L) held.clear()
+            val code = when {
+                block.size > 64 -> CoapCode.REQUEST_ENTITY_TOO_LARGE
+                block.number != held.size.toLong() -> CoapCode.REQUEST_ENTITY_INCOMPLETE
+                block.more -> CoapCode.CONTINUE
+                request.options.echo.contentEquals(echo) -> CoapCode.CHANGED
+                else -> CoapCode.UNAUTHORIZED
+            }
+            if (code == CoapCode.CONTINUE) held += block.number
+            if (code == CoapCode.CHANGED) bodies += held + block.number
+            // Like a server that asks once it has the whole body, and is done with its blocks then.
+            if (!block.more) held.clear()
+            CoapMessage.response(request, code) {
+                options {
+                    block1(BlockOption(block.number, block.more, minOf(block.sizeExponent, 2)))
+                    if (code == CoapCode.UNAUTHORIZED) echo(echo)
+                }
+            }
+        }
+
+        val response = fixture.client().post(transport.uri(), ByteArray(2000))
+
+        assertEquals(CoapCode.CHANGED, response.code)
+        assertEquals(listOf((0L..31L).toList()), bodies)
+    }
+
     @Test
     fun rfc9175Section2_3AnUploadOutlivesTheWindow() = runTest {
         val fixture = StackFixture(this)
