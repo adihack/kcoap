@@ -163,6 +163,13 @@ Requests and resources:
   away. *Migration:* check `response.code` where you caught `BLOCKWISE_FAILED`.
 - **A request whose own Block2 option names a later block gets that block alone** (RFC 7959 §2.4). *Migration:* leave
   the option out to get the whole body.
+- **A FETCH, and the body of a PATCH or iPATCH, needs a Content-Format** (RFC 8132 §2.3.1, §3). `fetch`, `patch` and
+  `ipatch` of `CoapClient` take body and format as required parameters, `CoapRequest` cannot be built without, and a
+  server answers such a body with 4.15. *Migration:* name the format, in the clients that still run 0.1.0 before you
+  update their server.
+- **`request` and `observe` refuse a No-Response option that suppresses every response**, with
+  `IllegalArgumentException`: where the server did as asked, the call timed out. *Migration:* use the new
+  `CoapClient.send`.
 - **`CoapUri` refuses what no request can carry**: user information, percent-encodings that are not UTF-8, `.` or `..`
   hidden as `%2E`, and a host, segment or parameter of more than 255 bytes. `999.1.1.1` and `010.0.0.1` are names to
   it, not addresses. *Migration:* use the functions that end in `OrNull` for names that come from users.
@@ -205,7 +212,8 @@ Names and parameters:
 - **`EdhocServer` and `KtorWebSocketListener` have new parameters before `loggerFactory`.** *Migration:* pass it by
   name.
 - **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the defaults are false
-  for `custody` of `ping` and `bypassesCache` of `CoapRequest`, and null for `keyOperations` of `CoseKey`.
+  for `custody` of `ping` and `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey`, and `LENIENT` and
+  `Int.MAX_VALUE` for `strictness` and `maxItems` of `Cbor.decode` and `decodeSequence`.
 
 Certificates and keys:
 
@@ -229,8 +237,11 @@ Certificates and keys:
 
 Sockets:
 
-- **An unknown host fails with `CoapException.Reason.UNRESOLVED_HOST`** over TCP and TLS, also in `bind`. *Migration:*
-  handle it where you handled `CONNECTION_CLOSED`.
+- **A host that cannot be resolved is always a `CoapException` with `Reason.UNRESOLVED_HOST`**, in requests, in `bind`
+  and in `PeerSecurity.install`. TCP and TLS reported `CONNECTION_CLOSED`, and a name given to the default resolver was
+  an `IllegalArgumentException`. *Migration:* handle it where you handled those two.
+- **`KtorUdpTransport.bind` and `KtorTcpListener.bind` declare `IOException`**, such as for a port that is taken.
+  *Migration:* Java code has to catch it; Kotlin code does not change.
 - **`KtorUdpTransport.send` refuses host names.** *Migration:* use the new `DnsEndpointResolver`, or look names up
   first.
 - **`KtorWebSocketConnection.receive()` throws when the connection was lost** and returns null only after an orderly
@@ -253,8 +264,8 @@ Security:
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).
 - **Resources that ask for fresh requests** (RFC 9175 §2.3), with `freshness = RequestFreshness(within = 30.seconds)`,
-  under OSCORE or TLS. `CoapClient` does its part by itself
-  ([guide](docs/guide-client-server.md#fresh-requests)).
+  under OSCORE or TLS. `CoapClient` does its part by itself, and only the first of several requests takes one round trip
+  more ([guide](docs/guide-client-server.md#fresh-requests)).
 - **OSCORE messages that a proxy cut into blocks are put together before they are decrypted** (Outer Block options, RFC
   8613 §4.1.3.4.2), by servers and clients, the EDHOC + OSCORE request included. Every block failed on its own before.
   `CoapEndpointConfig.maxUnfragmentedSize`, 65 535 bytes by default, bounds one message, and what kcoap protects in one
@@ -274,6 +285,8 @@ Everything else:
 - **A response cache in the client** (RFC 7252 §5.6), with `responseCache = ResponseCacheConfig()` in
   `CoapClientConfig`. Each security context has its own responses. Call `CoapClient.clearCache()` when a user signs
   out ([guide](docs/guide-client-server.md#caching-responses)). `bypassesCache` in a request goes past it.
+- **`CoapClient.send`** for a request whose answer nobody needs (No-Response, RFC 7967), such as a measurement that the
+  next one replaces. It returns when the request was acknowledged, or went out where nothing acknowledges it.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so
   nothing asks DNS unless you choose to.
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
@@ -295,6 +308,8 @@ Everything else:
   only.
 - **The ETags that the server makes itself differ after a restart and between replicas.** *Migration:* set your own,
   such as a version, where downloads have to go on.
+- **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable
+  (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
 - **The minified bundle of a small browser client** has grown from 1 149 569 to 1 257 021 bytes (339 107 with gzip).
@@ -329,10 +344,13 @@ CoAP:
 - **A listener goes on after a failed `accept`**, for example when the process had no file descriptor left.
 - **Two busy peers on one connection no longer stop reading each other**, and a slow link is not taken for a dead one,
   down to about 17 KB/s.
-- **A request names the address of its URI when a resolver sends it to another one**, in Uri-Host and Uri-Port, over
-  UDP and TCP. Not yet over WebSockets.
+- **A request names the address of its URI when a resolver sends it to another one**, in Uri-Host and Uri-Port.
 - **With Q-Block on**, a client falls back when the server acknowledges a request before it rejects Q-Block, and a
-  server notifies observers that asked for one block.
+  server notifies observers that asked for one block. Over TCP and WebSockets a registration that timed out leaves no
+  observer on the server.
+- **A path or query that is not UTF-8 is refused** with 4.02 (RFC 7252 §3.2). The bad bytes were replaced, so different
+  paths led to one resource.
+- **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
 - **`CoapUri.parse` keeps emoji** next to a percent-encoding, and does not read `coap://h:80x/` as port 80.
 - **With several log sinks, one that throws no longer keeps the record from the others.**
 
@@ -356,6 +374,7 @@ Sockets:
 - **A TCP connection that the peer reset is a failure on the JVM and Android**, not an orderly end.
 - **On Linux native and Apple a `KtorTcpListener` can bind its port again right after a restart**, and small messages
   are sent at once.
+- **Swift can catch a malformed URI given to a request, and a port that is taken.** Both ended the process.
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0`. *Migration:* code
   that stores such an endpoint sees the zone.
 - **A WebSocket that ends says why**, and `connect` fails at once when its `HttpClient` is closed.
