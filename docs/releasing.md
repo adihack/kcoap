@@ -257,9 +257,9 @@ The workflows cannot set these, so the owner does, under Settings:
 Every module whose build applies a tier plugin (`kcoap.kmp-library`, `kcoap.kmp-jvm-native-library`,
 `kcoap.kmp-jvm-library`), except the modules that apply `kcoap.unpublished` first. Today that is
 kcoap-dtls, whose SPIs have no engine yet; it joins the published set, with its ABI dumps, when the
-engine lands (roadmap E1). kcoap-swift-smoke, the Swift smoke test of the macOS CI job, is never published:
-it applies `kcoap.unpublished` and the Kotlin plugin, not a tier plugin. An unpublished module is still built
-and tested, but has no Maven publication, no API reference page and no ABI dumps.
+engine lands (roadmap E1). kcoap-swift-smoke, the Swift smoke test of the macOS CI job, and kcoap-load, the load
+generator, are never published: they apply `kcoap.unpublished` and the Kotlin plugin, not a tier plugin. An
+unpublished module is still built and tested, but has no Maven publication, no API reference page and no ABI dumps.
 
 And `kcoap-bom`, the bill of materials, which applies `kcoap.bom`: a Java platform, published with the same
 coordinates scheme and POM, whose constraints are the multiplatform and JVM artifacts of every published module,

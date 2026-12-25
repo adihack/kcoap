@@ -13,7 +13,8 @@ it, and its ABI follows ktor-network's. It also exports `kcoap-coap`, for `DnsEn
 `CoapException` of a host that cannot be resolved.
 
 - `KtorUdpTransport`: a `DatagramTransport` for `coap` over UDP.
-  - `KtorUdpTransport.bind(host, port, maxDatagramSize)` binds a socket; port 0 picks a free one.
+  - `KtorUdpTransport.bind(host, port, maxDatagramSize)` binds a socket; port 0 picks a free one. A server with many
+    clients passes a `receiveBufferSize` too ([performance](../docs/performance.md#thousands-of-devices)).
   - Peers are `Endpoint.Udp` in `IpLiteral` canonical form (dotted IPv4, RFC 5952 IPv6, IPv4-mapped
     as IPv4), built from the raw address and never from a reverse DNS lookup, so CoAP matches
     responses by endpoint equality. An IPv6 link-local peer has its interface as zone, `fe80::1%eth0`,

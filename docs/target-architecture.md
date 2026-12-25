@@ -74,7 +74,7 @@
 Two plugins are added on top of the tiers:
 
 - `kcoap.core` marks a core module. It registers `verifyCommonOnly` in `check`, which fails when any `*Main` source set other than `commonMain` has files. `*Test` source sets stay allowed. It is applied explicitly in each core module, not tied to the tier, because UNIVERSAL adapters may need `appleMain` or `webMain`.
-- `kcoap.unpublished` is for kcoap-dtls until its engine exists, and for kcoap-swift-smoke.
+- `kcoap.unpublished` is for kcoap-dtls until its engine exists, and for kcoap-swift-smoke and kcoap-load.
 
 ### 2.2 Graph
 

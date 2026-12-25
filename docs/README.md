@@ -98,6 +98,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md) | EDHOC over CoAP, EDHOC→OSCORE and the combined request |
 | [kcoap-dtls](../kcoap-dtls/README.md) | The DTLS interfaces and registries; the engine comes last and the module is not published until then |
 | [kcoap-swift-smoke](../kcoap-swift-smoke/README.md) | The Swift smoke test of the macOS CI job: kcoap called from Swift through a framework; not published |
+| [kcoap-load](testing.md#load) | The load generator: a soak, benchmarks and thousands of devices over real sockets; not published |
 
 ## Project
 
@@ -108,6 +109,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Versioning](versioning.md) | Semantic versioning, the API tiers and the ABI dumps that enforce them, deprecation, wire compatibility, platform minimums |
 | [Releasing](releasing.md) | How a tag becomes a release, the release freeze, the ABI dumps, secrets, and the Maven Central namespace on kcoap.dev |
 | [Testing](testing.md) | The test levels, one command per suite, build checks, CI, coverage, and how to write tests |
+| [Performance](performance.md) | Requests per second, latency, CPU time and allocations per request, the soak, and what to set for thousands of devices |
 | [Code style](code-style.md) | How the code is laid out, named, documented and kept safe; the rules for contributors |
 | [Changelog](../CHANGELOG.md) | Every notable change, with migration notes for breaking ones |
 | [Website](../web/README.md) | How kcoap.dev is built and deployed: the page files, local preview, the site checks, and the Cloudflare Worker settings |
