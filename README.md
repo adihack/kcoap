@@ -58,7 +58,7 @@ Know this before you build on it:
 
 - **RFC vectors, byte for byte.** Every OSCORE vector of RFC 8613 Appendix C; both EDHOC traces of
   RFC 9529, in both roles, and all of its invalid messages; the combined request of RFC 9668 Figure 4;
-  the framing figures of RFC 8323.
+  73 example messages of RFC 7252, 7641, 7959 and 8323.
 - **Live interop in both roles.** CI runs kcoap as client and as server against libcoap 4.3.5b (UDP,
   TCP, WebSockets, OSCORE, Q-Block), and as Initiator and as Responder against libedhoc, for every suite
   and method both implement. EDHOC over CoAP with the combined request of RFC 9668 runs against Eclipse
@@ -93,9 +93,9 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | Observe | 7641 | partial: a client does not register again when Max-Age ends (MAY, §3.3.1) | `ObserveTest`, `RevocationTest`; libcoap over UDP, TCP and WebSockets |
 | Block-wise transfers | 7959 | partial: a notification does not keep to the block size that a proxy asked for under OSCORE | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
 | Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
-| FETCH, PATCH, iPATCH | 8132 | partial: a FETCH body without Content-Format is not refused (§2.3.1) | `RequestResponseTest`, `ObserveTest`, `FetchBodyTest` |
-| No-Response | 7967 | partial: the server is done; the client still waits for its timeout | `RequestResponseTest`, `EdgeCaseTest` |
-| Echo, Request-Tag | 9175 | partial: address verification against amplification and resources that ask for fresh requests (§2.3) done; a client that keeps an Echo value for its next request to do | `MessageSecurityTest`, `BlockwiseTest`, `AmplificationTest`, `RequestFreshnessTest`; libcoap |
+| FETCH, PATCH, iPATCH | 8132 | done | `BodyFormatTest`, `FetchBodyTest`, `RequestResponseTest`, `ObserveTest`; libcoap both directions |
+| No-Response | 7967 | done | `NoResponseTest`, `RequestResponseTest`, `EdgeCaseTest`; libcoap as the server |
+| Echo, Request-Tag | 9175 | done: address verification against amplification, opt-in for single responses; resources that ask for fresh requests (§2.3) | `MessageSecurityTest`, `BlockwiseTest`, `AmplificationTest`, `RequestFreshnessTest`, `EchoReuseTest`; libcoap |
 | Hop-Limit | 8768 | partial: the option and 5.08 exist; the processing belongs to proxies, which kcoap does not have yet | `CoapModelTest` |
 | CoAP over TCP and WebSockets: CSM, Ping/Pong, Release, Abort, BERT, Observe | 8323 | partial: `coaps+tcp` on the JVM and Android only, client and server, with certificates; `coaps+ws` as a client only, on the ktor engine's TLS where it authenticates the server (by default Apple and browsers; on the JVM with an application's `HttpClient`); both cross-tested ([platforms](docs/platforms.md#tls-support-per-runtime)) | RFC 8323 figures byte for byte; in-memory and loopback tests; libcoap both directions over TCP and WebSockets |
 | OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |

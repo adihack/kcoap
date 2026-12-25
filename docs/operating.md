@@ -289,8 +289,9 @@ Connections over TCP, TLS and WebSocket stay where they are; a client that conne
 **NAT.** A router forgets a UDP client that was quiet for a while, often after 30 seconds to 5 minutes. Then:
 
 - Notifications no longer reach it, and neither side is told. The server finds out with the next Confirmable
-  notification, at least one every 24 hours. Set `CoapServerConfig.confirmableNotificationInterval` lower to forget such
-  observers sooner. The client has to register again from time to time.
+  notification: at least one every 24 hours, and one after 100 others. Set `confirmableNotificationInterval` or
+  `maxNonConfirmableNotifications` in `CoapServerConfig` lower to forget such observers sooner. The client has to
+  register again from time to time.
 - The client's next request comes from another port, and is another client to the server, except for OSCORE: its context
   does not depend on the address.
 - Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below
