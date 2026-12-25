@@ -326,9 +326,14 @@ class EdhocOscoreTest {
             payload = "612f1092f1776f1c1668b3825e".hexToBytes()
         }
         val fixed = object : dev.kcoap.coap.security.ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest = object : ProtectedRequest {
                 override val message = oscoreRequest
                 override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+                override suspend fun onExchangeEnded() {}
             }
         }
         val combined = CombinedRequestSecurity(fixed, "52d5535f3147e85f1cfacd9e78abf9e0a81bbf".hexToBytes())

@@ -102,10 +102,6 @@ public class PeerSecurity(
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
      */
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
-        protectionFor(request, peer)?.protectRequest(request, peer)
-
-    /** As the other [protectRequest], with the link's limit for the installed protection. */
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
         protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
 

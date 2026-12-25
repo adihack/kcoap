@@ -145,8 +145,9 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
   OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
   answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
-  (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. Both members have
-  defaults, and a decorator of either interface passes them on.
+  (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. A decorator of either
+  interface passes both on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so
+  the compiler asks a decorator for each.
 
 ## The CoAP endpoint as built
 

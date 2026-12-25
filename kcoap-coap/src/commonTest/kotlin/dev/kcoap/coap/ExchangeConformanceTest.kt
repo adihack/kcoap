@@ -619,7 +619,11 @@ abstract class ExchangeConformanceTest {
 
     /** Client message security that marks each request with an empty OSCORE option and verifies only marked answers. */
     private object MarkingClient : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message: CoapMessage = request.toBuilder().options { oscore(ByteArray(0)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {

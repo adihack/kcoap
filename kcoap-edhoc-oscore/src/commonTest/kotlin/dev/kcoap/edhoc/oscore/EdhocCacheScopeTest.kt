@@ -30,11 +30,16 @@ class EdhocCacheScopeTest {
     private class Scoped(private val scope: CacheScope?) : ClientMessageSecurity {
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = scope
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint) = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ) = object : ProtectedRequest {
             override val message: CoapMessage get() = request
             override val cacheScope: CacheScope? get() = scope
 
             override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+            override suspend fun onExchangeEnded() {}
         }
     }
 

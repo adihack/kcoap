@@ -6,7 +6,6 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.transport.Endpoint
@@ -37,7 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class PeerSecurityInstallTest {
     private val server = CoapUri.parse("coap://edhoc.example")
     private val protection = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 
     private suspend fun client(scope: CoroutineScope, security: PeerSecurity, resolver: EndpointResolver): CoapClient =

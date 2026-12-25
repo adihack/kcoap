@@ -7,7 +7,6 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.transport.Endpoint
 import kotlin.time.Duration.Companion.milliseconds
@@ -33,7 +32,7 @@ public object SmokeFixture {
 
     /** Message security that leaves every request as it is, to set [CoapClientConfig.Builder.security] with. */
     public val plainSecurity: ClientMessageSecurity = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 
     /** A Confirmable GET of [uri]. */

@@ -57,12 +57,12 @@ internal class ClientSide(private val kid: Byte = 1) : ClientMessageSecurity {
     /** The token of each request as the stack handed it over, in hex. */
     val tokens = mutableListOf<String>()
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest {
         protects++
         tokens += request.tokenHex
         val outerCode = if (request.options.observe != null) CoapCode.FETCH else CoapCode.POST
         val sealed = Toy.seal(request, outerCode, byteArrayOf(kid))
-        return object : ProtectedRequest {
+        return object : SimpleProtected {
             override val message: CoapMessage = sealed
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
@@ -97,7 +97,7 @@ internal class ServerSide(private val challengeFirst: Boolean = false, private v
         val inner = Toy.open(request)
         val needsChallenge = challengeFirst && inner.options.echo == null
         if (needsChallenge) challenged++
-        return object : UnprotectedRequest {
+        return object : SimpleUnprotected {
             override val message: CoapMessage = inner
             override val identity: SecurityIdentity = ToyIdentity(kid[0])
             override val challenge: CoapMessage? = if (needsChallenge) {

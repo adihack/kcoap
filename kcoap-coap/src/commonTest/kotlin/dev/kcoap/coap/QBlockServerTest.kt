@@ -1659,7 +1659,7 @@ class QBlockServerTest {
     private object ToySecurity : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             if (request.options.oscore == null) return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity get() = Recipient
 

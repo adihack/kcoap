@@ -9,7 +9,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -43,53 +42,25 @@ class MessageSecurityTypesTest {
         assertSame(cause, failure.cause)
     }
 
-    @Test
-    fun anUnprotectedRequestRequiresNoChallengeAndStaysCurrentUnlessItSaysSo() = runTest {
-        val request = object : UnprotectedRequest {
-            override val message = CoapMessage.request(CoapCode.GET)
-            override val identity = object : SecurityIdentity {
-                override val description = "test peer"
-            }
-
-            override suspend fun protectResponse(response: CoapMessage) = response
-        }
-        assertNull(request.challenge)
-        assertTrue(request.isCurrent(), "a layer whose contexts cannot be withdrawn has nothing to add")
-        // Nor does one that keeps every context care about observations.
-        request.onObservationAdded()
-        request.onObservationRemoved()
-    }
-
-    /** A security layer with only what it has to have, as one written for kcoap 0.1.0. */
-    private val minimal = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint) = object : ProtectedRequest {
-            override val message = request
-            override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
-        }
-    }
-
-    /** The stack passes the limit of the link and says when an exchange ends, whether a layer cares or not. */
-    @Test
-    fun aSecurityLayerThatSendsNothingOfItsOwnNeedsNeitherTheLimitNorTheEndOfAnExchange() = runTest {
-        val security: ClientMessageSecurity = minimal
-        val request = CoapMessage.request(CoapCode.GET)
-
-        val protected = security.protectRequest(request, Endpoint.Udp("192.0.2.1", 5683), maxMessageSize = 1)!!
-        assertSame(request, protected.message)
-        repeat(2) { protected.onExchangeEnded() }
-        val response = CoapMessage.response(request, CoapCode.CONTENT)
-        assertSame(response, protected.unprotectResponse(response).message)
-    }
-
-    /** A security layer written before there was a response cache: nothing it protects may be cached. */
+    /** The one thing a security layer may leave out: nothing it protects is cached then. */
     @Test
     fun aSecurityLayerThatSaysNothingAboutCachingIsNotCached() = runTest {
-        val security = minimal
+        val security = object : ClientMessageSecurity {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ) = object : ProtectedRequest {
+                override val message = request
+                override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+                override suspend fun onExchangeEnded() {}
+            }
+        }
         val request = CoapMessage.request(CoapCode.GET)
         val peer = Endpoint.Udp("192.0.2.1", 5683)
 
         assertNull(security.cacheScope(request, peer))
-        assertNull(security.protectRequest(request, peer).cacheScope)
+        assertNull(security.protectRequest(request, peer, maxMessageSize = 1152).cacheScope)
     }
 
     @Test

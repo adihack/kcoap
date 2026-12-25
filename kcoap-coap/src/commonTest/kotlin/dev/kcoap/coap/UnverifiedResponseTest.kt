@@ -52,7 +52,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class UnverifiedResponseTest {
     private object Toy : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message = request.toBuilder().options { oscore(ByteArray(0)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
@@ -254,9 +258,13 @@ class UnverifiedResponseTest {
         val gate = CompletableDeferred<Unit>()
         private var requests = 0
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
             if (++requests >= slowFrom) gate.await()
-            return Toy.protectRequest(request, peer)
+            return Toy.protectRequest(request, peer, maxMessageSize)
         }
     }
 
@@ -342,7 +350,7 @@ class UnverifiedResponseTest {
     @Test
     fun aRequestTheSecurityLayerLeavesUnprotectedTakesItsAnswerAsItIs() = runTest {
         val leavesAlone = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val s = setup(CoapClientConfig { security = leavesAlone })
         val pending = async { s.client.get(s.peer.uri("/public")) }
@@ -473,7 +481,7 @@ class UnverifiedResponseTest {
 
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             if (request.options.oscore == null) return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity = ToyServer
 

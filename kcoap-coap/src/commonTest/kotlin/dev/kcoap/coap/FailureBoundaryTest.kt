@@ -5,7 +5,6 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
@@ -64,7 +63,7 @@ class FailureBoundaryTest {
     private inner class PassThrough(private val protect: (Int, CoapMessage) -> CoapMessage = { _, it -> it }) : ServerMessageSecurity {
         var protected = 0
 
-        override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : UnprotectedRequest {
+        override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : SimpleUnprotected {
             override val message: CoapMessage = request
             override val identity: SecurityIdentity = anyone
 
@@ -113,7 +112,7 @@ class FailureBoundaryTest {
     fun aChallengeThatCannotBeProtectedIsAnsweredWith5_00() = runTest {
         val fixture = StackFixture(this)
         val challenging = object : ServerMessageSecurity {
-            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : UnprotectedRequest {
+            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : SimpleUnprotected {
                 override val message: CoapMessage = request
                 override val identity: SecurityIdentity = anyone
                 override val challenge: CoapMessage = CoapMessage.response(request, CoapCode.UNAUTHORIZED)
@@ -242,7 +241,7 @@ class FailureBoundaryTest {
         val fixture = ReliableFixture(this)
         val server = fixture.server { resource("r") { get { CoapResponse.content("x") } } }
         val failing = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest =
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 throw MessageSecurityException("No context for $peer")
         }
         val client = fixture.client(CoapClientConfig { security = failing })

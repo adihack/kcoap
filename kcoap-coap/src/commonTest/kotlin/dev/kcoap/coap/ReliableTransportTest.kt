@@ -410,7 +410,7 @@ class ReliableTransportTest {
         val counter = Counter()
         var protections = 0
         val slowProtection = object : ServerMessageSecurity {
-            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : UnprotectedRequest {
+            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest = object : SimpleUnprotected {
                 override val message: CoapMessage = request
                 override val identity: SecurityIdentity = object : SecurityIdentity {
                     override val description: String = "test"

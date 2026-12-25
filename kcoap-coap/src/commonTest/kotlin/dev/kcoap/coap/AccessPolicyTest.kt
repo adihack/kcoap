@@ -42,7 +42,7 @@ class AccessPolicyTest {
     private object Toy : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val kid = request.options.oscore ?: return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity = Kid(kid.firstOrNull()?.toInt() ?: 0)
 

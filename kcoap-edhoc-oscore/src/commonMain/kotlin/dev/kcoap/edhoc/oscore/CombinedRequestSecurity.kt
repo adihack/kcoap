@@ -101,9 +101,6 @@ public class CombinedRequestSecurity internal constructor(
     /** The scope of [oscore]'s context, whether message_3 goes along with the request or not. */
     override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = oscore.cacheScope(request, peer)
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
-        protectRequest(request, peer, DEFAULT_MAX_MESSAGE_SIZE)
-
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         // message_3 on its own way, when the client protects every path (PeerSecurity without this one in its
         // unprotectedPaths). It is EDHOC's own message, and would wait below for the request that waits for it.
@@ -241,9 +238,6 @@ public class CombinedRequestSecurity internal constructor(
     }
 
     private companion object {
-        /** RFC 7252 §4.6: the message size to assume when nothing is known about the link. */
-        const val DEFAULT_MAX_MESSAGE_SIZE = 1152
-
         /**
          * After this long the server has given up on the session as well (`EdhocServer(pendingSessionLifetime)`), so a
          * request that nobody reported as ended holds the others no longer.

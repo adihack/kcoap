@@ -512,7 +512,7 @@ class CallbackFailureTest {
     ) : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest {
             onRequest()
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message: CoapMessage = request
                 override val identity: SecurityIdentity = Anyone
                 override val challenge: CoapMessage? =
@@ -530,9 +530,13 @@ class CallbackFailureTest {
         val onRequest: suspend () -> Unit = {},
         val onResponse: suspend () -> Unit = {},
     ) : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
             onRequest()
-            return object : ProtectedRequest {
+            return object : SimpleProtected {
                 override val message: CoapMessage = request
 
                 override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {

@@ -8,7 +8,6 @@ import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.ReliableStreamDecoder
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.RawPeer
@@ -240,7 +239,8 @@ class ClientErrorContractTest {
         // As a sequence-number store that fails with an exception of its own while OSCORE protects.
         val storeFailure = IllegalStateException("Sequence number store unavailable")
         val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = throw storeFailure
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
+                throw storeFailure
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
 
@@ -258,7 +258,7 @@ class ClientErrorContractTest {
     fun aProtectionThatTimesOutOnItsOwnIsSecurity() = runTest {
         val fixture = StackFixture(this)
         val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest =
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 withTimeout(1.seconds) { awaitCancellation() }
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
@@ -357,7 +357,8 @@ class ClientErrorContractTest {
     fun aCancelledProtectionIsNotASecurityFailure() = runTest {
         val fixture = StackFixture(this)
         val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = awaitCancellation()
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
+                awaitCancellation()
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
         assertNull(withTimeoutOrNull(1.seconds) { client.get("coap://127.0.0.1:9/x") })
