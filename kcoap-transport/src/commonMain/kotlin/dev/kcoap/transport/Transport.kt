@@ -4,24 +4,56 @@ package dev.kcoap.transport
  * Datagrams in, datagrams out: UDP, multicast, non-IP links, and DTLS through [DatagramSecurity].
  * Used by the RFC 7252 messaging layer (CON/NON/ACK/RST, deduplication, retransmission).
  *
- * Byte arrays passed in either direction belong to the receiver afterwards; callers must not reuse them.
+ * For the author of a transport: a CoAP endpoint calls [receive] from one coroutine, again after each event, and [send]
+ * from any number of coroutines at once, also while [receive] waits. [close] may come while either runs. The messaging
+ * layer copes with datagrams that are lost, repeated or out of order (RFC 7252 §4), but not with parts of one.
  */
 public interface DatagramTransport {
     /**
      * Largest datagram [send] accepts. Channel security lowers it by the record overhead, and the
      * messaging layer derives the maximum message size and block size from it, never from a constant.
+     * An endpoint reads it once, when it is created.
      */
     public val maxDatagramSize: Int
 
+    /**
+     * Hands [datagram] to the network, which may lose it. It must not change the array: the messaging layer sends the
+     * same one again when no answer comes. It should not wait for long: the endpoint may send from the coroutine that
+     * receives, and does not cancel a send together with the request it belongs to.
+     *
+     * @throws IllegalArgumentException when this transport can never send it: for an [Endpoint] of a kind it does not
+     *   serve, an address it cannot reach, or more than [maxDatagramSize] bytes. The message fails at once, for a
+     *   client's request with the reason `TRANSPORT_FAILED`; the endpoint goes on.
+     * @throws SessionEndedException when the session of an [Endpoint.Secure] has ended. All that belongs to the session
+     *   ends with it, as for [DatagramEvent.SessionEnded].
+     * @throws Exception of the transport's own kind for what may pass, such as a route that is missing for now. It
+     *   counts as a lost datagram, which a retransmission covers (RFC 7252 §4.2).
+     */
     public suspend fun send(to: Endpoint, datagram: ByteArray)
 
+    /**
+     * Waits for the next datagram or the next end of a session.
+     *
+     * @throws Exception of the transport's own kind when nothing can be received any more, because the socket is gone
+     *   or [close] was called. The endpoint closes then, and its calls fail with the reason `TRANSPORT_FAILED`. What
+     *   concerns one peer or one datagram, such as an ICMP error, must therefore not be thrown but passed over.
+     */
     public suspend fun receive(): DatagramEvent
 
+    /**
+     * Closes the transport and frees what it holds, such as its port. A [receive] that waits ends with an exception, and
+     * [send] throws from then on. Idempotent. The endpoint calls it when it closes, and waits for it.
+     */
     public suspend fun close()
 }
 
 /** What a [DatagramTransport] hands to the messaging layer. */
 public sealed interface DatagramEvent {
+    /**
+     * One whole [datagram], which belongs to the caller and may be larger than [DatagramTransport.maxDatagramSize].
+     * [from] equals the endpoint that [DatagramTransport.send] takes for the same peer, since a response matches its
+     * request by the endpoint it comes from (RFC 7252 §5.3.2).
+     */
     public class Received(public val from: Endpoint, public val datagram: ByteArray) : DatagramEvent
 
     /**

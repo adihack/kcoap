@@ -226,14 +226,13 @@ public enum class ObserveCancellation {
  * address or port than the URI names, the request says so in Uri-Host and Uri-Port (RFC 7252 §6.4, RFC 8323 §8.5), and
  * the server sees the URI's authority.
  *
- * **Errors.** A lookup that fails at runtime, as a DNS lookup does without network or for a name without an
- * address, throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST] and the underlying failure as cause:
- * a condition that may pass. `IllegalArgumentException` is kept for a host this resolver cannot resolve by design,
- * a mistake of configuration that no retry fixes, such as a host name given to [Default], which knows no DNS.
- * [CoapClient] passes both on, and reports any other exception of [resolve] as
- * [CoapException.Reason.UNRESOLVED_HOST] with it as cause, so a resolver built on a platform's DNS may let that
- * platform's exceptions through. That includes the cancellation of a lookup that times out in its own
- * `withTimeout` while the caller is still active; only the caller's own cancellation passes as one.
+ * **Errors.** A host that cannot be resolved throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST],
+ * whether the lookup failed, as a DNS lookup does without network, or this resolver knows no such host, as [Default]
+ * knows no names; the message says what to do, and the underlying failure is the cause. The host is often text that a
+ * user typed or a peer sent, so it is no mistake of the caller. [CoapClient] passes a [CoapException] on and reports
+ * any other exception of [resolve] as [CoapException.Reason.UNRESOLVED_HOST] with it as cause, so a resolver built on
+ * a platform's DNS may let that platform's exceptions through. That includes the cancellation of a lookup that times
+ * out in its own `withTimeout` while the caller is still active; only the caller's own cancellation passes as one.
  *
  * A [CoapClient] does not resolve `coaps` URIs: without DTLS (RFC 7252 §9.1) it fails such a call with
  * [CoapException.Reason.TRANSPORT_UNAVAILABLE] before the resolver runs. Nor does it resolve a `coaps+tcp` or
@@ -246,8 +245,7 @@ public fun interface EndpointResolver {
     /**
      * The endpoint for [uri]'s host and port.
      *
-     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the lookup fails at runtime.
-     * @throws IllegalArgumentException when this resolver cannot resolve such a host at all.
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host cannot be resolved.
      */
     public suspend fun resolve(uri: CoapUri): Endpoint
 
@@ -262,7 +260,7 @@ public fun interface EndpointResolver {
          * [Endpoint.WebSocket] at `/.well-known/coap` of the URI's authority. Datagram host names other than
          * `localhost` need a resolver that knows DNS, `DnsEndpointResolver` of kcoap-transport-ktor or one of the
          * application's own, set as [CoapClientConfig.resolver], since a response over datagrams matches its request by
-         * the address it comes from. Without one, [resolve] throws an [IllegalArgumentException] that says so.
+         * the address it comes from. Without one, [resolve] throws [CoapException.Reason.UNRESOLVED_HOST] and says so.
          */
         public val Default: EndpointResolver = EndpointResolver { uri ->
             val usesTls = uri.scheme.security == ChannelSecurityKind.TLS
@@ -271,9 +269,10 @@ public fun interface EndpointResolver {
                     val host = when {
                         uri.host == "localhost" -> "127.0.0.1"
                         else -> IpLiteral.canonical(uri.host)
-                            ?: throw IllegalArgumentException(
+                            ?: throw CoapException(
                                 "Cannot resolve '${uri.host}': the default resolver takes IP literals and localhost only. Set " +
                                     "CoapClientConfig.resolver, for example to a DnsEndpointResolver of kcoap-transport-ktor",
+                                CoapException.Reason.UNRESOLVED_HOST,
                             )
                     }
                     Endpoint.Udp(host, uri.port)

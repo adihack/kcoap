@@ -43,7 +43,7 @@ also had the DSL as a third way to make an endpoint.
 
 - WP-D1 added the builders and deprecated the two constructors. WP-P1 removed the constructors before the first
   release, as the consequences above planned: `CoapEndpointConfig` and `CoapClientConfig` have only a private
-  constructor, and the published modules hold no `@Deprecated` declaration for 0.1.0.
+  constructor. The getters of the write-only options below are `@Deprecated` with `DeprecationLevel.ERROR` for good.
 - A property of a builder that is the innermost receiver of a DSL block hides a property of the same name in the
   application's class, so `CoapClientConfig { security = security }` compiled, set nothing and sent plain CoAP. The options
   whose loss weakens security (`security`, `access`, `freshness`, `payloadDumps`) are therefore write-only: reading one is

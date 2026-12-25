@@ -47,7 +47,6 @@ final enum class dev.kcoap.cose/CoseKeyType : kotlin/Enum<dev.kcoap.cose/CoseKey
 }
 
 final class dev.kcoap.cose/CoseKey { // dev.kcoap.cose/CoseKey|null[0]
-    constructor <init>(dev.kcoap.cose/CoseKeyType, dev.kcoap.cose/CoseCurve?, kotlin/ByteArray, kotlin/ByteArray? = ..., kotlin/ByteArray? = ..., kotlin/Int? = ...) // dev.kcoap.cose/CoseKey.<init>|<init>(dev.kcoap.cose.CoseKeyType;dev.kcoap.cose.CoseCurve?;kotlin.ByteArray;kotlin.ByteArray?;kotlin.ByteArray?;kotlin.Int?){}[0]
     constructor <init>(dev.kcoap.cose/CoseKeyType, dev.kcoap.cose/CoseCurve?, kotlin/ByteArray, kotlin/ByteArray? = ..., kotlin/ByteArray? = ..., kotlin/Int? = ..., kotlin.collections/Set<kotlin/Int>? = ...) // dev.kcoap.cose/CoseKey.<init>|<init>(dev.kcoap.cose.CoseKeyType;dev.kcoap.cose.CoseCurve?;kotlin.ByteArray;kotlin.ByteArray?;kotlin.ByteArray?;kotlin.Int?;kotlin.collections.Set<kotlin.Int>?){}[0]
 
     final val algorithm // dev.kcoap.cose/CoseKey.algorithm|{}algorithm[0]

@@ -35,7 +35,7 @@ import kotlinx.coroutines.sync.withLock
  * @param timeSource the clock of [establishedLifetime].
  */
 public class InMemoryContextRepository(
-    private val maxEstablishedContexts: Int,
+    private val maxEstablishedContexts: Int = DEFAULT_MAX_ESTABLISHED_CONTEXTS,
     private val establishedLifetime: Duration = Duration.INFINITE,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : MutableSecurityContextRepository {
@@ -43,9 +43,6 @@ public class InMemoryContextRepository(
         require(maxEstablishedContexts >= 1) { "maxEstablishedContexts must be at least 1" }
         require(establishedLifetime.isPositive()) { "establishedLifetime must be positive" }
     }
-
-    /** At most [DEFAULT_MAX_ESTABLISHED_CONTEXTS] established contexts, without a lifetime. */
-    public constructor() : this(DEFAULT_MAX_ESTABLISHED_CONTEXTS)
 
     /** A [context] and the pair it is held under. Compared by identity. */
     private class Entry(val context: SecurityContext, val isEstablished: Boolean, val expires: TimeMark?) {

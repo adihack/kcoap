@@ -40,8 +40,6 @@ public final class dev/kcoap/cose/CoseKey {
 	public static final field LABEL_KTY I
 	public static final field LABEL_X I
 	public static final field LABEL_Y I
-	public synthetic fun <init> (Ldev/kcoap/cose/CoseKeyType;Ldev/kcoap/cose/CoseCurve;[B[B[BLjava/lang/Integer;)V
-	public synthetic fun <init> (Ldev/kcoap/cose/CoseKeyType;Ldev/kcoap/cose/CoseCurve;[B[B[BLjava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ldev/kcoap/cose/CoseKeyType;Ldev/kcoap/cose/CoseCurve;[B[B[BLjava/lang/Integer;Ljava/util/Set;)V
 	public synthetic fun <init> (Ldev/kcoap/cose/CoseKeyType;Ldev/kcoap/cose/CoseCurve;[B[B[BLjava/lang/Integer;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun encode ()[B

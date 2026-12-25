@@ -37,6 +37,8 @@ may fail to compile, fail to link or behave differently in a way the migration n
 |---|---|---|
 | Stable public API | Public and protected declarations of a published module without an opt-in marker | The rules above. It is in the ABI dumps, so every change to it shows in review |
 | Experimental | `@ExperimentalKcoapApi`, which needs `@OptIn(ExperimentalKcoapApi::class)` | May change in any minor release, also after 1.0, with a CHANGELOG entry. It marks a published SPI that nothing implements yet (`DatagramSecurity` today); the marker goes in the release that adds the first implementation and its interop test ([code style](code-style.md#dependencies-and-api)) |
+| Shapes for DTLS | `Endpoint.Secure`, `SessionId`, `SessionEndReason`, `SessionEndedException`, `SecurityMode` and `DatagramEvent.SessionEnded` in kcoap-transport, without a marker | May change in the minor release that adds the first DTLS implementation, also after 1.0, with a CHANGELOG entry. Until then only tests make them |
+| Test modules | kcoap-testkit and kcoap-crypto-testsuite, for test source sets | May change in any minor release, also after 1.0, with a CHANGELOG entry: a test that no longer compiles harms no user, and the conformance suite grows with the contract it checks. Their API is in the ABI dumps |
 | Internal | `@InternalKcoapApi`, which needs `@OptIn(InternalKcoapApi::class)` | None: it is not API. It is public only because Kotlin has no visibility between the modules of one library, may change or disappear in any release, patches included, and is left out of the ABI dumps. Applications must not use it |
 | Unpublished module | The module applies `kcoap.unpublished` (kcoap-dtls today) | None: no artifact, no API reference, no ABI dumps |
 
@@ -54,10 +56,10 @@ Declarations that are `internal` or `private` in Kotlin are not API either.
 - **What counts as a break.** A removed or changed line in a dump; new lines are additions. That
   includes changes that still compile from source but break compiled callers, such as a new constructor
   parameter with a default value: the CHANGELOG entry then says that compiled callers recompile.
-- **Enums that say they may grow.** A new constant of an enum whose KDoc says it may gain constants
-  (`CoapException.Reason`, `OscoreError`) is an addition, in any minor release: code that switches over
-  such an enum keeps an `else` branch. For a new constant of any other enum, the CHANGELOG entry says that
-  an exhaustive `when` over it needs the new branch.
+- **What kcoap only hands out may grow.** Every enum and every sealed type that applications only receive, such as
+  `CoapException.Reason`, `OscoreError`, the `EndpointEvent`s and their reasons, may gain members in any minor release,
+  also after 1.0: a `when` over one keeps an `else` branch. For a new constant of an enum that applications pass in
+  too, the CHANGELOG entry says that an exhaustive `when` over it needs the new branch.
 - **Before a release.** The release checklist compares the dump diff since the last release with the
   CHANGELOG entry ([releasing](releasing.md)). A patch release removes or changes no line in the dumps.
 

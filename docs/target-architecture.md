@@ -755,7 +755,9 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 > - **`UNRESOLVED_HOST`**: a resolver throws it for a lookup that fails at runtime; the client passes
 >   `CoapException` and `IllegalArgumentException` (a host the resolver cannot resolve by design) on, and reports
 >   any other exception as `UNRESOLVED_HOST` with it as cause. kcoap-edhoc-oscore's `PeerSecurity.install`
->   calls the resolver directly, so there a resolver's exception arrives as the resolver threw it.
+>   calls the resolver directly, so there a resolver's exception arrives as the resolver threw it. *Since 0.2.0 a
+>   resolver's `IllegalArgumentException` is `UNRESOLVED_HOST` too, and the default resolver throws that for a name:
+>   the host is input as often as a mistake, and Swift catches only listed exceptions. `install` translates alike.*
 > - **`RequestContext.path`** is a `String` (`/a/b`), like `OptionSet.path` and `CoapResource.path`, not the
 >   `List<String>` the finding suggested; the segments stay `options.uriPath`.
 > - **`parseOrNull` on peer-supplied URIs.** No code parsed a peer's URI: link targets and Location-\* stay text,

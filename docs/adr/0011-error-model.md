@@ -51,13 +51,13 @@ lambdas).
 - A caller catches `KcoapException` for everything that can go wrong at runtime and lets a mistake of its own
   surface. `CoapException.Reason` and `OscoreError` may gain constants in any minor release, so a `when` over them
   keeps an `else` branch.
-- From Swift, a caller's mistake still ends the process, as a failed precondition does; the KDoc tells Swift callers
-  to parse a typed-in URI first. `SecurityContext.derive`, called directly, passes the store's and the backend's
+- From Swift, a caller's mistake still ends the process, as a failed precondition does; a URI as text is the exception
+  (see the last amendment). `SecurityContext.derive`, called directly, passes the store's and the backend's
   exceptions on unchanged, so a Swift caller gives it a store that does not throw; the EDHOC handshake translates
   them.
 - `ErrorModelTest` (kcoap-edhoc-oscore) asserts that every facade's type is a `KcoapException` and no SPI signal
   is; `ThrowsDeclarationsTest` reads every `@Throws` list back from the JVM class files; kcoap-swift-smoke catches a
-  timeout and a malformed URI from Swift in the macOS CI job.
+  timeout, a host without a resolver, a malformed URI and a port that is taken from Swift in the macOS CI job.
 
 ## Amendment (WP-B4)
 
@@ -68,3 +68,18 @@ caller of kcoap, and a client still returns error responses. It is a control-flo
 a facade's runtime failure nor a signal of an SPI between the layers, so it extends `Exception` rather than
 `KcoapException`: a `catch (e: KcoapException)` around a client call must not be expected to see it, and
 `ErrorModelTest`'s two lists leave it out.
+
+## Amendment: hosts and URIs as text
+
+A URI is often text that a user typed or a server sent, so a bad one is not a mistake in the calling code, and a
+caller that forgot the difference lost its process on Apple platforms and on Android:
+
+- **A host that cannot be resolved is always `CoapException(UNRESOLVED_HOST)`**, whatever the resolver threw. Before,
+  a name given to `EndpointResolver.Default` was an `IllegalArgumentException`, which no request lists. Listing it on
+  every request would have made two failures of one, and any other mistake of the caller would have looked like a bad
+  host; the connectors and `bind` report a bad host as `UNRESOLVED_HOST` already. A client without a resolver for names is a
+  mistake of configuration, and the message says how to correct it.
+- **The client's overloads that take a URI as a string list `IllegalArgumentException`**, as `CoapUri.parse` does,
+  because they parse it. The overloads that take a `CoapUri` do not.
+- **The `bind` functions of kcoap-transport-ktor list `IOException`** next to `KcoapException` and
+  `CancellationException`: a port that is taken is a failure of the platform's sockets, outside of any protocol.

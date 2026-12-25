@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor
 
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.ByteStreamConnection
@@ -161,6 +162,7 @@ public class KtorTlsListener private constructor(
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
          * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
+        @Throws(KcoapException::class, IOException::class, CancellationException::class)
         public suspend fun bind(
             config: TlsServerConfig,
             host: String = "0.0.0.0",

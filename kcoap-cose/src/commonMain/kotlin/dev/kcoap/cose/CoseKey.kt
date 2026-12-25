@@ -65,17 +65,6 @@ public class CoseKey(
     public val algorithm: Int? = null,
     keyOperations: Set<Int>? = null,
 ) {
-    /** The constructor of 0.1.0, for code compiled against it. */
-    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public constructor(
-        keyType: CoseKeyType,
-        curve: CoseCurve?,
-        x: ByteArray,
-        y: ByteArray? = null,
-        kid: ByteArray? = null,
-        algorithm: Int? = null,
-    ) : this(keyType, curve, x, y, kid, algorithm, keyOperations = null)
-
     private val xBytes = x.copyOf()
     private val yBytes = y?.copyOf()
     private val kidBytes = kid?.copyOf()

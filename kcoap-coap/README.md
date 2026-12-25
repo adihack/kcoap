@@ -160,9 +160,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   responses that failed verification, which RFC 8613 §8.4 drops, has the last of them as cause and their count in
   its message), the session or
   connection (`SESSION_ENDED`, `CONNECTION_CLOSED`), message security (`SECURITY` when the request could not
-  be protected and nothing was sent, `UNVERIFIED_RESPONSE`), the host lookup (`UNRESOLVED_HOST`, which an
-  `EndpointResolver` throws for a lookup that fails at runtime; any other exception of a resolver is reported
-  as it too, its own timeout included), limits (`MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED`), or the endpoint
+  be protected and nothing was sent, `UNVERIFIED_RESPONSE`), the host lookup (`UNRESOLVED_HOST`, for
+  whatever an `EndpointResolver` throws, its own timeout included, and for a host name given to the default one,
+  which takes only IP literals and `localhost`), limits (`MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED`), or the endpoint
   (`TRANSPORT_UNAVAILABLE`, also for every `coaps` URI until DTLS exists, and for a `coaps+tcp` or `coaps+ws` URI
   without a transport that runs TLS for it, `TRANSPORT_FAILED`, `CLOSED`).
   `IllegalArgumentException` and `IllegalStateException` are kept for mistakes of the caller, such as a
@@ -178,9 +178,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 - **Swift**: the requests, `ping` and `discover` of `CoapClient`, and `CoapEndpoint.ping`, list `KcoapException`
   and `CancellationException` in `@Throws`, so on Apple platforms Swift catches a `CoapException` as an `NSError`
   (`do { try await client.request(request: request) } catch { ... }`), with the Kotlin exception in its
-  `userInfo` under `"KotlinException"`. Mistakes of the caller are not listed and end the process, as a failed
-  precondition does in Swift; parse a URI that is typed in with `CoapUri.parse`, which throws for Swift. The
-  Swift smoke test of the macOS CI job ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)) checks both.
+  `userInfo` under `"KotlinException"`. The overloads that take a URI as a string list the `IllegalArgumentException`
+  of `CoapUri.parse` too. Other mistakes of the caller are not listed and end the process, as a failed
+  precondition does in Swift. The Swift smoke test of the macOS CI job
+  ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)) checks both.
 - **Configuration**: `CoapEndpointConfig` and `CoapClientConfig` are built with a DSL
   (`CoapClientConfig { requestTimeout = 5.seconds }`) or a `Builder`, which Swift uses too, and have a `Default`
   and `toBuilder()`; new options go into the builder, so neither source nor compiled callers break when one is
@@ -220,9 +221,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   too often with 4.29 and Max-Age; `CoapResponse.retryAfter` reads the wait of a 4.29 or 5.03, and the
   client's `RetryAfter` waits it out, up to a cap and cancellably, and asks again.
 - **Threads**: every public type is safe to use from any number of coroutines on any dispatcher; the
-  endpoint runs on the dispatcher of the scope it is given, so on Android or iOS give it one such as
-  `lifecycleScope + Dispatchers.Default`. Under `runTest`, give it `testScheduler.timeSource`: timers
-  wait on the dispatcher's clock and must read the same one (the endpoint warns when they disagree).
+  endpoint runs on the dispatcher of the scope it is given, so on Android or iOS give it one of the application's on
+  `Dispatchers.Default`, not an Activity's `lifecycleScope`, which would close the endpoint with the screen. Under
+  `runTest`, give it `testScheduler.timeSource`: timers wait on the dispatcher's clock and must read the same one (the
+  endpoint warns when they disagree).
 
 - **CoAP over reliable transports, RFC 8323** (`ReliableMessaging`, sans-IO, one per connection, and
   the connection management around it): CSM first from both sides, the peer's required first and

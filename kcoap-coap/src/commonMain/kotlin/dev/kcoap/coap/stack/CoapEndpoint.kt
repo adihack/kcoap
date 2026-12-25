@@ -50,9 +50,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The endpoint runs its coroutines in [scope] and inherits its dispatcher. It starts receiving and
  * accepting once a [dev.kcoap.coap.server.CoapServer] is attached or the first request or ping goes out,
  * so a server's resources are in place before the first request arrives, whichever of a server and a
- * [dev.kcoap.coap.client.CoapClient] sharing the endpoint is created first. On Android or iOS pass a scope
- * such as `lifecycleScope + Dispatchers.Default` to keep the receive loop, timers and handlers off the main
- * thread.
+ * [dev.kcoap.coap.client.CoapClient] sharing the endpoint is created first. On Android or iOS pass a scope on
+ * `Dispatchers.Default`, to keep the receive loop, timers and handlers off the main thread, that lives as long as the
+ * application: with an Activity's `lifecycleScope` the endpoint would close whenever the screen is rotated.
  *
  * **Lifecycle.** An endpoint ends exactly once, in one terminal transition, whichever way it ends: [close],
  * cancelling [scope], or a datagram transport whose receive fails. Then open exchanges fail, observations

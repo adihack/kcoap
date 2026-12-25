@@ -119,7 +119,8 @@ below does not:
   `CoapEndpointConfig.interceptors`), so the caller cannot change it afterwards.
 - **Transfer types hand over.** On the hot paths, a value that only carries bytes from one layer to the next does
   not copy: the receiver owns the arrays afterwards and the sender must not reuse them. Transport events and
-  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`), codec and parse results, the
+  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`, with `DatagramTransport.send` as the
+  exception, whose datagram is sent again and must stay as it is), codec and parse results, the
   backend SPI's results (`KemEncapsulation`) and DTLS effects are such types, and their KDoc says it.
 - **Secrets come from functions, public bytes from properties.** `SecurityContextParameters.masterSecret()` is a
   function, so every copy of a secret shows at its call site; `senderId` is a property. Derived keys and the Common
@@ -139,7 +140,8 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
 - One exception type per facade for what goes wrong at runtime with the peer, the network, security or the
   lifecycle (`CoapException`, `OscoreException`, `EdhocException`, `CborException`, `CertificateFormatException`),
   carrying what the protocol needs to answer: a reason, an error code, a CoAP response code. It extends
-  `KcoapException` (kcoap-common). An enum of reasons that may grow says so in its KDoc, and callers keep an `else`.
+  `KcoapException` (kcoap-common). An enum or sealed type that kcoap only hands out may grow
+  ([versioning](versioning.md#how-the-build-enforces-it)); one of reasons or events says so in its KDoc.
 - The signals of the SPIs between the layers (`MessageSecurityException`, `CoapFormatException`,
   `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`)
   do not extend it, and each layer translates them at its boundary

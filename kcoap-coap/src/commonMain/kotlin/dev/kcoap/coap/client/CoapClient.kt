@@ -64,17 +64,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   ([CoapException.Reason.TRANSPORT_UNAVAILABLE], [CoapException.Reason.TRANSPORT_FAILED],
  *   [CoapException.Reason.CLOSED]). Lower layers' exceptions arrive as its cause, never on their own.
  * - `IllegalArgumentException` or `IllegalStateException` only for a mistake of the caller: a URI string that
- *   is not a CoAP URI, a FETCH without Content-Format, observing with a method other than GET or FETCH, or a host
- *   the configured [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
+ *   is not a CoAP URI, a FETCH without Content-Format, or observing with a method other than GET or FETCH.
  * - `CancellationException` only when the calling coroutine is cancelled, which cancels the exchange. A lower
  *   layer that cancels itself while the caller is still active, as a resolver whose own `withTimeout` expires
  *   does, fails the call with [CoapException] like any other failure of that layer.
  *
  * Every request, [ping] and [discover] lists [KcoapException], the root of [CoapException], and
  * `CancellationException` in `@Throws`, so on Apple platforms Swift catches these failures as an `NSError`, with the
- * Kotlin exception in its `userInfo` under `"KotlinException"`. A mistake of the caller is not listed and ends the
- * process there, as a failed precondition does in Swift: a Swift caller parses a URI it did not write itself with
- * [CoapUri.parse], which lists `IllegalArgumentException`, and passes the [CoapUri].
+ * Kotlin exception in its `userInfo` under `"KotlinException"`. The overloads that take the URI as a string list
+ * `IllegalArgumentException` too, as [CoapUri.parse] does. Any other mistake of the caller is not listed and ends the
+ * process there, as a failed precondition does in Swift.
  *
  * Under message security the client acts only on responses it verified (ADR 0008). A protected request answered
  * only by an error that came without message security, such as OSCORE's unprotected 4.01 (RFC 8613 §8.2), is
@@ -90,7 +89,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * closed is decided under the lock that registers the exchange, so no request waits for a response after it.
  *
  * The client is safe to use from any number of coroutines; it runs on the dispatcher of the endpoint's
- * scope, so on Android or iOS give it one such as `lifecycleScope + Dispatchers.Default`. Creating it
+ * scope, so on Android or iOS give it one of the application's on `Dispatchers.Default`. Creating it
  * does not start the endpoint receiving; its first request or ping does, so on an endpoint shared with
  * a [dev.kcoap.coap.server.CoapServer] the two may be created in either order.
  *
@@ -269,7 +268,7 @@ public class CoapClient private constructor(
         request(CoapCode.GET, uri, configure)
 
     /** GET of the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun get(uri: String, configure: CoapRequest.Builder.() -> Unit = {}): CoapResponse =
         get(CoapUri.parse(uri), configure)
 
@@ -279,7 +278,7 @@ public class CoapClient private constructor(
         request(CoapCode.DELETE, uri, configure)
 
     /** DELETE of the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun delete(uri: String, configure: CoapRequest.Builder.() -> Unit = {}): CoapResponse =
         delete(CoapUri.parse(uri), configure)
 
@@ -293,7 +292,7 @@ public class CoapClient private constructor(
     ): CoapResponse = withBody(CoapCode.POST, uri, payload, contentFormat, configure)
 
     /** POST to the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun post(
         uri: String,
         payload: ByteArray = ByteArray(0),
@@ -311,7 +310,7 @@ public class CoapClient private constructor(
     ): CoapResponse = withBody(CoapCode.PUT, uri, payload, contentFormat, configure)
 
     /** PUT to the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun put(
         uri: String,
         payload: ByteArray = ByteArray(0),
@@ -332,7 +331,7 @@ public class CoapClient private constructor(
     ): CoapResponse = withBody(CoapCode.FETCH, uri, payload, contentFormat, configure)
 
     /** FETCH to the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun fetch(
         uri: String,
         payload: ByteArray,
@@ -350,7 +349,7 @@ public class CoapClient private constructor(
     ): CoapResponse = withBody(CoapCode.PATCH, uri, payload, contentFormat, configure)
 
     /** PATCH to the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun patch(
         uri: String,
         payload: ByteArray,
@@ -368,7 +367,7 @@ public class CoapClient private constructor(
     ): CoapResponse = withBody(CoapCode.IPATCH, uri, payload, contentFormat, configure)
 
     /** iPATCH to the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun ipatch(
         uri: String,
         payload: ByteArray,
@@ -461,7 +460,7 @@ public class CoapClient private constructor(
     public suspend fun ping(uri: CoapUri): Boolean = endpoint.ping(resolve(uri))
 
     /** CoAP ping of the server at the CoAP URI [uri]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun ping(uri: String): Boolean = ping(CoapUri.parse(uri))
 
     /**
@@ -489,7 +488,7 @@ public class CoapClient private constructor(
     }
 
     /** Resource discovery at the server of the CoAP URI [server]; see [discover]. */
-    @Throws(KcoapException::class, CancellationException::class)
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
     public suspend fun discover(server: String, query: String? = null): List<WebLink> = discover(CoapUri.parse(server), query)
 
     /**
@@ -548,9 +547,8 @@ public class CoapClient private constructor(
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
-     * says ([resolvePeer]): a lookup that fails at runtime, a cancellation of the resolver's own included, is
-     * [CoapException.Reason.UNRESOLVED_HOST] with it as cause, while a [CoapException], an
-     * `IllegalArgumentException` and the caller's cancellation pass unchanged.
+     * says ([resolvePeer]): a host that cannot be resolved is [CoapException.Reason.UNRESOLVED_HOST], whatever the
+     * resolver threw, and only the caller's cancellation passes as one.
      *
      * Nothing is looked up on a closed endpoint, where the call fails like [CoapEndpoint.closeCause] at once, nor
      * for a URI whose scheme needs channel security the endpoint does not run, since its request would go out in

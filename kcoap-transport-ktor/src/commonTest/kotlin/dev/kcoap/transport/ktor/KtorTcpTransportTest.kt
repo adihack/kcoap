@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.io.IOException
 
 class KtorTcpTransportTest {
     @Test
@@ -79,7 +80,7 @@ class KtorTcpTransportTest {
             assertFailsWith<IllegalArgumentException> { KtorTcpListener.bind(port = 70000) }
             val taken = KtorTcpListener.bind("127.0.0.1")
             try {
-                assertFailsWith<Exception> { KtorTcpListener.bind("127.0.0.1", taken.localEndpoint.port) }
+                assertFailsWith<IOException> { KtorTcpListener.bind("127.0.0.1", taken.localEndpoint.port) }
             } finally {
                 taken.close()
             }

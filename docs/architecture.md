@@ -220,7 +220,7 @@ sends anything new, and the terminal transition closes the link after it set tha
 goes out once the endpoint closed. Request handlers, message security and transports run without any lock;
 each inbound request gets its own coroutine, up to `maxConcurrentRequests`. The datagram link's receive
 loop and timer loop run in the scope the endpoint was given, on its dispatcher (on Android or iOS a scope
-such as `lifecycleScope + Dispatchers.Default`), and start once a server attaches or the first request or
+of the application's on `Dispatchers.Default`), and start once a server attaches or the first request or
 ping goes out, so a server's resources are in place before the first request, whichever of a server and a
 client sharing the endpoint is created first. Client-side
 response verification (OSCORE) runs on the receive loop, before the response is queued, so a forged
@@ -488,7 +488,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
 | `CoapFormatException` | A Reset or a silent drop, or an Abort on a connection, and `EndpointEvent.MalformedMessage` |
 | A critical option a peer's message cannot have: unknown, of a length outside its range, or an illegal repeat (RFC 7252 §5.4.1, §5.4.3, §5.4.5) | In a response, `BAD_RESPONSE` and a Reset; in a request, 4.02 or a Reset. One check (`unrecognizedCritical`) serves both, before anything reads a critical option. An elective option of a bad length is ignored |
-| A lookup the `EndpointResolver`, or a connector of `kcoap-transport-ktor`, could not make at runtime | `UNRESOLVED_HOST` |
+| A host the `EndpointResolver`, or a connector of `kcoap-transport-ktor`, cannot resolve, whatever the resolver throws; a name given to `EndpointResolver.Default` too | `UNRESOLVED_HOST` |
 | A `coaps` URI, which needs DTLS (RFC 7252 §6.2), before DTLS exists | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI (RFC 8323 §9) that no connector or listener runs TLS for | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI the resolver maps to a peer not reached over TLS | `TRANSPORT_UNAVAILABLE`, nothing sent |
@@ -508,8 +508,9 @@ URIs, request options and link-format documents a peer sends are read with `Coap
 `IllegalArgumentException` that `parse`, `resolve` and `fromOptions` keep for the caller's own input.
 
 The exception of every protocol facade extends `KcoapException` (kcoap-common), so one `catch` handles the
-runtime failures of any kcoap call, and the subtype says which protocol failed
-([target-architecture.md](target-architecture.md) §3.6):
+runtime failures of any call of a facade, and the subtype says which protocol failed
+([target-architecture.md](target-architecture.md) §3.6). Sockets are no facade: the `bind` functions of
+kcoap-transport-ktor throw the platform's `IOException` too:
 
 | Facade | Peer, network, security and lifecycle failures | Caller mistakes |
 |---|---|---|
@@ -533,14 +534,15 @@ type in `@Throws`, and ends the process for any other. The public suspend entry 
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
 `EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
 `EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
-typed in.
+typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
+functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
 The five operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
 `NSError` of domain `KotlinException` and finds the Kotlin exception in its `userInfo` under
-`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout and a
-malformed URI this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
+`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
+host without a resolver, a malformed URI and a port that is taken this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
 which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a

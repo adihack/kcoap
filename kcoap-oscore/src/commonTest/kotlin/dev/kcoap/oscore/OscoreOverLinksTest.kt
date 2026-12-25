@@ -469,7 +469,7 @@ abstract class OscoreOverLinksTest {
     /** An application that limits how long a context lasts limits its observations with it, however they are used. */
     @Test
     fun anExpiredContextEndsItsObservation() = runTest {
-        val contexts = InMemoryContextRepository(10, establishedLifetime = 1.hours, timeSource = testScheduler.timeSource)
+        val contexts = InMemoryContextRepository(establishedLifetime = 1.hours, timeSource = testScheduler.timeSource)
         val established = object : MutableSecurityContextRepository by contexts {
             override suspend fun add(context: SecurityContext) = assertTrue(contexts.addIfAbsent(context))
         }

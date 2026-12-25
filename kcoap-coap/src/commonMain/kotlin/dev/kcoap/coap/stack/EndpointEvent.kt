@@ -14,7 +14,7 @@ import kotlin.time.Duration
  * A `reason` or `limit` is an enum, a bounded set fit for counting. A `detail` or `diagnostic` is text for a log: it
  * may change with any release and can hold what the peer sent, so it is no label of a metric.
  *
- * New subtypes may be added before 1.0, so a `when` over events should have an `else` branch. Only kcoap creates
+ * New subtypes may be added in any minor release, so a `when` over events should have an `else` branch. Only kcoap creates
  * events, so that they can gain properties; to test a listener, let a client talk to a server in memory
  * (kcoap-testkit).
  */
@@ -65,7 +65,7 @@ public sealed interface EndpointEvent {
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a message was malformed. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a message was malformed. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** A datagram with a CoAP version other than 1, silently ignored (RFC 7252 §3). */
             UNKNOWN_VERSION,
@@ -95,7 +95,7 @@ public sealed interface EndpointEvent {
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a message was rejected. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a message was rejected. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** An Empty Confirmable message, a CoAP ping, answered with a Reset as RFC 7252 §4.3 asks. */
             PING,
@@ -170,7 +170,7 @@ public sealed interface EndpointEvent {
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a response was rejected. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a response was rejected. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /**
              * It failed verification and was dropped (RFC 8613 §8.4): a protected response that did not verify, a
@@ -281,7 +281,7 @@ public sealed interface EndpointEvent {
         override val peer: Endpoint,
         public val limit: Limit,
     ) : EndpointEvent {
-        /** The bounds an endpoint keeps. New ones may be added before 1.0; use an `else` branch. */
+        /** The bounds an endpoint keeps. New ones may be added in any minor release; use an `else` branch. */
         public enum class Limit {
             /**
              * [CoapEndpointConfig.maxDeduplicationEntries]: a new message from [peer] was dropped, because every
@@ -509,7 +509,7 @@ public sealed interface EndpointEvent {
         public val responseCode: CoapCode,
         public val error: MessageSecurityException? = null,
     ) : EndpointEvent {
-        /** Why a request was stopped. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a request was stopped. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /**
              * The request failed verification, such as an unknown context, a replay or a failed decryption, and was
@@ -553,7 +553,7 @@ public sealed interface EndpointEvent {
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why an observer was removed. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why an observer was removed. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** The client deregistered with a GET or FETCH carrying Observe 1 (RFC 7641 §3.6). */
             DEREGISTERED,

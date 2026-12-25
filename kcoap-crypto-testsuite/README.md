@@ -3,7 +3,7 @@
 The conformance suite of kcoap's crypto seam: abstract tests that a `CryptoBackend`'s own tests extend, so
 every backend, kcoap's or yours (a key store, an HSM, a secure element, a post-quantum implementation), is
 held to the same contract on every platform it runs on. It is a test library: depend on it from test source
-sets only.
+sets only. Its API may change in any minor release ([versioning](../docs/versioning.md#api-tiers)).
 
 ```kotlin
 // build.gradle.kts of the backend

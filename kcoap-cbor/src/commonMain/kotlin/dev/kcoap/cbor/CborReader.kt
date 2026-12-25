@@ -55,11 +55,6 @@ public class CborReader(
     private val strictness: CborStrictness = CborStrictness.LENIENT,
     private val maxItems: Int = Int.MAX_VALUE,
 ) {
-    /** The constructor of 0.1.0, for code compiled against it. */
-    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public constructor(data: ByteArray, start: Int = 0, end: Int = data.size, maxDepth: Int = 32) :
-        this(data, start, end, maxDepth, CborStrictness.LENIENT)
-
     init {
         require(start in 0..end && end <= data.size) { "Invalid range $start..$end of ${data.size} bytes" }
         require(maxItems > 0) { "maxItems must be positive: $maxItems" }

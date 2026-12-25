@@ -66,8 +66,7 @@ final class dev.kcoap.oscore/EphemeralSequenceNumberStore : dev.kcoap.oscore/Seq
 }
 
 final class dev.kcoap.oscore/InMemoryContextRepository : dev.kcoap.oscore/MutableSecurityContextRepository { // dev.kcoap.oscore/InMemoryContextRepository|null[0]
-    constructor <init>() // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(){}[0]
-    constructor <init>(kotlin/Int, kotlin.time/Duration = ..., kotlin.time/TimeSource = ...) // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/TimeSource = ...) // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource){}[0]
 
     final suspend fun add(dev.kcoap.oscore/SecurityContext) // dev.kcoap.oscore/InMemoryContextRepository.add|add(dev.kcoap.oscore.SecurityContext){}[0]
     final suspend fun addIfAbsent(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.oscore/InMemoryContextRepository.addIfAbsent|addIfAbsent(dev.kcoap.oscore.SecurityContext){}[0]

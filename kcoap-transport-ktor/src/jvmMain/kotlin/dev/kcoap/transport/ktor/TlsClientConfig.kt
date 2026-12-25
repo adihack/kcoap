@@ -30,11 +30,6 @@ public class TlsClientConfig(
         require(handshakeTimeout.isPositive()) { "The handshake timeout must be positive, not $handshakeTimeout" }
     }
 
-    /** The constructor of 0.1.0. */
-    @Deprecated("Kept for binaries compiled against kcoap 0.1.0", level = DeprecationLevel.HIDDEN)
-    public constructor(trust: TlsTrust = TlsTrust.Platform, pinner: CertificatePinner? = null, allowsAnyPortWithoutAlpn: Boolean = false) :
-        this(trust, pinner, allowsAnyPortWithoutAlpn, identity = null)
-
     override fun toString(): String =
         "TlsClientConfig(trust=$trust, pinner=${if (pinner == null) "none" else "set"}, " +
             "allowsAnyPortWithoutAlpn=$allowsAnyPortWithoutAlpn, identity=${if (identity == null) "none" else "set"}, " +
