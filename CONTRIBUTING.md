@@ -87,6 +87,7 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
 | `scripts/test all` | unit, interop and coverage |
+| `scripts/lint` | the formatting of the Kotlin files, in seconds and without Gradle ([code style](docs/code-style.md#checked-by-a-machine)) |
 
 Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore*'`.
 [Testing](docs/testing.md) explains each suite, the build checks and how to run single tests.
@@ -233,7 +234,7 @@ after it has merged.
 
 1. Fork the repository and create a branch from `main`.
 2. Make your change in logical, signed-off commits, with tests and documentation.
-3. Run `scripts/test unit`, and `scripts/test interop` if protocol behaviour changed.
+3. Run `scripts/lint` and `scripts/test unit`, and `scripts/test interop` if protocol behaviour changed.
 4. Open the pull request and fill in the template: what and why, the linked issue, how it was tested.
 5. CI must pass: the **CI** workflow (unit tests on every target, build checks, coverage, interop,
    Apple targets, the browser and Android jobs, the API reference) and the **DCO** check.

@@ -1,0 +1,49 @@
+# What can be checked without building kcoap: the formatting of the Kotlin files, the scripts, the workflows, and
+# whether the documents say the same about what is done.
+#
+# A workflow of its own, not a job of ci.yml: release.yml reuses ci.yml as its test step, and none of this says whether
+# a tag may be published.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Style, scripts and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # The rules of .editorconfig, with ktlint. The test first: a gate that cannot fail would pass everything.
+      - name: Test the style check
+        run: scripts/lint-test
+      - name: Kotlin style
+        if: always()
+        run: scripts/lint
+      # Every shell script of the repository, by its first line, since those in scripts/ have no suffix.
+      - name: Shell scripts
+        if: always()
+        run: |
+          shellcheck --version
+          git grep -lzE '^#!.*\b(ba)?sh\b' -- ':!gradlew' | xargs -0 shellcheck --severity=warning
+      - name: Workflows
+        if: always()
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

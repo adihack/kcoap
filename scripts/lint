@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Checks the Kotlin files with ktlint, by the rules in .editorconfig (docs/code-style.md).
+
+    scripts/lint [--update] [--ktlint <file>]
+
+Some rules were broken in places before they were checked. gradle/lint-baseline.txt says how often each file may
+break each of them, and the check fails when a file breaks a rule more often than that; what it does not list must
+hold. So new code follows the rules, old code is not rewritten for them, and what is once clean stays clean. Counts
+and not line numbers, since those change with every edit above them.
+
+--update writes the counts as they are now. Use it to lower them; raising one needs a reason in the commit.
+
+Runs on the repository of the current directory, on every Kotlin file that git tracks or would add. Needs Python 3,
+git and a JDK 17 or newer. ktlint is downloaded once, and never run unless it has the checksum below; --ktlint uses a
+copy that is already there, with the same checksum.
+
+Exit status: 0 when the rules hold, 1 when they do not, 2 when the check could not run.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+# To upgrade: the version here, and the checksum of the file "ktlint" that GitHub shows on the release's page. Then
+# run scripts/lint; new rules that do not hold go into .editorconfig or the baseline.
+VERSION = "2.0.0"
+SHA256 = "863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5"
+URL = f"https://github.com/ktlint/ktlint/releases/download/{VERSION}/ktlint"
+
+BASELINE = Path("gradle/lint-baseline.txt")
+HEADER = """\
+# How often a file may break a rule of .editorconfig, checked by scripts/lint: count, rule, file. What is not listed
+# must hold. After cleaning up, scripts/lint --update lowers the counts; commit the diff.
+"""
+ENTRY = re.compile(r"([1-9]\d*) (\S+) (\S.*)")
+
+
+def stop(message):
+    print(f"lint: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def checksum(path):
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest() if hasattr(hashlib, "file_digest") \
+            else hashlib.sha256(file.read()).hexdigest()
+
+
+def ktlint(given):
+    """The path of ktlint, downloaded when it is not there, with its checksum verified every time."""
+    path = Path(given) if given else \
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "kcoap" / f"ktlint-{VERSION}"
+    if not given and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading ktlint {VERSION}", file=sys.stderr)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            with urllib.request.urlopen(URL, timeout=60) as response:
+                while block := response.read(1 << 20):
+                    file.write(block)
+        os.replace(file.name, path)
+    if not path.is_file():
+        stop(f"no such file: {path}")
+    if checksum(path) != SHA256:
+        stop(f"{path} is not ktlint {VERSION}: its SHA-256 is {checksum(path)}, not {SHA256}. Delete it to try again.")
+    return path
+
+
+def run(jar, files):
+    """What ktlint finds: {(rule, file): [(line, message)]}."""
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "report.json"
+        java = Path(os.environ["JAVA_HOME"]) / "bin/java" if os.environ.get("JAVA_HOME") else "java"
+        # The paths go through standard input: they are more than a command line takes on some systems.
+        result = subprocess.run(
+            [java, "-Xmx1g", "-jar", jar, "--relative", "--log-level=error", f"--reporter=json,output={report}",
+             "--patterns-from-stdin="], input="\0".join(files), text=True, capture_output=True)
+        # 0 without findings, 1 with some. Anything else, or no report, is a failure of ktlint.
+        try:
+            findings = json.loads(report.read_text()) if result.returncode in (0, 1) else None
+        except (OSError, ValueError):
+            findings = None
+        if findings is None or (result.returncode == 1 and not findings):
+            stop(f"ktlint failed with status {result.returncode}:\n{result.stdout}{result.stderr}")
+    found = defaultdict(list)
+    for file in findings:
+        for error in file["errors"]:
+            # Without a rule: a file that ktlint cannot parse.
+            rule = error["rule"].removeprefix("standard:") or "not-kotlin"
+            found[rule, file["file"]].append((error["line"], error["message"]))
+    return found
+
+
+def read_baseline():
+    allowed = {}
+    if BASELINE.exists():
+        for number, line in enumerate(BASELINE.read_text().splitlines(), 1):
+            if not line or line.startswith("#"):
+                continue
+            entry = ENTRY.fullmatch(line)
+            if not entry or (entry[2], entry[3]) in allowed:
+                stop(f"{BASELINE}:{number} is not a count, a rule and a file, or repeats one: {line}")
+            allowed[entry[2], entry[3]] = int(entry[1])
+    return allowed
+
+
+def main():
+    arguments = sys.argv[1:]
+    update = "--update" in arguments
+    if update:
+        arguments.remove("--update")
+    given = None
+    if len(arguments) == 2 and arguments[0] == "--ktlint":
+        given = str(Path(arguments[1]).resolve())
+        arguments = []
+    if arguments:
+        stop(__doc__)
+
+    os.chdir(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, text=True, capture_output=True)
+             .stdout.rstrip("\n"))
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.kt", "*.kts"],
+                            check=True, text=True, capture_output=True).stdout
+    # A file that is deleted but not yet committed is still listed.
+    files = sorted({file for file in listed.split("\0") if file and Path(file).is_file()})
+    if not files:
+        stop("there is no Kotlin file here")
+
+    found = run(ktlint(given), files)
+    broken = {file for rule, file in found if rule == "not-kotlin"}
+    if update:
+        if broken:
+            stop(f"ktlint cannot read {', '.join(sorted(broken))}")
+        lines = [f"{len(places)} {rule} {file}" for (rule, file), places in sorted(found.items())]
+        BASELINE.write_text(HEADER + "".join(line + "\n" for line in lines))
+        print(f"{BASELINE}: {sum(map(len, found.values()))} exceptions in {len({file for _, file in found})} files")
+        return
+
+    allowed = read_baseline()
+    failed = 0
+    for (rule, file), places in sorted(found.items(), key=lambda entry: (entry[0][1], entry[0][0])):
+        limit = 0 if rule == "not-kotlin" else allowed.get((rule, file), 0)
+        if len(places) <= limit:
+            continue
+        failed += len(places) - limit
+        if limit:
+            print(f"{file}: {len(places)} times {rule}, where {BASELINE} allows {limit}:")
+        for line, message in places:
+            print(f"{file}:{line}: {message} ({rule})")
+    if failed:
+        print(f"\n{failed} more than allowed. Most can be fixed by an editor that reads .editorconfig"
+              " (docs/code-style.md, \"Checked by a machine\").")
+        sys.exit(1)
+
+    fixed = sum(limit - len(found.get(key, [])) for key, limit in allowed.items())
+    print(f"{len(files)} Kotlin files follow the rules in .editorconfig, with {sum(allowed.values())} old exceptions"
+          f" in {BASELINE}.")
+    if fixed:
+        print(f"{fixed} of them are gone: scripts/lint --update takes them out.")
+
+
+main()
