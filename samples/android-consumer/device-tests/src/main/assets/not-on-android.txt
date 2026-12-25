@@ -20,3 +20,5 @@ dev.kcoap.edhoc.Rfc9529InvalidTracesTest#invalidPlaintext2 has peers with X25519
 dev.kcoap.transport.ktor.AndroidTlsStreamTest brings Conscrypt for a JVM; TlsStreamTest runs on the device's own
 dev.kcoap.transport.ktor.AndroidClientTlsStreamTest brings Conscrypt for a JVM
 dev.kcoap.transport.ktor.AndroidServerTlsStreamTest brings Conscrypt for a JVM
+dev.kcoap.oscore.FileSequenceNumberStoreTest#theReadmeAndTheAndroidSampleHaveTheStoreTestedHere reads files of the repository
+dev.kcoap.oscore.FileSequenceNumberStoreTest#aKilledProcessNeverUsesANumberAgain starts a JVM
