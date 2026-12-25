@@ -376,7 +376,7 @@ Everything else:
 - **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable
   (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
 - **Large bodies take less memory and processor time.** A body is no longer copied for each of its blocks, and AES-CCM
-  hands all blocks of a message to the platform in one call.
+  hands all blocks of a message to the platform in one call ([performance](docs/performance.md)).
 - **kcoap builds with ktor 3.6.3** instead of 3.6.1. A Gradle build that has an older ktor of its own gets this one
   ([ktor's releases](https://github.com/ktorio/ktor/releases)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
