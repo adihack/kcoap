@@ -91,7 +91,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: proxying (§5.7) and multicast (§8) to do; Uri-Host and Uri-Port for a WebSocket URI that a resolver maps elsewhere (§6.4) open; DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
 | Link format, `/.well-known/core` | 6690 | done | RFC 6690 §5 examples; libcoap discovery both directions |
 | Observe | 7641 | partial: a client does not register again when Max-Age ends (MAY, §3.3.1) | `ObserveTest`, `RevocationTest`; libcoap over UDP, TCP and WebSockets |
-| Block-wise transfers | 7959 | partial: inner Block-wise only | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
+| Block-wise transfers | 7959 | partial: a notification does not keep to the block size that a proxy asked for under OSCORE | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
 | Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
 | FETCH, PATCH, iPATCH | 8132 | partial: a FETCH body without Content-Format is not refused (§2.3.1) | `RequestResponseTest`, `ObserveTest`, `FetchBodyTest` |
 | No-Response | 7967 | partial: the server is done; the client still waits for its timeout | `RequestResponseTest`, `EdgeCaseTest` |
