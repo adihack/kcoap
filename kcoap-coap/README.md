@@ -133,8 +133,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   and rejected messages, responses the client rejected because they failed verification (`ResponseRejected`), each
   request a server finished (`RequestCompleted`: inner method and code, the resource's path in the tree, the
   security identity and the duration), those message security stopped and those that were not fresh
-  (`SecurityRejected`), bounds reached, connections, Q-Block and observer changes. Every reason to count by is a
-  bounded enum with an optional `detail`.
+  (`SecurityRejected`), bounds reached, connections, Q-Block and observer changes. Every `reason` is a
+  bounded enum to count by; a `detail` is text for a log, which may hold what a peer sent.
   `CoapEndpoint.stats()` and `CoapServer.stats()` read, without a lock, what is held now: exchanges, running
   handlers, transmissions, deduplication entries, reserved Message IDs, connections, observers, Block-wise and
   Q-Block bodies. Rejected input from a peer is logged once, at DEBUG and without a stack trace

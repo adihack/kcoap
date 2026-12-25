@@ -260,7 +260,7 @@ class OscoreQBlockEndToEndTest {
         val probe = setup.inner.single { it.has(qBlockOptions) }
         assertEquals("/.well-known/core", probe.options.path, "only the probe carried Q-Block")
         val fallback = setup.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue("4.02" in fallback.reason, "the protected probe got an inner 4.02: ${fallback.reason}")
+        assertTrue("4.02" in fallback.detail, "the protected probe got an inner 4.02: ${fallback.detail}")
         assertTrue(setup.inner.any { it.options.block2 != null }, "RFC 7959 carried the body")
         // The 4.02 went inside OSCORE: on the wire the answer to the probe is a protected 2.04 (RFC 8613 §4.2).
         val probeOnTheWire = setup.wire.first { it.from == setup.clientTransport.localEndpoint && it.message?.code?.isRequest == true }

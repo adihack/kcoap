@@ -33,7 +33,7 @@ import kotlinx.coroutines.test.runTest
 
 /** What the buffers below a connection do to it: small ones that fill up both ways, and large ones that drain slowly. */
 class TransportBufferTest {
-    private fun ReliableFixture.closeReasons(): List<String> = events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.reason }
+    private fun ReliableFixture.closeReasons(): List<String> = events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.detail }
 
     // ---------------------------------------------------------------- small buffers
 

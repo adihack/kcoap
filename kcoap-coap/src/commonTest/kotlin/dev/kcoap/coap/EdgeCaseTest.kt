@@ -75,7 +75,8 @@ class EdgeCaseTest {
         val exchange = endpoint.openExchange(session, CoapMessage.request(CoapCode.GET), true, null)
         val error = assertFailsWith<CoapException> { endpoint.awaitResponse(exchange, 10.seconds) }
         assertEquals(CoapException.Reason.SESSION_ENDED, error.reason)
-        assertTrue(fixture.events.any { it is EndpointEvent.SessionEnded })
+        val ended = fixture.events.filterIsInstance<EndpointEvent.SessionEnded>().single()
+        assertEquals(SessionEndReason.ALERT, ended.reason, "the transport's exception says why")
     }
 
     @Test
@@ -424,7 +425,7 @@ class EdgeCaseTest {
             EndpointEvent.ResetReceived(peer, 1), EndpointEvent.DuplicateReceived(peer, 1),
             EndpointEvent.MalformedMessage(peer, EndpointEvent.MalformedMessage.Reason.FORMAT_ERROR, "bad"),
             EndpointEvent.MessageRejected(peer, 1, EndpointEvent.MessageRejected.Reason.PING),
-            EndpointEvent.SessionEnded(peer), EndpointEvent.ObserverAdded(peer, "/a"),
+            EndpointEvent.SessionEnded(peer, SessionEndReason.TIMEOUT), EndpointEvent.ObserverAdded(peer, "/a"),
             EndpointEvent.ObserverRemoved(peer, "/a", EndpointEvent.ObserverRemoved.Reason.RESET),
             EndpointEvent.ObserverRemoved(peer, "/a", EndpointEvent.ObserverRemoved.Reason.FAILED, "why"),
         )

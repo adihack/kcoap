@@ -99,7 +99,7 @@ class QBlockSupportTest {
         assertEquals(CoapCode.BAD_OPTION, probeAnswer.code)
         assertEquals(Capability.UNSUPPORTED, client.known(fixture.address(server.endpoint)))
         val fallback = fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue(fallback.reason.contains("4.02"), fallback.reason)
+        assertTrue(fallback.detail.contains("4.02"), fallback.detail)
         assertTrue(fallback.toString().startsWith("QBlockFallback("))
     }
 
@@ -302,7 +302,7 @@ class QBlockSupportTest {
         val gets = setup.requests().filter { it.options.path == "/small" }
         assertEquals(listOf(false, false, true), gets.map { it.hasQBlock() }, "RFC 7959 until the probe succeeds")
         val fallback = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue(fallback.reason.contains("no answer"), fallback.reason)
+        assertTrue(fallback.detail.contains("no answer"), fallback.detail)
     }
 
     @Test
@@ -428,8 +428,8 @@ class QBlockSupportTest {
         assertContentEquals(body(40), setup.client.get(setup.server.uri("/small")).payload)
 
         assertEquals(Capability.UNSUPPORTED, setup.client.known(setup.server.address))
-        val reason = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single().reason
-        assertTrue(reason.contains("rejected"), reason)
+        val detail = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single().detail
+        assertTrue(detail.contains("rejected"), detail)
     }
 
     @Test

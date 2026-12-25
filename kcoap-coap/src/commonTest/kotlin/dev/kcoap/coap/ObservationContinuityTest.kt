@@ -121,7 +121,7 @@ class ObservationContinuityTest {
 
         assertEquals("ab", received.letters())
         assertEquals(1, resource.observerCount)
-        assertTrue(fixture.dropped().all { it.reason.startsWith("No ") }, "${fixture.dropped()}")
+        assertTrue(fixture.dropped().all { it.detail.startsWith("No ") }, "${fixture.dropped()}")
         resource.change('c')
         delay(1.seconds)
         assertEquals("abc", received.letters(), "and the observation goes on")

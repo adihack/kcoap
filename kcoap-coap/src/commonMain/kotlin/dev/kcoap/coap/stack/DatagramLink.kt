@@ -9,6 +9,7 @@ import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
+import dev.kcoap.transport.SessionEndReason
 import dev.kcoap.transport.SessionEndedException
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -362,7 +363,7 @@ internal class DatagramLink(
         try {
             transport.send(to, effect.bytes)
         } catch (e: SessionEndedException) {
-            onSessionEnded(e.endpoint)
+            onSessionEnded(e.endpoint, e.reason)
         } catch (e: IllegalArgumentException) {
             log.error(e) { "The transport refused to send ${effect.bytes.size} bytes to $to" }
             val transmission = effect.transmission ?: return
@@ -377,14 +378,14 @@ internal class DatagramLink(
     }
 
     /**
-     * RFC 7252 §9.1.1: the DTLS session to [peer] ended. Its pending messages fail without being retransmitted,
+     * RFC 7252 §9.1.1: the DTLS session to [peer] ended for [reason]. Its pending messages fail without being retransmitted,
      * and its Message ID and deduplication state go; then the endpoint ends what the exchange layer had with it.
      */
-    private suspend fun onSessionEnded(peer: Endpoint) {
-        log.info { "Session to $peer ended" }
+    private suspend fun onSessionEnded(peer: Endpoint, reason: SessionEndReason) {
+        log.info { "Session to $peer ended: $reason" }
         withMessaging {
             sessions.remove(peer)?.hasEnded = true
-            onSessionEnded(peer)
+            onSessionEnded(peer, reason)
         }
         endpoint.onLinkEnded(to(peer), CoapException("DTLS session to $peer ended", CoapException.Reason.SESSION_ENDED))
     }
@@ -402,7 +403,7 @@ internal class DatagramLink(
             try {
                 when (event) {
                     is DatagramEvent.Received -> withMessaging { now -> onDatagram(now, event.from, event.datagram) }
-                    is DatagramEvent.SessionEnded -> onSessionEnded(event.endpoint)
+                    is DatagramEvent.SessionEnded -> onSessionEnded(event.endpoint, event.reason)
                 }
             } catch (thrown: Throwable) {
                 val e = failureOf(thrown)

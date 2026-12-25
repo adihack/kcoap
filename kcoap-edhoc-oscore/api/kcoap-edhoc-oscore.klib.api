@@ -24,8 +24,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
         abstract fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.peer.<get-peer>|<get-peer>(){}[0]
 
     final class ContinuationFromAnotherPeer : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.responderId|{}responderId[0]
@@ -35,8 +33,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class LimitReached : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.Limit) // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.oscore.EdhocServerEvent.LimitReached.Limit){}[0]
-
         final val limit // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.limit|{}limit[0]
             final fun <get-limit>(): dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.Limit // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.limit.<get-limit>|<get-limit>(){}[0]
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.peer|{}peer[0]
@@ -57,8 +53,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class SessionEvicted : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.responderId|{}responderId[0]
@@ -68,8 +62,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class SessionExpired : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.responderId|{}responderId[0]

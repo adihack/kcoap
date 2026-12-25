@@ -11,6 +11,7 @@ import dev.kcoap.log.LogRecord
 import dev.kcoap.log.LogSink
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.SessionEndReason
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -704,14 +705,15 @@ class UdpMessagingTest {
         messaging.receive(Duration.ZERO, request(CoapMessageType.CON, 99))
         messaging.takeEffects()
 
-        messaging.onSessionEnded(peer)
+        messaging.onSessionEnded(peer, SessionEndReason.TIMEOUT)
         val effects = messaging.takeEffects()
         val failures = effects.filterIsInstance<MessagingEffect.Completed>()
         assertEquals(setOf(inFlight, queued), failures.map { it.transmission }.toSet())
         failures.forEach {
             assertEquals(CoapException.Reason.SESSION_ENDED, assertIs<TransmissionOutcome.Failed>(it.outcome).cause.reason)
         }
-        assertTrue(effects.any { (it as? MessagingEffect.Event)?.event is EndpointEvent.SessionEnded })
+        val events = effects.filterIsInstance<MessagingEffect.Event>().map { it.event }
+        assertEquals(SessionEndReason.TIMEOUT, events.filterIsInstance<EndpointEvent.SessionEnded>().single().reason)
         assertEquals(emptyList(), effects.transmitted())
         assertEquals(Transmission.State.IN_FLIGHT, elsewhere.state)
 
@@ -1300,7 +1302,7 @@ class UdpMessagingTest {
         val elsewhere = messaging.lease(Duration.ZERO, otherPeer, 100)
         messaging.takeEffects()
 
-        messaging.onSessionEnded(peer)
+        messaging.onSessionEnded(peer, SessionEndReason.TIMEOUT)
         val effects = messaging.takeEffects()
         val failed = effects.filterIsInstance<MessagingEffect.LeaseFailed>()
         assertEquals(setOf(held, queued), failed.map { it.lease }.toSet())

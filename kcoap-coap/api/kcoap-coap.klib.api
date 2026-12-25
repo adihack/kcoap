@@ -108,8 +108,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
         abstract fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.peer.<get-peer>|<get-peer>(){}[0]
 
     final class AbortReceived : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.AbortReceived|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int?, kotlin/String?) // dev.kcoap.coap.stack/EndpointEvent.AbortReceived.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int?;kotlin.String?){}[0]
-
         final val badCsmOption // dev.kcoap.coap.stack/EndpointEvent.AbortReceived.badCsmOption|{}badCsmOption[0]
             final fun <get-badCsmOption>(): kotlin/Int? // dev.kcoap.coap.stack/EndpointEvent.AbortReceived.badCsmOption.<get-badCsmOption>|<get-badCsmOption>(){}[0]
         final val diagnostic // dev.kcoap.coap.stack/EndpointEvent.AbortReceived.diagnostic|{}diagnostic[0]
@@ -121,8 +119,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class AbortSent : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.AbortSent|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String, kotlin/Int?) // dev.kcoap.coap.stack/EndpointEvent.AbortSent.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String;kotlin.Int?){}[0]
-
         final val badCsmOption // dev.kcoap.coap.stack/EndpointEvent.AbortSent.badCsmOption|{}badCsmOption[0]
             final fun <get-badCsmOption>(): kotlin/Int? // dev.kcoap.coap.stack/EndpointEvent.AbortSent.badCsmOption.<get-badCsmOption>|<get-badCsmOption>(){}[0]
         final val diagnostic // dev.kcoap.coap.stack/EndpointEvent.AbortSent.diagnostic|{}diagnostic[0]
@@ -134,19 +130,15 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ConnectionClosed : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String) // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String){}[0]
-
+        final val detail // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.detail.<get-detail>|<get-detail>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.peer.<get-peer>|<get-peer>(){}[0]
-        final val reason // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ConnectionClosed.toString|toString(){}[0]
     }
 
     final class ConnectionOpened : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ConnectionOpened|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Boolean) // dev.kcoap.coap.stack/EndpointEvent.ConnectionOpened.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
-
         final val isInitiator // dev.kcoap.coap.stack/EndpointEvent.ConnectionOpened.isInitiator|{}isInitiator[0]
             final fun <get-isInitiator>(): kotlin/Boolean // dev.kcoap.coap.stack/EndpointEvent.ConnectionOpened.isInitiator.<get-isInitiator>|<get-isInitiator>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.ConnectionOpened.peer|{}peer[0]
@@ -156,8 +148,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class CsmReceived : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.CsmReceived|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Long, kotlin/Boolean) // dev.kcoap.coap.stack/EndpointEvent.CsmReceived.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Long;kotlin.Boolean){}[0]
-
         final val blockWiseTransfer // dev.kcoap.coap.stack/EndpointEvent.CsmReceived.blockWiseTransfer|{}blockWiseTransfer[0]
             final fun <get-blockWiseTransfer>(): kotlin/Boolean // dev.kcoap.coap.stack/EndpointEvent.CsmReceived.blockWiseTransfer.<get-blockWiseTransfer>|<get-blockWiseTransfer>(){}[0]
         final val maxMessageSize // dev.kcoap.coap.stack/EndpointEvent.CsmReceived.maxMessageSize|{}maxMessageSize[0]
@@ -169,8 +159,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class DuplicateReceived : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.DuplicateReceived|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int) // dev.kcoap.coap.stack/EndpointEvent.DuplicateReceived.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
-
         final val messageId // dev.kcoap.coap.stack/EndpointEvent.DuplicateReceived.messageId|{}messageId[0]
             final fun <get-messageId>(): kotlin/Int // dev.kcoap.coap.stack/EndpointEvent.DuplicateReceived.messageId.<get-messageId>|<get-messageId>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.DuplicateReceived.peer|{}peer[0]
@@ -180,8 +168,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class LimitReached : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.LimitReached|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit) // dev.kcoap.coap.stack/EndpointEvent.LimitReached.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit){}[0]
-
         final val limit // dev.kcoap.coap.stack/EndpointEvent.LimitReached.limit|{}limit[0]
             final fun <get-limit>(): dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit // dev.kcoap.coap.stack/EndpointEvent.LimitReached.limit.<get-limit>|<get-limit>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.LimitReached.peer|{}peer[0]
@@ -223,8 +209,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class MalformedMessage : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.MalformedMessage|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.coap.stack/EndpointEvent.MalformedMessage.Reason, kotlin/String? = ...) // dev.kcoap.coap.stack/EndpointEvent.MalformedMessage.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.coap.stack.EndpointEvent.MalformedMessage.Reason;kotlin.String?){}[0]
-
         final val detail // dev.kcoap.coap.stack/EndpointEvent.MalformedMessage.detail|{}detail[0]
             final fun <get-detail>(): kotlin/String? // dev.kcoap.coap.stack/EndpointEvent.MalformedMessage.detail.<get-detail>|<get-detail>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.MalformedMessage.peer|{}peer[0]
@@ -247,8 +231,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class MessageRejected : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.MessageRejected|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int, dev.kcoap.coap.stack/EndpointEvent.MessageRejected.Reason, kotlin/String? = ...) // dev.kcoap.coap.stack/EndpointEvent.MessageRejected.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int;dev.kcoap.coap.stack.EndpointEvent.MessageRejected.Reason;kotlin.String?){}[0]
-
         final val detail // dev.kcoap.coap.stack/EndpointEvent.MessageRejected.detail|{}detail[0]
             final fun <get-detail>(): kotlin/String? // dev.kcoap.coap.stack/EndpointEvent.MessageRejected.detail.<get-detail>|<get-detail>(){}[0]
         final val messageId // dev.kcoap.coap.stack/EndpointEvent.MessageRejected.messageId|{}messageId[0]
@@ -282,8 +264,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ObserverAdded : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ObserverAdded|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String) // dev.kcoap.coap.stack/EndpointEvent.ObserverAdded.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String){}[0]
-
         final val path // dev.kcoap.coap.stack/EndpointEvent.ObserverAdded.path|{}path[0]
             final fun <get-path>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ObserverAdded.path.<get-path>|<get-path>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.ObserverAdded.peer|{}peer[0]
@@ -293,8 +273,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ObserverRemoved : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String, dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.Reason, kotlin/String? = ...) // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String;dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved.Reason;kotlin.String?){}[0]
-
         final val detail // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.detail|{}detail[0]
             final fun <get-detail>(): kotlin/String? // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.detail.<get-detail>|<get-detail>(){}[0]
         final val path // dev.kcoap.coap.stack/EndpointEvent.ObserverRemoved.path|{}path[0]
@@ -326,30 +304,24 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class PartialBodyDropped : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String) // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String){}[0]
-
+        final val detail // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.detail.<get-detail>|<get-detail>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.peer.<get-peer>|<get-peer>(){}[0]
-        final val reason // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.toString|toString(){}[0]
     }
 
     final class QBlockFallback : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/String) // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.String){}[0]
-
+        final val detail // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.detail.<get-detail>|<get-detail>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.peer.<get-peer>|<get-peer>(){}[0]
-        final val reason // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback.toString|toString(){}[0]
     }
 
     final class QBlockRecovery : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.QBlockRecovery|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Boolean, kotlin.collections/List<kotlin/Long>) // dev.kcoap.coap.stack/EndpointEvent.QBlockRecovery.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Boolean;kotlin.collections.List<kotlin.Long>){}[0]
-
         final val blocks // dev.kcoap.coap.stack/EndpointEvent.QBlockRecovery.blocks|{}blocks[0]
             final fun <get-blocks>(): kotlin.collections/List<kotlin/Long> // dev.kcoap.coap.stack/EndpointEvent.QBlockRecovery.blocks.<get-blocks>|<get-blocks>(){}[0]
         final val isRequestedByPeer // dev.kcoap.coap.stack/EndpointEvent.QBlockRecovery.isRequestedByPeer|{}isRequestedByPeer[0]
@@ -361,8 +333,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ReleaseReceived : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ReleaseReceived|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin.collections/List<kotlin/String>, kotlin.time/Duration?, kotlin/String?) // dev.kcoap.coap.stack/EndpointEvent.ReleaseReceived.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.collections.List<kotlin.String>;kotlin.time.Duration?;kotlin.String?){}[0]
-
         final val alternativeAddresses // dev.kcoap.coap.stack/EndpointEvent.ReleaseReceived.alternativeAddresses|{}alternativeAddresses[0]
             final fun <get-alternativeAddresses>(): kotlin.collections/List<kotlin/String> // dev.kcoap.coap.stack/EndpointEvent.ReleaseReceived.alternativeAddresses.<get-alternativeAddresses>|<get-alternativeAddresses>(){}[0]
         final val diagnostic // dev.kcoap.coap.stack/EndpointEvent.ReleaseReceived.diagnostic|{}diagnostic[0]
@@ -376,8 +346,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class RequestCompleted : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.RequestCompleted|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapCode, kotlin/String?, dev.kcoap.coap/CoapCode?, kotlin/Boolean, dev.kcoap.coap.security/SecurityIdentity?, kotlin.time/Duration) // dev.kcoap.coap.stack/EndpointEvent.RequestCompleted.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapCode;kotlin.String?;dev.kcoap.coap.CoapCode?;kotlin.Boolean;dev.kcoap.coap.security.SecurityIdentity?;kotlin.time.Duration){}[0]
-
         final val duration // dev.kcoap.coap.stack/EndpointEvent.RequestCompleted.duration|{}duration[0]
             final fun <get-duration>(): kotlin.time/Duration // dev.kcoap.coap.stack/EndpointEvent.RequestCompleted.duration.<get-duration>|<get-duration>(){}[0]
         final val isSuppressed // dev.kcoap.coap.stack/EndpointEvent.RequestCompleted.isSuppressed|{}isSuppressed[0]
@@ -397,8 +365,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ResetReceived : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ResetReceived|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int) // dev.kcoap.coap.stack/EndpointEvent.ResetReceived.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
-
         final val messageId // dev.kcoap.coap.stack/EndpointEvent.ResetReceived.messageId|{}messageId[0]
             final fun <get-messageId>(): kotlin/Int // dev.kcoap.coap.stack/EndpointEvent.ResetReceived.messageId.<get-messageId>|<get-messageId>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.ResetReceived.peer|{}peer[0]
@@ -408,8 +374,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class ResponseRejected : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ResponseRejected|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.coap.stack/EndpointEvent.ResponseRejected.Reason, kotlin/String? = ...) // dev.kcoap.coap.stack/EndpointEvent.ResponseRejected.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.coap.stack.EndpointEvent.ResponseRejected.Reason;kotlin.String?){}[0]
-
         final val detail // dev.kcoap.coap.stack/EndpointEvent.ResponseRejected.detail|{}detail[0]
             final fun <get-detail>(): kotlin/String? // dev.kcoap.coap.stack/EndpointEvent.ResponseRejected.detail.<get-detail>|<get-detail>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.ResponseRejected.peer|{}peer[0]
@@ -432,8 +396,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class Retransmitted : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.Retransmitted|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int, kotlin/Int) // dev.kcoap.coap.stack/EndpointEvent.Retransmitted.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int;kotlin.Int){}[0]
-
         final val attempt // dev.kcoap.coap.stack/EndpointEvent.Retransmitted.attempt|{}attempt[0]
             final fun <get-attempt>(): kotlin/Int // dev.kcoap.coap.stack/EndpointEvent.Retransmitted.attempt.<get-attempt>|<get-attempt>(){}[0]
         final val messageId // dev.kcoap.coap.stack/EndpointEvent.Retransmitted.messageId|{}messageId[0]
@@ -445,8 +407,6 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class SecurityRejected : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.Reason, dev.kcoap.coap/CoapCode, dev.kcoap.coap.security/MessageSecurityException? = ...) // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.coap.stack.EndpointEvent.SecurityRejected.Reason;dev.kcoap.coap.CoapCode;dev.kcoap.coap.security.MessageSecurityException?){}[0]
-
         final val error // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.error|{}error[0]
             final fun <get-error>(): dev.kcoap.coap.security/MessageSecurityException? // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.error.<get-error>|<get-error>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.SecurityRejected.peer|{}peer[0]
@@ -472,17 +432,15 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
     }
 
     final class SessionEnded : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.SessionEnded|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint) // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.<init>|<init>(dev.kcoap.transport.Endpoint){}[0]
-
         final val peer // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.peer.<get-peer>|<get-peer>(){}[0]
+        final val reason // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.reason|{}reason[0]
+            final fun <get-reason>(): dev.kcoap.transport/SessionEndReason // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.SessionEnded.toString|toString(){}[0]
     }
 
     final class TransmissionTimedOut : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.TransmissionTimedOut|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, kotlin/Int) // dev.kcoap.coap.stack/EndpointEvent.TransmissionTimedOut.<init>|<init>(dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
-
         final val messageId // dev.kcoap.coap.stack/EndpointEvent.TransmissionTimedOut.messageId|{}messageId[0]
             final fun <get-messageId>(): kotlin/Int // dev.kcoap.coap.stack/EndpointEvent.TransmissionTimedOut.messageId.<get-messageId>|<get-messageId>(){}[0]
         final val peer // dev.kcoap.coap.stack/EndpointEvent.TransmissionTimedOut.peer|{}peer[0]

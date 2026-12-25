@@ -492,7 +492,8 @@ class RequestResponseTest {
         val sent = fixture.traffic.size
         delay(100.seconds)
         assertEquals(sent, fixture.traffic.size, "no retransmission across epochs")
-        assertTrue(fixture.events.any { it is EndpointEvent.SessionEnded })
+        val ended = fixture.events.filterIsInstance<EndpointEvent.SessionEnded>().single()
+        assertEquals(dev.kcoap.transport.SessionEndReason.CLOSED_BY_PEER, ended.reason)
     }
 
     @Test

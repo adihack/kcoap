@@ -11,6 +11,7 @@ import dev.kcoap.log.LogTags
 import dev.kcoap.log.Logger
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.SessionEndReason
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -710,16 +711,16 @@ internal class UdpMessaging(
     // ---------------------------------------------------------------- sessions and shutdown
 
     /**
-     * RFC 7252 §9.1.1: the DTLS session of [peer] ended. Every transmission towards it fails instead of
+     * RFC 7252 §9.1.1: the DTLS session of [peer] ended for [reason]. Every transmission towards it fails instead of
      * being retransmitted across epochs, and its deduplication state is dropped, since the endpoint is
      * never seen again.
      */
-    fun onSessionEnded(peer: Endpoint) {
+    fun onSessionEnded(peer: Endpoint, reason: SessionEndReason) {
         val cause = CoapException("DTLS session to $peer ended", CoapException.Reason.SESSION_ENDED)
         failAll(cause) { it == peer }
         received.forget(peer)
         messageIds.forget(peer)
-        effects += MessagingEffect.Event(EndpointEvent.SessionEnded(peer))
+        effects += MessagingEffect.Event(EndpointEvent.SessionEnded(peer, reason))
     }
 
     /**

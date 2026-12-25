@@ -7,6 +7,7 @@ import dev.kcoap.transport.Endpoint
  * Something an [EdhocServer] did to a handshake that is not complete yet, for metrics and diagnostics, like
  * the CoAP endpoint's `EndpointEvent`. The events cover what the server refuses or drops to bound the state
  * unauthenticated clients can make it keep (RFC 9528 §9.7); completed sessions go to [EdhocSessionListener].
+ * Only kcoap creates events, so that they can gain properties.
  */
 public sealed interface EdhocServerEvent {
     /** The peer the event concerns. */
@@ -18,7 +19,10 @@ public sealed interface EdhocServerEvent {
      * [Limit.PENDING_SESSIONS], no pending session had waited for message_3 longer than
      * `EdhocServer(pendingSessionGracePeriod)`, so none was evicted for it ([SessionEvicted]).
      */
-    public class LimitReached(override val peer: Endpoint, public val limit: Limit) : EdhocServerEvent {
+    public class LimitReached internal constructor(
+        override val peer: Endpoint,
+        public val limit: Limit,
+    ) : EdhocServerEvent {
         /** The bounds an [EdhocServer] keeps on pending sessions. */
         public enum class Limit {
             /** `EdhocServer(maxPendingSessions)`: sessions pending for all peers together. */
@@ -35,8 +39,10 @@ public sealed interface EdhocServerEvent {
      * The session [responderId] waited for message_3 longer than `EdhocServer(pendingSessionLifetime)`. It was
      * dropped and its secrets wiped; a message_3 for it now gets the answer for an unknown C_R.
      */
-    public class SessionExpired(override val peer: Endpoint, public val responderId: ConnectionIdentifier) :
-        EdhocServerEvent {
+    public class SessionExpired internal constructor(
+        override val peer: Endpoint,
+        public val responderId: ConnectionIdentifier,
+    ) : EdhocServerEvent {
         override fun toString(): String = "SessionExpired(peer=$peer, C_R=$responderId)"
     }
 
@@ -47,8 +53,10 @@ public sealed interface EdhocServerEvent {
      * message_3 for it now gets the answer for an unknown C_R. Many of these events mean the server is
      * flooded with message_1 (RFC 9528 §9.7) or the bound is too low.
      */
-    public class SessionEvicted(override val peer: Endpoint, public val responderId: ConnectionIdentifier) :
-        EdhocServerEvent {
+    public class SessionEvicted internal constructor(
+        override val peer: Endpoint,
+        public val responderId: ConnectionIdentifier,
+    ) : EdhocServerEvent {
         override fun toString(): String = "SessionEvicted(peer=$peer, C_R=$responderId)"
     }
 
@@ -57,7 +65,7 @@ public sealed interface EdhocServerEvent {
      * session that another peer started. The server takes it for forged (RFC 9528 §9.7): it answers as for an
      * unknown C_R and runs no cryptography, and the session keeps waiting for the peer that sent message_1.
      */
-    public class ContinuationFromAnotherPeer(
+    public class ContinuationFromAnotherPeer internal constructor(
         override val peer: Endpoint,
         public val responderId: ConnectionIdentifier,
     ) : EdhocServerEvent {

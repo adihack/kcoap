@@ -101,14 +101,12 @@ public abstract interface class dev/kcoap/edhoc/oscore/EdhocServerEvent {
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$ContinuationFromAnotherPeer : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit;)V
 	public final fun getLimit ()Ldev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
@@ -123,14 +121,12 @@ public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit : 
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$SessionEvicted : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$SessionExpired : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
