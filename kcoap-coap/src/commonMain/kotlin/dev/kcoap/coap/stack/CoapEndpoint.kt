@@ -454,19 +454,15 @@ public class CoapEndpoint private constructor(
      * reliable peer (RFC 8323 §5.4) a Ping on its connection, opened if needed: true if the Pong came
      * within [ReliableTransportConfig.pingTimeout], false if not or if the connection failed.
      *
+     * To a reliable peer, [custody] asks it to answer only once it has processed every request it received before the
+     * Ping (RFC 8323 §5.4.1); datagram pings ignore it.
+     *
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
      *   transport for [peer], or like [closeCause] once the endpoint is closed, also when it closes while the
      *   ping waits for its connection or its answer, whatever the transport.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun ping(peer: Endpoint): Boolean = ping(peer, custody = false)
-
-    /**
-     * Like [ping]. To a reliable peer, [custody] asks it to answer only once it has processed every
-     * request it received before the Ping (RFC 8323 §5.4.1); datagram pings ignore it.
-     */
-    @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun ping(peer: Endpoint, custody: Boolean): Boolean {
+    public suspend fun ping(peer: Endpoint, custody: Boolean = false): Boolean {
         attach()
         lock.withLock { ensureOpen() }
         val link = try {

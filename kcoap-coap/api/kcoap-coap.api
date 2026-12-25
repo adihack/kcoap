@@ -429,8 +429,8 @@ public final class dev/kcoap/coap/stack/CoapEndpoint {
 	public final fun getConfig ()Ldev/kcoap/coap/stack/CoapEndpointConfig;
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun isClosed ()Z
-	public final fun ping (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun ping (Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun ping$default (Ldev/kcoap/coap/stack/CoapEndpoint;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun stats ()Ldev/kcoap/coap/stack/EndpointStats;
 	public fun toString ()Ljava/lang/String;
 }
@@ -849,8 +849,6 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 	public static final field MAX_MAX_MESSAGE_SIZE J
 	public static final field MIN_MAX_MESSAGE_SIZE J
 	public fun <init> ()V
-	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAcceptedIdleTimeout-FghU774 ()Lkotlin/time/Duration;
@@ -894,11 +892,10 @@ public final class dev/kcoap/coap/stack/TokenGenerator$DefaultImpls {
 public final class dev/kcoap/coap/stack/TransmissionParameters {
 	public static final field Companion Ldev/kcoap/coap/stack/TransmissionParameters$Companion;
 	public fun <init> ()V
-	public synthetic fun <init> (JDIIJIJIJJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (JDIIJIJIJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JDIIIJIJJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JDIIIJIJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAckRandomFactor ()D
 	public final fun getAckTimeout-UwyO8pc ()J
-	public final fun getDefaultLeisure-UwyO8pc ()J
 	public final fun getExchangeLifetime-UwyO8pc ()J
 	public final fun getMaxLatency-UwyO8pc ()J
 	public final fun getMaxPayloads ()I

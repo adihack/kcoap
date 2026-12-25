@@ -965,8 +965,7 @@ final class dev.kcoap.coap.stack/CoapEndpoint { // dev.kcoap.coap.stack/CoapEndp
     final fun toString(): kotlin/String // dev.kcoap.coap.stack/CoapEndpoint.toString|toString(){}[0]
     final suspend fun awaitClosed(): dev.kcoap.coap.stack/CoapException // dev.kcoap.coap.stack/CoapEndpoint.awaitClosed|awaitClosed(){}[0]
     final suspend fun close() // dev.kcoap.coap.stack/CoapEndpoint.close|close(){}[0]
-    final suspend fun ping(dev.kcoap.transport/Endpoint): kotlin/Boolean // dev.kcoap.coap.stack/CoapEndpoint.ping|ping(dev.kcoap.transport.Endpoint){}[0]
-    final suspend fun ping(dev.kcoap.transport/Endpoint, kotlin/Boolean): kotlin/Boolean // dev.kcoap.coap.stack/CoapEndpoint.ping|ping(dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
+    final suspend fun ping(dev.kcoap.transport/Endpoint, kotlin/Boolean = ...): kotlin/Boolean // dev.kcoap.coap.stack/CoapEndpoint.ping|ping(dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
 }
 
 final class dev.kcoap.coap.stack/CoapEndpointConfig { // dev.kcoap.coap.stack/CoapEndpointConfig|null[0]
@@ -1138,7 +1137,6 @@ final class dev.kcoap.coap.stack/EndpointStats { // dev.kcoap.coap.stack/Endpoin
 }
 
 final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.stack/ReliableTransportConfig|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.coap.stack/ReliableTransportConfig.<init>|<init>(kotlin.Long;kotlin.Boolean;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.Int;kotlin.Int){}[0]
     constructor <init>(kotlin/Long = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin.time/Duration? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration? = ..., kotlin.time/Duration? = ...) // dev.kcoap.coap.stack/ReliableTransportConfig.<init>|<init>(kotlin.Long;kotlin.Boolean;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.time.Duration;kotlin.time.Duration;kotlin.time.Duration?;kotlin.Int;kotlin.Int;kotlin.time.Duration?;kotlin.time.Duration?){}[0]
 
     final val acceptedIdleTimeout // dev.kcoap.coap.stack/ReliableTransportConfig.acceptedIdleTimeout|{}acceptedIdleTimeout[0]
@@ -1190,14 +1188,12 @@ final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.sta
 }
 
 final class dev.kcoap.coap.stack/TransmissionParameters { // dev.kcoap.coap.stack/TransmissionParameters|null[0]
-    constructor <init>(kotlin.time/Duration = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ...) // dev.kcoap.coap.stack/TransmissionParameters.<init>|<init>(kotlin.time.Duration;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.Int;kotlin.time.Duration;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int){}[0]
+    constructor <init>(kotlin.time/Duration = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ...) // dev.kcoap.coap.stack/TransmissionParameters.<init>|<init>(kotlin.time.Duration;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int){}[0]
 
     final val ackRandomFactor // dev.kcoap.coap.stack/TransmissionParameters.ackRandomFactor|{}ackRandomFactor[0]
         final fun <get-ackRandomFactor>(): kotlin/Double // dev.kcoap.coap.stack/TransmissionParameters.ackRandomFactor.<get-ackRandomFactor>|<get-ackRandomFactor>(){}[0]
     final val ackTimeout // dev.kcoap.coap.stack/TransmissionParameters.ackTimeout|{}ackTimeout[0]
         final fun <get-ackTimeout>(): kotlin.time/Duration // dev.kcoap.coap.stack/TransmissionParameters.ackTimeout.<get-ackTimeout>|<get-ackTimeout>(){}[0]
-    final val defaultLeisure // dev.kcoap.coap.stack/TransmissionParameters.defaultLeisure|{}defaultLeisure[0]
-        final fun <get-defaultLeisure>(): kotlin.time/Duration // dev.kcoap.coap.stack/TransmissionParameters.defaultLeisure.<get-defaultLeisure>|<get-defaultLeisure>(){}[0]
     final val exchangeLifetime // dev.kcoap.coap.stack/TransmissionParameters.exchangeLifetime|{}exchangeLifetime[0]
         final fun <get-exchangeLifetime>(): kotlin.time/Duration // dev.kcoap.coap.stack/TransmissionParameters.exchangeLifetime.<get-exchangeLifetime>|<get-exchangeLifetime>(){}[0]
     final val maxLatency // dev.kcoap.coap.stack/TransmissionParameters.maxLatency|{}maxLatency[0]

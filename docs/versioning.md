@@ -74,7 +74,7 @@ before the next release, so that no release ships API that is already on its way
 2. It stays for at least one more minor release, and may then move to `DeprecationLevel.ERROR`.
 3. It is removed only in the next major release.
 
-A configuration class that gains a parameter keeps its previous constructor as a hidden overload
+From 1.0, a configuration class that gains a parameter keeps its previous constructor as a hidden overload
 (`@Deprecated(level = DeprecationLevel.HIDDEN)`), so code compiled against it keeps working, and the
 ABI dumps show that the overload stays ([target architecture](target-architecture.md), §3.5).
 

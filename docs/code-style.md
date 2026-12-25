@@ -96,7 +96,7 @@ The same concept has the same name in every module, so a named-argument call sit
 - Configuration: a named-argument constructor with defaults and validation in `init`, the RFC cited in its
   messages. A configuration that is certain to grow gets a builder instead (`Builder`, `toBuilder()`, `Default`,
   a DSL factory named after the class), as `CoapEndpointConfig` and `CoapClientConfig` have; when any other
-  configuration gains a parameter, its previous constructor stays as a `@Deprecated(level = HIDDEN)` overload
+  configuration gains a parameter after 1.0, its previous constructor stays as a `@Deprecated(level = HIDDEN)` overload
   ([ADR 0012](adr/0012-configuration-shapes.md)).
 - **A member of an SPI has a default only if forgetting it is safe**: a decorator that misses one with a default
   compiles and drops what the layer below relies on, as a wrapper of `UnprotectedRequest` did with OSCORE's freshness

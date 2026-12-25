@@ -1387,7 +1387,6 @@ class UdpMessagingTest {
         assertFailsWith<IllegalArgumentException> { TransmissionParameters(nstart = 0) }
         assertFailsWith<IllegalArgumentException> { TransmissionParameters(maxRetransmit = -1) }
         assertFailsWith<IllegalArgumentException> { TransmissionParameters(probingRate = 0) }
-        assertFailsWith<IllegalArgumentException> { TransmissionParameters(defaultLeisure = (-1).seconds) }
         assertFailsWith<IllegalArgumentException> { TransmissionParameters(maxLatency = (-1).seconds) }
     }
 }
