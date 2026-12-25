@@ -113,6 +113,10 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
 
     useSettingsRepositoriesForNodeJs()
 
+    // Two builds of one commit use the same libraries: a version range, "latest.release" or a snapshot fails the build.
+    // This is why kcoap has no lock files (docs/releasing.md, "Supply chain").
+    configurations.configureEach { resolutionStrategy.failOnNonReproducibleResolution() }
+
     // Every module has a line and a branch floor (gradle/coverage-floors.txt), or it does not configure.
     enforceCoverageFloor(CoverageFloors.of(this).of(name), name)
 
