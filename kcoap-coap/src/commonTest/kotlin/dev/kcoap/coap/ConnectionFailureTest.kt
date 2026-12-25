@@ -259,6 +259,43 @@ class ConnectionFailureTest {
         assertEquals(0, client.endpoint.stats().connections, "released as idle")
     }
 
+    /**
+     * RFC 8323 §5.3, §5.5: a server that does not take the client's CSM says so in an Abort, which may come with its own
+     * CSM, and one that shuts down sends a Release. The request fails and says why. It must not connect again and again.
+     */
+    @Test
+    fun rfc8323Section5_6APeerThatEndsANewConnectionAtOnceFailsTheRequest() = runTest {
+        val endings = listOf(
+            Signal.Abort(badCsmOption = 2, diagnostic = "too small") to "aborted by the peer: too small",
+            Signal.Release() to "released by the peer",
+            null to "closed",
+        )
+        for ((signal, reason) in endings) {
+            val fixture = ReliableFixture(this)
+            val listener = fixture.listen()
+            var accepted = 0
+            val serving = backgroundScope.launch {
+                while (accepted < 20) {
+                    val connection = listener.accept() as ByteStreamConnection
+                    accepted++
+                    connection.read(ByteArray(100), 0, 100)
+                    val signals = listOfNotNull(Signal.Csm(null, blockWiseTransfer = true), signal)
+                    // In one piece, so that the client has read the end of the connection when it may use it.
+                    connection.write(signals.map(::encoded).reduce(ByteArray::plus))
+                    connection.close()
+                }
+            }
+            val error = assertFailsWith<CoapException> { fixture.client().get(fixture.uri("/r")) }
+            assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
+            assertTrue(reason in error.message.orEmpty(), "$signal: ${error.message}")
+            // A request asks for the peer's limits first, which may take a connection of its own.
+            assertTrue(accepted <= 2, "$signal: $accepted connections")
+            serving.cancel()
+        }
+    }
+
+    private fun encoded(signal: Signal): ByteArray = ReliableMessageCodec.Tcp.encode(signal.toMessage(ByteArray(0)))
+
     /** RFC 8323 §3.3: a request to a peer that connected and has not sent its CSM waits for it. */
     @Test
     fun rfc8323Section3_3ARequestWaitsForTheCsmOfAnAcceptedConnection() = runTest {
