@@ -249,12 +249,12 @@ What the `coaps+tcp` client does, and what it does not:
 - **Certificates are checked, and the client's key signs, on `Dispatchers.IO`**, never on the thread that sends the
   request, which in an app may be the main one.
 
-ktor-network-tls's own name check, which ktor's CIO client relies on, accepts a certificate that has no DNS name for
-any host name, and CIO checks an IP literal by the name a reverse DNS lookup gives for it
-(`CioWebSocketNameCheckTest`). A publicly trusted certificate for an attacker's IP address would then pass for any
-host. `KtorTlsConnector` does not rely on that check and applies RFC 9525 §6 itself; the WebSocket connector's
-default client therefore serves no `coaps+ws` on the JVM and Android, and an application that passes a CIO client
-for it should trust only an authority that issues DNS names alone for its servers.
+ktor-network-tls, the TLS of ktor's CIO client, does not check a server's name as RFC 9525 §6 requires, neither a host
+name nor an IP address (`CioWebSocketNameCheckTest`). `KtorTlsConnector` does not rely on that check and applies
+RFC 9525 §6 itself; the WebSocket connector's default client therefore serves no `coaps+ws` on the JVM and Android. An
+application that passes a CIO client for it should trust only an authority that issues certificates to the
+application's own servers and with nothing but DNS names in them, not the public authorities; or it passes a client on
+an engine whose TLS checks names.
 
 ### Servers
 

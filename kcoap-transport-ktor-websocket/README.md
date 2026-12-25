@@ -12,7 +12,7 @@ gets URLSession here.
 
 | Platform | Engine | Why | `coaps+ws` |
 |---|---|---|---|
-| JVM, Android | CIO | ktor's engine on plain sockets | no: CIO's TLS, ktor-network-tls, accepts a certificate without DNS names for any host name, and CIO checks an IP literal by its reverse DNS name |
+| JVM, Android | CIO | ktor's engine on plain sockets | no: CIO's TLS, ktor-network-tls, does not check the server's name as RFC 9525 §6 requires |
 | iOS, macOS | Darwin (`ktor-client-darwin`) | URLSession's WebSocket task: it brings up the cellular radio and honours VPN On Demand, which BSD sockets do not | yes, on URLSession's TLS |
 | Linux | CIO | | no: CIO has no TLS on Linux native |
 | `js`, `wasmJs` | JS (in ktor-client-core) | the browser's or Node.js's own WebSocket | yes, on the runtime's `wss` |
@@ -24,9 +24,10 @@ names the URI's host (RFC 9525 §6). The connector lists `coaps+ws` among its `s
 it runs TLS for it, only where its default client does that (last column); elsewhere a `CoapClient` on it fails a
 `coaps+ws` URI with `TRANSPORT_UNAVAILABLE` before resolving it, and the connector refuses a `wss` endpoint itself.
 A connector on an `HttpClient` the application passes serves `coaps+ws` everywhere: passing one is the
-application's word that its engine authenticates servers. A CIO client on the JVM or Android has the name check
-above, so give it a trust manager for an authority that issues only DNS names for your servers, or use an engine
-whose TLS checks names, such as one on the JDK's own TLS (not tested in kcoap).
+application's word that its engine authenticates servers. A CIO client on the JVM or Android does not check names
+fully, so give it a trust manager for an authority that issues certificates to your own servers and with nothing but
+DNS names in them, not the public authorities, or use an engine whose TLS checks names, such as one on the JDK's own
+TLS (not tested in kcoap).
 
 - `KtorWebSocketConnector`: a `Connector` for the CoAP client. The opening handshake asks for the
   subprotocol `coap` at `/.well-known/coap` of the URI's authority, and the connector fails unless the
