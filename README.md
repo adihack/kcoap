@@ -29,12 +29,30 @@
 kcoap™ implements CoAP, OSCORE and EDHOC once, in common Kotlin, for Android, iOS, JVM servers, Linux
 gateways, browsers and Node.js. It aims at complete compliance with the published RFCs and checks its
 parts against the RFCs' own test vectors where they exist and in live interop with libcoap, whose
-maintainers include RFC authors, and libedhoc. 0.1.0 is its first release
-([project status](#project-status)).
+maintainers include RFC authors, and libedhoc.
 
-> **0.x: the API may still change.** Until 1.0, a minor release may break the API; every breaking change is in the
-> [changelog](CHANGELOG.md) with a migration note, and [versioning](docs/versioning.md) says what each kind of
-> release promises.
+> **Do not use 0.1.0.** Version 0.2.0 closes more than 30 weaknesses in it ([changelog](CHANGELOG.md)).
+
+## What works and what does not
+
+CoAP clients and servers work over UDP, TCP and WebSockets, with OSCORE for message security and EDHOC for the keys.
+Know this before you build on it:
+
+- **There was no independent security audit.** kcoap is tested against the RFCs' vectors, other implementations, Project
+  Wycheproof's cases and its own fuzzers. It has one maintainer.
+- **The API may still change.** Until 1.0, a minor release may break it. Every breaking change is in the changelog with a
+  migration note ([versioning](docs/versioning.md)).
+- **There is no DTLS, so no `coaps://`.** Over UDP, OSCORE protects the messages.
+- **TLS depends on the platform.** `coaps+tcp` has a client and a server on the JVM and Android, with certificates only.
+  Linux native and Apple have none, so a server there needs a proxy that ends TLS. `coaps+ws` is for clients: by default
+  on Apple and in browsers, elsewhere with an `HttpClient` of yours that checks the server's name
+  ([TLS per runtime](docs/platforms.md#tls-support-per-runtime)).
+- **Certificates in EDHOC** can be pinned or validated up to an authority of yours. RSA is not supported, and
+  [revocation is not checked](kcoap-crypto/README.md#certificates).
+- **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more. There is no streaming.
+- **Post-quantum EDHOC** runs on the JVM and Android only.
+- **Missing from the RFCs:** proxying and multicast in CoAP, Appendix B.2 of OSCORE, the reverse message flow and CWT
+  credentials in EDHOC. The [tables below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
 ## Highlights
 
@@ -224,12 +242,14 @@ crypto backend reports through capability checks (`crypto.supports(algorithm)`,
 with common-code fallbacks where they are small and safe. EDHOC offers and accepts only the suites the
 backend runs. Only adapters that wrap a runtime-bound library build for fewer targets.
 
-| Target | Runtime | Crypto under `DefaultCryptoBackend` | Modules |
-|---|---|---|---|
-| `jvm` | JVM servers, Android 8.0 and later (minSdk 26) | JCA | all |
-| `iosArm64`, `iosSimulatorArm64`, `macosArm64` | Apple | CryptoKit, CommonCrypto | all but `kcoap-crypto-bc` |
-| `linuxX64` | Linux gateways | OpenSSL 3 | all but `kcoap-crypto-bc` |
-| `js`, `wasmJs` | browsers, Node.js | WebCrypto | all but `kcoap-crypto-bc`, `kcoap-transport-ktor` and `kcoap-transport-ktor-websocket-server` |
+| Target | Runtime | Crypto under `DefaultCryptoBackend` | Modules | Where CI runs the tests |
+|---|---|---|---|---|
+| `jvm` | JVM servers, Android 8.0 and later (minSdk 26) | JCA | all | Java 21 on Linux, the interop tests too. Android: below |
+| `iosArm64`, `iosSimulatorArm64`, `macosArm64` | Apple | CryptoKit, CommonCrypto | all but `kcoap-crypto-bc` | macOS and the iOS simulator; not on an iPhone |
+| `linuxX64` | Linux gateways | OpenSSL 3 | all but `kcoap-crypto-bc` | Linux |
+| `js`, `wasmJs` | browsers, Node.js | WebCrypto | all but `kcoap-crypto-bc`, `kcoap-transport-ktor` and `kcoap-transport-ktor-websocket-server` | Node.js. Browsers: below |
+
+Nothing is tested on Windows.
 
 [Platforms](docs/platforms.md) has the minimum versions, the algorithms and EDHOC suites each target runs (from the
 conformance suite's capability report), the TLS each runtime has, client and server, and what mobile apps must
@@ -247,7 +267,7 @@ the application supplies (as `kcoap-testkit`'s in-memory network does in the tes
 a JVM listener (Firefox so far; a CI job in Chrome). Browsers have no UDP, so reaching a device takes the
 WebSocket transport and a proxy such as libcoap's `coap-server`; OSCORE and EDHOC stay end to end across
 it. [samples/js-consumer](samples/js-consumer/README.md) is a page that reads a resource with OSCORE over
-`coap+ws`, built as a production webpack bundle of about 1.1 MB minified (310 KB with gzip) under a size budget
+`coap+ws`, built as a production webpack bundle of about 1.3 MB minified (340 KB with gzip) under a size budget
 the build checks, and run in headless Chrome in CI ([platforms](docs/platforms.md#bundle-size)). What WebCrypto
 lacks:
 
@@ -312,24 +332,14 @@ table of tests per target. CI runs the same suites on Linux and macOS for every 
 pull request; a `v*` tag publishes a release ([releasing](docs/releasing.md)). Details, including what
 each suite covers, are in [testing](docs/testing.md).
 
-Test vectors are generated from the RFC texts, NIST's files and Project Wycheproof's by
-`tools/regen-vectors.sh`, `tools/regen-pq-vectors.sh`, `tools/regen-wycheproof-vectors.sh` and
-`tools/make-x509-fixtures.sh`.
-
 ## Project status
 
-kcoap 0.1.0, its first release, came out on 2026-11-06 and is on Maven Central. `main` holds it and what merges
-after it; the next version is 0.2.0. The website is [kcoap.dev](https://kcoap.dev), and the
-[API reference](https://adihack.github.io/kcoap/) is on GitHub Pages.
+The first release, 0.1.0, came out on 2026-11-06. `main` holds what comes next, 0.2.0.
 
-- [Roadmap](docs/roadmap.md): the milestones, built bottom-up, each verified before the next depends on it.
-- [Checklist](docs/checklist.md): every requirement with its status, evidence and next step, ending with
-  the biggest gaps in the order that most moves kcoap toward its goals.
-- [Release freeze](docs/releasing.md#release-freeze): 0.1.0 waited until the API-breaking work packages of
-  the [refactoring plan](docs/target-architecture.md) had merged. Before 1.0 a minor release may still
-  break the API, always with a migration note ([versioning](docs/versioning.md)).
-- **DTLS comes last.** Until it lands there is no `coaps://`; OSCORE and EDHOC protect messages end to
-  end over any transport.
+- [Changelog](CHANGELOG.md): what changed, with the security fixes first.
+- [Roadmap](docs/roadmap.md): what is done and what comes next. DTLS comes last.
+- [Checklist](docs/checklist.md): every requirement with its status, its evidence and what is missing, ending with the
+  biggest gaps in order.
 
 ## Contributing
 

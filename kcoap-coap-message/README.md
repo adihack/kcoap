@@ -32,8 +32,6 @@ The security layer only verifies and reports, so a caller that skips one of thes
 
 ## Packages
 
-The packages kept their names when they moved here from kcoap-coap, so imports did not change.
-
 | Package | What |
 |---|---|
 | `dev.kcoap.coap` | `CoapMessage` and its `Builder`, `CoapCode`, `CoapMessageType`, `CoapOption`, `OptionSet` and its `Builder`, the option registry `CoapOptions` with `OptionDefinition` and each option's OSCORE class, `ContentFormat`, `BlockOption`, `CoapUri`, the application model `CoapRequest` and `CoapResponse`, `LinkFormat` and `WebLink` (RFC 6690), and `SignalingOptions` (RFC 8323 §5.2) |
@@ -118,7 +116,3 @@ layers, tokens and Message IDs, Block-wise, Observe, Q-Block, the client and the
   Pong, Release and Abort signals in `SignalTest`, and the message-security SPI with a fake OSCORE-like
   layer in `MessageSecurityTest`, `AccessPolicyTest` and `UnverifiedResponseTest`. kcoap-oscore implements
   the SPI against RFC 8613 Appendix C.
-- Line coverage: this module's own tests cover 94.0% of its lines
-  (`./gradlew :kcoap-coap-message:koverXmlReport`). The root Kover report (`./gradlew koverXmlReport`),
-  which counts the tests of every module, gives 98.7% for `dev.kcoap.coap`, 100% for
-  `dev.kcoap.coap.codec` and 93.8% for `dev.kcoap.coap.security`.

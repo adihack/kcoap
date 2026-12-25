@@ -101,7 +101,7 @@ both in the configuration and when a Responder receives such a message_1.
 
 - Methods 0–3, both roles; message_4; EDHOC_Exporter; EDHOC_KeyUpdate (Appendix H).
 - Cipher suites 0–6 and 24 with the default backend; 25 is in the registry and reported as not
-  implemented (its EdDSA needs Ed448, which no backend provides). Suite -24 = libedhoc's
+  implemented (its EdDSA needs Ed448, which kcoap's crypto layer does not model). Suite -24 = libedhoc's
   `EDHOC_CIPHER_SUITE_PQC_1` (ML-KEM-512, ML-DSA-44, AES-CCM-16-128-128, SHAKE256) with a backend that
   provides ML-KEM and ML-DSA. Private suites can be declared with the `CipherSuite` constructor.
   Only the suites the backend runs are offered and accepted (see above): in browsers, WebCrypto has no
@@ -234,5 +234,8 @@ docker build -t kcoap/libedhoc:0363bd3 interop/libedhoc
 Tests named `upstream…` record where libedhoc deviates from RFC 9528, asserting its current behaviour:
 its Responder supports only its last configured suite and skips the §5.2.3 check for a supported suite
 earlier in SUITES_I, and without an EAD callback it accepts unknown critical EAD items (§3.8). No
-deviation was found on kcoap's side. Suites 1, 3, 5 and 6 have no independent peer yet (libedhoc lacks
-them), nor does the private ML-KEM-1024 suite.
+deviation was found on kcoap's side.
+
+Suites 0 to 3 also run against Eclipse Californium with every method, and suite 2 against aiocoap, both over CoAP
+([kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md#verified-by)). Suites 5 and 6 have no independent peer yet, nor
+does the private ML-KEM-1024 suite.

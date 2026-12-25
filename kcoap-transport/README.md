@@ -33,5 +33,5 @@ markers, which every module above it reaches through this one; no third-party li
 
 Adapters live in their own modules: `kcoap-transport-ktor` (UDP and TCP on ktor-network),
 `kcoap-transport-ktor-websocket` and `kcoap-transport-ktor-websocket-server` (WebSockets on the ktor
-client and server) and `kcoap-testkit` (in-memory network and connections for tests). Netty and
-Network.framework adapters are planned.
+client and server) and `kcoap-testkit` (in-memory network and connections for tests). An adapter to Apple's
+Network.framework is planned ([roadmap](../docs/roadmap.md)).

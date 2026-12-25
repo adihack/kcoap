@@ -16,6 +16,9 @@ fixes, so upgrade to the latest one.
 
 The latest release is 0.1.0.
 
+**Do not use 0.1.0.** Version 0.2.0 closes more than 30 weaknesses in it, which [CHANGELOG.md](CHANGELOG.md) lists under
+"Security".
+
 ## How to report
 
 **Do not report a vulnerability in a public issue, pull request or comment.**
@@ -76,6 +79,7 @@ Protocol and crypto handling in the published modules:
 - Block-wise transfers, Q-Block and Observe
 - OSCORE protection, verification, replay protection and sequence numbers
 - EDHOC handshakes, credentials and key derivation
+- the parsing and validation of certificates
 - the EDHOC to OSCORE glue
 - access policies and response verification
 - the crypto backends
@@ -91,8 +95,8 @@ A weakness in the CI workflows or the release process should be reported private
   dependency makes them exploitable ([below](#vulnerabilities-in-the-libraries-kcoap-uses))
 - attacks that need control of the device, its keys or its storage
 - features documented as not implemented yet in [RFC compliance](docs/rfc-compliance.md), such as DTLS,
-  TLS for `coaps+tcp` on Apple and Linux targets, and OSCORE Appendix B.2. A way their absence makes a deployment unsafe that the
-  documentation does not warn about is in scope.
+  TLS for `coaps+tcp` on Apple and Linux targets, revocation checks for certificates, and OSCORE Appendix B.2. A way
+  their absence makes a deployment unsafe that the documentation does not warn about is in scope.
 
 ## Vulnerabilities in the libraries kcoap uses
 
@@ -128,6 +132,10 @@ On Apple platforms, Android, JDKs and browsers the cryptography is the platform'
 platform.
 
 ## Security design
+
+There was no independent security audit of kcoap so far. What a server's operator has to decide, such as who may use a
+resource and where OSCORE's sequence numbers live, is in [Running a server](docs/operating.md#before-the-first-client).
+The design is written down here:
 
 - [ADR 0008](docs/adr/0008-fail-closed-message-security.md): message security fails closed. Servers
   check an access policy before any processing, and clients act only on verified responses.
