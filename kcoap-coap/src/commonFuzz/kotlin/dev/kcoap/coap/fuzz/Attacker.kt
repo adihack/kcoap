@@ -136,6 +136,8 @@ class Attacker(
                 if (random.nextInt(20) == 0) uriPath("/.well-known/core") else uriPath(kind.path)
                 // Few different ones, so that transfers of the same thing meet.
                 uriQuery("a=${random.nextInt(0, 3)}")
+                // Now and then without, which a server refuses for a FETCH, PATCH or iPATCH body (RFC 8132 §2.3.1).
+                if (random.nextInt(8) != 0) contentFormat(ContentFormat.OCTET_STREAM)
                 if (random.nextInt(3) == 0) observe(random.nextLong(0, 2).let { if (random.nextInt(4) == 0) 1 else 0 })
                 when (random.nextInt(8)) {
                     0, 1 -> block2(BlockOption(0, false, random.nextInt(0, 4)))

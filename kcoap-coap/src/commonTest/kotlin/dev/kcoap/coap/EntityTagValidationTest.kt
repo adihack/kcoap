@@ -136,8 +136,12 @@ class EntityTagValidationTest {
         }
         val raw = RawClient.of(fixture, server)
 
-        assertValid(raw.ask(CoapCode.FETCH, "r", v1) { etag(v1) }, v1)
-        assertEquals(CoapCode.CONTENT, raw.ask(CoapCode.FETCH, "r", v2) { etag(v1) }.code)
+        suspend fun ask(query: ByteArray) = raw.ask(CoapCode.FETCH, "r", query) {
+            formatFor(CoapCode.FETCH)
+            etag(v1)
+        }
+        assertValid(ask(v1), v1)
+        assertEquals(CoapCode.CONTENT, ask(v2).code)
     }
 
     @Test

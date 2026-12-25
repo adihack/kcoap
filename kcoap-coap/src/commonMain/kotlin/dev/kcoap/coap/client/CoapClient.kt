@@ -61,8 +61,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   ([CoapException.Reason.TRANSPORT_UNAVAILABLE], [CoapException.Reason.TRANSPORT_FAILED],
  *   [CoapException.Reason.CLOSED]). Lower layers' exceptions arrive as its cause, never on their own.
  * - `IllegalArgumentException` or `IllegalStateException` only for a mistake of the caller: a URI string that
- *   is not a CoAP URI, observing with a method other than GET or FETCH, or a host the configured
- *   [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
+ *   is not a CoAP URI, a FETCH without Content-Format, observing with a method other than GET or FETCH, or a host
+ *   the configured [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
  * - `CancellationException` only when the calling coroutine is cancelled, which cancels the exchange. A lower
  *   layer that cancels itself while the caller is still active, as a resolver whose own `withTimeout` expires
  *   does, fails the call with [CoapException] like any other failure of that layer.
@@ -270,14 +270,14 @@ public class CoapClient private constructor(
     ): CoapResponse = put(CoapUri.parse(uri), payload, contentFormat, configure)
 
     /**
-     * FETCH (RFC 8132 §2): a GET with a request body, whose [contentFormat] says how the server is to read it. RFC 8132
-     * §2.3.1 requires one with a [payload]; without it a server may answer 4.15 Unsupported Content-Format.
+     * FETCH (RFC 8132 §2) of the part of [uri] that [payload] selects, in [contentFormat], which §2.3.1 requires: a
+     * server answers 4.15 Unsupported Content-Format to one it does not know.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun fetch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.FETCH, uri, payload, contentFormat, configure)
 
@@ -285,17 +285,17 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun fetch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = fetch(CoapUri.parse(uri), payload, contentFormat, configure)
 
-    /** PATCH (RFC 8132 §3). */
+    /** PATCH (RFC 8132 §3) of [uri] with the changes in [payload], described in [contentFormat], such as JSON Patch. */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun patch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.PATCH, uri, payload, contentFormat, configure)
 
@@ -303,17 +303,17 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun patch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = patch(CoapUri.parse(uri), payload, contentFormat, configure)
 
-    /** iPATCH (RFC 8132 §3): an idempotent PATCH. */
+    /** iPATCH (RFC 8132 §3): an idempotent PATCH, so changes that may be applied twice. */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun ipatch(
         uri: CoapUri,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = withBody(CoapCode.IPATCH, uri, payload, contentFormat, configure)
 
@@ -321,8 +321,8 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun ipatch(
         uri: String,
-        payload: ByteArray = ByteArray(0),
-        contentFormat: Int? = null,
+        payload: ByteArray,
+        contentFormat: Int,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = ipatch(CoapUri.parse(uri), payload, contentFormat, configure)
 
@@ -537,8 +537,9 @@ public class CoapClient private constructor(
     }
 
     /**
-     * The `coap+ws` or `coaps+ws` URI with the host and port of this WebSocket's own URI, which has the same default ports
-     * (RFC 8323 §8.3, §8.4), and nothing else of it. Null for a WebSocket whose URI has no host, which no connector opens.
+     * The `coap+ws` or `coaps+ws` URI with the host and port of this WebSocket's own URI, which has the same default
+     * ports (RFC 8323 §8.3, §8.4), and nothing else of it. Null for a WebSocket whose URI has no host, which no
+     * connector opens.
      */
     private fun Endpoint.WebSocket.authority(): CoapUri? {
         val authority = uri.substringAfter("://", "").substringBefore('/').substringBefore('?').substringAfterLast('@')
@@ -554,7 +555,8 @@ public class CoapClient private constructor(
                     is Endpoint.Udp -> request.uri.toOptions(peer.host, peer.port)
                     is Endpoint.Tcp -> request.uri.toOptions(peer.host, peer.port)
                     // RFC 8323 §8.5, §8.6: the server knows those of the ws URI, from the Host field and its own port.
-                    is Endpoint.WebSocket -> peer.authority()?.let { request.uri.toOptions(it.host, it.port) } ?: request.uri.toOptions()
+                    is Endpoint.WebSocket ->
+                        peer.authority()?.let { request.uri.toOptions(it.host, it.port) } ?: request.uri.toOptions()
                     is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
                 },
             )

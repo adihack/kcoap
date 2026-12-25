@@ -118,6 +118,9 @@ suspend fun useServer(scope: CoroutineScope) {
 - Every call suspends until the whole response arrived: separate responses are awaited, Block1 and
   Block2 are done for you, a request answered by a 4.01 with Echo is repeated with that Echo, at most twice (under
   message security, only a verified one).
+- `fetch`, `patch` and `ipatch` take a body and its Content-Format, since only that says what is asked
+  (RFC 8132 §2.3.1, §3): `client.fetch(uri, "[1,2]".encodeToByteArray(), ContentFormat.JSON)`. A server refuses such a
+  body without one with 4.15, and `CoapRequest` does not let you build it.
 - Error codes come back as responses (`response.isSuccess`); everything else that goes wrong throws
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)
@@ -156,8 +159,8 @@ suspend fun useServer(scope: CoroutineScope) {
 
 Every call of `CoapClient`, `CoapEndpoint` and `CoapServer` fails at runtime with `CoapException` only, its
 `cause` the lower layer's exception. `IllegalArgumentException` and `IllegalStateException` mean a mistake in
-the calling code: a URI string that is not a CoAP URI, `observe` with a method other than GET or FETCH, a
-host name given to `EndpointResolver.Default`.
+the calling code: a URI string that is not a CoAP URI, a FETCH without Content-Format, `observe` with a method other
+than GET or FETCH, a host name given to `EndpointResolver.Default`.
 
 | `reason` | What happened | What to do |
 |---|---|---|

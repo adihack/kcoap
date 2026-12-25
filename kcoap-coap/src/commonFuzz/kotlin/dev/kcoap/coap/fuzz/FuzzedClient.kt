@@ -116,7 +116,8 @@ class FuzzedClient(
         val body: ByteArray = if (upload > 0) Stamp.body(id, 0, 0, upload) else ByteArray(0)
         val request: CoapRequest.Builder = CoapRequest.Builder(method, uri).also {
             it.payload = body
-            if (upload > 0) it.contentFormat(ContentFormat.OCTET_STREAM)
+            // A FETCH says how its body is to be read, an empty one included (RFC 8132 §2.3.1).
+            if (upload > 0 || method == CoapCode.FETCH) it.contentFormat(ContentFormat.OCTET_STREAM)
         }
 
         /** The stamp of [response], when it is this request's; [first] is the chunk it starts with, null for a whole body. */

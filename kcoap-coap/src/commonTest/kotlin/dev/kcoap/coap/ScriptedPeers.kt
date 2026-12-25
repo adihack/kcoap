@@ -30,6 +30,15 @@ internal fun StackFixture.scripted(transport: InMemoryTransport, answer: suspend
         }
     }
 
+/**
+ * For a request of [method] in a test of something else: the Content-Format that RFC 8132 §2.3.1 requires in a FETCH,
+ * and without which a server cannot tell what a PATCH or iPATCH asks for. Nothing for another method.
+ */
+internal fun OptionSet.Builder.formatFor(method: CoapCode) {
+    val needsOne = method == CoapCode.FETCH || method == CoapCode.PATCH || method == CoapCode.IPATCH
+    if (needsOne) contentFormat(ContentFormat.OCTET_STREAM)
+}
+
 /** A client that puts every message on the wire as a test wrote it, one Confirmable request at a time. */
 internal class RawClient(private val transport: InMemoryTransport, private val server: Endpoint) {
     private var next = 1

@@ -194,6 +194,29 @@ class LibcoapClientAgainstKcoapTest {
         assertEquals(listOf(CoapCode.VALID), sent.map { it.code }, "no block of the body")
     }
 
+    /** RFC 8132 §2.3.1: "A FETCH request MUST include a Content-Format option"; coap-client sends none without `-t`. */
+    @Test
+    fun rfc8132Section2_3_1AFetchWithoutContentFormatGetsA415() {
+        queries.clear()
+        val bare = client("-m", "fetch", "-e", "a", "$uri/query")
+        assertTrue("4.15" in bare.receivedCodes(), "$bare")
+        assertEquals("FETCH body without Content-Format", sent.single().payloadAsText())
+        assertEquals(emptyList(), queries.toList())
+
+        val typed = client("-m", "fetch", "-e", "b", "-t", "0", "$uri/query")
+        assertTrue("2.05" in typed.receivedCodes(), "$typed")
+        assertEquals(listOf("b"), queries.toList())
+    }
+
+    /** RFC 7252 §3.2: a Uri-Path is UTF-8. libcoap puts the byte of a percent-encoding into the option as it is. */
+    @Test
+    fun rfc7252Section3_2APathThatIsNotUtf8GetsA402() {
+        val result = client("$uri/%FF")
+        assertTrue("4.02" in result.receivedCodes(), "$result")
+        assertEquals("Unrecognized critical option 11", sent.single().payloadAsText())
+        assertTrue("4.04" in client("$uri/%C3%BC").receivedCodes(), "a name nobody has")
+    }
+
     @Test
     fun getsNonConfirmable() {
         val result = client("-N", "$uri/hello")

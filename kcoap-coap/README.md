@@ -76,8 +76,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   on TCP and WebSockets; partial and cached bodies bounded per peer and in all, and the client's address
   checked before each burst (RFC 9175 §2.4).
 - **Server**: resource tree by Uri-Path with template methods (`handleGet` … `handleIPatch`, 4.05 by
-  default) or a DSL; 4.04; 4.02 with a diagnostic for unrecognized critical options, wrong lengths and
-  repetitions (§5.4.1, §5.4.3, §5.4.5), rejection for NON; 4.06 for Accept (§5.10.4); 5.05 for
+  default) or a DSL; 4.04; 4.02 with a diagnostic for unrecognized critical options, wrong lengths, strings that are
+  no UTF-8 and repetitions (§5.4.1, §5.4.3, §3.2, §5.4.5), rejection for NON; 4.15 for a FETCH, PATCH or iPATCH body
+  without Content-Format (RFC 8132 §2.3.1); 4.06 for Accept (§5.10.4); 5.05 for
   Proxy-Uri / Proxy-Scheme (§5.10.2); an error a handler throws as `CoapResponseException`, from however deep in
   the application, sent as if returned, and a bare 5.00 for any other exception; conditional-request helper (§5.10.8);
   a GET or FETCH that names the ETag of its 2.05 answered with 2.03 Valid, notifications included (§5.10.6.2, RFC

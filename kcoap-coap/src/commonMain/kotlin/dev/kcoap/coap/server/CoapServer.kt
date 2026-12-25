@@ -422,6 +422,16 @@ public class CoapServer private constructor(
         return CoapResponse(e.responseCode, options, body ?: e.diagnostic?.encodeToByteArray() ?: ByteArray(0))
     }
 
+    /**
+     * Whether [request] has a body that only its Content-Format says how to read, and none that can be read itself
+     * (RFC 8132 §2.3.1, §3). One without a body is served: it may ask for a later block of its response
+     * (RFC 7959 §2.7).
+     */
+    private fun lacksFormat(request: CoapMessage): Boolean {
+        if (request.payloadSize == 0 || request.options.contentFormat != null) return false
+        return request.code == CoapCode.FETCH || request.code == CoapCode.PATCH || request.code == CoapCode.IPATCH
+    }
+
     /** The reply to [request] for its [target], or null when the request is rejected without one. */
     private suspend fun answer(inbound: InboundRequest, request: CoapMessage, unprotected: UnprotectedRequest?, target: Target): Reply? {
         val options = request.options
@@ -458,6 +468,11 @@ public class CoapServer private constructor(
         if (!limits.isReliable && (block1?.isBert == true || block2?.isBert == true)) {
             // RFC 7959 §2.2: SZX 7 is reserved and MUST lead to 4.00; it is BERT on RFC 8323 transports only.
             return refused(CoapResponse.error(CoapCode.BAD_REQUEST, "Block size exponent 7 is reserved"))
+        }
+        if (lacksFormat(request)) {
+            // RFC 8132 §2.3.1 and §3.4: the first block of a body is refused already, so nothing is kept of it.
+            val diagnostic = "${request.code.description} body without Content-Format"
+            return refused(CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT, diagnostic))
         }
         val now = endpoint.now()
         val checksAddress = checksAddress(inbound, unprotected)

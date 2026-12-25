@@ -142,13 +142,14 @@ class RequestResponseTest {
         assertEquals("x", client.post(all, "x".encodeToByteArray()).payloadAsText())
         assertEquals(CoapCode.CHANGED, client.put(all, "x".encodeToByteArray(), ContentFormat.TEXT_PLAIN).code)
         assertEquals(CoapCode.DELETED, client.delete(all).code)
-        assertEquals("fetch q", client.fetch(all, "q".encodeToByteArray()).payloadAsText())
-        assertEquals(CoapCode.CHANGED, client.patch(all, "p".encodeToByteArray()).code)
-        assertEquals(CoapCode.CHANGED, client.ipatch(all, "p".encodeToByteArray()).code)
+        assertEquals("fetch q", client.fetch(all, "q".encodeToByteArray(), ContentFormat.TEXT_PLAIN).payloadAsText())
+        assertEquals(CoapCode.CHANGED, client.patch(all, "p".encodeToByteArray(), ContentFormat.JSON).code)
+        assertEquals(CoapCode.CHANGED, client.ipatch(all, "p".encodeToByteArray(), ContentFormat.JSON).code)
 
         val none = fixture.uri(server, "/none")
         for (method in listOf(CoapCode.GET, CoapCode.POST, CoapCode.PUT, CoapCode.DELETE, CoapCode.FETCH, CoapCode.PATCH, CoapCode.IPATCH)) {
-            assertEquals(CoapCode.METHOD_NOT_ALLOWED, client.request(method, CoapUri.parse(none)).code, "$method")
+            val refused = client.request(method, CoapUri.parse(none)) { options { formatFor(method) } }
+            assertEquals(CoapCode.METHOD_NOT_ALLOWED, refused.code, "$method")
         }
         assertEquals(CoapCode.METHOD_NOT_ALLOWED, client.request(CoapCode.of(0, 9), CoapUri.parse(none)).code)
     }
@@ -170,13 +171,14 @@ class RequestResponseTest {
         val client = fixture.client()
         val text = fixture.uri(server, "/r")
         val uri = CoapUri.parse(text)
+        val body = "{}".encodeToByteArray()
         assertEquals(client.get(text), client.get(uri))
         assertEquals(client.post(text), client.post(uri))
         assertEquals(client.put(text), client.put(uri))
         assertEquals(client.delete(text), client.delete(uri))
-        assertEquals(client.fetch(text), client.fetch(uri))
-        assertEquals(client.patch(text), client.patch(uri))
-        assertEquals(client.ipatch(text), client.ipatch(uri))
+        assertEquals(client.fetch(text, body, ContentFormat.JSON), client.fetch(uri, body, ContentFormat.JSON))
+        assertEquals(client.patch(text, body, ContentFormat.JSON), client.patch(uri, body, ContentFormat.JSON))
+        assertEquals(client.ipatch(text, body, ContentFormat.JSON), client.ipatch(uri, body, ContentFormat.JSON))
     }
 
     @Test

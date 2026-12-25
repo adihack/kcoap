@@ -784,7 +784,8 @@ class ObserveTest {
             }
         }
         val client = fixture.client()
-        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query"))).payload("q").build()
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query")))
+            .payload("q").contentFormat(ContentFormat.TEXT_PLAIN).build()
         val first = client.observe(request).first()
         assertEquals("for q", first.payloadAsText())
         assertIs<ObservableResource>(server.root.child("query"))

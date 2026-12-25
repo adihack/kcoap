@@ -123,7 +123,12 @@ class RequestOptionsTest {
         val served = mutableListOf<List<String>>()
         val server = fixture.server(endpointConfig = fixture.endpointConfig().logged()) {
             resource("\uFFFD") { get { CoapResponse.content("replaced") } }
-            resource("r") { get { served += options.uriQuery; CoapResponse.content("ok") } }
+            resource("r") {
+                get {
+                    served += options.uriQuery
+                    CoapResponse.content("ok")
+                }
+            }
         }
         val client = RawClient.of(fixture, server)
         val bad = byteArrayOf(0xFF.toByte())

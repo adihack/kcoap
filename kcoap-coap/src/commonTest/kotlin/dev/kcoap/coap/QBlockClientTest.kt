@@ -264,7 +264,8 @@ class QBlockClientTest {
         setup.server.maxBlockSize = 64
         val query = body(700)
 
-        val response = setup.client.fetch(setup.server.uri("/search"), query) { nonConfirmable() }
+        val uri = setup.server.uri("/search")
+        val response = setup.client.fetch(uri, query, ContentFormat.OCTET_STREAM) { nonConfirmable() }
 
         assertEquals(CoapCode.CONTENT, response.code)
         assertContentEquals(query.reversedArray(), response.payload)
@@ -295,7 +296,7 @@ class QBlockClientTest {
         }
 
         val failure = assertFailsWith<CoapException> {
-            setup.client.fetch(setup.server.uri("/search"), body(700)) { nonConfirmable() }
+            setup.client.fetch(setup.server.uri("/search"), body(700), ContentFormat.OCTET_STREAM) { nonConfirmable() }
         }
 
         assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
