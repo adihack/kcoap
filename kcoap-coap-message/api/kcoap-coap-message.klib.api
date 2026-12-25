@@ -55,9 +55,8 @@ abstract interface dev.kcoap.coap.codec/MessageCodec { // dev.kcoap.coap.codec/M
 }
 
 abstract interface dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.coap.security/ClientMessageSecurity|null[0]
-    abstract suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    abstract suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
     open suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.coap.security/ClientMessageSecurity.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
-    open suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ClientMessageSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.security/ProtectedRequest|null[0]
@@ -66,8 +65,8 @@ abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.
     open val cacheScope // dev.kcoap.coap.security/ProtectedRequest.cacheScope|{}cacheScope[0]
         open fun <get-cacheScope>(): dev.kcoap.coap.security/CacheScope? // dev.kcoap.coap.security/ProtectedRequest.cacheScope.<get-cacheScope>|<get-cacheScope>(){}[0]
 
+    abstract suspend fun onExchangeEnded() // dev.kcoap.coap.security/ProtectedRequest.onExchangeEnded|onExchangeEnded(){}[0]
     abstract suspend fun unprotectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap.security/ResponseVerification // dev.kcoap.coap.security/ProtectedRequest.unprotectResponse|unprotectResponse(dev.kcoap.coap.CoapMessage){}[0]
-    open suspend fun onExchangeEnded() // dev.kcoap.coap.security/ProtectedRequest.onExchangeEnded|onExchangeEnded(){}[0]
 }
 
 abstract interface dev.kcoap.coap.security/SecurityIdentity { // dev.kcoap.coap.security/SecurityIdentity|null[0]
@@ -80,17 +79,17 @@ abstract interface dev.kcoap.coap.security/ServerMessageSecurity { // dev.kcoap.
 }
 
 abstract interface dev.kcoap.coap.security/UnprotectedRequest { // dev.kcoap.coap.security/UnprotectedRequest|null[0]
+    abstract val challenge // dev.kcoap.coap.security/UnprotectedRequest.challenge|{}challenge[0]
+        abstract fun <get-challenge>(): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.security/UnprotectedRequest.challenge.<get-challenge>|<get-challenge>(){}[0]
     abstract val identity // dev.kcoap.coap.security/UnprotectedRequest.identity|{}identity[0]
         abstract fun <get-identity>(): dev.kcoap.coap.security/SecurityIdentity // dev.kcoap.coap.security/UnprotectedRequest.identity.<get-identity>|<get-identity>(){}[0]
     abstract val message // dev.kcoap.coap.security/UnprotectedRequest.message|{}message[0]
         abstract fun <get-message>(): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/UnprotectedRequest.message.<get-message>|<get-message>(){}[0]
-    open val challenge // dev.kcoap.coap.security/UnprotectedRequest.challenge|{}challenge[0]
-        open fun <get-challenge>(): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.security/UnprotectedRequest.challenge.<get-challenge>|<get-challenge>(){}[0]
 
+    abstract fun onObservationAdded() // dev.kcoap.coap.security/UnprotectedRequest.onObservationAdded|onObservationAdded(){}[0]
+    abstract fun onObservationRemoved() // dev.kcoap.coap.security/UnprotectedRequest.onObservationRemoved|onObservationRemoved(){}[0]
+    abstract suspend fun isCurrent(): kotlin/Boolean // dev.kcoap.coap.security/UnprotectedRequest.isCurrent|isCurrent(){}[0]
     abstract suspend fun protectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/UnprotectedRequest.protectResponse|protectResponse(dev.kcoap.coap.CoapMessage){}[0]
-    open fun onObservationAdded() // dev.kcoap.coap.security/UnprotectedRequest.onObservationAdded|onObservationAdded(){}[0]
-    open fun onObservationRemoved() // dev.kcoap.coap.security/UnprotectedRequest.onObservationRemoved|onObservationRemoved(){}[0]
-    open suspend fun isCurrent(): kotlin/Boolean // dev.kcoap.coap.security/UnprotectedRequest.isCurrent|isCurrent(){}[0]
 }
 
 final class dev.kcoap.coap.codec/CoapFormatException : kotlin/Exception { // dev.kcoap.coap.codec/CoapFormatException|null[0]
