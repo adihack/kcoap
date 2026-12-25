@@ -95,6 +95,7 @@ class LoadProgramTest {
                 }
                 val device = devices.connect(way, protection, context)
                 repeat(6) { work.next(device, mayFail = false) }
+                if (device.renew(number % 2 == 0)) assertTrue(work.next(device, mayFail = false))
                 device.leave()
             }
             assertEquals("", tally.describeProblems())

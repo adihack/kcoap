@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.KcoapException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import kotlin.time.Duration
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class Work(private val server: LoadServer, private val tally: Tally, private val limit: Duration) {
     /**
-     * Runs one operation of [device], chosen by chance. A [CoapException] is an outcome like any other where the network
+     * Runs one operation of [device], chosen by chance. A [KcoapException] is an outcome like any other where the network
      * loses datagrams ([mayFail]) and a problem where it does not. Returns false when the client had better reconnect.
      */
     suspend fun next(device: Device, mayFail: Boolean): Boolean {
@@ -30,15 +31,16 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
             tally.count("done ${operation.name.lowercase()}")
             return true
         } catch (e: TimeoutCancellationException) {
-            tally.problem("a call did not end", "$operation over ${device.server.scheme} after $limit", e)
-        } catch (e: CoapException) {
-            tally.count("failed ${e.reason}")
+            tally.problem("a call did not end", "$operation over ${device.kind} after $limit", e)
+        } catch (e: KcoapException) {
+            val reason = (e as? CoapException)?.reason ?: e::class.simpleName
+            tally.count("failed $reason")
             if (!mayFail) {
-                val detail = "$operation over ${device.server.scheme}: ${e.reason} ${e.message}"
+                val detail = "$operation over ${device.kind}: $reason ${e.message}"
                 tally.problem("failed without loss", detail, e)
             }
         } catch (e: IllegalStateException) {
-            tally.problem("wrong answer", "$operation over ${device.server.scheme}: ${e.message}")
+            tally.problem("wrong answer", "$operation over ${device.kind}: ${e.message}")
         }
         return false
     }
@@ -58,6 +60,7 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
         OBSERVE_BLOCKS,
         NOT_FOUND,
         PING,
+        RENEW,
     }
 
     private suspend fun run(operation: Operation, device: Device) {
@@ -78,6 +81,8 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
             Operation.OBSERVE_BLOCKS -> observe(device, server.tickers[2], 2)
             Operation.NOT_FOUND -> expect(device.client.get(device.uri("nothing", "here")), CoapCode.NOT_FOUND)
             Operation.PING -> device.client.ping(device.server)
+            // A new OSCORE context, while other calls may still use the old one. Only a client with EDHOC can.
+            Operation.RENEW -> if (!device.renew(Random.nextBoolean())) get(device, SMALL)
         }
     }
 
@@ -103,7 +108,13 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
     private suspend fun put(device: Device, size: Int) {
         val seed = seeds.incrementAndGet()
         val uri = device.uri("data", query = listOf("s=$seed", "n=$size"))
-        expect(device.client.put(uri, Bodies.of(seed, size)), CoapCode.CHANGED)
+        val isRenewed = device.watchRenewals()
+        val response = device.client.put(uri, Bodies.of(seed, size))
+        // The server keeps an upload for the context it began with, so the blocks of a new one find nothing to continue.
+        if (response.code == CoapCode.REQUEST_ENTITY_INCOMPLETE && isRenewed()) {
+            return tally.count("an upload met a new context")
+        }
+        expect(response, CoapCode.CHANGED)
     }
 
     private suspend fun post(device: Device) {
@@ -151,6 +162,7 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
             Operation.GET_BODY to 3, Operation.PUT to 10, Operation.PUT_BODY to 3, Operation.POST to 10,
             Operation.CANCELLED_GET to 5, Operation.CANCELLED_BODY to 2,
             Operation.OBSERVE to 8, Operation.OBSERVE_BLOCKS to 2, Operation.NOT_FOUND to 3, Operation.PING to 2,
+            Operation.RENEW to 3,
         ).flatMap { (operation, share) -> List(share) { operation } }
     }
 }
