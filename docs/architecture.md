@@ -506,8 +506,9 @@ URIs, request options and link-format documents a peer sends are read with `Coap
 `IllegalArgumentException` that `parse`, `resolve` and `fromOptions` keep for the caller's own input.
 
 The exception of every protocol facade extends `KcoapException` (kcoap-common), so one `catch` handles the
-runtime failures of any kcoap call, and the subtype says which protocol failed
-([target-architecture.md](target-architecture.md) §3.6):
+runtime failures of any call of a facade, and the subtype says which protocol failed
+([target-architecture.md](target-architecture.md) §3.6). Sockets are no facade: the `bind` functions of
+kcoap-transport-ktor throw the platform's `IOException` too:
 
 | Facade | Peer, network, security and lifecycle failures | Caller mistakes |
 |---|---|---|

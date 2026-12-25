@@ -99,7 +99,7 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 
 | Platform | Modules | What to know |
 |---|---|---|
-| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. Supply a bounded `MutableSecurityContextRepository` to an `EdhocServer` and durable sequence-number stores ([sample application](../samples/jvm-consumer/README.md)) |
+| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; supply durable sequence-number stores for keys that outlive the process ([sample application](../samples/jvm-consumer/README.md)) |
 | **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). Which algorithms exist depends on the device's providers, and EDHOC offers only what runs |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
 | **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
@@ -137,8 +137,9 @@ suspend fun helloClient(scope: CoroutineScope) {
   ([mobile lifecycle](platforms.md#mobile-lifecycle)).
 - Error codes come back as responses (`response.isSuccess`). What fails at runtime throws a `CoapException`, with a
   `reason` such as `RESPONSE_TIMEOUT`, `RESET` or `TRANSPORT_UNAVAILABLE`; every protocol's exception extends
-  `KcoapException`, so one `catch` covers kcoap. `IllegalArgumentException` and `IllegalStateException` mean a
-  mistake in the calling code, such as a string that is not a CoAP URI.
+  `KcoapException`, so one `catch` covers what their calls report at runtime. The platform's sockets are apart: `bind`
+  throws an `IOException` too, such as for a port that is taken. `IllegalArgumentException` and `IllegalStateException`
+  mean a mistake in the calling code, such as a string that is not a CoAP URI.
 - `CoapClientConfig { ... }` and `CoapEndpointConfig { ... }` are builders: set what you need, the rest keeps its
   default. In the block an option's name means the option, so a value from a property of your class with the same name
   is `this@YourClass.security` ([guide](guide-client-server.md#tuning-the-endpoint)).
