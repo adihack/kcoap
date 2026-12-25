@@ -358,6 +358,9 @@ Everything else:
   `BouncyCastleCryptoBackend` also supplies X25519, Ed25519 and ChaCha20/Poly1305 where the platform lacks them. Without
   it, Android has suites 2, 3 and 24, and newer versions some of the others
   ([by API level](docs/platforms.md#algorithms-and-edhoc-suites-per-target)).
+- **A durable store for the sequence numbers of OSCORE, to copy into an application**: the README of kcoap-oscore has one
+  for the JVM and Android and one for iOS, macOS and Linux, both tested
+  ([stores](kcoap-oscore/README.md#writing-a-durable-store)).
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
