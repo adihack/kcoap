@@ -116,6 +116,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         var restarted = false
         var isSentAgain = false
         var isBegunAgain = false
+        var isApplied = false
         while (true) {
             Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
             val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
@@ -137,8 +138,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val response = try {
                 client.exchangeOrNull(peer, block, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
-                // Without its last block the server processed nothing, and with it a request that may run twice.
-                val isSafe = more || e.isContextGone || request.code in REPEATABLE
+                // Without its last block the server processed nothing, unless it applies each one by itself, and with
+                // it a request that may run twice.
+                val isUnprocessed = !isApplied && (more || e.isContextGone)
+                val isSafe = isUnprocessed || request.code in REPEATABLE
                 val beginsAgain = isSafe && !isBegunAgain && beginsAgainAfter(e)
                 if (!beginsAgain && !leavesNoRoom(e, echo, echoRoom)) throw e
                 if (beginsAgain) {
@@ -175,6 +178,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
             if (!more) return answer(peer, later, response, confirmable)
             val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
             if (!continues) return CoapResponse.from(response)
+            // §2.3: a final answer to this block alone, which the server does not keep for the others.
+            if (response.code != CoapCode.CONTINUE) isApplied = true
             // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
             // SZX in answer to BERT blocks asks for plain blocks (RFC 8323 §6).
             if (control != null && !control.isBert && control.size < sizing.chunk) {

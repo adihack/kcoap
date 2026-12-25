@@ -151,7 +151,10 @@ internal class QBlockSupport(
             }
         }
         val response = try {
-            client.exchange(peer, request, confirmable = true, recognized = QBlockClient.RECOGNIZED_OPTIONS)
+            // A call of its own: the one it goes ahead of may be meant to go unprotected, such as an EDHOC handshake.
+            withContext(ProtectedCall()) {
+                client.exchange(peer, request, confirmable = true, recognized = QBlockClient.RECOGNIZED_OPTIONS)
+            }
         } catch (e: CoapException) {
             return when (e.reason) {
                 // ADR 0008: the security layer would not send it, which says nothing about the server.

@@ -59,7 +59,12 @@ internal suspend fun ProtectedRequest.protectAnother(
     val protected = security.protectRequest(request, peer, maxMessageSize) ?: throw protectionIsGone(peer)
     if (protected.scope === cacheScope) return protected
     // Another one all the same: it may have taken the place of this one just now.
-    val same = if (mayBeReplaced) null else protectInSameContext(request, maxMessageSize)
+    val same = try {
+        if (mayBeReplaced) null else protectInSameContext(request, maxMessageSize)
+    } catch (e: Throwable) {
+        withContext(NonCancellable) { protected.onExchangeEnded() }
+        throw e
+    }
     if (same == null && !mustBeSame) return protected
     withContext(NonCancellable) { protected.onExchangeEnded() }
     if (same != null) return same
@@ -70,7 +75,7 @@ internal suspend fun ProtectedRequest.protectAnother(
 }
 
 /** Why a request that belongs to a protected one is not sent. */
-private fun protectionIsGone(peer: Endpoint): MessageSecurityException =
+internal fun protectionIsGone(peer: Endpoint): MessageSecurityException =
     MessageSecurityException("The protection for $peer was removed; what began under it does not go on without")
 
 /** Tells a request that was not sent for want of its context ([protectAnother]) from other failures of the layer. */

@@ -119,6 +119,14 @@ class CallContextTest {
         }
     }
 
+    /** Nothing of the call went out yet, so it is in the context that its first block goes out in. */
+    @Test
+    fun aQBlockUploadIsNotInTheContextOfItsProbe() = runTest {
+        val probing = QBlockClientConfig(QBlockMode.PROBE, withMessageSecurity = true)
+        val answer = answerTo(Replaced(1, keepsContext = false), probing) { post(it, ByteArray(SIZE)) }
+        assertEquals("kid 2 sent $SIZE bytes, run 1", answer)
+    }
+
     /** The server has only the first blocks then, so nothing was processed, and a POST may begin again as well. */
     @Test
     fun aCallBeginsAgainOnceWhereItsContextCannotBeUsedAnyMore() = runTest {
@@ -185,6 +193,37 @@ class CallContextTest {
         assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, failure.reason)
     }
 
+    /** A 2.xx without "more" says that the server applied that block by itself, so it would do so once more. */
+    @Test
+    fun rfc7959Section2_3APostWhoseBlocksAreAppliedOneByOneDoesNotBeginAgain() = runTest {
+        val replaced = listOf(
+            Replaced(2, keepsContext = false) to CoapException.Reason.SECURITY,
+            droppedAfter(2) to CoapException.Reason.UNVERIFIED_RESPONSE,
+        )
+        for ((security, reason) in replaced) {
+            val fixture = StackFixture(this)
+            val transport = fixture.transport()
+            val applied = mutableListOf<Long>()
+            fixture.scripted(transport) { request ->
+                if (request.options.oscore?.single() !in security.kids) {
+                    return@scripted CoapMessage.response(request, CoapCode.UNAUTHORIZED)
+                }
+                val inner = Toy.open(request)
+                val block = checkNotNull(inner.options.block1)
+                applied += block.number
+                val answer = CoapMessage.response(inner, CoapCode.CHANGED) {
+                    options { block1(BlockOption(block.number, false, block.sizeExponent)) }
+                }
+                Toy.seal(answer, CoapCode.CHANGED, ByteArray(0))
+            }
+            val client = fixture.client(CoapClientConfig { this.security = security })
+
+            val failure = assertFailsWith<CoapException> { client.post(transport.uri(), ByteArray(SIZE)) }
+            assertEquals(reason, failure.reason)
+            assertEquals(listOf(0L, 1L), applied)
+        }
+    }
+
     /** With Q-Block the call fails, and says why. */
     @Test
     fun aQBlockUploadFailsWhereItsContextCannotBeUsedAnyMore() = runTest {
@@ -192,6 +231,54 @@ class CallContextTest {
             answerTo(Replaced(2, keepsContext = false), rfc9177) { post(it, ByteArray(SIZE)) }
         }
         assertEquals(CoapException.Reason.SECURITY, failure.reason)
+    }
+
+    /**
+     * Protects each request in a context of its own, which it names only once it did, as when it is replaced at just
+     * that moment. The first one's cannot be used again: its store fails.
+     */
+    private class Failing : SimpleClientSecurity {
+        private val contexts = mutableListOf(ClientSide())
+
+        /** How many of the later requests it was told the end of. */
+        var ended = 0
+
+        override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = contexts.last().scope
+
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
+            val isFirst = contexts.first().protects == 0
+            if (!isFirst) contexts += ClientSide()
+            val protected = contexts.last().protectRequest(request, peer, maxMessageSize)
+            return object : ProtectedRequest by protected {
+                override suspend fun protectInSameContext(
+                    request: CoapMessage,
+                    maxMessageSize: Int,
+                ): ProtectedRequest? = error("The store is gone")
+
+                override suspend fun onExchangeEnded() {
+                    if (!isFirst) ended++
+                }
+            }
+        }
+    }
+
+    /** The layer may hold up others until then, as after EDHOC, where the first request carries message_3. */
+    @Test
+    fun aRequestThatIsNotSentInTheNewContextEndsAlsoWhenTheOldOneFails() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(security = ServerSide())) {
+            resource("large") { get { CoapResponse.content("a".repeat(SIZE)) } }
+        }
+        val security = Failing()
+        val client = fixture.client(CoapClientConfig { this.security = security })
+
+        val failure = assertFailsWith<CoapException> { client.get(fixture.uri(server, "/large")) }
+        assertEquals(CoapException.Reason.SECURITY, failure.reason)
+        assertEquals(1, security.ended)
     }
 
     private companion object {
