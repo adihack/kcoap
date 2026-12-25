@@ -8,6 +8,7 @@ import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.x509.CertificateFormatException
+import dev.kcoap.crypto.x509.KeyUsage
 import dev.kcoap.crypto.x509.X509Certificate
 
 /**
@@ -15,7 +16,8 @@ import dev.kcoap.crypto.x509.X509Certificate
  * MACs, together with the authentication public key it carries.
  *
  * - X.509: CRED_x is the DER certificate as a CBOR byte string (RFC 9360), parsed by kcoap-crypto's
- *   [X509Certificate]. Use [x509].
+ *   [X509Certificate]. Use [x509]. A keyUsage extension restricts what it authenticates with: digitalSignature is
+ *   needed for signatures and keyAgreement for static DH (Appendix D.1).
  * - CCS: CRED_x is the untagged CWT Claims Set with a COSE_Key in its 'cnf' claim; a raw public key is a
  *   CCS too. Use [ccs]; the bytes are kept as given, never re-encoded (RFC 9528 §3.5.2).
  *
@@ -51,12 +53,18 @@ public class AuthenticationCredential private constructor(
     /** Whether the key can verify [algorithm] signatures. */
     internal fun canVerify(algorithm: SignatureAlgorithm): Boolean = keyType == algorithm.keyType
 
-    /** Whether the credential lets a peer use its key for [kind]: only the `key_ops` of a COSE_Key can forbid it. */
+    /**
+     * Whether the credential lets a peer use its key for [kind]. The keyUsage of a certificate (RFC 5280 §4.2.1.3, RFC
+     * 9528 Appendix D.1) and the `key_ops` of a COSE_Key can forbid it.
+     */
     internal fun permits(kind: AuthenticationKind): Boolean {
-        val key = claimsSet?.confirmationKey ?: return true
+        val usages = certificate?.keyUsage
+        val key = claimsSet?.confirmationKey
         return when (kind) {
-            AuthenticationKind.SIGNATURE -> key.permitsVerification
-            AuthenticationKind.STATIC_DH -> key.permitsKeyAgreement
+            AuthenticationKind.SIGNATURE ->
+                (usages == null || KeyUsage.DIGITAL_SIGNATURE in usages) && key?.permitsVerification != false
+            AuthenticationKind.STATIC_DH ->
+                (usages == null || KeyUsage.KEY_AGREEMENT in usages) && key?.permitsKeyAgreement != false
         }
     }
 
