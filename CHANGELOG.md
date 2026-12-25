@@ -90,21 +90,26 @@ OSCORE:
 - **A message that already had an OSCORE option was protected without it**, so the receiver took the ciphertext of
   another layer for a verified payload. It is refused with `OscoreError.ALREADY_PROTECTED`. *Migration:* a handler
   that copies the options of an upstream response leaves this one out. (kcoap-oscore)
+- **A request with a `kid` of 9 bytes or more, from anybody, made an `OscoreServer` fail with an index error**, 5.00
+  and a stack trace in the log, where a `SecurityContextRepository` of your own answers every `kid` with its one
+  context. It gets 4.01 now. `InMemoryContextRepository` was not affected. (kcoap-oscore)
 - **The log showed the path of protected requests**, which OSCORE encrypts on the wire. (kcoap-coap, kcoap-oscore)
 
 EDHOC, COSE and cryptography:
 
 - **A few forged first messages a second locked every new client out of an EDHOC server over UDP**, and each cost it a
   key generation and a signature. Once half of `maxPendingSessions` is taken, a client has to prove its address with
-  an Echo option first. *Migration:* clients without Echo fail while the server is that busy; an
-  `addressVerificationThreshold` above `maxPendingSessions` turns the check off. (kcoap-edhoc-oscore)
+  an Echo option first. *Migration:* clients without Echo fail while the server is that busy, and so does a 0.1.0
+  client whose first message takes several blocks; an `addressVerificationThreshold` above `maxPendingSessions` turns
+  the check off. (kcoap-edhoc-oscore)
 - **An EDHOC request could allocate 160 times its size before the client was authenticated.** CBOR is now checked
   before it is built, and `EdhocServer` refuses bodies above `maxRequestBodySize`, 32 KiB by default. *Migration:*
   raise it for longer certificate chains. (kcoap-cbor, kcoap-edhoc, kcoap-edhoc-oscore)
 - **Contexts of clients that ran EDHOC were kept without a bound**, and each request with an unknown `kid`, which
   anybody can send, searched all of them under a lock. `InMemoryContextRepository` keeps 20 000 now. (kcoap-oscore)
 - **Ambiguous keys were accepted**: an `alg` cut to 32 bits or dropped, and maps with one label twice (RFC 9052 §9).
-  (kcoap-cose, kcoap-edhoc)
+  So were keys whose `key_ops`, `alg` or certificate allows no such use; see *Changed (breaking)*. (kcoap-cose,
+  kcoap-edhoc)
 - **A `CertificateValidator` trusted every chain for which it threw no exception**, so a check whose result nobody
   looked at let everybody in. It has to answer with the certificate it trusts now; see *Changed (breaking)*.
   (kcoap-crypto, kcoap-edhoc)
@@ -121,6 +126,11 @@ EDHOC, COSE and cryptography:
 Sockets and WebSockets:
 
 - **On Linux native and Apple one empty datagram, from anybody, ended a CoAP endpoint.** (kcoap-transport-ktor)
+- **On Linux native and Apple about a thousand connections, from one client, ended the process of a TCP server**, or
+  stopped its listener for good where the process may open no more files. A connection too many is refused now. **Not
+  fixed for WebSockets.** *Migration:* set `ReliableTransportConfig.maxConnections` to 900, for example, for a native
+  WebSocket server ([the limit of 1024](docs/platforms.md#udp-and-tcp-sockets-per-target)). (kcoap-transport-ktor,
+  kcoap-coap)
 - **On Linux native and Apple a server bound to `::1` listened on every interface**, and datagrams and connections to
   an IPv6 host went to the local one. *Migration:* bind to `::` if other hosts are to reach it. **Not fixed for
   WebSockets:** see [sockets per target](docs/platforms.md#udp-and-tcp-sockets-per-target). (kcoap-transport-ktor,
@@ -219,10 +229,13 @@ Certificates and keys:
 
 - **EDHOC credentials are read strictly.** A CWT Claims Set with lengths in a longer form than needed, a repeated
   label or two keys is refused. *Migration:* encode it again, on both sides, since EDHOC hashes its bytes.
-- **`key_ops` of a key and `keyUsage` of a certificate are respected**: what does not allow signatures, or key
-  agreement for static Diffie-Hellman, no longer authenticates. `CoseKey` keeps `key_ops`, which 0.1.0 dropped, so a
-  credential that both sides build themselves can differ. *Migration:* name the right use, and exchange the
-  credential's own bytes.
+- **`key_ops` and `alg` of a key and `keyUsage` of a certificate are respected**: what does not allow signatures, or
+  key agreement for static Diffie-Hellman, no longer authenticates. An `alg` has to be the one that EDHOC uses the key
+  with (RFC 9052 §7.1), under its old or its new name, such as EdDSA or Ed25519 (RFC 9864); a key for static
+  Diffie-Hellman has none. `CoseKey` keeps `key_ops`, which 0.1.0 dropped, so a credential that both sides build
+  themselves can differ. *Migration:* name the right use, and exchange the credential's own bytes.
+- **`EdhocSession.oscoreParameters` and `oscoreContext` refuse a `keyLength` below that of the cipher suite's AEAD** (RFC
+  9528 Appendix A.1). *Migration:* leave it out, or agree on a longer one.
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
@@ -264,6 +277,15 @@ Sockets:
 - **A response cache in the client** ([guide](docs/guide-client-server.md#caching-responses), RFC 7252 §5.6):
   `responseCache = ResponseCacheConfig()` in `CoapClientConfig`. Each security context has its own responses. Off by
   default; call `CoapClient.clearCache()` when a user signs out.
+- **OSCORE messages that a proxy cut into blocks are put together before they are decrypted** (Outer Block options, RFC
+  8613 §4.1.3.4.2), by servers and clients, and so is the EDHOC + OSCORE request. Every block failed on its own before.
+  `CoapEndpointConfig.maxUnfragmentedSize`, 65 535 bytes by default, bounds one message, and what kcoap protects in one
+  piece.
+- **A client chooses a connection identifier for EDHOC that no other session or context of its own has** (RFC 9668
+  §4.1.1). `EdhocClientHandshake.over` asks the client's `PeerSecurity` for one; without a `PeerSecurity`, give all
+  handshakes the same `ClientContexts`. An `install` for the same server frees the identifier of the old context.
+- **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
+  observations, when the client runs EDHOC again. Only where each device has a credential of its own.
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so
@@ -275,7 +297,7 @@ Sockets:
 - **For the client**: `CoapUri.resolve` for links, `bypassesCache` in a request, `RequestContext.etagOf` for handlers
   without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
-  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations`, and the claims `issuer`, `audience`, `expirationTime`,
+  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`, `expirationTime`,
   `notBefore` and `issuedAt` of a `CwtClaimsSet`. kcoap does **not** check the times of a claims set; the KDoc shows
   how to.
 - **Independent peers for EDHOC over CoAP**: CI runs the EDHOC + OSCORE request (RFC 9668) in both roles against
@@ -308,6 +330,8 @@ CoAP:
 - **A FETCH never gets the answer to another query.** Two with different bodies shared an observation.
 - **Uploads in blocks work with If-None-Match and No-Response**, and a server answers 4.08 when a block comes again
   with other bytes.
+- **An upload in blocks reaches a handler that asks for an Echo value itself**: all blocks go again with the value. The
+  client repeated only the last one and got 4.08.
 - **Downloads and observations go on when the resource changes meanwhile**, and an observation outlives a large
   notification that cannot be downloaded.
 - **Block-wise bodies with a wrong or missing block are refused.** They were returned shifted or without their start.
@@ -343,8 +367,6 @@ OSCORE and EDHOC:
 - **OSCORE works with bodies of 64 KiB and more** where the Max-Message-Size allows them.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
-- **A request with a `kid` of 9 bytes and more gets 4.01** from an `OscoreServer` whose `SecurityContextRepository`
-  answers every `kid` with its one context. It failed with an index error.
 - **Several credentials with one `kid` are all tried**, also when one of them has a key that is off its curve.
 
 Sockets:
@@ -354,7 +376,7 @@ Sockets:
   WebSocket clients on the JVM and Android lost their last message in another way.
 - **A TCP connection that the peer reset is a failure on the JVM and Android**, not an orderly end.
 - **On Linux native and Apple a `KtorTcpListener` can bind its port again right after a restart**, and small messages
-  are sent at once. A process with more than 1024 descriptors no longer ends; the socket is refused.
+  are sent at once.
 - **IPv6 link-local peers can be reached.** They are reported with their interface, `fe80::1%eth0`. *Migration:* code
   that stores such an endpoint sees the zone.
 - **A WebSocket that ends says why**, and `connect` fails at once when its `HttpClient` is closed.

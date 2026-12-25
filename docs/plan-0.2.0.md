@@ -40,7 +40,7 @@ under load and against peers that somebody else wrote.
 | **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | in work |
 | **P3** Independent peers | EDHOC over CoAP against aiocoap and Californium, the OSCORE test specification, a bad network | merged |
 | **P4** Open CoAP requirements | Content-Format on FETCH and PATCH, Echo per security association, No-Response, URIs, deregistration | in work |
-| **P5** Open OSCORE and EDHOC requirements | Outer Block-wise, connection identifiers, algorithms of keys, replaced contexts | in work |
+| **P5** Open OSCORE and EDHOC requirements | Outer Block-wise ([ADR 0022](adr/0022-outer-blocks.md)), connection identifiers, algorithms of keys, replaced contexts | merged |
 | **P6** X.509 path validation | A validator in common code for the profile of RFC 7925 §4.4 | merged |
 | **P7** CI and operations | Lint, CodeQL, known vulnerabilities, provenance, [a guide for operators](operating.md) | merged |
 | **P8** Deeper tests | Stress on real threads, fuzzing of what was not fuzzed, published vectors, changes to the code that a test must notice | merged |
