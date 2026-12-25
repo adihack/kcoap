@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   source:
-    name: Style, scripts and workflows
+    name: Style, documents, scripts and workflows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,6 +36,13 @@ jobs:
       - name: Kotlin style
         if: always()
         run: scripts/lint
+      # Whether README, RFC compliance, roadmap, checklist and module READMEs say the same about what is done.
+      - name: Test the comparison of the documents
+        if: always()
+        run: scripts/check-status-test
+      - name: Statuses in the documents
+        if: always()
+        run: scripts/check-status
       # Every shell script of the repository, by its first line, since those in scripts/ have no suffix.
       - name: Shell scripts
         if: always()

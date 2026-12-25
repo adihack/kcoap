@@ -87,6 +87,7 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
 | `scripts/test all` | unit, interop and coverage |
+| `scripts/check-status` | whether the documents agree about what is implemented, in a second and without Gradle |
 | `scripts/lint` | the formatting of the Kotlin files, in seconds and without Gradle ([code style](docs/code-style.md#checked-by-a-machine)) |
 
 Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore*'`.
@@ -157,7 +158,7 @@ A change is finished when its documentation is:
 | Change | Update |
 |---|---|
 | anything a user can notice | [CHANGELOG.md](CHANGELOG.md), section "Unreleased", with a migration note for a breaking change |
-| a requirement's status or evidence | [Checklist](docs/checklist.md) |
+| a requirement's status or evidence | [Checklist](docs/checklist.md); `scripts/check-status` then names the documents that say something else |
 | RFC coverage | [RFC compliance](docs/rfc-compliance.md) |
 | a module's behaviour | its README and the KDoc |
 | a dependency or a vector source | [Third-party material](docs/third-party.md) |

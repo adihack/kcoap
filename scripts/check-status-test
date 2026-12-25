@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Tests scripts/check-status: changes one thing in a copy of this repository's documents, and the check must name it.
+#
+#   scripts/check-status-test
+#
+# Exits 0 when every case passes. Needs bash, git and python3.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cd "$here/.."
+mkdir "$tmp/original"
+git ls-files -z '*.md' | xargs -0 cp --parents -t "$tmp/original"
+
+failures=0
+cases=0
+"$here/check-status" "$tmp/original" >"$tmp/before" || true
+
+# finds <description> <what the check must say> <file> <regex> <replacement> [<file> <regex> <replacement>]...
+#
+# Every regex must match, and every match is replaced. The changes set both sides where a status could change one day,
+# so that the cases do not depend on what is implemented; that DTLS comes last is decided (docs/roadmap.md).
+finds() {
+  local description=$1 needle=$2 status=0
+  shift 2
+  cases=$((cases + 1))
+  rm -rf "$tmp/copy"
+  cp -R "$tmp/original" "$tmp/copy"
+  python3 - "$tmp/copy" "$@" <<'PYTHON'
+import re
+import sys
+root, *edits = sys.argv[1:]
+for file, pattern, replacement in zip(*[iter(edits)] * 3):
+    path = f"{root}/{file}"
+    text, count = re.subn(pattern, replacement, open(path, encoding="utf-8").read(), flags=re.M)
+    if not count:
+        sys.exit(f"{file} has nothing like {pattern}")
+    open(path, "w", encoding="utf-8").write(text)
+PYTHON
+  "$here/check-status" "$tmp/copy" >"$tmp/after" 2>&1 || status=$?
+  if [ "$status" -eq 1 ] && ! grep -qF -- "$needle" "$tmp/before" && grep -qF -- "$needle" "$tmp/after"; then
+    echo "ok - $description"
+  else
+    failures=$((failures + 1))
+    echo "not ok - $description (expected status 1 and \"$needle\", got $status)"
+    diff "$tmp/before" "$tmp/after" | sed 's/^/    | /' || true
+  fi
+}
+
+# row <id>: a regex for the row's status in the checklist, to be replaced with '\1 <status> |'.
+row() {
+  printf '^(\\| %s \\|[^|]*\\|)[^|]*\\|' "$1"
+}
+dtls_done=(docs/checklist.md "$(row coap-core-21)" '\1 Done |')
+
+finds "README.md calls a protocol partial that is Done in the checklist" 'README.md: RFC 6690 is "partial"' \
+  README.md '\| 6690 \| done' '| 6690 | partial'
+finds "README.md calls a protocol done that is not" 'README.md: RFC 6347, 7925, 9146 is "done"' \
+  README.md '\| interfaces only' '| done, the interfaces'
+finds "README.md has a protocol that nobody compares" 'the protocol "9999" is new' \
+  README.md '\| 6690 \|' '| 9999 |'
+finds "a protocol is no longer in README.md" 'has no row for "6690"' \
+  README.md '\| 6690 \|' '| 9999 |'
+
+finds "a module README lists as missing what is Done" \
+  'kcoap-coap/README.md: "## Not yet" names DTLS as missing, and coap-core-21 is Done' "${dtls_done[@]}"
+finds "SECURITY.md lists as missing what is Done" 'SECURITY.md: "- features documented as not' "${dtls_done[@]}"
+finds "the roadmap has an open milestone for what is Done" 'milestone 12 is open, and coap-core-21 is Done' \
+  "${dtls_done[@]}"
+finds "the roadmap has a finished milestone for what is To do" 'milestone 5 is done, and coap-core-10 is To do' \
+  docs/checklist.md "$(row coap-core-10)" '\1 To do |'
+finds "the summary of the checklist does not count its rows" 'docs/checklist.md: the summary has' "${dtls_done[@]}"
+finds "the biggest gaps name what is Done" '"Biggest gaps" names coap-core-21, which is Done' "${dtls_done[@]}"
+finds "a section of an RFC is open, and its row is Done" 'docs/rfc-compliance.md: "RFC 6347"' "${dtls_done[@]}"
+finds "a section of an RFC is done, and its row is To do" 'docs/rfc-compliance.md: "RFC 9528 App. A.2.2" say "done"' \
+  docs/rfc-compliance.md '^(\| RFC 9528 App\. A\.2\.2 \|[^|]*\|)[^|]*\|' '\1 done |' \
+  docs/checklist.md "$(row edhoc-oscore-3)" '\1 To do |'
+finds "a section of an RFC is todo, and its row is Partial" 'docs/rfc-compliance.md: "RFC 6690" say "todo"' \
+  docs/rfc-compliance.md '^(\| RFC 6690 \|.*?\|) done \|' '\1 todo |' \
+  docs/checklist.md "$(row coap-core-10)" '\1 Partial |'
+finds "an RFC that nobody compares" '"RFC 9999" in "CoAP" is new' \
+  docs/rfc-compliance.md '^\| RFC 6690 \|' '| RFC 9999 |'
+
+finds "a module README forgets a gap" '"## Not yet" does not name DTLS' \
+  kcoap-coap/README.md 'DTLS' 'the other one'
+finds "a module README has no passage about its gaps" 'has no passage that begins with "Not implemented:"' \
+  kcoap-edhoc/README.md '^Not implemented:' 'Left out:'
+finds "a status that does not exist" 'coap-core-21 needs five cells' \
+  docs/checklist.md "$(row coap-core-21)" '\1 Soon |'
+finds "a citation of a row that does not exist" 'docs/platforms.md: cites kmp-99' \
+  docs/platforms.md '\bkmp-4\b' 'kmp-99'
+finds "SECURITY.md names an old release" 'SECURITY.md: does not say "The latest release is' \
+  SECURITY.md 'The latest release is \S+' 'The latest release is 0.0.9.'
+finds "the install instructions name an old release" 'README.md: installs 0.0.9' \
+  README.md 'kcoap-bom:[0-9.]+' 'kcoap-bom:0.0.9'
+
+echo
+if [ "$failures" -eq 0 ]; then
+  echo "check-status: all $cases cases pass"
+else
+  echo "check-status: $failures of $cases cases fail"
+  exit 1
+fi
