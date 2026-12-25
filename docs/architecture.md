@@ -445,14 +445,14 @@ own, emitted outside the locks:
 | Client exchanges | `ResponseRejected` (a response that failed verification, or an unverified error), `QBlockFallback`; `QBlockRecovery` and `PartialBodyDropped`, also on a server |
 | Server | `RequestCompleted` (one per request the server processes: inner method and code, the resource's path in the tree, No-Response, the security identity, the duration), `SecurityRejected` (by message security, or for want of freshness), `ObserverAdded`, `ObserverRemoved` |
 
-Every reason a metric would count by is a bounded enum, with an optional free-text `detail` for a log:
-`MalformedMessage.Reason`, `MessageRejected.Reason`, `ResponseRejected.Reason`, `SecurityRejected.Reason`,
-`ObserverRemoved.Reason` and `LimitReached.Limit`; `RequestCompleted` takes the resource's path from the tree, never
-the client's Uri-Path, so its values stay bounded too. For a metrics library, events become counters and histograms,
-and `CoapEndpoint.stats()` and `CoapServer.stats()` gauges: exchanges, running handlers, kept transmissions,
-deduplication entries, reserved Message IDs and connections of an endpoint, observers and Block-wise and Q-Block
-bodies of a server. Each layer writes those counts in the critical section it already has, so reading them takes no
-lock and the hot path gains no lock. There is no metrics library dependency.
+Every `reason` is a bounded enum, which a metric can count by, and every `detail` free text for a log, which may hold
+what a peer sent: `SessionEndReason`, `MalformedMessage.Reason`, `MessageRejected.Reason`, `ResponseRejected.Reason`,
+`SecurityRejected.Reason` and `ObserverRemoved.Reason`, besides `LimitReached.Limit`; `RequestCompleted` takes the
+resource's path from the tree, never the client's Uri-Path, so its values stay bounded too. For a metrics library,
+events become counters and histograms, and `CoapEndpoint.stats()` and `CoapServer.stats()` gauges: exchanges, running
+handlers, kept transmissions, deduplication entries, reserved Message IDs and connections of an endpoint, observers
+and Block-wise and Q-Block bodies of a server. Each layer writes those counts in the critical section it already has,
+so reading them takes no lock and the hot path gains no lock. There is no metrics library dependency.
 
 Logging follows [logging.md](logging.md) under the tags `coap.message`, `coap.exchange`, `coap.server`,
 `coap.client` and `transport`: rejected input from a peer is logged once, at DEBUG and without a stack trace, by the

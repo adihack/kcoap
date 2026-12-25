@@ -210,8 +210,8 @@ public final class dev/kcoap/coap/CoapOptions {
 }
 
 public final class dev/kcoap/coap/CoapRequest {
-	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBypassesCache ()Z
 	public final fun getMethod-xRAr_a8 ()I

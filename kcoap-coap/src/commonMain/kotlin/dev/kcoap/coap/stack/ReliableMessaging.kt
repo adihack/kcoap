@@ -461,7 +461,7 @@ internal class ReliableMessaging(
         if (phase == Phase.CLOSED || phase == Phase.NEW) return
         log.debug { "Aborting the connection: $diagnostic" }
         sendSignal(Signal.Abort(badCsmOption, diagnostic))
-        effects += ConnectionEffect.Event(EndpointEvent.AbortSent(peer, diagnostic, badCsmOption))
+        effects += ConnectionEffect.Event(EndpointEvent.AbortSent(peer, badCsmOption, diagnostic))
         close("aborted: $diagnostic")
     }
 

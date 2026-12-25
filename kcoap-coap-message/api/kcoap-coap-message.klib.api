@@ -285,7 +285,7 @@ final class dev.kcoap.coap/CoapOption { // dev.kcoap.coap/CoapOption|null[0]
 }
 
 final class dev.kcoap.coap/CoapRequest { // dev.kcoap.coap/CoapRequest|null[0]
-    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.coap/OptionSet = ..., kotlin/ByteArray = ..., kotlin/Boolean = ...) // dev.kcoap.coap/CoapRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.coap.OptionSet;kotlin.ByteArray;kotlin.Boolean){}[0]
+    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.coap/OptionSet = ..., kotlin/ByteArray = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kcoap.coap/CoapRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.coap.OptionSet;kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val bypassesCache // dev.kcoap.coap/CoapRequest.bypassesCache|{}bypassesCache[0]
         final fun <get-bypassesCache>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.bypassesCache.<get-bypassesCache>|<get-bypassesCache>(){}[0]

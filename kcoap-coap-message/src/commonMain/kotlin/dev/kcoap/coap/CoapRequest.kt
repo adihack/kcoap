@@ -13,25 +13,16 @@ package dev.kcoap.coap
  *   message types and ignores it (RFC 8323 §3.2).
  * @property bypassesCache whether the client asks the server even if it keeps a fresh response, with kcoap-coap's
  *   `CoapClientConfig.responseCache`. The new response takes the place of the kept one. No part of the message, and without
- *   a cache it changes nothing. Set it with [Builder.bypassesCache].
+ *   a cache it changes nothing.
  */
-public class CoapRequest private constructor(
+public class CoapRequest(
     public val method: CoapCode,
     public val uri: CoapUri,
-    public val options: OptionSet,
-    payload: ByteArray,
-    public val isConfirmable: Boolean,
-    public val bypassesCache: Boolean,
+    public val options: OptionSet = OptionSet.EMPTY,
+    payload: ByteArray = ByteArray(0),
+    public val isConfirmable: Boolean = true,
+    public val bypassesCache: Boolean = false,
 ) {
-    /** A request that a client with a cache may answer from it; a [Builder] can set [bypassesCache] too. */
-    public constructor(
-        method: CoapCode,
-        uri: CoapUri,
-        options: OptionSet = OptionSet.EMPTY,
-        payload: ByteArray = ByteArray(0),
-        isConfirmable: Boolean = true,
-    ) : this(method, uri, options, payload, isConfirmable, bypassesCache = false)
-
     private val body = payload.copyOf()
 
     init {

@@ -66,9 +66,9 @@ class ThrowsDeclarationsTest {
     }
 
     @Test
-    fun bothPingsOfCoapEndpointListKcoapExceptionAndCancellation() {
+    fun pingOfCoapEndpointListsKcoapExceptionAndCancellation() {
         val methods = CoapEndpoint::class.java.methodsNamed("ping")
-        assertEquals(2, methods.size, "ping(peer) and ping(peer, custody)")
+        assertEquals(1, methods.size, "ping(peer, custody)")
         assertDeclares(runtimeFailures, methods)
     }
 

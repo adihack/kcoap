@@ -330,7 +330,7 @@ class ConnectionFailureTest {
         runCurrent()
         raw.write(ReliableMessageCodec.Tcp.encode(Signal.Release(emptyList(), null, "bye").toMessage()))
         runCurrent()
-        assertEquals(listOf("released by the peer"), fixture.events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.reason })
+        assertEquals(listOf("released by the peer"), fixture.events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.detail })
         assertTrue(raw.isClosed)
         assertEquals(emptyList(), fixture.sent(byServer = true).filter { !it.isSignaling }, "RFC 8323 has no Reset")
     }

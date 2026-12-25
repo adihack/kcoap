@@ -839,7 +839,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 > - **`MalformedMessage.Reason`** is `UNKNOWN_VERSION` and `FORMAT_ERROR` only: kcoap-coap-message's
 >   `CoapFormatException` carries no kind, so a finer reason (header, option, a message above Max-Message-Size on
 >   TCP) would mean matching its text; a kind on the exception is a follow-up. `QBlockFallback`, `PartialBodyDropped`
->   and `ConnectionClosed` keep their free-text reasons; the finding did not list them.
+>   and `ConnectionClosed` have no enum either; since 0.2.0 their free text is called `detail`, as in the others.
 > - **`RequestCompleted`** takes the resource's path from the request's Uri-Path once it matched a resource, so a
 >   resource removed meanwhile keeps its path; its method is the outer one for a request message security could not
 >   read. No `HandlerFailed`: the 5.00 is in `RequestCompleted`, the exception in the ERROR line.

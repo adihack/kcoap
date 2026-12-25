@@ -157,7 +157,7 @@ class StalledWebSocketPeerTest {
         while (events.none { it is EndpointEvent.ConnectionClosed }) delay(10.milliseconds)
         // Which of the two depends on whether the 5.03 for /slow went out before the Release.
         val reasons = setOf("released by the peer", "released by the peer before every request was answered")
-        assertTrue(events.filterIsInstance<EndpointEvent.ConnectionClosed>().single().reason in reasons, "$events")
+        assertTrue(events.filterIsInstance<EndpointEvent.ConnectionClosed>().single().detail in reasons, "$events")
         client.endpoint.close()
     }
 }

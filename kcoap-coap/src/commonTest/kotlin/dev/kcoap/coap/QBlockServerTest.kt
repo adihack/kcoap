@@ -1026,7 +1026,7 @@ class QBlockServerTest {
         }
 
         assertEquals(listOf(4.seconds, 12.seconds, 28.seconds, 60.seconds), times)
-        assertEquals("Missing blocks asked for NON_MAX_RETRANSMIT times", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("Missing blocks asked for NON_MAX_RETRANSMIT times", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
         assertEquals(0, f.server.qBlock.state().partialBodies)
     }
 
@@ -1509,7 +1509,7 @@ class QBlockServerTest {
 
         val state = f.server.qBlock.state()
         assertTrue(state.isEmpty, "$state")
-        assertEquals("No block for NON_PARTIAL_TIMEOUT", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("No block for NON_PARTIAL_TIMEOUT", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
     }
 
     @Test
@@ -1614,7 +1614,7 @@ class QBlockServerTest {
 
         assertTrue(f.server.qBlock.state().isEmpty, "${f.server.qBlock.state()}")
         assertEquals(emptyList(), f.peer.drain(10.seconds), "no later set of either body")
-        assertEquals("the session ended", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("the session ended", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
     }
 
     @Test
@@ -1647,8 +1647,8 @@ class QBlockServerTest {
             "QBlockRecovery(peer=$peer, requestedByPeer=true, blocks=[2, 7])",
             EndpointEvent.QBlockRecovery(peer, true, listOf(2, 7)).toString(),
         )
-        assertEquals("QBlockFallback(peer=$peer, reason=4.02)", EndpointEvent.QBlockFallback(peer, "4.02").toString())
-        assertEquals("PartialBodyDropped(peer=$peer, reason=reset)", EndpointEvent.PartialBodyDropped(peer, "reset").toString())
+        assertEquals("QBlockFallback(peer=$peer, detail=4.02)", EndpointEvent.QBlockFallback(peer, "4.02").toString())
+        assertEquals("PartialBodyDropped(peer=$peer, detail=reset)", EndpointEvent.PartialBodyDropped(peer, "reset").toString())
     }
 
     private object Recipient : SecurityIdentity {

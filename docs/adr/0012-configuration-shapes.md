@@ -50,3 +50,5 @@ also had the DSL as a third way to make an endpoint.
   a compile error that says how to name the application's value. A function (`security(layer)`) would be as safe, but
   Swift and every correct assignment keep the property. The other options have the same trap without that effect and stay
   readable, since `interceptors = interceptors + tracer` is a use of its own.
+- Hidden overloads begin with 1.0. Until then a minor release may break compiled code
+  ([versioning](../versioning.md)), so 0.2.0 has none for `ReliableTransportConfig`, which gained two parameters.

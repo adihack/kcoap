@@ -74,24 +74,6 @@ public class ReliableTransportConfig(
     public val writeStallTimeout: Duration? = DEFAULT_WRITE_STALL_TIMEOUT,
     public val acceptedIdleTimeout: Duration? = DEFAULT_ACCEPTED_IDLE_TIMEOUT,
 ) {
-    /** The constructor of 0.1.0, for code compiled against it. */
-    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public constructor(
-        maxMessageSize: Long = DEFAULT_MAX_MESSAGE_SIZE,
-        blockWiseTransfer: Boolean = true,
-        csmTimeout: Duration = 10.seconds,
-        connectTimeout: Duration = 30.seconds,
-        idleTimeout: Duration? = 30.seconds,
-        releaseTimeout: Duration = 5.seconds,
-        pingTimeout: Duration = 30.seconds,
-        keepAliveInterval: Duration? = null,
-        maxPendingConnections: Int = DEFAULT_MAX_PENDING_CONNECTIONS,
-        maxConnections: Int = DEFAULT_MAX_CONNECTIONS,
-    ) : this(
-        maxMessageSize, blockWiseTransfer, csmTimeout, connectTimeout, idleTimeout, releaseTimeout, pingTimeout,
-        keepAliveInterval, maxPendingConnections, maxConnections, DEFAULT_WRITE_STALL_TIMEOUT, DEFAULT_ACCEPTED_IDLE_TIMEOUT,
-    )
-
     init {
         require(maxMessageSize in MIN_MAX_MESSAGE_SIZE..MAX_MAX_MESSAGE_SIZE) {
             "Max-Message-Size must be in $MIN_MAX_MESSAGE_SIZE..$MAX_MAX_MESSAGE_SIZE: $maxMessageSize"

@@ -116,7 +116,7 @@ class StalledPeerTest {
 
     private fun ReliableFixture.limits(limit: Limit): Int = events.count { it is EndpointEvent.LimitReached && it.limit == limit }
 
-    private fun ReliableFixture.closeReasons(): List<String> = events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.reason }
+    private fun ReliableFixture.closeReasons(): List<String> = events.filterIsInstance<EndpointEvent.ConnectionClosed>().map { it.detail }
 
     private fun TestScope.serve(
         fixture: ReliableFixture,
