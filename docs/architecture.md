@@ -532,14 +532,15 @@ type in `@Throws`, and ends the process for any other. The public suspend entry 
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
 `EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
 `EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
-typed in.
+typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
+functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
 The five operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
 `NSError` of domain `KotlinException` and finds the Kotlin exception in its `userInfo` under
-`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout and a
-malformed URI this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
+`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
+host without a resolver, a malformed URI and a port that is taken this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
 which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a

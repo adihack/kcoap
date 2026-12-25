@@ -13,6 +13,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.io.IOException
 
 class KtorUdpTransportTest {
     @Test
@@ -73,7 +74,7 @@ class KtorUdpTransportTest {
     fun bindingATakenPortFails() = real {
         val a = KtorUdpTransport.bind("127.0.0.1")
         try {
-            assertFailsWith<Exception> { KtorUdpTransport.bind("127.0.0.1", a.localEndpoint.port) }
+            assertFailsWith<IOException> { KtorUdpTransport.bind("127.0.0.1", a.localEndpoint.port) }
         } finally {
             a.close()
         }

@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor
 
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.CoapScheme
@@ -10,6 +11,7 @@ import dev.kcoap.transport.Connector
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import io.ktor.network.selector.SelectorManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
 
 /**
@@ -128,6 +130,7 @@ public class KtorTcpListener private constructor(
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
          * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
+        @Throws(KcoapException::class, IOException::class, CancellationException::class)
         public suspend fun bind(
             host: String = "0.0.0.0",
             port: Int = 0,
