@@ -121,7 +121,6 @@ final class dev.kcoap.cbor/CborMap : dev.kcoap.cbor/CborValue { // dev.kcoap.cbo
 }
 
 final class dev.kcoap.cbor/CborReader { // dev.kcoap.cbor/CborReader|null[0]
-    constructor <init>(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.cbor/CborReader.<init>|<init>(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     constructor <init>(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...) // dev.kcoap.cbor/CborReader.<init>|<init>(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
 
     final val isAtEnd // dev.kcoap.cbor/CborReader.isAtEnd|{}isAtEnd[0]
@@ -216,10 +215,8 @@ sealed class dev.kcoap.cbor/CborValue { // dev.kcoap.cbor/CborValue|null[0]
 }
 
 final object dev.kcoap.cbor/Cbor { // dev.kcoap.cbor/Cbor|null[0]
-    final fun decode(kotlin/ByteArray): dev.kcoap.cbor/CborValue // dev.kcoap.cbor/Cbor.decode|decode(kotlin.ByteArray){}[0]
-    final fun decode(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness, kotlin/Int = ...): dev.kcoap.cbor/CborValue // dev.kcoap.cbor/Cbor.decode|decode(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
-    final fun decodeSequence(kotlin/ByteArray): kotlin.collections/List<dev.kcoap.cbor/CborValue> // dev.kcoap.cbor/Cbor.decodeSequence|decodeSequence(kotlin.ByteArray){}[0]
-    final fun decodeSequence(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness, kotlin/Int = ...): kotlin.collections/List<dev.kcoap.cbor/CborValue> // dev.kcoap.cbor/Cbor.decodeSequence|decodeSequence(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
+    final fun decode(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...): dev.kcoap.cbor/CborValue // dev.kcoap.cbor/Cbor.decode|decode(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
+    final fun decodeSequence(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...): kotlin.collections/List<dev.kcoap.cbor/CborValue> // dev.kcoap.cbor/Cbor.decodeSequence|decodeSequence(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
     final fun encode(dev.kcoap.cbor/CborValue): kotlin/ByteArray // dev.kcoap.cbor/Cbor.encode|encode(dev.kcoap.cbor.CborValue){}[0]
     final fun encodeSequence(kotlin.collections/List<dev.kcoap.cbor/CborValue>): kotlin/ByteArray // dev.kcoap.cbor/Cbor.encodeSequence|encodeSequence(kotlin.collections.List<dev.kcoap.cbor.CborValue>){}[0]
 }
