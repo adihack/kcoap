@@ -5,7 +5,6 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.CacheScope
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
@@ -219,7 +218,7 @@ internal class ClientObservation(
             markCached()
             // Without collectors there is nobody to download the rest of a large one for, now or once the last one leaves.
             if (!phase.compareAndSet(Phase.REGISTERING, Phase.ANSWERED)) return Event.Final(CoapResponse.from(first))
-            return Event.Final(client.blockwise.complete(peer, registration, first, confirmable))
+            return Event.Final(complete(current, first))
         }
         if (!establish()) awaitCancellation()
         if (!capabilities.isOrdered) order.accept(first.options.observe!!, client.endpoint.now())
@@ -239,7 +238,7 @@ internal class ClientObservation(
         var latest = first
         var failures = 0
         while (true) {
-            val failure = passOn(latest)
+            val failure = passOn(current, latest)
             if (failure == null) {
                 failures = 0
                 when (val next = next(current)) {
@@ -290,7 +289,7 @@ internal class ClientObservation(
         if (value == null) {
             current.cancel()
             markCached()
-            return Next.Ended(Event.Final(client.blockwise.complete(peer, registration, notification, confirmable)))
+            return Next.Ended(Event.Final(complete(current, notification)))
         }
         if (current.protectedRequest == null && !capabilities.isOrdered && !order.accept(value, client.endpoint.now())) {
             log.debug { "Dropped a stale notification $value (RFC 7641 §3.4)" }
@@ -299,16 +298,22 @@ internal class ClientObservation(
         return Next.Fresh(notification)
     }
 
+    /** The whole of [last], which ended the observation on [current]. */
+    private suspend fun complete(current: ClientExchange, last: CoapMessage): CoapResponse =
+        client.blockwise.complete(peer, registration, last, confirmable, client.securityOf(current.protectedRequest))
+
     /**
-     * Emits [notification] of the established observation, completed with Block2 requests (RFC 7959 §2.6). Returns the
+     * Emits [notification] of the established observation on [current], completed with Block2 requests (RFC 7959 §2.6) in
+     * the context of the registration: another one may see something else, which is not for these collectors. Returns the
      * failure of a body that may be had later: no answer to one of these requests, an error, which as the answer to a
      * request of its own is no notification and ends nothing (§3.2), or a representation that kept changing. Null otherwise, also when one of them got only an unverified answer, which ends neither the observation
      * nor reaches its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
      */
-    private suspend fun passOn(notification: CoapMessage): CoapException? {
+    private suspend fun passOn(current: ClientExchange, notification: CoapMessage): CoapException? {
         markCached()
+        val security = client.securityOf(current.protectedRequest)
         val whole = try {
-            when (val body = client.blockwise.fetch(peer, registration, notification, confirmable)) {
+            when (val body = client.blockwise.fetch(peer, registration, notification, confirmable, security)) {
                 is BlockwiseClient.Body.Whole -> body.response
                 is BlockwiseClient.Body.Gone -> return client.blockwise.failed(body.reason)
             }
@@ -467,9 +472,7 @@ internal class ClientObservation(
      */
     private suspend fun deregister(registered: Registered) {
         val whole = registration.toBuilder().options { observe(1) }.build()
-        val security = client.config.security?.let { current ->
-            registered.protection?.let { InSameContext(it, current) }
-        }
+        val security = client.securityOf(registered.protection, allowsAnother = true)
         suspend fun open(request: CoapMessage) = client.openExchange(
             peer, request, confirmable, ResponseMode.Single, token = registered.token, security = security,
         )
@@ -485,24 +488,6 @@ internal class ClientObservation(
             val e = thrown.asException()
             log.debug { "Deregistration got no response: ${e.message}" }
         }
-    }
-
-    /**
-     * Protects a request in the context of [first] if its layer can, or else as [current] does any request. One that
-     * [current] would let out unprotected is not sent: it names what [first] kept secret.
-     */
-    private class InSameContext(
-        private val first: ProtectedRequest,
-        private val current: ClientMessageSecurity,
-    ) : ClientMessageSecurity by current {
-        override suspend fun protectRequest(
-            request: CoapMessage,
-            peer: Endpoint,
-            maxMessageSize: Int,
-        ): ProtectedRequest? =
-            first.protectInSameContext(request, maxMessageSize)
-                ?: current.protectRequest(request, peer, maxMessageSize)
-                ?: throw ProtectedCall.protectionIsGone(peer)
     }
 
     private companion object {

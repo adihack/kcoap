@@ -126,14 +126,18 @@ public interface ProtectedRequest {
 
     /**
      * Protects [request], which belongs to this one, in the same context as this one, whichever context
-     * [ClientMessageSecurity.protectRequest] would choose for it now. [maxMessageSize] is as there. kcoap-coap's client ends an
-     * observation so (RFC 7641 §3.6): the server takes the end only from the identity that registered it (ADR 0008), so
-     * after a new handshake a deregistration in the new context would end nothing, and on a connection, which has no
-     * Reset (RFC 8323 §7.4), the server would notify until the connection closes.
+     * [ClientMessageSecurity.protectRequest] would choose for it now. [maxMessageSize] is as there. kcoap-coap's client does
+     * so for an observation after its registration, whose context a new handshake may have replaced:
+     *
+     * - It asks for the rest of a large notification so (RFC 7959 §2.6, RFC 9177 §4.4): the new context may see something
+     *   else, which is not for those who collect what the old one sees.
+     * - It ends the observation so (RFC 7641 §3.6): the server takes the end only from the identity that registered it
+     *   (ADR 0008), and on a connection, which has no Reset (RFC 8323 §7.4), it would notify until that closes.
      *
      * Null when the layer has only one context, or cannot use this one for another request. That does not send the
-     * request unprotected: it goes through [ClientMessageSecurity.protectRequest] then. A decorator passes the call on:
-     * without it an observation from before a change of the context outlives its collectors.
+     * request unprotected: it goes through [ClientMessageSecurity.protectRequest] then, and fails if it asks for the rest
+     * of a notification and that names another [cacheScope]. A decorator passes the call on: without it an observation
+     * from before a change of the context fails with the next large notification, or outlives its collectors.
      *
      * @throws MessageSecurityException when the request cannot be protected in that context any more.
      */

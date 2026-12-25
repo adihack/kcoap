@@ -349,6 +349,9 @@ internal class QBlockClient(private val client: CoapClient) {
         /** Whether the registration was answered with a notification: from then on every body is one. */
         private var isObserving = false
 
+        /** What protects the requests: that of the registration once the observation is established ([establish]). */
+        private var security = client.config.security
+
         /** The notification body being assembled. */
         private var notification: Notification? = null
 
@@ -837,6 +840,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
                 recognizedOptions = RECOGNIZED_OPTIONS,
                 echo = echo,
+                security = security,
             )
             sent[exchange.key.token] = Sent(exchange, sequence, generation, knewEcho = echo != null, blocks, isEchoRetry)
             if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
@@ -922,6 +926,7 @@ internal class QBlockClient(private val client: CoapClient) {
             original = null
             releaseLease()
             isObserving = true
+            security = client.securityOf(kept.exchange.protectedRequest)
             logger.debug { "Observing on token $token" }
             (first.options.observe ?: registrationObserve)?.let { observer.isFresh(it, kept.isProtected) }
             observer.onEstablished(kept.exchange.token, kept.exchange.protectedRequest, forgets)

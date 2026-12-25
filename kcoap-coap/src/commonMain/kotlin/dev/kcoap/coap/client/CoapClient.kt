@@ -11,6 +11,7 @@ import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -642,8 +643,10 @@ public class CoapClient private constructor(
         confirmable: Boolean,
         recognized: Set<Int> = recognizedOptions,
         carried: CarriedEcho? = null,
-    ): CoapMessage =
-        checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried)) { "No response was wanted" }
+        security: ClientMessageSecurity? = config.security,
+    ): CoapMessage = checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried, security)) {
+        "No response was wanted"
+    }
 
     /** Like [exchange], but null for a [request] that [wants no response][wantsNoResponse] and got none. */
     internal suspend fun exchangeOrNull(
@@ -652,12 +655,15 @@ public class CoapClient private constructor(
         confirmable: Boolean,
         recognized: Set<Int> = recognizedOptions,
         carried: CarriedEcho? = null,
+        security: ClientMessageSecurity? = config.security,
     ): CoapMessage? {
         val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
         var echo = carried?.echo ?: keptEcho(peer).also { carried?.echo = it }
         var repeats = 0
         while (true) {
-            val exchange = openExchange(peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo)
+            val exchange = openExchange(
+                peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo, security = security,
+            )
             val response = if (mode == ResponseMode.Single) {
                 endpoint.awaitResponse(exchange, requestTimeout)
             } else {
@@ -669,6 +675,13 @@ public class CoapClient private constructor(
             repeats++
         }
     }
+
+    /**
+     * What protects the requests that belong to the one [protection] protected, whatever the context is by now
+     * ([SameContextSecurity]): nothing when that one went out without.
+     */
+    internal fun securityOf(protection: ProtectedRequest?, allowsAnother: Boolean = false): ClientMessageSecurity? =
+        config.security?.let { current -> protection?.let { SameContextSecurity(it, current, allowsAnother) } }
 
     /** A value that the server at [peer] sent before asking for one, for the next request to it ([EchoMemory]). */
     internal fun keptEcho(peer: Endpoint): BoundEcho? = if (config.echoRetry) echoes.take(peer) else null
