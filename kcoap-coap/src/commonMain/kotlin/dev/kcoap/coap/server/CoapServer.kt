@@ -978,11 +978,11 @@ public class CoapServer private constructor(
     /**
      * A notification for [observation] with the resource's current state (RFC 7641 §4.2): the handler's
      * 2.xx response with a new Observe value, the first block if it is large (RFC 7959 §2.6), protected
-     * with the registration's context. Null when there is nothing for the caller to send: the observation ended, with
-     * the last message its client gets if it gets one ([end]), since the client may not have the state any more
-     * ([endIfRevoked]), the response is no 2.xx, or it is in another Content-Format than the registration's; or, for an
-     * observation registered with Q-Block, a 2.xx body went out as a Q-Block2 body of [type] ([QBlockServer.notify];
-     * RFC 9177 §4.5). The caller holds the observation's lock.
+     * with the registration's context. Null when there is nothing for the caller to send: the observation ended or was
+     * replaced while the handler ran; it ends now, with the last message its client gets if it gets one ([end]), since
+     * the client may not have the state any more ([endIfRevoked]), the response is no 2.xx, or it is in another
+     * Content-Format than the registration's; or, for an observation registered with Q-Block, a 2.xx body went out as a
+     * Q-Block2 body of [type] ([QBlockServer.notify]; RFC 9177 §4.5). The caller holds the observation's lock.
      */
     internal suspend fun notification(observation: ServerObservation, type: CoapMessageType): CoapMessage? {
         if (!observation.isActive || endIfRevoked(observation)) return null
@@ -998,6 +998,10 @@ public class CoapServer private constructor(
         // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.
         if (observation.qBlockSize == null) response = entityTags.validated(observation.request, response)
         if (response.isSuccess) response = response.withOptions { observe(resource.nextSequence()) }
+        // The handler took its time, and meanwhile the client may have registered again on this token (RFC 7641 §3.3.1)
+        // or ended the observation. This state is older than what it got since, but as the newest message it would
+        // replace that (§4.5). Asked with the number in hand: a registration from here on takes a higher one.
+        if (!observation.isActive) return null
         val limits = observation.link.limits
         if (observation.qBlockSize != null && response.isSuccess) {
             response = qBlock.notify(observation, type, response, limits) ?: return null
@@ -1051,7 +1055,8 @@ public class CoapServer private constructor(
      * Removes [observation] for [reason] and sends its client [response] as the last message, without Observe, which
      * tells it that the observation is over (RFC 7641 §3.2, §4.2). It goes Confirmable, in a message of its own behind
      * a notification that is still outstanding, never in place of it: a replacement goes out only when that one times
-     * out, so an acknowledgement would lose it. The caller holds the observation's lock.
+     * out, so an acknowledgement would lose it. Nothing is sent for an observation that was removed or replaced by
+     * then: on the same token, the message would end the one that replaced it. The caller holds the observation's lock.
      */
     internal suspend fun end(
         observation: ServerObservation,
@@ -1061,7 +1066,7 @@ public class CoapServer private constructor(
     ) {
         val message = response.withOptions { remove(CoapOptions.OBSERVE.number) }.toMessage(observation.token)
         val outgoing = protect(observation, message) ?: return
-        observations.remove(observation, reason, detail)
+        if (!observations.remove(observation, reason, detail)) return
         observation.link.notify(outgoing, confirmable = true, owner = observation, slotHold = null)
     }
 

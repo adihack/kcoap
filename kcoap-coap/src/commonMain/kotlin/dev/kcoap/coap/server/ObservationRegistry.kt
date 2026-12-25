@@ -180,8 +180,15 @@ internal class ObservationRegistry(private val server: CoapServer) {
         remove(observation, reason)
     }
 
-    /** Removes [observation], once, and reports it as [EndpointEvent.ObserverRemoved] with [reason] and [detail]. */
-    suspend fun remove(observation: ServerObservation, reason: ObserverRemoved.Reason, detail: String? = null) {
+    /**
+     * Removes [observation], once, and reports it as [EndpointEvent.ObserverRemoved] with [reason] and [detail]. Returns
+     * whether this call did: not when it was removed before, or replaced by another registration.
+     */
+    suspend fun remove(
+        observation: ServerObservation,
+        reason: ObserverRemoved.Reason,
+        detail: String? = null,
+    ): Boolean {
         val removed = lock.withLock {
             val registered = byKey[observation.key] === observation
             if (registered) {
@@ -199,8 +206,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
         // RFC 9177 §4.5: the rest of a Q-Block2 notification body would only be answered with Resets. After
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
         server.qBlock.stop(observation)
-        if (!removed) return
-        server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
+        if (removed) server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
+        return removed
     }
 
     fun changed(resource: ObservableResource) {
@@ -571,6 +578,8 @@ internal class ServerObservation(
                 refusals = 0
                 return@withLock
             }
+            // Protecting it may take a while as well, and the observation may be over since.
+            if (!isActive) return@withLock
             if (current != null && link.supersede(current, notification)) return@withLock
             // RFC 7641 §4.5.1: a Non-confirmable notification holds the client's NSTART slot this long.
             val slotHold = if (confirmable) null else server.config.nonConfirmableNotificationInterval
