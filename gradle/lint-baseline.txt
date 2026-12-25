@@ -253,7 +253,7 @@
 1 max-line-length kcoap-edhoc-oscore/src/commonMain/kotlin/dev/kcoap/edhoc/oscore/PeerSecurity.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonMain/kotlin/dev/kcoap/edhoc/oscore/PendingSessions.kt
 11 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/AddressCheckTest.kt
-14 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
+13 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocClientFailureTest.kt
 56 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocOscoreTest.kt
 9 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocOverLinksTest.kt
@@ -472,7 +472,7 @@
 1 semicolon kcoap-coap/src/jvmTest/kotlin/dev/kcoap/coap/interop/KcoapClientAgainstLibcoapTlsTest.kt
 1 semicolon kcoap-common/src/commonTest/kotlin/dev/kcoap/log/LoggerTest.kt
 3 semicolon kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/SupportsMemoTest.kt
-5 semicolon kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
+4 semicolon kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
 2 semicolon kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocOscoreTest.kt
 2 semicolon kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocStack.kt
 1 semicolon kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/FullStackTest.kt
