@@ -75,7 +75,7 @@ class X509CertificateTest {
         // Without a version field, and with a subject that has no commonName.
         val organization = attribute("55040a", 0x0C, "org")
         val numericCn = attribute("550403", 0x12, "42")
-        val noCn = TestCertificates.sequence(TestCertificates.tlv(0x31, organization + numericCn))
+        val noCn = TestCertificates.sequence(TestCertificates.tlv(0x31, numericCn + organization))
         val bare = certificate(algorithm(TestCertificates.X25519), ByteArray(32), "x", version = false, subject = noCn)
         assertEquals(KeyType.X25519, X509Certificate.parse(bare).keyType)
         assertNull(X509Certificate.parse(bare).subjectCommonName, "only UTF8, printable and IA5 names are read")
