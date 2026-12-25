@@ -57,10 +57,23 @@ class ClosingHandshakeTest {
         close()
         val closing = launch { server.close() }
         assertEquals(CLOSE_FRAME, client.input.readByte())
-        client.output.writeFully(byteArrayOf(CLOSE_FRAME, 0x80.toByte(), 0, 0, 0, 0))
-        client.output.flush()
+        client.answer()
         client.awaitEnd()
         closing.join()
+    }
+
+    /**
+     * A client that has the answer to its handshake has a WebSocket, also when the listener closes before it knows of
+     * it. That was so for one client in four on an idle machine, hence the many rounds.
+     */
+    @Test
+    fun aClientThatHasJustConnectedGetsACloseFrameToo() = repeat(30) {
+        onListener { client ->
+            val closing = launch { close() }
+            assertEquals(CLOSE_FRAME, client.input.readByte())
+            client.answer()
+            closing.join()
+        }
     }
 
     private class Client(val input: ByteReadChannel, val output: ByteWriteChannel) {
@@ -71,6 +84,12 @@ class ClosingHandshakeTest {
             val took = start.elapsedNow()
             assertEquals(CLOSE_FRAME, input.readByte())
             return took
+        }
+
+        /** Sends a Close frame without a code, masked with zeros as a client's has to be (RFC 6455 §5.3). */
+        suspend fun answer() {
+            output.writeFully(byteArrayOf(CLOSE_FRAME, 0x80.toByte(), 0, 0, 0, 0))
+            output.flush()
         }
 
         suspend fun awaitEnd() {

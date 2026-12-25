@@ -12,6 +12,7 @@ import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnection
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.application.pluginOrNull
@@ -120,7 +121,7 @@ public class KtorWebSocketListener(
     /** The WebSockets handed to [accept] that nobody has closed yet. */
     private val open = MutableStateFlow(0)
 
-    /** The WebSockets whose session runs, a closed one until [end] is done with it. */
+    /** The handshakes that [track] counts and the WebSockets whose session runs, a closed one until [end] is done with it. */
     private val running = MutableStateFlow(0)
 
     @Volatile
@@ -194,6 +195,15 @@ public class KtorWebSocketListener(
             log.debug { line }
         }
         return false
+    }
+
+    /**
+     * Counts the handshake of [call] before it is answered. A client that has the answer has a WebSocket, and is owed a
+     * Close frame from a listener that closes before [serve] has seen it.
+     */
+    internal fun track(call: ApplicationCall) {
+        running.update { it + 1 }
+        call.coroutineContext.job.invokeOnCompletion { running.update { it - 1 } }
     }
 
     /**
@@ -370,8 +380,10 @@ public fun Route.coapOverWebSockets(listener: KtorWebSocketListener) {
         // On a node of its own, so that the check covers these handshakes and nothing that the application has here.
         createChild(HandshakeSelector()).apply {
             install(
-                createRouteScopedPlugin("CoapOriginCheck") {
-                    onCall { call -> if (!listener.admits(call.request)) call.respond(HttpStatusCode.Forbidden) }
+                createRouteScopedPlugin("CoapHandshake") {
+                    onCall { call ->
+                        if (listener.admits(call.request)) listener.track(call) else call.respond(HttpStatusCode.Forbidden)
+                    }
                 },
             )
             webSocket(protocol = CoapScheme.WEBSOCKET_SUBPROTOCOL) { listener.serve(this) }
