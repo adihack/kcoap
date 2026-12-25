@@ -55,12 +55,12 @@
 3 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/HostileNetwork.kt
 9 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/MessageMutator.kt
 3 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/Stamp.kt
-10 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
+7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
 12 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
 3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClientConfig.kt
-21 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt
+20 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockSupport.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ResponseStore.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/AddressVerification.kt
