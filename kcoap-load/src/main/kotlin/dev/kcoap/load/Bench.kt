@@ -44,7 +44,15 @@ class Bench(options: Options) {
     /** What a client does again and again; null for notifications, which nobody asks for. */
     private class Case(val name: String, val way: Way, val protection: Protection, val step: (suspend Bench.(Device) -> Unit)?)
 
-    private class Result(val perSecond: Double, val p50: Long, val p99: Long, val serverCpu: Double, val serverBytes: Double, val clientCpu: Double, val clientBytes: Double)
+    private class Result(
+        val perSecond: Double,
+        val p50: Long,
+        val p99: Long,
+        val serverCpu: Double,
+        val serverBytes: Double,
+        val clientCpu: Double,
+        val clientBytes: Double,
+    )
 
     private val tally = Tally()
     private val seeds = AtomicLong()
@@ -57,9 +65,13 @@ class Bench(options: Options) {
         val cases = names.map { name -> CASES.firstOrNull { it.name == name } ?: error("No case $name; there are ${CASES.map { it.name }}") }
         val results = LinkedHashMap<Pair<Case, Int>, MutableList<Result>>()
         // A client may send 65,536 messages per EXCHANGE_LIFETIME (RFC 7252 §4.4), and the server remembers as long each
-        // message that must not be processed twice. So that lifetime is a few seconds here, on both sides, and the
-        // server has room for what arrives in it: with the defaults, these bounds would be measured and not the code.
-        val quick = listOf("--latency=0", "--retransmit=1", "--deduplication=1000000", "--clients=${clientCounts.max()}")
+        // message that must not be processed twice. So that lifetime is a few seconds here, on both sides, and there is
+        // room for what is sent in it: with the defaults, these bounds would be measured and not the code. And 256
+        // clients that ask at once are about what the system's receive buffer holds, so it gets a larger one.
+        val quick = listOf(
+            "--latency=0", "--retransmit=2", "--clients=${clientCounts.max()}",
+            "--deduplication=2000000", "--reserved=2000000", "--requests=1024", "--receive-buffer=4000000",
+        )
         RemoteServer(heap, quick, jvm).use { server ->
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val selector = SelectorManager(Dispatchers.IO)
@@ -68,7 +80,8 @@ class Bench(options: Options) {
                 CoapEndpointConfig {
                     loggerFactory = tally.loggers("client")
                     eventListener = tally.events("client")
-                    parameters = TransmissionParameters(maxLatency = 0.seconds, maxRetransmit = 1)
+                    parameters = TransmissionParameters(maxLatency = 0.seconds, maxRetransmit = 2)
+                    maxReservedMessageIds = 2_000_000
                 },
                 requestTimeout = 30.seconds,
             ) { way -> server.ports[maxOf(0, way.ordinal - 1)] }
@@ -86,7 +99,11 @@ class Bench(options: Options) {
             scope.cancel()
             selector.close()
         }
-        println("\n%-14s %7s %9s %8s %8s %11s %11s %11s %11s".format("median", "clients", "per s", "p50 ms", "p99 ms", "server us", "server kB", "client us", "client kB"))
+        println(
+            "\n%-14s %7s %9s %8s %8s %11s %11s %11s %11s".format(
+                "median", "clients", "per s", "p50 ms", "p99 ms", "server us", "server kB", "client us", "client kB",
+            ),
+        )
         results.forEach { (key, of) -> println(describe(key.first, key.second, of)) }
         return tally.problemCount == 0L
     }
@@ -101,8 +118,13 @@ class Bench(options: Options) {
 
     private suspend fun measure(case: Case, clients: Int, server: RemoteServer): Result {
         val all = List(clients) { number ->
-            val context = if (case.protection == Protection.OSCORE) contexts.getOrPut(number) { devices.keys.oscorePair(number).first } else null
+            val isProtected = case.protection == Protection.OSCORE
+            val context = if (isProtected) contexts.getOrPut(number) { devices.keys.oscorePair(number).first } else null
             devices.connect(case.way, case.protection, context)
+        }
+        // A listener turns away what connects while its queue is full (RFC 8323 has no way to ask for patience).
+        if (case.step != null && case.way != Way.UDP) {
+            all.chunked(64).forEach { some -> coroutineScope { some.forEach { launch { get(it, SMALL) } } } }
         }
         val samples = List(clients) { Samples() }
         val start = TimeSource.Monotonic.markNow() + warmUp
@@ -147,8 +169,16 @@ class Bench(options: Options) {
         )
     }
 
-    /** All [devices] observe one resource, which changes once each of them has its last state; a sample is a notification's time. */
-    private fun CoroutineScope.notify(devices: List<Device>, start: ValueTimeMark, end: ValueTimeMark, samples: List<Samples>): List<Job> {
+    /**
+     * All [devices] observe one resource, which changes once each of them has its last state; a sample is the time of a
+     * notification.
+     */
+    private fun CoroutineScope.notify(
+        devices: List<Device>,
+        start: ValueTimeMark,
+        end: ValueTimeMark,
+        samples: List<Samples>,
+    ): List<Job> {
         val arrived = Channel<Unit>(Channel.UNLIMITED)
         var changed = 0L
         val observers = devices.mapIndexed { index, device ->

@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +106,8 @@ class LoadServer private constructor(
 
         /**
          * Starts it in [scope], with its sockets on [selector]. [maxContexts] bounds the contexts that EDHOC adds, which
-         * stay until they are evicted.
+         * stay until they are evicted. An observer that vanished is found by the next Confirmable notification only, which
+         * goes out every [confirmableInterval] where the others are Non-confirmable (RFC 7641 §4.5).
          */
         suspend fun start(
             scope: CoroutineScope,
@@ -117,9 +119,11 @@ class LoadServer private constructor(
             port: Int = 0,
             maxContexts: Int = 500,
             maxObservers: Int = CoapServerConfig.DEFAULT_MAX_OBSERVERS,
+            confirmableInterval: Duration = 24.hours,
+            receiveBufferSize: Int? = null,
         ): LoadServer {
             val loggers = endpointConfig.loggerFactory
-            val udp = KtorUdpTransport.bind(host, port, selector = selector, loggerFactory = loggers)
+            val udp = KtorUdpTransport.bind(host, port, selector = selector, loggerFactory = loggers, receiveBufferSize = receiveBufferSize)
             val tcp = KtorTcpListener.bind(host, port, selector, loggers)
             val webSocket = KtorWebSocketListener.start(CIO, host, if (port == 0) 0 else port + 1, loggerFactory = loggers)
             val contexts = InMemoryContextRepository(maxContexts)
@@ -136,6 +140,7 @@ class LoadServer private constructor(
                 security = CombinedRequestServer(edhoc, OscoreServer(contexts, loggerFactory = loggers)),
                 defaultAccess = AccessPolicy.Public,
                 maxConcurrentTransfers = 256,
+                confirmableNotificationInterval = confirmableInterval,
                 maxObservers = maxObservers,
                 maxObserversPerResource = maxObservers,
             )

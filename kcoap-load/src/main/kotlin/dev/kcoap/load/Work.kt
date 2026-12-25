@@ -40,7 +40,10 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
         return false
     }
 
-    private enum class Operation { GET, NON_GET, SLOW_GET, GET_BLOCKS, GET_BODY, PUT, PUT_BODY, POST, CANCELLED_GET, CANCELLED_BODY, OBSERVE, OBSERVE_BLOCKS, NOT_FOUND, PING }
+    private enum class Operation {
+        GET, NON_GET, SLOW_GET, GET_BLOCKS, GET_BODY, PUT, PUT_BODY, POST, CANCELLED_GET, CANCELLED_BODY, OBSERVE, OBSERVE_BLOCKS,
+        NOT_FOUND, PING,
+    }
 
     private suspend fun run(operation: Operation, device: Device) {
         when (operation) {
@@ -53,7 +56,9 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
             Operation.PUT_BODY -> put(device, BODY)
             Operation.POST -> post(device)
             Operation.CANCELLED_GET -> withTimeoutOrNull(Random.nextInt(4).milliseconds) { get(device, SMALL) }
-            Operation.CANCELLED_BODY -> withTimeoutOrNull(Random.nextInt(60).milliseconds) { if (Random.nextBoolean()) get(device, BODY) else put(device, BODY) }
+            Operation.CANCELLED_BODY -> withTimeoutOrNull(Random.nextInt(60).milliseconds) {
+                if (Random.nextBoolean()) get(device, BODY) else put(device, BODY)
+            }
             Operation.OBSERVE -> observe(device, server.tickers[Random.nextInt(2)], Random.nextInt(1, 8))
             Operation.OBSERVE_BLOCKS -> observe(device, server.tickers[2], 2)
             Operation.NOT_FOUND -> expect(device.client.get(device.uri("nothing", "here")), CoapCode.NOT_FOUND)

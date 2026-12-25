@@ -36,7 +36,10 @@ enum class Way { UDP, LOSSY, TCP, WS }
 /** How a client's requests are protected; [OSCORE] with a pre-shared context, [EDHOC] with one from a new handshake. */
 enum class Protection { NONE, OSCORE, EDHOC }
 
-/** What makes a client: the sockets' selector, the server, the keys and how the endpoint is configured. */
+/**
+ * What makes a client: the sockets' selector, the server, the keys and how the endpoint is configured. UDP is kcoap's own
+ * transport unless there are [sockets] for more clients than it is made for.
+ */
 class DeviceFactory(
     private val scope: CoroutineScope,
     private val selector: SelectorManager,
@@ -44,6 +47,7 @@ class DeviceFactory(
     private val loggers: LoggerFactory,
     private val endpointConfig: CoapEndpointConfig,
     private val requestTimeout: Duration,
+    private val sockets: ManySockets? = null,
     private val port: (Way) -> Int,
 ) {
     /**
@@ -77,9 +81,10 @@ class DeviceFactory(
             requestTimeout = this@DeviceFactory.requestTimeout
         }
         val client = when (way) {
-            Way.UDP, Way.LOSSY -> CoapClient(
-                PluggedTransport(KtorUdpTransport.bind("127.0.0.1", selector = selector, loggerFactory = loggers), cable), scope, config, endpointConfig,
-            )
+            Way.UDP, Way.LOSSY -> {
+                val transport = sockets?.bind() ?: KtorUdpTransport.bind("127.0.0.1", selector = selector, loggerFactory = loggers)
+                CoapClient(PluggedTransport(transport, cable), scope, config, endpointConfig)
+            }
             Way.TCP -> CoapClient(listOf(PluggedConnector(KtorTcpConnector(selector, loggers), cable)), scope, config, endpointConfig)
             Way.WS -> CoapClient(listOf(PluggedConnector(KtorWebSocketConnector(webSockets, loggers), cable)), scope, config, endpointConfig)
         }

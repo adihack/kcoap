@@ -49,6 +49,9 @@ class ServerProcess(options: Options) {
     private val connections = options.int("connections", ReliableTransportConfig.DEFAULT_MAX_CONNECTIONS)
     private val contexts = options.int("contexts", 20_000)
     private val deduplication = options.int("deduplication", CoapEndpointConfig.DEFAULT_MAX_DEDUPLICATION_ENTRIES)
+    private val reserved = options.int("reserved", CoapEndpointConfig.DEFAULT_MAX_RESERVED_MESSAGE_IDS)
+    private val requests = options.int("requests", CoapEndpointConfig.DEFAULT_MAX_CONCURRENT_REQUESTS)
+    private val receiveBuffer = options.int("receive-buffer", 0)
     private val keySeed = options.int("clients", 0)
 
     init {
@@ -66,11 +69,13 @@ class ServerProcess(options: Options) {
                 eventListener = tally.events("server")
                 parameters = TransmissionParameters(maxLatency = latency, maxRetransmit = retransmit)
                 maxExchanges = maxOf(maxExchanges, observers * 2)
+                maxReservedMessageIds = reserved
+                maxConcurrentRequests = requests
                 maxDeduplicationEntries = deduplication
                 maxDeduplicationEntriesPerPeer = maxOf(maxDeduplicationEntriesPerPeer, deduplication / 5)
                 reliable = ReliableTransportConfig(maxConnections = connections)
             },
-            host, port, contexts, observers,
+            host, port, contexts, observers, receiveBufferSize = receiveBuffer.takeIf { it > 0 },
         )
         repeat(keySeed) { server.contexts.add(keys.oscorePair(it).second) }
         println("ready ${server.udpPort} ${server.tcpPort} ${server.webSocketPort}")

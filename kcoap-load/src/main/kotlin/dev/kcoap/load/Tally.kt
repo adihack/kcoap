@@ -6,6 +6,7 @@ import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
 import dev.kcoap.log.LogSink
 import dev.kcoap.log.LoggerFactory
+import dev.kcoap.transport.Endpoint
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.LongAdder
 
@@ -56,20 +57,23 @@ class Tally {
         },
     )
 
-    /** Counts what the endpoint of [who] dropped, refused, repeated or met twice, by reason. */
-    fun events(who: String): EndpointEventListener = EndpointEventListener { event ->
+    /** Counts what an endpoint dropped, refused, repeated or met twice, by reason and by [name], which gets the peer. */
+    fun events(name: (Endpoint) -> String): EndpointEventListener = EndpointEventListener { event ->
+        val who = name(event.peer)
         when (event) {
             is EndpointEvent.LimitReached -> count("$who limit ${event.limit}")
             is EndpointEvent.ObserverRemoved -> count("$who observer removed ${event.reason}")
             is EndpointEvent.SecurityRejected -> count("$who security ${event.reason}")
             is EndpointEvent.MessageRejected -> count("$who rejected ${event.reason}")
-            is EndpointEvent.ResponseRejected -> count("$who rejected a response ${event.reason}")
+            is EndpointEvent.ResponseRejected -> count("$who rejected a response ${event.reason}: ${event.detail}")
             is EndpointEvent.Retransmitted -> count("$who retransmitted")
             is EndpointEvent.TransmissionTimedOut -> count("$who gave up")
             is EndpointEvent.DuplicateReceived -> count("$who got a duplicate")
             else -> Unit
         }
     }
+
+    fun events(who: String): EndpointEventListener = events { who }
 
     private companion object {
         const val SHOWN = 3

@@ -6,6 +6,7 @@ import dev.kcoap.coap.stack.ReliableTransportConfig
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.common.KcoapException
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
 import java.net.InetSocketAddress
 import java.nio.file.Path
@@ -68,13 +69,15 @@ class Soak(options: Options) {
                 this.reliable = reliable
                 this.parameters = parameters
             },
+            // Not a day, or those that vanished in this run would still be observers at its end.
+            confirmableInterval = 20.seconds,
         )
         val proxy = LossyProxy(InetSocketAddress("127.0.0.1", server.udpPort), loss, duplicates)
         val devices = DeviceFactory(
             clientScope, selector, keys, tally.loggers("client"),
             CoapEndpointConfig {
                 loggerFactory = tally.loggers("client")
-                eventListener = tally.events("client")
+                eventListener = tally.events { if ((it as? Endpoint.Udp)?.port == proxy.port) "lossy client" else "client" }
                 this.parameters = parameters
             },
             requestTimeout = 60.seconds,
