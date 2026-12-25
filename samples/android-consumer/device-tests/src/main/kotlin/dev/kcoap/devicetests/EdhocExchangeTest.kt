@@ -12,8 +12,10 @@ import dev.kcoap.cose.CoseCurve
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
+import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.CredentialIdentifier
@@ -46,23 +48,33 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 
 /**
- * What every Android from API level 26 on can run, end to end over UDP on the loopback interface: an EDHOC handshake with
- * P-256 keys (cipher suite 2, RFC 9528 §3.6), whose message_3 rides on the first OSCORE request (RFC 9668 §3), and then
- * Block-wise and Observe under OSCORE.
+ * What every Android from API level 26 on can run, end to end over UDP on the loopback interface: an EDHOC handshake
+ * (RFC 9528), whose message_3 rides on the first OSCORE request (RFC 9668 §3), and then Block-wise and Observe under
+ * OSCORE.
  */
-class EdhocOscoreOnP256Test {
-    private val crypto = DefaultCryptoBackend()
+class EdhocExchangeTest {
+    private val platform = DefaultCryptoBackend()
 
     @Test
-    fun aHandshakeWithP256AndWhatFollowsUnderOscore() = real {
-        val clientCredential = credential("client", 1)
-        val serverCredential = credential("server", 2)
+    fun suite2WithTheAlgorithmsOfThePlatform() = exchange(platform, CipherSuite.SUITE_2, KeyType.P256)
+
+    /** X25519 and Ed25519, which Bouncy Castle has where the platform lacks them. */
+    @Test
+    fun suite0WithBouncyCastle() = exchange(BouncyCastleCryptoBackend(platform), CipherSuite.SUITE_0, KeyType.ED25519)
+
+    /** ChaCha20/Poly1305 too, which Android 8 and 9 lack. */
+    @Test
+    fun suite4WithBouncyCastle() = exchange(BouncyCastleCryptoBackend(platform), CipherSuite.SUITE_4, KeyType.ED25519)
+
+    private fun exchange(crypto: CryptoBackend, suite: CipherSuite, keyType: KeyType) = real {
+        val clientCredential = credential(crypto, keyType, "client", 1)
+        val serverCredential = credential(crypto, keyType, "server", 2)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val contexts = InMemoryContextRepository()
         val edhoc = EdhocServer(
             EdhocResponderConfig(
                 methods = setOf(EdhocMethod.SIGNATURE_SIGNATURE),
-                cipherSuites = listOf(CipherSuite.SUITE_2),
+                cipherSuites = listOf(suite),
                 credentials = listOf(serverCredential),
                 credentialResolver = TrustedCredentials(crypto, listOf(clientCredential.credential)),
             ).supportedBy(crypto),
@@ -89,7 +101,7 @@ class EdhocOscoreOnP256Test {
             val origin = "coap://127.0.0.1:${transport.localEndpoint.port}"
             val config = EdhocInitiatorConfig(
                 method = EdhocMethod.SIGNATURE_SIGNATURE,
-                cipherSuites = listOf(CipherSuite.SUITE_2),
+                cipherSuites = listOf(suite),
                 credentials = listOf(clientCredential),
                 credentialResolver = TrustedCredentials(crypto, listOf(serverCredential.credential)),
             ).supportedBy(crypto)
@@ -118,10 +130,14 @@ class EdhocOscoreOnP256Test {
         }
     }
 
-    private suspend fun credential(subject: String, kid: Byte): LocalCredential {
-        val keys = crypto.generateKeyPair(KeyType.P256)
-        // An uncompressed SEC1 point, 04 || x || y.
-        val key = CoseKey(CoseKeyType.EC2, CoseCurve.P_256, keys.publicKey.copyOfRange(1, 33), keys.publicKey.copyOfRange(33, 65), kid = byteArrayOf(kid))
+    private suspend fun credential(crypto: CryptoBackend, type: KeyType, subject: String, kid: Byte): LocalCredential {
+        val keys = crypto.generateKeyPair(type)
+        val key = if (type == KeyType.ED25519) {
+            CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
+        } else {
+            // An uncompressed SEC1 point, 04 || x || y.
+            CoseKey(CoseKeyType.EC2, CoseCurve.P_256, keys.publicKey.copyOfRange(1, 33), keys.publicKey.copyOfRange(33, 65), kid = byteArrayOf(kid))
+        }
         return LocalCredential.signature(
             AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
             CredentialIdentifier.KeyId(byteArrayOf(kid)),

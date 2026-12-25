@@ -6,6 +6,7 @@ import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
 import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.EdhocMethod
 import kotlin.test.Test
@@ -34,6 +35,15 @@ class PlatformAlgorithmsTest {
         assertEquals(setOf(2, 3, 24), runnable.map { it.value }.toSet() - 6)
     }
 
-    // Conscrypt has it from API level 33 on (its KeyPairGenerator is called XDH), under the name X25519 later.
+    /** With Bouncy Castle, which adds what Android lacks: every suite but 25, whose Ed448 kcoap does not have. */
+    @Test
+    fun withBouncyCastleEverySuiteRuns() = real {
+        val filled = BouncyCastleCryptoBackend(crypto)
+        val runnable = CipherSuite.registered.filter { it.isSupportedBy(filled, EdhocMethod.SIGNATURE_SIGNATURE) }
+        assertEquals(setOf(0, 1, 2, 3, 4, 5, 6, 24), runnable.map { it.value }.toSet())
+        assertEquals(AeadAlgorithm.entries.toSet(), AeadAlgorithm.entries.filter { filled.supports(it) }.toSet())
+    }
+
+    // Conscrypt has X25519 at level 33 too, but under the name XDH, for which cryptography-kotlin does not ask.
     private val xdh: Set<KeyType> = if (Build.VERSION.SDK_INT >= 36) setOf(KeyType.X25519) else emptySet()
 }
