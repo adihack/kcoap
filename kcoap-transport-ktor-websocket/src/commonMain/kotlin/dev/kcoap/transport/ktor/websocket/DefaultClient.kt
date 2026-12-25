@@ -45,8 +45,7 @@ internal const val FRAME_QUEUE_CAPACITY: Int = 8
  * a chain valid under the platform's trust store that names the URI's host (RFC 9525 §6). Only then does
  * `KtorWebSocketConnector()` list `coaps+ws`, the connector's word that it runs TLS for it.
  *
- * - JVM and Android: false. CIO's TLS is ktor-network-tls, whose name check accepts a certificate without DNS
- *   names for any host name; CIO checks an IP literal by the name its reverse DNS lookup gives.
+ * - JVM and Android: false. CIO's TLS, ktor-network-tls, does not check names as RFC 9525 §6 requires.
  * - Linux: false. CIO has no TLS on Linux native.
  * - iOS and macOS: true. URLSession checks the chain against the system's trust store, and the host name.
  * - `js` and `wasmJs`: true. The browser's or Node.js's own `wss` does.

@@ -42,14 +42,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * - iOS and macOS: yes. URLSession checks the chain against the system's trust store, and the host name.
  * - `js` and `wasmJs`: yes. The browser's or Node.js's own `wss` does.
- * - JVM and Android: no. CIO's TLS, ktor-network-tls 3.6.1, accepts a certificate without DNS names for any
- *   host name, and CIO checks an IP literal by the name its reverse DNS lookup gives.
+ * - JVM and Android: no. CIO's TLS, ktor-network-tls 3.6.3, does not check the server's name as RFC 9525 §6
+ *   requires.
  * - Linux: no. CIO has no TLS on Linux native.
  *
  * An [HttpClient] the application passes serves both schemes: passing one is the application's word that its
- * engine authenticates `wss` servers. A CIO client on the JVM or Android has the name check above, so trust only
- * certificate authorities that issue nothing but DNS names for your servers, or pass a client on an engine
- * whose TLS checks names, such as one on the JDK's own TLS.
+ * engine authenticates `wss` servers. A CIO client on the JVM or Android does not check names fully, so let it trust
+ * only an authority that issues certificates to your own servers and with nothing but DNS names in them, not the
+ * public authorities, or pass a client on an engine whose TLS checks names, such as one on the JDK's own TLS.
  *
  * The connection reports [PeerIdentity.None]: ktor exposes no TLS peer certificate in common code.
  */

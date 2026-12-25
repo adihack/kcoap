@@ -4,7 +4,7 @@ coroutines = "1.11.0"
 kover = "0.9.11"
 cryptography = "0.6.0"
 bouncycastle = "1.86"
-ktor = "3.6.1"
+ktor = "3.6.3"
 maven-publish = "0.37.0"
 dokka = "2.2.0"
 # npm `ws`, the WebSocket server of kcoap-transport-ktor-websocket's Node.js tests: the version

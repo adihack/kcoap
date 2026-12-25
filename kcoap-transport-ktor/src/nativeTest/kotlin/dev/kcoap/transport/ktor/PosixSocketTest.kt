@@ -81,8 +81,8 @@ class PosixSocketTest {
     }
 
     /**
-     * ktor's selector ends the process for a descriptor it cannot wait on (select(2): FD_SETSIZE). The sockets that
-     * come too late are refused instead, and those there are go on.
+     * ktor's selector cannot wait on a descriptor of FD_SETSIZE or above (select(2)). The sockets that come too late are
+     * refused, and those there are go on.
      */
     @Test
     fun aSocketBeyondTheSelectorsLimitIsRefusedAndTheOthersGoOn() = real {
@@ -171,8 +171,8 @@ class PosixSocketTest {
     }
 
     /**
-     * ktor's selector keeps a wait whose coroutine was cancelled until the socket is ready or closed, so a caller with
-     * a timeout of its own, on a socket where nothing arrives, must not start one each time.
+     * A caller with a timeout of its own, on a socket where nothing arrives, joins the wait it left behind the last time
+     * instead of waking the selector for a new one.
      */
     @Test
     fun waitsThatAreCancelledLeaveOneInTheSelector() = real {

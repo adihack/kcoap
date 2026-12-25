@@ -58,7 +58,7 @@ use.
 | kotlin-test (`org.jetbrains.kotlin:kotlin-test`, `kotlin-test-junit5`) | 2.4.21 | Apache-2.0 | POM |
 | kotlinx-coroutines-test (`org.jetbrains.kotlinx:kotlinx-coroutines-test`) | 1.11.0 | Apache-2.0 | POM |
 | cryptography-kotlin (`dev.whyoleg.cryptography:*`) | 0.6.0 | Apache-2.0 | POM |
-| ktor (`io.ktor:*`) | 3.6.1 | Apache-2.0 | POM |
+| ktor (`io.ktor:*`) | 3.6.3 | Apache-2.0 | POM |
 | Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.86 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
 
 These libraries bring others with them. The versions below are those kcoap's build resolves for the
@@ -66,12 +66,12 @@ JVM; an application's build may resolve different ones.
 
 | Library | Brought by | License | Declared in |
 |---|---|---|---|
-| kotlinx-io (`kotlinx-io-core`, `kotlinx-io-bytestring`) 0.9.1 | ktor, cryptography-kotlin | Apache-2.0 | POM |
+| kotlinx-io (`kotlinx-io-core`, `kotlinx-io-bytestring`) 0.9.3 | ktor, cryptography-kotlin | Apache-2.0 | POM |
 | kotlinx-serialization (`core` 1.11.0, `json` 1.10.0) | ktor, cryptography-kotlin | Apache-2.0 | POM |
 | `kotlinx-coroutines-slf4j` 1.11.0 | `ktor-client-core` (JVM) | Apache-2.0 | POM |
 | atomicfu | ktor (non-JVM targets) | Apache-2.0 | POM |
-| SLF4J API (`org.slf4j:slf4j-api`) 2.0.19 | ktor (JVM) | MIT | `META-INF/LICENSE.txt` in the jar |
-| Typesafe Config (`com.typesafe:config`) 1.4.9 | `ktor-server-core` (JVM) | Apache-2.0 | POM |
+| SLF4J API (`org.slf4j:slf4j-api`) 2.0.20 | ktor (JVM) | MIT | `META-INF/LICENSE.txt` in the jar |
+| Typesafe Config (`com.typesafe:config`) 1.4.10 | `ktor-server-core` (JVM) | Apache-2.0 | POM |
 | `kotlin-reflect` 2.3.21 | `ktor-server-core` (JVM) | Apache-2.0 | POM |
 | JetBrains annotations (`org.jetbrains:annotations`) 23.0.0 | kotlinx-coroutines (JVM) | Apache-2.0 | POM |
 | JUnit 5 (`junit-jupiter-api`, `junit-jupiter-engine` 5.10.1; `junit-platform-commons`, `-engine`, `-launcher` 1.10.1) | `kotlin-test-junit5` (JVM, `kcoap-crypto-testsuite`) | EPL-2.0 | POM |

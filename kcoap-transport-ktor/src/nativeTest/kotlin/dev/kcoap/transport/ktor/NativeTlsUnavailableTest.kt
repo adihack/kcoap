@@ -15,7 +15,7 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Why `coaps+tcp` has no connector on Linux native and Apple platforms (docs/platforms.md, ADR 0018): ktor-network-tls
- * 3.6.1 compiles there, but its client handshake is a stub that throws. When an update makes this test fail, ktor
+ * 3.6.3 compiles there, but its client handshake is a stub that throws. When an update makes this test fail, ktor
  * brought TLS to these targets, and it is time to look at a connector for them again.
  */
 class NativeTlsUnavailableTest {

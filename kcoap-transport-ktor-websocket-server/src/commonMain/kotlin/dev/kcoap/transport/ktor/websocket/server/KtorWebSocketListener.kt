@@ -263,8 +263,8 @@ public class KtorWebSocketListener(
     internal fun check(plugin: WebSockets) {
         if (plugin.maxFrameSize > MAX_SAFE_FRAME_SIZE) {
             log.warn {
-                "The WebSockets plugin takes frames of up to ${plugin.maxFrameSize} bytes, and memory for a whole frame " +
-                    "once its header is there: install it with maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE"
+                "The WebSockets plugin takes frames of up to ${plugin.maxFrameSize} bytes, so a client that sends one fills " +
+                    "the heap: install it with maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE"
             }
         }
         if (plugin.channelsConfig.incoming.isUnlimited || plugin.channelsConfig.outgoing.isUnlimited) {

@@ -47,12 +47,9 @@ import platform.posix.strerror
  * A non-blocking socket of the operating system that waits for its events on a ktor [selector].
  *
  * kcoap makes the socket calls of the native targets itself, and takes only the waiting from ktor, because
- * ktor-network 3.6.1's own native sockets do not hold up (`UpstreamKtorNativeSocketsTest` pins both):
- * - They leave an IPv6 address out of the `sockaddr_in6` they build, so every bind, connect and send with one
- *   goes to `::`: a connection meant for another host opens to this one, and a listener on `::1` listens on
- *   every interface.
- * - Their datagram socket takes the 0 that recvfrom returns for an empty datagram for a closed socket and stops
- *   receiving, so one such datagram, from anybody, ends it.
+ * ktor-network 3.6.3's own native sockets leave an IPv6 address out of the `sockaddr_in6` they build
+ * (`UpstreamKtorNativeSocketsTest`). Every bind, connect and send with one goes to `::`: a connection meant for another
+ * host opens to this one, and a listener on `::1` listens on every interface.
  */
 internal class PosixSocket private constructor(
     override val descriptor: Int,
@@ -90,9 +87,9 @@ internal class PosixSocket private constructor(
     }
 
     /**
-     * The one wait for [interest], which whoever needs it joins. ktor's selector keeps a wait whose coroutine was
-     * cancelled until the socket is ready or closed, so a wait of each caller's own would leave one behind for every
-     * timeout on a socket where nothing arrives, and the selector goes through all of them in each turn.
+     * The one wait for [interest], which whoever needs it joins and which outlives a caller that gives up. A caller
+     * with a timeout, on a socket where nothing arrives, then finds it there the next time, instead of waking ktor's
+     * selector for a new one and to drop the old one.
      */
     private fun waitFor(interest: SelectInterest): Deferred<Unit> =
         waits[interest]?.takeIf { it.isActive }
@@ -141,8 +138,8 @@ internal class PosixSocket private constructor(
         /**
          * The socket of a [descriptor] that nothing else uses. Closes it if it cannot be used.
          *
-         * ktor's selector waits with pselect, whose sets hold the descriptors below [FD_SETSIZE] only; given a
-         * greater one, it fails with an exception that nobody catches and that ends the process.
+         * ktor's selector waits with pselect, whose sets hold the descriptors below [FD_SETSIZE] only; a greater one
+         * would end it, and with it every other socket that waits on it.
          */
         fun adopt(descriptor: Int, selector: SelectorManager): PosixSocket {
             val error = when {
