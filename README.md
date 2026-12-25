@@ -101,7 +101,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |
 | EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25, CWT and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc both roles |
 | Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done (JVM, Android) | round trips with real ML-KEM and ML-DSA; libedhoc (liboqs) both roles |
-| EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do; no independent peer yet | RFC 9668 Figure 4 byte for byte; full-stack tests |
+| EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do | RFC 9668 Figure 4 byte for byte; full-stack tests; aiocoap and Californium both roles |
 | ML-KEM, ML-DSA | FIPS 203, 204 | done (JVM, Android) | NIST ACVP vectors |
 | DTLS 1.2 | 6347, 7925, 9146 | interfaces only; the engine comes last | — |
 
