@@ -139,7 +139,7 @@ class CancellationCleanupTest {
     }
 
     @Test
-    fun aCancelledUploadFreesItsRequestTagWhenTheTagLockIsBusy() = runTest {
+    fun aCancelledUploadSettlesItsRequestTagWhenTheTagLockIsBusy() = runTest {
         val fixture = StackFixture(this)
         val client = fixture.client(CoapClientConfig { preferredBlockSize = 16 })
         val upload = launch { runCatching { client.put("coap://127.0.0.1:9/x", ByteArray(100)) } }
@@ -152,6 +152,7 @@ class CancellationCleanupTest {
         client.endpoint.requestTags.lock.unlock()
         upload.join()
         assertEquals(0, client.endpoint.requestTags.untaggedCount())
+        assertEquals(1, client.endpoint.requestTags.heldCount(), "a block of it may still arrive (RFC 9175 §3.5.1)")
     }
 
     @Test

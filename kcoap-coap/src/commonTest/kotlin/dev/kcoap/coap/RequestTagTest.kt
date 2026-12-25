@@ -10,20 +10,22 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.testkit.InMemoryDatagram
 import dev.kcoap.testkit.LinkConditions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Requests to one resource whose bodies are under way at the same time, or were, are told apart by Request-Tag
@@ -223,5 +225,175 @@ class RequestTagTest {
 
         assertEquals(listOf("AAAA", "BBBB"), rpc.bodies.map(::blocks).sorted())
         assertEquals(listOf(setOf('A'), setOf('B')), answers.map { it.payloadAsText().toSet() })
+    }
+
+    // ---------------------------------------------------------------- after an operation that did not conclude
+
+    private fun serverConfig(isProtected: Boolean): CoapServerConfig =
+        CoapServerConfig(security = if (isProtected) ServerSide() else null)
+
+    /**
+     * The client gives up the upload of A since the network holds its block number [late] back, and uploads B. The late
+     * block arrives when the server has the blocks before it of B, whose own one is held back as well. Returns the
+     * bodies that the server stored.
+     */
+    private suspend fun TestScope.uploadAfterALateBlock(late: Int, isProtected: Boolean): List<String> {
+        val fixture = StackFixture(this)
+        val rpc = Rpc(answerSize = 1)
+        val server = fixture.server(serverConfig(isProtected), routes = rpc.routes())
+        val client = fixture.client(
+            CoapClientConfig {
+                security = if (isProtected) ClientSide() else null
+                preferredBlockSize = 256
+            },
+        )
+        val sent = mutableListOf<List<Byte>>()
+        val heldBack = mutableListOf<InMemoryDatagram>()
+        var isHolding = true
+        fixture.network.filter = { datagram ->
+            val bytes = datagram.bytes.toList()
+            if (datagram.from == fixture.address(client.endpoint) && bytes !in sent) sent += bytes
+            val isHeldBack = isHolding && sent.indexOf(bytes) == late
+            if (isHeldBack) heldBack += datagram
+            !isHeldBack
+        }
+        val uri = fixture.uri(server, "/rpc")
+        assertEquals(null, withTimeoutOrNull(5.seconds) { client.put(uri, body('A', 1000)) })
+        val block = heldBack.first()
+
+        sent.clear()
+        val second = async { client.put(uri, body('B', 1000)) }
+        // Before the client sends its own block again, ACK_TIMEOUT after the first time at the earliest (RFC 7252 §4.2).
+        delay(1.seconds)
+        assertEquals(2, heldBack.map { it.bytes.toList() }.distinct().size, "the block of either body")
+        isHolding = false
+        fixture.network.spoof(fixture.address(client.endpoint), block.to, block.bytes)
+
+        assertEquals(CoapCode.CHANGED, second.await().code)
+        return rpc.bodies.map(::blocks)
+    }
+
+    @Test
+    fun rfc9175Section3_5_1ALateBlockOfAnUploadGivenUpStaysOutOfTheNextBody() = runTest {
+        for (isProtected in listOf(false, true)) {
+            assertEquals(listOf("BBBB"), uploadAfterALateBlock(late = 2, isProtected), "protected: $isProtected")
+            // The last block completes the upload it belongs to, late but whole.
+            val bodies = uploadAfterALateBlock(late = 3, isProtected)
+            assertEquals(setOf("AAAA", "BBBB"), bodies.toSet(), "protected: $isProtected")
+        }
+    }
+
+    @Test
+    fun rfc9175Section3_5_2AnAnswerThatIsStillToComeStaysOutOfTheNextOne() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(maxBlockSize = 64)) {
+            resource("slow") {
+                post {
+                    val letter = payload[0]
+                    delay(if (letter == 'A'.code.toByte()) 3.seconds else 0.5.seconds)
+                    CoapResponse(CoapCode.CHANGED, payload = ByteArray(3000) { letter })
+                }
+            }
+        }
+        val client = fixture.client()
+        fixture.network.conditions = LinkConditions(latency = 100.milliseconds)
+        val uri = fixture.uri(server, "/slow")
+
+        // The server finishes the answer to A while the client fetches the blocks of the one to B.
+        assertEquals(null, withTimeoutOrNull(2.seconds) { client.post(uri, body('A', 5)) })
+        assertContentEquals(body('B', 3000), client.post(uri, body('B', 5)).payload)
+    }
+
+    @Test
+    fun rfc9175Section3_4TheOptionIsLeftOutAgainOnceNoMessageOfTheOperationCanArrive() = runTest {
+        for (isProtected in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val server = fixture.server(serverConfig(isProtected), routes = Rpc(answerSize = 1).routes())
+            val security = ClientSide()
+            val client = fixture.client(
+                CoapClientConfig {
+                    this.security = if (isProtected) security else null
+                    requestTimeout = 5.seconds
+                },
+            )
+            val uri = fixture.uri(server, "/rpc")
+            suspend fun CoapClient.tagsOfUpload(size: Int): Int {
+                fixture.traffic.clear()
+                put(uri, body('A', size))
+                val requests = fixture.sentBy(endpoint).filter { it.isRequest }
+                return (if (isProtected) requests.map(Toy::open) else requests).sumOf { it.options.requestTags.size }
+            }
+            suspend fun CoapClient.fails(size: Int) {
+                fixture.network.filter = { false }
+                val failure = assertFailsWith<CoapException> { put(uri, body('A', size)) }
+                assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, failure.reason)
+                fixture.network.filter = { true }
+            }
+
+            client.fails(size = 5)
+            assertEquals(1, client.tagsOfUpload(5), "a request without an answer holds the option")
+            delay(247.seconds)
+            assertEquals(0, client.tagsOfUpload(5), "for EXCHANGE_LIFETIME (RFC 7252 §4.8.2)")
+            client.fails(size = 2000)
+            assertEquals(2, client.tagsOfUpload(2000), "so do the blocks of an upload")
+            delay(247.seconds)
+            val expected = if (isProtected) 2 else 0
+            assertEquals(expected, client.tagsOfUpload(2000), "for good, if somebody could replay a protected one")
+        }
+    }
+
+    @Test
+    fun anOperationWhoseEveryMessageWasAnsweredHoldsNothing() = runTest {
+        val fixture = StackFixture(this)
+        val config = CoapServerConfig(security = ServerSide(), maxRequestBodySize = 2000)
+        val server = fixture.server(config, routes = Rpc(answerSize = 3000).routes())
+        val client = fixture.client(
+            CoapClientConfig {
+                security = ClientSide()
+                maxResponseBodySize = 2000
+            },
+        )
+        val uri = fixture.uri(server, "/rpc")
+
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, client.put(uri, body('A', 2500)).code)
+        val answerTooLarge = assertFailsWith<CoapException> { client.put(uri, body('A', 1500)) }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, answerTooLarge.reason)
+        val long = "x".repeat(200)
+        val tooLarge = assertFailsWith<CoapException> {
+            client.put(uri, body('A', 5)) { options { repeat(6) { uriQuery(long) } } }
+        }
+        assertEquals(CoapException.Reason.MESSAGE_TOO_LARGE, tooLarge.reason)
+
+        assertEquals(0, client.endpoint.requestTags.heldCount())
+        assertEquals(0, client.endpoint.requestTags.untaggedCount())
+    }
+
+    @Test
+    fun rfc9175Section3_5_1AConnectionKeepsTheOrderSoAnUploadHoldsTheOptionForItsLifetimeOnly() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = 4096)
+        fixture.server(config = CoapServerConfig(security = ServerSide())) {
+            resource("slow") {
+                put {
+                    delay(10.seconds)
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val client = fixture.client(
+            CoapClientConfig {
+                security = ClientSide()
+                preferredBlockSize = 256
+            },
+        )
+        suspend fun tagsOfUpload(): Int {
+            fixture.wire.clear()
+            client.put(fixture.uri("/slow"), body('A', 1000))
+            return fixture.sent(CoapCode.POST, byServer = false).sumOf { Toy.open(it).options.requestTags.size }
+        }
+
+        assertEquals(null, withTimeoutOrNull(5.seconds) { client.put(fixture.uri("/slow"), body('A', 1000)) })
+        assertEquals(4, tagsOfUpload())
+        delay(247.seconds)
+        assertEquals(0, tagsOfUpload())
     }
 }

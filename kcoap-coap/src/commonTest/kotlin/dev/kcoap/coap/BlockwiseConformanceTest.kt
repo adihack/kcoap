@@ -235,6 +235,39 @@ class BlockwiseConformanceTest {
         assertNull(fixture.traffic.last().message?.code?.takeIf { it != CoapCode.EMPTY }, "the last block's answer is suppressed")
     }
 
+    /** A client that leaves out the Request-Tag it needs may have a late block of an older upload in this one. */
+    @Test
+    fun rfc9175Section3_5_1ABlockRepeatedWithOtherBytesEndsTheUpload() = runTest {
+        val fixture = StackFixture(this)
+        val stored = mutableListOf<String>()
+        val server = fixture.server {
+            resource("r") {
+                put {
+                    stored += payloadAsText()
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val raw = RawClient.of(fixture, server)
+        suspend fun put(number: Long, letter: Char, size: Int = 64, more: Boolean = true): CoapCode {
+            val block = ByteArray(size) { letter.code.toByte() }
+            return raw.ask(CoapCode.PUT, "r", block) { block1(BlockOption(number, more, 2)) }.code
+        }
+
+        put(0, 'b')
+        assertEquals(CoapCode.CONTINUE, put(1, 'a'), "the late one: nothing is wrong with it so far")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, put(1, 'b'))
+        val last = put(2, 'b', size = 5, more = false)
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, last, "nothing is left to complete")
+        assertEquals(emptyList(), stored)
+
+        put(0, 'b')
+        put(1, 'b')
+        assertEquals(CoapCode.CONTINUE, put(1, 'b'), "the same block again, after its answer was lost")
+        assertEquals(CoapCode.CHANGED, put(2, 'b', size = 5, more = false))
+        assertEquals(listOf("b".repeat(133)), stored)
+    }
+
     // ---------------------------------------------------------------- errors in answer to a later block
 
     @Test

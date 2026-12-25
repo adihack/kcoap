@@ -9,6 +9,7 @@ import dev.kcoap.coap.stack.BlockSizing
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageLimits
+import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.common.ByteArrayBuilder
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
@@ -76,6 +77,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
         limits: MessageLimits,
         echo: CarriedEcho,
     ): CoapResponse {
+        if (client.config.security != null && !client.endpoint.capabilities(peer).isOrdered) {
+            client.endpoint.requestTags.sendsReplayableBlocks(OperationKey.ofUpload(peer, request))
+        }
         val body = request.payload
         val base = request.toBuilder().apply { payload = ByteArray(0) }.build()
         val reserve = client.securityReserve

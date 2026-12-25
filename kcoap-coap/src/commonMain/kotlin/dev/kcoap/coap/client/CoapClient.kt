@@ -466,13 +466,20 @@ public class CoapClient private constructor(
     internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse {
         if (message.code == CoapCode.GET) return transfer(peer, message, confirmable)
         val key = OperationKey.ofUpload(peer, message)
-        val tag = endpoint.requestTags.acquire(key)
+        val tag = endpoint.requestTags.acquire(key, endpoint.now())
+        var isConcluded = false
         try {
             val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
-            return transfer(peer, tagged, confirmable)
+            return transfer(peer, tagged, confirmable).also { isConcluded = true }
+        } catch (e: CoapException) {
+            isConcluded = e.reason in AFTER_EVERY_ANSWER
+            throw e
         } finally {
-            // A cancelled request must still give the absent option back for the next one.
-            withContext(NonCancellable) { endpoint.requestTags.release(key, tag) }
+            // A cancelled request must still settle what becomes of the absent option.
+            withContext(NonCancellable) {
+                val lifetime = endpoint.parameters.exchangeLifetime
+                endpoint.requestTags.release(key, tag, isConcluded, endpoint.now(), lifetime)
+            }
         }
     }
 
@@ -670,5 +677,11 @@ public class CoapClient private constructor(
 
     private companion object {
         const val MAX_ECHO_REPEATS = 2
+
+        /**
+         * How a request fails although each of its messages was answered: over what an answer said, or since the next message
+         * could not be sent. Whatever else fails it leaves one that may still arrive (RFC 9175 §3.5.1).
+         */
+        val AFTER_EVERY_ANSWER = setOf(CoapException.Reason.BLOCKWISE_FAILED, CoapException.Reason.MESSAGE_TOO_LARGE)
     }
 }
