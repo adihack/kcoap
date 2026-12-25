@@ -22,9 +22,10 @@ import kotlin.time.Duration.Companion.seconds
  *   transfer that never went past its first block goes before one under way. So neither one client nor a flood
  *   of first blocks from spoofed addresses ends the transfers of the others (RFC 7959 §7.1). Each one dropped is reported as
  *   [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `BLOCKWISE_TRANSFERS`. With [security], as many more of each
- *   kind are kept for protected messages that a proxy cuts into blocks (RFC 8613 §4.1.3.4.2): anyone can start those,
- *   so they have places of their own and take none from the transfers of verified clients. Each holds at most
- *   [dev.kcoap.coap.stack.CoapEndpointConfig.maxUnfragmentedSize] bytes.
+ *   kind are kept for clients that nothing verified, at public resources such as the one for EDHOC, and as many again
+ *   for protected messages that a proxy cuts into blocks (RFC 8613 §4.1.3.4.2), each of at most
+ *   [dev.kcoap.coap.stack.CoapEndpointConfig.maxUnfragmentedSize] bytes: anyone can start those, so they have places of
+ *   their own and take none from the transfers of verified clients.
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as

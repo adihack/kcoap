@@ -161,8 +161,10 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
             if (count > most) violation("$count $what, more than $most")
         }
         bound("observers", held.observers, config.maxObservers)
-        bound("Block1 transfers", held.block1Transfers, config.maxConcurrentTransfers)
-        bound("Block2 transfers", held.block2Transfers, config.maxConcurrentTransfers)
+        // With message security, clients that nothing verified and protected messages in blocks have places apart.
+        val mostTransfers = config.maxConcurrentTransfers * if (config.security == null) 1 else 3
+        bound("Block1 transfers", held.block1Transfers, mostTransfers)
+        bound("Block2 transfers", held.block2Transfers, mostTransfers)
         bound("Q-Block1 bodies", held.qBlock1Bodies, config.qBlock.maxPartialBodies)
         bound("Q-Block2 bodies", held.qBlock2Bodies, 2 * config.qBlock.maxCachedBodies)
         checkBounds(server.endpoint)

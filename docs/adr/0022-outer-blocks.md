@@ -29,7 +29,8 @@ can maliciously inject block fragments indefinitely" (§4.1.3.4.2).
 - **Bounds for what comes without authentication.** The size above, and only for bytes that came: Size1 reserves nothing.
   `CoapServerConfig.maxConcurrentTransfers` messages, each for EXCHANGE_LIFETIME after its last block, by the eviction
   rules of the other transfers. The places are *apart* from those of Inner Block-wise: a flood without a key ends other
-  fragmented messages at most, never the upload of a client that was verified.
+  fragmented messages at most, never the upload of a client that was verified. For the same reason the uploads to public
+  resources, such as the one for EDHOC, have places apart when nothing verified their clients.
 - **Fragments fill no deduplication cache.** A block that comes twice changes nothing, so it is answered again instead of
   being remembered, and the entries stay for requests that need them.
 - **The answers tell nothing.** 2.31, 4.08 and 4.13 go out before anything looks for the context, so they are the same for

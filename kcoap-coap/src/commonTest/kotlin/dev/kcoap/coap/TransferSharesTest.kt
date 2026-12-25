@@ -1,13 +1,20 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
+import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 
 /** Who loses a Block1 upload or a cached Block2 representation when `maxConcurrentTransfers` is reached. */
@@ -112,6 +119,55 @@ class TransferSharesTest {
 
         reader.part("r50", 1)
         assertEquals(1, fixture.evicted().size, "the transfer just started is still there")
+    }
+
+    /**
+     * ADR 0022: "a flood without a key ends other fragmented messages at most, never the upload of a client that was
+     * verified". Every server with EDHOC has a resource that is open to all, and two blocks of 16 bytes make a transfer
+     * under way, whose sender need not see the answers.
+     */
+    @Test
+    fun adr0022AFloodWithoutAKeyEndsNoTransferOfAVerifiedClient() = runTest {
+        val fixture = StackFixture(this)
+        fixture.network.conditions = LinkConditions(latency = 20.milliseconds)
+        val config = CoapServerConfig(security = ServerSide(), maxConcurrentTransfers = CAPACITY)
+        var stored = 0
+        val server = fixture.server(config) {
+            resource("open") {
+                access = AccessPolicy.Public
+                post { CoapResponse.changed() }
+            }
+            resource("r") {
+                put {
+                    stored = payload.size
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val client = fixture.client(CoapClientConfig { security = ClientSide() })
+
+        val upload = async { client.put(fixture.uri(server, "/r"), ByteArray(5000)) }
+        delay(100.milliseconds)
+        repeat(CAPACITY + 1) { index ->
+            for (number in 0L..1L) {
+                val block = CoapMessage.request(CoapCode.POST) {
+                    type = CoapMessageType.NON
+                    messageId = number.toInt()
+                    options {
+                        uriPath("open")
+                        block1(BlockOption(number, true, 0))
+                    }
+                    payload = ByteArray(16)
+                }
+                val source = Endpoint.Udp("10.0.0.$index", 40_000)
+                fixture.network.spoof(source, fixture.address(server.endpoint), UdpMessageCodec.encode(block))
+            }
+        }
+
+        assertEquals(CoapCode.CHANGED, upload.await().code)
+        assertEquals(5000, stored)
+        assertEquals(CAPACITY, server.stats().block1Transfers, "the flood is bounded")
+        assertEquals(listOf("10.0.0.0"), fixture.evicted().map { (it as Endpoint.Udp).host })
     }
 
     @Test
