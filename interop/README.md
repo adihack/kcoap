@@ -480,6 +480,13 @@ No independent peer has suites 5, 6 or 25, the reverse message flow (Appendix A.
 Californium's EDHOC is on a branch that its author rebases now and then. The image fetches the commit by its hash, so it
 stays what it is, but GitHub may drop a commit that no branch holds; the image must then move to a newer one.
 
+### CoAP and OSCORE against aiocoap
+
+`AiocoapInteropTest` (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`, 8 tests) has aiocoap as the second independent peer
+for what libcoap checks above: kcoap as client and as server, over UDP and over TCP (RFC 8323), each without OSCORE and
+under OSCORE with a provisioned context. Every run has GET (over UDP also NON), POST, a 3000-byte body each way in blocks,
+Observe, a separate response, 4.04 and `/.well-known/core`. No deviation was found on either side.
+
 ### The browser topology through libcoap's proxy
 
 A browser has only WebSockets, so it reaches devices on UDP through a gateway. `BrowserTopologyInteropTest`
