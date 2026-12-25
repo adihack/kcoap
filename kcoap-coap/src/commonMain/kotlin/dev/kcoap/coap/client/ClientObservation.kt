@@ -4,6 +4,9 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.security.CacheScope
+import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapException
@@ -32,7 +35,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * One registration with a server (RFC 7641 §3.1), shared by every collector that observes the same
- * target resource, since a client MUST NOT register more than once for it.
+ * target resource in the same security context ([Key]), since a client MUST NOT register more than once for it.
  *
  * Notifications are ordered by §3.4 and stale ones dropped; with message security, ordering and replay
  * protection are the security layer's job (RFC 8613 §4.1.3.5.2), whose verified notifications are all
@@ -66,11 +69,18 @@ import kotlinx.coroutines.withContext
 internal class ClientObservation(
     private val client: CoapClient,
     val peer: Endpoint,
-    val key: OperationKey,
+    val key: Key,
     private val registration: CoapMessage,
     private val confirmable: Boolean,
     private val log: Logger,
 ) {
+    /**
+     * What is observed, and in which security scope, null when nobody tells. A collector does not join the observation of
+     * another context: that one shows what the other context may see, or nothing more if the server dropped it, of
+     * which its client hears nothing (RFC 8613 §8.3). For the response cache ADR 0020 says the same.
+     */
+    data class Key(val operation: OperationKey, val scope: CacheScope?)
+
     sealed interface Event {
         class Notification(val response: CoapResponse) : Event
 
@@ -113,13 +123,16 @@ internal class ClientObservation(
      */
     private val capabilities = client.endpoint.capabilities(peer)
 
-    /** The token of an established observation with Q-Block (RFC 9177 §4.5); null otherwise. */
-    @Volatile
-    private var qBlockToken: ByteArray? = null
+    /** What the server knows the observation by: its [token], and the context of the registration, null without one. */
+    private class Registered(val token: ByteArray, val protection: ProtectedRequest?)
 
-    /** The token that a registration with Q-Block went out on last, whatever came of it; null when none did. */
+    /** An established observation with Q-Block (RFC 9177 §4.5); null otherwise. */
     @Volatile
-    private var registeringToken: ByteArray? = null
+    private var qBlockRegistered: Registered? = null
+
+    /** What a registration with Q-Block went out as last, whatever came of it; null when none did. */
+    @Volatile
+    private var registering: Registered? = null
 
     /** Whether that observation ends by forgetting its token: it was registered with a Q-Block1 upload. */
     @Volatile
@@ -140,12 +153,12 @@ internal class ClientObservation(
             return isFresh
         }
 
-        override fun onRegistering(token: ByteArray) {
-            registeringToken = token
+        override fun onRegistering(token: ByteArray, protection: ProtectedRequest?) {
+            registering = Registered(token, protection)
         }
 
-        override fun onEstablished(token: ByteArray, forgets: Boolean) {
-            qBlockToken = token
+        override fun onEstablished(token: ByteArray, protection: ProtectedRequest?, forgets: Boolean) {
+            qBlockRegistered = Registered(token, protection)
             forgetsToken = forgets
             establish()
         }
@@ -334,7 +347,7 @@ internal class ClientObservation(
         // A server that answered the registration with Q-Block in Block2 has the client as an observer already. Over
         // UDP the next notification to that token gets a Reset. Without one the client takes the token over, which
         // updates that entry (RFC 7641 §4.1) instead of leaving it for as long as the connection lasts (RFC 8323 §7.4).
-        val token = registeringToken?.takeUnless { capabilities.hasReset }
+        val token = registering?.token?.takeUnless { capabilities.hasReset }
         var echo = client.keptEcho(peer)
         var repeats = 0
         while (true) {
@@ -380,7 +393,10 @@ internal class ClientObservation(
      */
     private fun afterRejection(cause: Throwable) {
         if (capabilities.hasReset || cause !is CoapException || cause.reason !in DEREGISTERING_FAILURES) return
-        val rejected = qBlockToken ?: exchange?.token ?: registeringToken ?: return
+        val rejected = qBlockRegistered
+            ?: exchange?.let { Registered(it.token, it.protectedRequest) }
+            ?: registering
+            ?: return
         log.debug { "Deregistering after a rejected response (RFC 8323 §7.4)" }
         client.endpoint.launchGuarded("deregister a rejected observation") {
             withContext(NonCancellable) { deregister(rejected) }
@@ -416,14 +432,14 @@ internal class ClientObservation(
     private fun end() {
         val job = job
         job?.cancel()
-        val qBlockToken = qBlockToken
-        if (qBlockToken != null) {
+        val qBlockRegistered = qBlockRegistered
+        if (qBlockRegistered != null) {
             client.endpoint.launchGuarded("deregister an observation") {
                 withContext(NonCancellable) {
                     // Its transfer forgets every token as it ends; the deregistration then takes the token over.
                     job?.join()
                     val forget = (client.config.observeCancellation == ObserveCancellation.FORGET || forgetsToken) && capabilities.hasReset
-                    if (!forget && !qBlockEnded) deregister(qBlockToken)
+                    if (!forget && !qBlockEnded) deregister(qBlockRegistered)
                 }
             }
             return
@@ -438,30 +454,50 @@ internal class ClientObservation(
                     current.cancel()
                     return@withContext
                 }
-                deregister(current.token)
+                deregister(Registered(current.token, current.protectedRequest))
             }
         }
     }
 
     /**
-     * §3.6: the registration with [token] and Observe 1, which takes the token over from the observation. It has the
-     * options of the registration, as §3.6 asks, and its body if that fits: one uploaded in blocks may not.
+     * §3.6: the registration with Observe 1, which takes the token over from the observation. It has the options of the
+     * registration, as §3.6 asks, and its body if that fits: one uploaded in blocks may not. It goes out as the
+     * registration did, in its context or without one: the server ends an observation only for the identity that made it
+     * (ADR 0008), and message security may use another context by now.
      */
-    private suspend fun deregister(token: ByteArray) {
+    private suspend fun deregister(registered: Registered) {
         val whole = registration.toBuilder().options { observe(1) }.build()
+        val security = client.config.security?.let { current ->
+            registered.protection?.let { InSameContext(it, current) }
+        }
+        suspend fun open(request: CoapMessage) = client.openExchange(
+            peer, request, confirmable, ResponseMode.Single, token = registered.token, security = security,
+        )
         try {
             val exchange = try {
-                client.openExchange(peer, whole, confirmable, ResponseMode.Single, token = token)
+                open(whole)
             } catch (e: CoapException) {
                 if (e.reason != CoapException.Reason.MESSAGE_TOO_LARGE || whole.payloadSize == 0) throw e
-                val bare = whole.toBuilder().apply { payload = ByteArray(0) }.build()
-                client.openExchange(peer, bare, confirmable, ResponseMode.Single, token = token)
+                open(whole.toBuilder().apply { payload = ByteArray(0) }.build())
             }
             client.endpoint.awaitResponse(exchange, client.requestTimeout)
         } catch (thrown: Throwable) {
             val e = thrown.asException()
             log.debug { "Deregistration got no response: ${e.message}" }
         }
+    }
+
+    /** Protects a request in the context of [first] if its layer can, or else as [current] does any request. */
+    private class InSameContext(
+        private val first: ProtectedRequest,
+        private val current: ClientMessageSecurity,
+    ) : ClientMessageSecurity by current {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest? =
+            first.protectInSameContext(request, maxMessageSize) ?: current.protectRequest(request, peer, maxMessageSize)
     }
 
     private companion object {

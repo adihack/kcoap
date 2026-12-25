@@ -77,12 +77,12 @@ import kotlinx.coroutines.withContext
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next
  *   set; Confirmable blocks one after the other as each is acknowledged, the first piggybacked; on a
  *   connection all at once. The body stays for its Continues and requests of missing blocks. A GET or FETCH
- *   asking for `0/M=1` runs the handler again, except a FETCH uploaded with Q-Block1, whose follow-ups carry its
- *   Request-Tag instead of its body: it gets the cached body again. For other methods only a request without
- *   payload continues a cached body: a Continue, a request of missing blocks (4.08 when nothing is cached), or `0/M=1` with the
- *   body's Request-Tag. Every other request of theirs is a new one whose handler runs, also one with a
- *   payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the response to a payload); a
- *   payload next to a later Q-Block2 block gets 4.00.
+ *   asking for `0/M=1`, or for block 0 with Observe, runs the handler again, except a FETCH uploaded with
+ *   Q-Block1, whose follow-ups carry its Request-Tag instead of its body: it gets the cached body again. For other
+ *   methods only a request without payload continues a cached body: a Continue, a request of missing blocks (4.08
+ *   when nothing is cached), or `0/M=1` with the body's Request-Tag. Every other request of theirs is a new one
+ *   whose handler runs, also one with a payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the
+ *   response to a payload); a payload next to a later Q-Block2 block gets 4.00.
  * - **Amplification** (RFC 9175 §2.4 item 3). Before a burst to a client whose address
  *   [CoapServer.mustVerifyAddress] wants verified, the request gets a 4.01 with Echo instead; libcoap's probe,
  *   a single 16-byte block, stays within the factor. What counts is everything sent in answer to one
@@ -106,7 +106,7 @@ import kotlinx.coroutines.withContext
  *   factor: a client whose address is checked verified it to register ([CoapServer]), and once that
  *   verification lapses its bodies go Confirmable ([CoapServer.mustConfirmBodies]), so an address that does
  *   not acknowledge gets one block before the observer goes. A FETCH registration uploaded in Q-Block1 whose
- *   2.05 was lost gets it again on the token of the request that completed it, where its notifications go
+ *   response was lost gets it again on the token of the request that completed it, where its notifications go
  *   (§4.3), when the client sends a block again on a new token, which gets nothing of its own.
  * - **Teardown** ([forget], [close]). A peer's session or connection ending drops its bodies and timers.
  *
@@ -338,12 +338,13 @@ internal class QBlockServer(
 
     /**
      * A block of a completed body, [ref], that asks for the final response again (§4.3). For a FETCH whose upload
-     * registered an observer that is still there, the client did not get the 2.05: it goes again on the request
+     * registered an observer that is still there, the client did not get the response: it goes again on the request
      * that completed the body, whose token the client still holds for the body and the observation's
      * notifications use (§4.3: "the same token as used for the 2.05 (Content) response"), and [ref] gets nothing
-     * of its own. Sent again as a new body, it never replaces the observation's latest body in the cache, which
-     * its client's follow-ups need. An observer removed meanwhile gets the response without Observe (RFC 7641
-     * §4.1), which ends the client's observation.
+     * of its own. The same holds for a 2.03 and an empty 2.05, which are no body: on [ref]'s token, they would have
+     * the client take that one for the observation's and reset the notifications. Sent again as a new body, it never
+     * replaces the observation's latest body in the cache, which its client's follow-ups need. An observer removed
+     * meanwhile gets the response without Observe (RFC 7641 §4.1), which ends the client's observation.
      */
     private suspend fun repeat(ref: QBlockRequest, key: OperationKey, record: CompletedBody, limits: MessageLimits): Reply {
         val registered = record.observation
@@ -353,6 +354,11 @@ internal class QBlockServer(
             if (isGone) response.withOptions { remove(CoapOptions.OBSERVE.number) } else response
         }
         val target = if (observation != null) checkNotNull(record.completing) else ref
+        if (observation != null && !isBody(response)) {
+            // It is a notification like the first one: a Reset to it ends the observation (RFC 7641 §3.6).
+            respond(target, response.toMessage(target.token), observation)
+            return Reply.None
+        }
         val etag = record.etag
         if (etag != null && (registered == null || observation != null)) {
             val now = endpoint.now()
@@ -457,9 +463,11 @@ internal class QBlockServer(
             // §4.1, §4.4: a payload makes it a new request, which asks for the start of its response body.
             return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "A request with a payload asks for Q-Block2 block 0"))
         }
+        // §4.5: a request for a missing block carries no Observe, so one for block 0 with it registers or deregisters.
+        val changesObserver = ref.carriesObserve && single?.number == 0L
         val isFollowUp = when {
             // §4.4: 0/M=1 runs a GET or FETCH again; everything else of theirs continues the cached body.
-            isSafe -> !isWholeBody || lacksBody
+            isSafe -> lacksBody || !(isWholeBody || changesObserver)
             // A payload is a new request of an unsafe method, never a follow-up (§4.4, §4.7: those carry none).
             hasPayload -> false
             // 0/M=1 asks for an unsafe method's body again from the cache only with that body's Request-Tag.

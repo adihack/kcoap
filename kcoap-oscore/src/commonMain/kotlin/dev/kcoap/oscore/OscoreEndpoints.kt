@@ -133,13 +133,17 @@ public class OscoreClient(
 
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         val context = contexts.contextFor(peer, request) ?: return noContext(request, peer)
+        return protect(request, peer, context)
+    }
+
+    private suspend fun protect(request: CoapMessage, peer: Endpoint, context: SecurityContext): ProtectedRequest {
         val (protected, binding) = try {
             OscoreProtection.protectRequest(context, request)
         } catch (e: OscoreException) {
             throw e.toMessageSecurityException()
         }
         log.debug { "Protected ${request.code} for $peer with $context, piv=${binding.requestPiv.toHex()}" }
-        return ClientExchange(protected, binding)
+        return ClientExchange(protected, binding, peer)
     }
 
     /** Nothing: the server has the context already, so it verifies the blocks of a body in any order. */
@@ -168,8 +172,13 @@ public class OscoreClient(
     private inner class ClientExchange(
         override val message: CoapMessage,
         private val binding: RequestBinding,
+        private val peer: Endpoint,
     ) : ProtectedRequest {
         override val cacheScope: CacheScope get() = binding.context.cacheScope
+
+        /** With the context of this request, which the resolver may not know any more. */
+        override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest =
+            protect(request, peer, binding.context)
 
         private val lock = Mutex()
 

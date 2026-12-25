@@ -335,6 +335,7 @@ class EdhocOscoreTest {
             ): ProtectedRequest = object : ProtectedRequest {
                 override val message = oscoreRequest
                 override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
+                override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
                 override suspend fun onExchangeEnded() {}
             }
         }

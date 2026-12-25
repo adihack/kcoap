@@ -31,6 +31,8 @@ internal object PassThrough : ClientMessageSecurity {
             return ResponseVerification.Verified(carried)
         }
 
+        override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
+
         override suspend fun onExchangeEnded() {}
     }
 }

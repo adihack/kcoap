@@ -25,9 +25,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * used and is never handed out again (RFC 8613 §7.2.1), and a replay window either accepted the message or
  * is unchanged.
  *
- * **Implementing it.** A member has a default only where forgetting it is safe, which is so for the two `cacheScope`s:
- * nothing is cached then. Everything else is abstract, so that a decorator, for an audit log or metrics, cannot leave
- * out what the layer it wraps relies on, such as [UnprotectedRequest.challenge]. The shortest correct decorator is
+ * **Implementing it.** A member has a default only where forgetting it is safe. Without the two `cacheScope`s nothing is
+ * cached, and the collectors of a resource share one observation as they do without message security. Everything else is
+ * abstract, so that a decorator, for an audit log or metrics, cannot leave out what the layer it wraps relies on, such as
+ * [UnprotectedRequest.challenge]. The shortest correct decorator is
  * `object : UnprotectedRequest by verified { override ... }`.
  *
  * **Errors.** The operations list [MessageSecurityException] and `CancellationException` in `@Throws`: the
@@ -97,6 +98,9 @@ public interface ClientMessageSecurity {
      * - with an Echo value for the request, which may go only over the security association it came from (RFC 9175
      *   §2.3). With null the value goes no further than the request, and the blocks of its body, that the server asked
      *   it for. So a layer that may replace a context during an upload should name its contexts.
+     * - for each collector of an observation: collectors of one resource share a registration (RFC 7641 §3.1) only within a
+     *   scope. With null the client cannot tell contexts apart, so a collector also joins a registration made under an
+     *   earlier one: it gets what that context may see, or nothing if the server dropped it.
      *
      * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
      * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the
@@ -117,6 +121,22 @@ public interface ProtectedRequest {
      * that names none. A decorator passes it on.
      */
     public val cacheScope: CacheScope? get() = null
+
+    /**
+     * Protects [request], which belongs to this one, in the same context as this one, whichever context
+     * [ClientMessageSecurity.protectRequest] would choose for it now. [maxMessageSize] is as there. kcoap-coap's client ends an
+     * observation so (RFC 7641 §3.6): the server takes the end only from the identity that registered it (ADR 0008), so
+     * after a new handshake a deregistration in the new context would end nothing, and on a connection, which has no
+     * Reset (RFC 8323 §7.4), the server would notify until the connection closes.
+     *
+     * Null when the layer has only one context, or cannot use this one for another request. That does not send the
+     * request unprotected: it goes through [ClientMessageSecurity.protectRequest] then. A decorator passes the call on:
+     * without it an observation from before a change of the context outlives its collectors.
+     *
+     * @throws MessageSecurityException when the request cannot be protected in that context any more.
+     */
+    @Throws(MessageSecurityException::class, CancellationException::class)
+    public suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest?
 
     /**
      * Verifies and decrypts a response to this request, and says whether it verified. Called once per response,

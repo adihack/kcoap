@@ -278,6 +278,39 @@ abstract class OscoreOverLinksTest {
     }
 
     /**
+     * RFC 8613 §8.3, RFC 7641 §3.6: an observation belongs to the context of its registration. Once the client uses
+     * another one, a new collector gets an observation of its own, and the old one still ends when it is cancelled.
+     */
+    @Test
+    fun rfc8613Section8_3ObservationsKeepTheirContextWhenTheClientChangesIt() = runTest {
+        val setup = setup()
+        val (clientId, serverId) = byteArrayOf(0x0c) to byteArrayOf(0x0d)
+        setup.repository.add(ephemeralContext(SecurityContextParameters(secret, serverId, clientId), crypto))
+        var context = ephemeralContext(clientParameters, crypto)
+        val client = setup.client(backgroundScope, OscoreClient(ClientContextResolver { _, _ -> context }))
+        val old = mutableListOf<String>()
+        val new = mutableListOf<String>()
+        fun collect(values: MutableList<String>) =
+            backgroundScope.launch { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } }
+
+        val first = collect(old)
+        delay(1.seconds)
+        context = ephemeralContext(SecurityContextParameters(secret, clientId, serverId), crypto)
+        collect(new)
+        delay(1.seconds)
+        assertEquals(2, setup.counter.observerCount)
+        first.cancel()
+        delay(1.seconds)
+
+        assertEquals(1, setup.counter.observerCount)
+        assertEquals(listOf(ObserverRemoved.Reason.DEREGISTERED), setup.removals)
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("0"), old)
+        assertEquals(listOf("0", "1"), new)
+    }
+
+    /**
      * RFC 8613 Appendix B.1.2: a server whose context was restored from a persisted sequence number asks for a
      * freshness proof, a 4.01 with Echo, and the client repeats its request once with that value.
      */
@@ -574,6 +607,8 @@ abstract class OscoreOverLinksTest {
 
                 override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
                     ResponseVerification.Verified(OscoreProtection.unprotectResponse(binding, response).first)
+
+                override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
 
                 override suspend fun onExchangeEnded() {}
             }

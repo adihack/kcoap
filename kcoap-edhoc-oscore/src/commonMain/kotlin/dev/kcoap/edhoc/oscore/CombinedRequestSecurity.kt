@@ -262,6 +262,10 @@ public class CombinedRequestSecurity internal constructor(
     ) : ProtectedRequest {
         override val cacheScope: CacheScope? get() = protected.cacheScope
 
+        /** Null while the server may lack the context: the next request brings message_3 again, this one too. */
+        override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest? =
+            if (isMessage3Pending()) null else protected.protectInSameContext(request, maxMessageSize)
+
         override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
             val verification = protected.unprotectResponse(response)
             when (verification) {

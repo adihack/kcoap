@@ -108,8 +108,9 @@ contexts of one repository: a client gives each server it talks to its own durab
 name of the server in front of the context names, used again for the restore), and a server does not
 share its store with contexts outside its repository.
 
-A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it.
-kcoap does not replace it by itself, since several devices may share a credential. Where each device has its own,
+A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it,
+until their collectors stop. A new collector observes under the new context. kcoap does not replace the old one by
+itself, since several devices may share a credential. Where each device has its own,
 `EdhocServer(..., listener = OneContextPerCredential(contexts))` keeps one context per credential, and the observations of
 the old one end with it ([ADR 0019](../docs/adr/0019-revocation.md)).
 
@@ -166,9 +167,10 @@ message_3: it has one of its own.
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)`,
 `prepareBody(request, peer, mayWait)` and `ProtectedRequest.onExchangeEnded()` on, which Kotlin's `by` does. Without
 `prepareBody`, a Q-Block body as the first request is refused; without `onExchangeEnded`, a failed first request holds
-the others for up to 93 s.
-For a client with a response cache it passes both `cacheScope` members on as well; without them nothing is cached. Every
-session has a scope of its own, so what the client kept under one is not served under the next.
+the others for up to 93 s. `ProtectedRequest.protectInSameContext` ends an observation made under an earlier session.
+It passes both `cacheScope` members on as well; without them nothing is cached, and a new collector joins an observation
+made under an earlier session. Every session has a scope of its own, so what the client kept or observes under one is
+not served under the next.
 
 **One C_I per session.** The server's kid towards this client is C_I, so the client must not give the same one to two
 servers (RFC 9668 §4.1.1). `PeerSecurity.contexts`, a `ClientContexts`, holds the contexts of the installed protections

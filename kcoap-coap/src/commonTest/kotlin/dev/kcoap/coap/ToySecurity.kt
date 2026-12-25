@@ -55,7 +55,10 @@ internal object Toy {
 }
 
 /** The client's side of [Toy], with the context [kid]. */
-internal class ClientSide(private val kid: Byte = 1) : SimpleClientSecurity {
+internal class ClientSide(
+    private val kid: Byte = 1,
+    private val protectsInSameContext: Boolean = true,
+) : SimpleClientSecurity {
     /** What names the context: another one is a context established anew, and null a layer that names none. */
     var scope: CacheScope? = CacheScope()
 
@@ -82,6 +85,9 @@ internal class ClientSide(private val kid: Byte = 1) : SimpleClientSecurity {
         return object : SimpleProtected {
             override val message: CoapMessage = sealed
             override val cacheScope: CacheScope? = scope
+
+            override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest? =
+                if (protectsInSameContext) protectRequest(request, peer, maxMessageSize) else null
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
                 unprotects++

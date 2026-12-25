@@ -67,6 +67,7 @@ abstract interface dev.kcoap.coap.security/ProtectedRequest { // dev.kcoap.coap.
         open fun <get-cacheScope>(): dev.kcoap.coap.security/CacheScope? // dev.kcoap.coap.security/ProtectedRequest.cacheScope.<get-cacheScope>|<get-cacheScope>(){}[0]
 
     abstract suspend fun onExchangeEnded() // dev.kcoap.coap.security/ProtectedRequest.onExchangeEnded|onExchangeEnded(){}[0]
+    abstract suspend fun protectInSameContext(dev.kcoap.coap/CoapMessage, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.coap.security/ProtectedRequest.protectInSameContext|protectInSameContext(dev.kcoap.coap.CoapMessage;kotlin.Int){}[0]
     abstract suspend fun unprotectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap.security/ResponseVerification // dev.kcoap.coap.security/ProtectedRequest.unprotectResponse|unprotectResponse(dev.kcoap.coap.CoapMessage){}[0]
 }
 

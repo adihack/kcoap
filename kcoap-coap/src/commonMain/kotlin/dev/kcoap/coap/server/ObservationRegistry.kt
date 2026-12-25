@@ -301,6 +301,12 @@ internal class ObservationRegistry(private val server: CoapServer) {
  * Non-confirmable is the link's [NotificationPolicy]: a connection has no message types and writes each one
  * as it is.
  *
+ * A retransmission repeats the notification as it was, its Observe value included, although RFC 7641 §4.4 wants the value
+ * that is current by then. The value stands for the state it was given to: while that is the latest, the old value
+ * misleads no client (the RFC's second implementation note keeps it too), and once it is not, the notification with the
+ * new state takes the retransmission's place. If that one is not ready yet, the old state must not look like the newest.
+ * A new value would also need a new Partial IV under OSCORE, on a message whose copy the client drops by its Message ID.
+ *
  * Changes are coalesced by the resource's [ObservableResource.changeCount], read before each run of the handler,
  * for the registration response and every notification: a change counted by then is in what the handler
  * returned, so only a change counted later sends another notification, however many coroutines notify at once.

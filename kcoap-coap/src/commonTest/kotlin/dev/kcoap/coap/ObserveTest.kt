@@ -336,6 +336,38 @@ class ObserveTest {
         job.cancel()
     }
 
+    /**
+     * A departure from RFC 7641 §4.4, which wants the current value on a retransmission: the message goes again as it was,
+     * since its state is still the latest. The value moves with the state (§4.5.2), so the client is never misled.
+     */
+    @Test
+    fun rfc7641Section4_4ARetransmittedNotificationKeepsItsObserveValueUntilTheStateChanges() = runTest {
+        val fixture = StackFixture(this)
+        val counter = Counter()
+        val server = fixture.server { add(counter) }
+        val (first, second) = fixture.client() to fixture.client()
+        for (client in listOf(first, second)) {
+            backgroundScope.launch { client.observe(fixture.uri(server, "/counter")).collect {} }
+            delay(1.seconds)
+        }
+        // The first client's ACKs are lost, and the second one's notification takes the next value of the counter.
+        fixture.network.filter = { it.from != fixture.address(first.endpoint) }
+        counter.change(1)
+        delay(8.seconds)
+        counter.change(2)
+        delay(40.seconds)
+
+        val toFirst = fixture.traffic
+            .filter { it.from == fixture.address(server.endpoint) && it.to == fixture.address(first.endpoint) }
+            .mapNotNull { it.message }
+        val (old, new) = toFirst.drop(1).partition { it.payloadAsText() == "1" }
+        assertTrue(old.size > 1 && new.size > 1, "both were retransmitted: ${old.size}, ${new.size}")
+        for (copies in listOf(old, new)) {
+            assertEquals(1, copies.map { it.messageId to it.options.observe }.distinct().size, "the same message again")
+        }
+        assertTrue(new.first().options.observe!! > old.first().options.observe!!, "a later value for the later state")
+    }
+
     /** An observable value whose handler reads the value, then waits for [gate] while one is set. */
     private class Gated : ObservableResource("gated") {
         var value = 0

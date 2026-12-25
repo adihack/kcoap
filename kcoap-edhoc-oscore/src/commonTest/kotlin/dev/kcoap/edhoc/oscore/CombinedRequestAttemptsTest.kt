@@ -46,6 +46,8 @@ class CombinedRequestAttemptsTest {
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
                 ResponseVerification.Unverified(response, "nothing is protected here")
 
+            override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int) = null
+
             override suspend fun onExchangeEnded() {}
         }
     }
