@@ -1,7 +1,6 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -49,7 +48,7 @@ internal object Toy {
 }
 
 /** The client's side of [Toy], with the context [kid]. */
-internal class ClientSide(private val kid: Byte = 1) : ClientMessageSecurity {
+internal class ClientSide(private val kid: Byte = 1) : SimpleClientSecurity {
     var protects = 0
     var unprotects = 0
     var failNextResponse = false

@@ -6,7 +6,6 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.RetryAfter
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
@@ -221,7 +220,7 @@ class ResponseOptionsTest {
     /** RFC 8613 §4.1.1: the options inside the ciphertext are checked too, after verification. */
     @Test
     fun anInnerOptionOfABadLengthIsRejectedAfterVerification() = runTest {
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

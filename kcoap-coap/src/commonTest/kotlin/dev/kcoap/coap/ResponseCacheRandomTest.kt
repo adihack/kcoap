@@ -6,7 +6,6 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.security.CacheScope
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
@@ -107,7 +106,7 @@ class ResponseCacheRandomTest {
         private val fixture: StackFixture,
         private val contexts: List<Context>,
         private val random: Random,
-    ) : ClientMessageSecurity {
+    ) : SimpleClientSecurity {
         private val history = mutableListOf(Duration.ZERO to contexts.first())
         private val current get() = history.last().second
 

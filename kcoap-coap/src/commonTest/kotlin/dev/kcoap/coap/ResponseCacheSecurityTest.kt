@@ -4,7 +4,6 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.security.CacheScope
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -40,7 +39,7 @@ class ResponseCacheSecurityTest {
     private class Context(val role: Char, val scope: CacheScope? = CacheScope())
 
     /** [context] protects the requests, or nothing does while it is null. */
-    private class ClientLayer(var context: Context?) : ClientMessageSecurity {
+    private class ClientLayer(var context: Context?) : SimpleClientSecurity {
         /** What a lookup is told. */
         var lookup: suspend () -> CacheScope? = { context.let { if (it == null) CacheScope.Unprotected else it.scope } }
 
@@ -196,7 +195,7 @@ class ResponseCacheSecurityTest {
 
     @Test
     fun aLayerWithoutScopesGetsNoCache() = runTest {
-        val plain = object : ClientMessageSecurity {
+        val plain = object : SimpleClientSecurity {
             val layer = ClientLayer(admin)
 
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) =

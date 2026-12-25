@@ -5,7 +5,6 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
@@ -529,7 +528,7 @@ class CallbackFailureTest {
     private class ClientSecurity(
         val onRequest: suspend () -> Unit = {},
         val onResponse: suspend () -> Unit = {},
-    ) : ClientMessageSecurity {
+    ) : SimpleClientSecurity {
         override suspend fun protectRequest(
             request: CoapMessage,
             peer: Endpoint,

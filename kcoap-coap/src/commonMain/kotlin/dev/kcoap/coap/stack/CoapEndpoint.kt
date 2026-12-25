@@ -366,9 +366,19 @@ public class CoapEndpoint private constructor(
         request: CoapMessage,
         peer: Endpoint,
         maxMessageSize: Int,
-    ): ProtectedRequest? {
+    ): ProtectedRequest? = translatingFailures(request, peer) { security.protectRequest(request, peer, maxMessageSize) }
+
+    /** [ClientMessageSecurity.prepareBody] for the body of [request], with failures like those of [openExchange]. */
+    internal suspend fun prepareBody(
+        security: ClientMessageSecurity,
+        request: CoapMessage,
+        peer: Endpoint,
+        mayWait: Boolean,
+    ): Boolean = translatingFailures(request, peer) { security.prepareBody(request, peer, mayWait) }
+
+    private suspend inline fun <T> translatingFailures(request: CoapMessage, peer: Endpoint, block: () -> T): T {
         try {
-            return security.protectRequest(request, peer, maxMessageSize)
+            return block()
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
             log.debug { "Message security did not protect ${request.code} to $peer: ${e.message}" }

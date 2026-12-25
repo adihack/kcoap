@@ -11,7 +11,9 @@ import java.util.Collections
  * [delegate], recording both sides of what OSCORE hides on the wire: every request before and after protection,
  * and every response as it arrived and as verification left it.
  */
-internal class RecordingClientSecurity(private val delegate: ClientMessageSecurity) : ClientMessageSecurity {
+internal class RecordingClientSecurity(
+    private val delegate: ClientMessageSecurity,
+) : ClientMessageSecurity by delegate {
     /**
      * One protected exchange with [peer]: the [request] as the client stated it and the message [sent] for it,
      * then the response as it [arrived] and what verification made of it, the [response].

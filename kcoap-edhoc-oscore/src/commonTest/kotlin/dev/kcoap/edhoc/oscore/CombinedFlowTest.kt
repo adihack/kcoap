@@ -445,6 +445,8 @@ class CombinedFlowTest {
 
     /** Marks a request instead of protecting it, and takes any response with an OSCORE option for verified. */
     private object Toy : ClientMessageSecurity {
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
         override suspend fun protectRequest(
             request: CoapMessage,
             peer: Endpoint,
@@ -556,7 +558,7 @@ class CombinedFlowTest {
         val security = combined { alone += it; CoapResponse.changed() }
         val qBlock = security.protectRequest(request { qBlock1(BlockOption(1, true, 2)) }, peer, 1152)!!
         assertFalse(qBlock.message.options.edhoc)
-        assertTrue(alone.isEmpty(), "a Q-Block body may hold the slot that message_3 needs")
+        assertTrue(alone.isEmpty(), "the body may hold the slot that message_3 needs")
         assertTrue(security.isMessage3Pending())
 
         val block1 = security.protectRequest(request { block1(BlockOption(1, true, 2)) }, peer, 1152)!!
@@ -565,27 +567,69 @@ class CombinedFlowTest {
         assertFalse(security.isMessage3Pending())
     }
 
-    /**
-     * RFC 9177 §7.2: a Non-confirmable Q-Block body holds the NSTART slot, so message_3 on its own could not go out
-     * before it: the body carries message_3, or fails. A Confirmable one lets it go ahead.
-     */
+    /** RFC 9177 §7.2: a Non-confirmable body holds the NSTART slot, so its messages wait for nobody who may need it. */
     @Test
-    fun onlyANonConfirmableQBlockBodyCannotLetMessage3GoAhead() = runTest {
+    fun aNonConfirmableQBlockMessageNeitherCarriesMessage3NorWaitsForIt() = runTest {
+        val security = combined { CoapResponse.changed() }
+        val message = request(64) { qBlock2(BlockOption(0, true, 6)) }.toBuilder()
+            .apply { type = CoapMessageType.NON }.build()
+        assertFalse(security.protectRequest(message, peer, 1152)!!.message.options.edhoc)
+
+        val first = security.protectRequest(request(), peer, 1152)!!
+        assertTrue(first.message.options.edhoc)
+        assertFalse(withTimeout(1.seconds) { security.protectRequest(message, peer, 1152)!! }.message.options.edhoc)
+        assertTrue(security.isMessage3Pending())
+    }
+
+    /** Before a Q-Block body message_3 goes alone, once, or the request under way with it is awaited. */
+    @Test
+    fun aBodyIsPreparedOnceMessage3IsAtTheServer() = runTest {
         val alone = mutableListOf<ByteArray>()
-        val security = combined { alone += it; CoapResponse.changed() }
-        fun qBlock(type: CoapMessageType, size: Int) =
-            request(size) { qBlock1(BlockOption(0, true, 6)) }.toBuilder().apply { this.type = type }.build()
+        val inner = mutableListOf<String>()
+        val oscore = object : ClientMessageSecurity by Toy {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean {
+                inner += request.options.path
+                return true
+            }
+        }
+        val security = CombinedRequestSecurity(oscore, message3, LoggerFactory.Global, "/.well-known/edhoc") {
+            alone += it
+            CoapResponse.changed()
+        }
+        val toEdhoc = CoapMessage.request(CoapCode.POST) { options { uriPath(EdhocOverCoap.WELL_KNOWN_PATH) } }
+        for (mayWait in listOf(true, false)) assertTrue(security.prepareBody(toEdhoc, peer, mayWait))
+        assertFalse(security.prepareBody(request(), peer, mayWait = false))
+        assertTrue(alone.isEmpty() && inner.isEmpty(), "message_3 in blocks does not wait for itself")
 
-        val failure = assertFailsWith<MessageSecurityException> { security.protectRequest(qBlock(CoapMessageType.NON, 1100), peer, 1152) }
-        assertTrue("Confirmable" in failure.message.orEmpty(), failure.message)
-        assertTrue(alone.isEmpty())
-        val small = security.protectRequest(qBlock(CoapMessageType.NON, 64), peer, 1152)!!
-        assertTrue(small.message.options.edhoc)
-        small.onExchangeEnded()
-
-        assertFalse(security.protectRequest(qBlock(CoapMessageType.CON, 1100), peer, 1152)!!.message.options.edhoc)
-        assertEquals(1, alone.size)
+        val first = security.protectRequest(request(), peer, 1152)!!
+        val prepared = async { security.prepareBody(request(), peer, mayWait = true) }
+        delay(1.seconds)
+        assertFalse(prepared.isCompleted)
+        assertFalse(security.prepareBody(request(), peer, mayWait = false))
+        first.onExchangeEnded()
+        assertTrue(prepared.await())
+        assertContentEquals(message3, alone.single(), "no response to the first one verified")
         assertFalse(security.isMessage3Pending())
+
+        assertTrue(security.prepareBody(request(), peer, mayWait = false))
+        assertTrue(security.prepareBody(toEdhoc, peer, mayWait = true))
+        assertEquals(1, alone.size)
+        assertEquals(listOf("/x", "/x", "/.well-known/edhoc"), inner, "the layer below is asked too")
+    }
+
+    /** Whoever cannot send message_3 alone refuses the body, and the next request brings message_3. */
+    @Test
+    fun withoutTheSequentialFlowABodyIsRefusedUntilARequestBroughtMessage3() = runTest {
+        val security = CombinedRequestSecurity(Toy, message3)
+        val failure = assertFailsWith<MessageSecurityException> {
+            security.prepareBody(request(), peer, mayWait = true)
+        }
+        assertTrue("Confirmable" in failure.message.orEmpty(), failure.message)
+
+        val first = security.protectRequest(request(), peer)!!
+        assertTrue(first.message.options.edhoc)
+        first.unprotectResponse(verified(first))
+        assertTrue(security.prepareBody(request(), peer, mayWait = true))
     }
 
     /** Requests to the EDHOC resource go past a pending message_3, whose way they are, and are protected after it. */
@@ -654,7 +698,7 @@ class CombinedFlowTest {
     @Test
     fun aRequestThatGoesUnprotectedCarriesNothing() = runTest {
         var isProtecting = false
-        val sometimes = object : ClientMessageSecurity {
+        val sometimes = object : ClientMessageSecurity by Toy {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) =
                 if (isProtecting) Toy.protectRequest(request, peer, maxMessageSize) else null
         }

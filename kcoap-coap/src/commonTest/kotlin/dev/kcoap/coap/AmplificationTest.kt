@@ -2,7 +2,6 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
@@ -346,7 +345,7 @@ class AmplificationTest {
     }
 
     /** Message security that only marks requests with an empty OSCORE option, enough to authenticate them. */
-    private object ToySecurity : ServerMessageSecurity, ClientMessageSecurity {
+    private object ToySecurity : ServerMessageSecurity, SimpleClientSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             if (request.options.oscore == null) return null
             return object : SimpleUnprotected {

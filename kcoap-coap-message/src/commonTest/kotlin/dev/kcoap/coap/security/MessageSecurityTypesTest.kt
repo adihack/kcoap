@@ -46,6 +46,8 @@ class MessageSecurityTypesTest {
     @Test
     fun aSecurityLayerThatSaysNothingAboutCachingIsNotCached() = runTest {
         val security = object : ClientMessageSecurity {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

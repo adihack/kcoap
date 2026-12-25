@@ -145,8 +145,12 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
   OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
   answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
-  (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. A decorator of either
-  interface passes both on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so
+  (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. The messages of a
+  Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
+  holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
+  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
+  asks once more, and gives the slot back if a new handshake came in between. A decorator of
+  either interface passes all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so
   the compiler asks a decorator for each.
 
 ## The CoAP endpoint as built
@@ -471,7 +475,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
 | Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
 | `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
-| Any exception from `ClientMessageSecurity.protectRequest`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
+| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |

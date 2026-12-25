@@ -7,7 +7,6 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.ReliableStreamDecoder
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.RawPeer
@@ -238,7 +237,7 @@ class ClientErrorContractTest {
         val fixture = StackFixture(this)
         // As a sequence-number store that fails with an exception of its own while OSCORE protects.
         val storeFailure = IllegalStateException("Sequence number store unavailable")
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 throw storeFailure
         }
@@ -257,7 +256,7 @@ class ClientErrorContractTest {
     @Test
     fun aProtectionThatTimesOutOnItsOwnIsSecurity() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 withTimeout(1.seconds) { awaitCancellation() }
         }
@@ -356,7 +355,7 @@ class ClientErrorContractTest {
     @Test
     fun aCancelledProtectionIsNotASecurityFailure() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 awaitCancellation()
         }

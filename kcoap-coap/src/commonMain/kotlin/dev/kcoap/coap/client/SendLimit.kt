@@ -70,7 +70,7 @@ internal class SendLimit(private val limit: Duration) : AbstractCoroutineContext
 /**
  * Runs [block], which has limits of its own, without counting it towards the [CoapClientConfig.requestTimeout] of the
  * request that message security is protecting; afterwards that request has the whole time again. For a
- * [dev.kcoap.coap.security.ClientMessageSecurity] that waits for other requests in `protectRequest`. What it sends
+ * [dev.kcoap.coap.security.ClientMessageSecurity] that waits for other requests in one of its operations. What it sends
  * through a [CoapClient] itself is left out without this. Anywhere else it only runs [block].
  */
 @InternalKcoapApi

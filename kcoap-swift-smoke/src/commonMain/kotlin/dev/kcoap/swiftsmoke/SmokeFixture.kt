@@ -32,6 +32,7 @@ public object SmokeFixture {
 
     /** Message security that leaves every request as it is, to set [CoapClientConfig.Builder.security] with. */
     public val plainSecurity: ClientMessageSecurity = object : ClientMessageSecurity {
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean = true
         override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 

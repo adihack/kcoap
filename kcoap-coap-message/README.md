@@ -25,8 +25,10 @@ The security layer only verifies and reports, so a caller that skips one of thes
 4. Assign the token and the Message ID before `protectRequest`, and keep them.
 5. Use one `UnprotectedRequest` for every response to its request, notifications and Q-Block blocks
    included, and one `ProtectedRequest` for every response it verifies.
-6. Give `protectRequest` the largest message the link carries, and call `ProtectedRequest.onExchangeEnded()` once no
-   further response can come, whatever ended the exchange (EDHOC + OSCORE needs both, RFC 9668 §3.2).
+6. Give `protectRequest` the largest message the link carries, call `ProtectedRequest.onExchangeEnded()` once no
+   further response can come, whatever ended the exchange, and `prepareBody` before a Q-Block body (RFC 9177) takes the
+   peer's NSTART slot or sends several blocks, and again without `mayWait` once it has the slot (EDHOC + OSCORE needs all
+   three, RFC 9668 §3.2).
 
 ## Packages
 
@@ -84,7 +86,7 @@ val frame = ReliableMessageCodec.WebSocket.encode(request)  // RFC 8323 §4.2: n
   another exception.
 - **Message-security SPI**: where RFC 8613 Figure 1 puts OSCORE, between the request/response layer and the
   messaging layer. kcoap-coap's stack calls it, kcoap-oscore implements it, and kcoap-edhoc-oscore decorates
-  it (RFC 9668). Its four operations list `MessageSecurityException` and `CancellationException` in `@Throws`,
+  it (RFC 9668). Its operations list `MessageSecurityException` and `CancellationException` in `@Throws`,
   which every implementation inherits; `MessageSecurityException` is a signal between the layers, not a
   `KcoapException`, and kcoap-coap translates it at its boundary.
 
