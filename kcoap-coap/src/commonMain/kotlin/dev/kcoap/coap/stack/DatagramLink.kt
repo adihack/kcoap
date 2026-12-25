@@ -534,8 +534,13 @@ internal class DatagramLink(
         override suspend fun supersede(delivery: Delivery, message: CoapMessage): Boolean =
             delivery is Transmission && this@DatagramLink.supersede(delivery, message)
 
-        override fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy =
-            NotificationPolicy.Interspersed(registeredAt, isAuthenticated, confirmableInterval)
+        override fun notificationPolicy(
+            registeredAt: Duration,
+            isAuthenticated: Boolean,
+            confirmableInterval: Duration,
+            maxNonConfirmable: Int,
+        ): NotificationPolicy =
+            NotificationPolicy.Interspersed(registeredAt, isAuthenticated, confirmableInterval, maxNonConfirmable)
 
         override fun equals(other: Any?): Boolean = other is Peer && other.link === this@DatagramLink && other.peer == peer
 

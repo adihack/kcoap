@@ -3,6 +3,8 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.ObserveCancellation
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
@@ -301,19 +303,30 @@ class ObservationContinuityTest {
 
     @Test
     fun rfc8323Section7_4ARegistrationThatTimesOutDeregisters() = runTest {
-        val fixture = ReliableFixture(this)
-        val resource = Letters(10, work = 3.seconds)
-        val server = fixture.server { add(resource) }
-        val client = fixture.client(CoapClientConfig { requestTimeout = 2.seconds })
+        for (isQBlock in listOf(false, true)) {
+            val fixture = ReliableFixture(this)
+            val resource = Letters(10, work = 3.seconds)
+            val serverConfig = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = isQBlock))
+            val server = fixture.server(config = serverConfig) { add(resource) }
+            val mode = if (isQBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF
+            val client = fixture.client(
+                CoapClientConfig {
+                    requestTimeout = 2.seconds
+                    qBlock = QBlockClientConfig(mode, onReliableTransports = true)
+                },
+            )
 
-        val failure = runCatching { client.observe(fixture.uri("/letters")).first() }.exceptionOrNull()
-        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
-        delay(20.seconds)
+            val failure = runCatching { client.observe(fixture.uri("/letters")).first() }.exceptionOrNull()
+            assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, assertIs<CoapException>(failure).reason)
+            delay(20.seconds)
 
-        assertEquals(0, resource.observerCount, "its deregistration overtook it on the server, and still counts")
-        assertEquals(listOf(0L, 1L), fixture.sent(byServer = false).filter { it.isRequest }.map { it.options.observe })
-        assertEquals(0, client.endpoint.exchangeCount())
-        server.close()
+            assertEquals(0, resource.observerCount, "its deregistration overtook it on the server, and still counts")
+            val requests = fixture.sent(byServer = false).filter { it.isRequest }
+            assertEquals(listOf(0L, 1L), requests.map { it.options.observe }, "Q-Block $isQBlock")
+            assertEquals(isQBlock, requests.first().options.qBlock2List.isNotEmpty())
+            assertEquals(0, client.endpoint.exchangeCount())
+            server.close()
+        }
     }
 
     @Test

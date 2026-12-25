@@ -369,8 +369,9 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
-An observer that neither message nor channel security authenticated gets at most eight Non-confirmable
-notifications in a row, then a Confirmable one, whose ACK shows it still wants them (RFC 7641 §7).
+An observer gets at most `CoapServerConfig.maxNonConfirmableNotifications` (100) Non-confirmable notifications in a
+row, and one that neither message nor channel security authenticated at most eight. Then comes a Confirmable one, whose
+ACK shows that it still wants them (RFC 7641 §4.5, §7).
 
 **Address verification** (RFC 9175 §2.4 item 3, §2.6). A server sends a response larger than
 `CoapServerConfig.amplificationFactor` (3) times its request to a client that neither OSCORE nor DTLS

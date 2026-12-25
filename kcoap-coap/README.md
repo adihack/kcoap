@@ -98,7 +98,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   message-security identity (another identity's registration is answered without Observe), 24-bit
   sequence numbers, at
   most one outstanding notification per client (NSTART) with superseding at the next timeout (§4.5.2),
-  NON notifications rate-limited with a CON at least every 24 hours, observers removed on RST, timeout,
+  NON notifications rate-limited with a CON at least every 24 hours and after at most 100 of them
+  (`CoapServerConfig.maxNonConfirmableNotifications`), observers removed on RST, timeout,
   non-2.xx notification, deregistration, ended session and resource removal, each reported as
   `EndpointEvent.ObserverRemoved` with a `Reason` fit for counting and an optional `detail`; client
   observations shared per target resource (§3.1), for a FETCH per body too (RFC 8132 §2), ordered by §3.4, cancelled

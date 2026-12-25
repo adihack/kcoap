@@ -148,7 +148,12 @@ internal class ConnectionLink(
     /** Nothing waits on a connection, so nothing is superseded. */
     override suspend fun supersede(delivery: Delivery, message: CoapMessage): Boolean = false
 
-    override fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy =
+    override fun notificationPolicy(
+        registeredAt: Duration,
+        isAuthenticated: Boolean,
+        confirmableInterval: Duration,
+        maxNonConfirmable: Int,
+    ): NotificationPolicy =
         NotificationPolicy.Untyped
 
     override fun toString(): String = "ConnectionLink($peer)"

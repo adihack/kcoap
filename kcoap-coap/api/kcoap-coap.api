@@ -271,19 +271,21 @@ public final class dev/kcoap/coap/server/CoapServer {
 public final class dev/kcoap/coap/server/CoapServerConfig {
 	public static final field Companion Ldev/kcoap/coap/server/CoapServerConfig$Companion;
 	public static final field DEFAULT_AMPLIFICATION_FACTOR I
+	public static final field DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS I
 	public static final field DEFAULT_MAX_OBSERVERS I
 	public static final field DEFAULT_MAX_OBSERVERS_PER_PEER I
 	public static final field DEFAULT_MAX_OBSERVERS_PER_RESOURCE I
 	public static final field DEFAULT_MAX_VERIFIED_ADDRESSES I
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAmplification ()Ldev/kcoap/coap/server/AmplificationPolicy;
 	public final fun getAmplificationFactor ()I
 	public final fun getConfirmableNotificationInterval-UwyO8pc ()J
 	public final fun getDefaultAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public final fun getMaxBlockSize ()I
 	public final fun getMaxConcurrentTransfers ()I
+	public final fun getMaxNonConfirmableNotifications ()I
 	public final fun getMaxObservers ()I
 	public final fun getMaxObserversPerPeer ()I
 	public final fun getMaxObserversPerResource ()I

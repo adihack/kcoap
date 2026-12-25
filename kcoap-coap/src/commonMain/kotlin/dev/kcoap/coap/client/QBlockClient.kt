@@ -138,6 +138,13 @@ internal class QBlockClient(private val client: CoapClient) {
         suspend fun isFresh(value: Long, isProtected: Boolean): Boolean
 
         /**
+         * A request with Observe 0 went out on [token]. From now on the server may have the client as an observer under
+         * it, answered or not (RFC 7641 §4.1). The last one counts: a server that got all blocks of an upload in order
+         * registers the one that completed the body.
+         */
+        fun onRegistering(token: ByteArray)
+
+        /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641
          * §3.1). [forgets] when the observation ends by forgetting that token rather than deregistering: a
          * registration uploaded with Q-Block1, whose body sent again would need a new Request-Tag (RFC 9175 §3.4).
@@ -153,8 +160,9 @@ internal class QBlockClient(private val client: CoapClient) {
      * bodies (RFC 9177 §4.5) where [send] would use Q-Block. Notifications go to [observer]. Returns the response
      * that ended the observation, one without Observe or an error (RFC 7641 §3.2); or null when RFC 7959 must
      * carry the observation instead: Q-Block does not apply, or the server rejected Q-Block before processing the
-     * registration, or answered it with Block2 (its token is forgotten, so its next notification gets a Reset,
-     * RFC 7641 §3.6). Runs until then; cancelling the caller forgets every token.
+     * registration, or answered it with Block2 (its token is forgotten, so its next notification gets a Reset, RFC 7641
+     * §3.6; where there is no Reset the caller registers again on it, [Observer.onRegistering]). Runs until then;
+     * cancelling the caller forgets every token.
      *
      * @throws CoapException when the registration gets no response, or the observation fails.
      */
@@ -823,6 +831,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 echo = echo,
             )
             sent[exchange.key.token] = Sent(exchange, sequence, generation, blocks, isEchoRetry)
+            if (message.options.observe == 0L) observer?.onRegistering(exchange.token)
             lastActivity = endpoint.now()
             return exchange
         }

@@ -198,7 +198,12 @@ internal interface PeerLink {
      * every [confirmableInterval] and, to a client that [isAuthenticated] is false for, every few
      * notifications; a connection has no message types and ignores the choice.
      */
-    fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy
+    fun notificationPolicy(
+        registeredAt: Duration,
+        isAuthenticated: Boolean,
+        confirmableInterval: Duration,
+        maxNonConfirmable: Int,
+    ): NotificationPolicy
 }
 
 /**
