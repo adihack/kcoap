@@ -5,7 +5,7 @@
 
 The command is google-chrome, chromium or firefox (on Ubuntu /snap/bin/firefox). The tests have to be compiled:
 `scripts/test browser` runs Gradle for that and then this. Without a module it takes every one whose tests are there, but
-for kcoap-transport-ktor-websocket, whose js tests need the listener of BrowserAgainstJvmListenerTest.
+for the js tests of kcoap-transport-ktor-websocket, which need the listener of BrowserAgainstJvmListenerTest.
 
 Each module and target gets a browser of its own with a new profile under <module>/build/browser, and a page
 (browser-tests.html, that of BrowserAgainstJvmListenerTest) that loads the test executable and runs it with mocha. The
@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "kcoap-transport-ktor-websocket/src/jvmTest/resources/dev/kcoap/transport/ktor/websocket/browser-tests.html"
 MOCHA = ROOT / "build/js/node_modules/mocha/mocha.js"
 COMPILED = {
-    "js": ("build/compileSync/js/test/testDevelopmentExecutable/kotlin", "*-test.js"),
-    "wasmJs": ("build/compileSync/wasmJs/test/testDevelopmentExecutable/kotlin", "*-test.mjs"),
+    "js": ("build/compileSync/js/test/testDevelopmentExecutable/kotlin", "kcoap-*-test.js"),
+    "wasmJs": ("build/compileSync/wasmJs/test/testDevelopmentExecutable/kotlin", "kcoap-*-test.mjs"),
 }
-NEEDS_A_LISTENER = "kcoap-transport-ktor-websocket"
+NEEDS_A_LISTENER = ("kcoap-transport-ktor-websocket", "js")
 TIMEOUT = 15 * 60
 
 # As in HeadlessBrowser.kt: the page may close its window, which ends a Firefox that cannot be signalled (a snap), and
@@ -169,16 +169,21 @@ def run(browser, module, target, part):
         return False
     (work / f"{target}.txt").write_text(server.report + "\n")
     found = [line.split("\t") for line in server.report.splitlines()]
-    found = [("fail", "the page", *line[1:]) if line[0] == "error" else line for line in found]
+    for line in found:
+        if line[0] == "output":
+            print(f"[{Path(browser).name} {target}] {line[1]}")
+    found = [("fail", "the page", *line[1:]) if line[0] == "error" else line for line in found if line[0] != "output"]
     write_junit(module, target, found)
     failed = [line for line in found if line[0] == "fail"]
-    print(f"{module.name} {target}: {sum(1 for line in found if line[0] == 'pass')} passed, {len(failed)} failed, {sum(1 for line in found if line[0] == 'pending')} skipped")
+    count = {kind: sum(1 for line in found if line[0] == kind) for kind in ("pass", "pending")}
+    print(f"{module.name} {target}: {count['pass']} passed, {len(failed)} failed, {count['pending']} skipped")
     for line in failed:
         print("  FAILED", " ".join(line[1:])[:1000])
     return not failed and bool(part or found)
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)  # CI shows the lines as they come.
     arguments = sys.argv[1:]
     part = None
     if arguments[:1] == ["--part"]:
@@ -186,8 +191,11 @@ def main():
     if not arguments or arguments[0].startswith("-"):
         sys.exit(__doc__)
     browser, *names = arguments
-    modules = [ROOT / name for name in names] or [path for path in sorted(ROOT.glob("kcoap-*")) if path.name != NEEDS_A_LISTENER]
-    compiled = [(module, target) for module in modules for target in COMPILED if executable_of(module, target)]
+    modules = [ROOT / name for name in names] or sorted(ROOT.glob("kcoap-*"))
+    compiled = [
+        (module, target) for module in modules for target in COMPILED
+        if executable_of(module, target) and (names or (module.name, target) != NEEDS_A_LISTENER)
+    ]
     missing = {module.name for module in modules} - {module.name for module, _ in compiled} if names else set()
     if missing or not compiled or not MOCHA.is_file():
         sys.exit(f"The tests are not compiled{': ' if missing else ''}{', '.join(sorted(missing))}. scripts/test browser does it.")
