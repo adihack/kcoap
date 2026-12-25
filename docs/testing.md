@@ -20,7 +20,9 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-edhoc` | RFC 9529 traces |
 
 Scripts in `tools/` extract the vectors from the RFC text, NIST's files and Wycheproof's; they are not typed in by
-hand.
+hand. `tools/check-vectors.sh` runs them all in a copy and fails when a committed file under a `vectors/` directory
+differs from what they write or comes from none of them. CI runs it when the vectors or the scripts change, and once a
+week (`vectors.yml`).
 
 Every crypto backend also runs the conformance suite of `kcoap-crypto-testsuite`: its `supports` answers must
 hold (what it says it runs works and reproduces the known answers, what it says it lacks throws
@@ -244,6 +246,21 @@ so the first run on a machine, or after `build-logic/build` is deleted, needs th
 Both Android checks write everything they find to `<module>/build/reports/android-api/` (`jvm.txt`,
 `dependencies.txt`), also what the baseline lists.
 
+## Checks without a build
+
+`.github/workflows/checks.yml` runs what needs no build of kcoap, on every push to `main` and every pull request. Each
+check has a test that breaks what it looks for, since a gate that cannot fail would pass everything:
+
+| Check | Fails when | Its test |
+|---|---|---|
+| `scripts/lint` | a Kotlin file breaks a rule of [`.editorconfig`](../.editorconfig) more often than [`gradle/lint-baseline.txt`](../gradle/lint-baseline.txt) allows ([code style](code-style.md#checked-by-a-machine)) | `scripts/lint-test` |
+| `scripts/check-status` | README, [RFC compliance](rfc-compliance.md), [roadmap](roadmap.md), [checklist](checklist.md), SECURITY.md or a module README disagree about what is implemented, the checklist's summary does not count its rows, or a document cites a row that does not exist | `scripts/check-status-test` |
+| shellcheck | a shell script has a warning | |
+| actionlint | a workflow is wrong | |
+
+Three more workflows do not need one either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
+([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:
@@ -263,8 +280,8 @@ Every job has a time limit well above its slowest run, and a token that can only
 artifacts, and the interop logs when an interop test fails; the Android job
 uploads its lint and test reports, APKs and R8 mappings, the browser consumer its reports, bundle and the browser's
 log, and the JVM consumer its reports when it fails. A release runs the same workflow first
-([releasing](releasing.md)). Two more run beside it: the soaks and the endpoint fuzzer every night
-([above](#nightly-soak)), and the sign-off check on every pull request (`dco.yml`).
+([releasing](releasing.md)). Beside it run the soaks and the endpoint fuzzer every night
+([above](#nightly-soak)), and the [checks without a build](#checks-without-a-build).
 
 PL-1 added the Android job, written where no Android SDK is installed. What was checked here: the sample
 configures and resolves kcoap from `~/.m2`, its tour and unit tests compile for the JVM against the

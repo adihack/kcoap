@@ -17,6 +17,18 @@ who knows the RFC can follow the code without guessing.
   `@InternalKcoapApi` when another kcoap module needs it (below).
 - Kotlin official style, 4 spaces, lines up to 120 characters.
 
+### Checked by a machine
+
+`scripts/lint` checks the Kotlin files with [ktlint](https://ktlint.github.io/ktlint/), and CI fails when it does. The
+rules are in [`.editorconfig`](../.editorconfig), which editors read too: the Kotlin conventions as IntelliJ IDEA applies
+them, without the rules that allow only one way to break a line, since kcoap breaks lines where their parts belong
+together. It downloads ktlint once, by its checksum, and takes a few seconds; it does not need Gradle.
+
+Some rules came later than the code. [`gradle/lint-baseline.txt`](../gradle/lint-baseline.txt) says how often each file
+may break each of them, most of all the length of lines, and the check fails when a file goes above that. So a new file
+follows every rule, and a change to an old one may not add to the count. After cleaning up, `scripts/lint --update`
+lowers the counts; commit the diff.
+
 ## Dependencies and API
 
 - **Every module declares what it imports.** A module that uses a type of another module lists that

@@ -87,6 +87,8 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
 | `scripts/test all` | unit, interop and coverage |
+| `scripts/check-status` | whether the documents agree about what is implemented, in a second and without Gradle |
+| `scripts/lint` | the formatting of the Kotlin files, in seconds and without Gradle ([code style](docs/code-style.md#checked-by-a-machine)) |
 
 Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore*'`.
 [Testing](docs/testing.md) explains each suite, the build checks and how to run single tests.
@@ -109,7 +111,8 @@ Extra arguments go to Gradle, for example `scripts/test interop --tests '*Oscore
 
 - **RFC vectors first.** Where an RFC or a NIST document publishes examples, the code is checked
   against them byte for byte, in tests named after the section they come from. Vectors are extracted
-  from the source documents by the scripts in `tools/`, not typed in by hand. A vector source kcoap
+  from the source documents by the scripts in `tools/`, not typed in by hand, and `tools/check-vectors.sh`, which CI
+  runs, fails when the scripts write something else than what is committed. A vector source kcoap
   did not use before is also recorded in [third-party material](docs/third-party.md).
 - **Then every public behaviour and every error path.** Common tests run on every target, so choose
   algorithms by capability (`crypto.supports(...)`), never by target.
@@ -155,7 +158,7 @@ A change is finished when its documentation is:
 | Change | Update |
 |---|---|
 | anything a user can notice | [CHANGELOG.md](CHANGELOG.md), section "Unreleased", with a migration note for a breaking change |
-| a requirement's status or evidence | [Checklist](docs/checklist.md) |
+| a requirement's status or evidence | [Checklist](docs/checklist.md); `scripts/check-status` then names the documents that say something else |
 | RFC coverage | [RFC compliance](docs/rfc-compliance.md) |
 | a module's behaviour | its README and the KDoc |
 | a dependency or a vector source | [Third-party material](docs/third-party.md) |
@@ -220,17 +223,21 @@ Notes:
   question ([pull requests](#pull-requests)).
 - Commits from before the DCO was adopted are exempt (`.github/dco-baseline`). The check reads that file
   from the base of the range only, so a branch cannot exempt its own commits.
+- Dependabot's commits pass without this rule, but only the ones that GitHub confirms it made for Dependabot, in a pull
+  request that Dependabot opened. What a person adds to such a branch needs a sign-off as usual.
 - Check your branch before you push: `scripts/check-dco upstream/main HEAD`.
 
 The **DCO** workflow runs the same check on every pull request and names each commit that fails; a
-ruleset on `main` requires it to pass. It runs from the base branch, so changes to the workflow, to
-`scripts/check-dco` or to `.github/dco-baseline` in a pull request take effect only after it has merged.
+ruleset on `main` requires it to pass. It takes its scripts (`scripts/check-dco`, `scripts/dependabot-commits`) and
+`.github/dco-baseline` from the base of the pull request, so changes to them take effect only after they have merged.
+The workflow file is the pull request's own, as in every `pull_request` workflow. So a pull request could switch the
+check off, which its diff shows: whoever merges reads every change under `.github/workflows/`.
 
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.
 2. Make your change in logical, signed-off commits, with tests and documentation.
-3. Run `scripts/test unit`, and `scripts/test interop` if protocol behaviour changed.
+3. Run `scripts/lint` and `scripts/test unit`, and `scripts/test interop` if protocol behaviour changed.
 4. Open the pull request and fill in the template: what and why, the linked issue, how it was tested.
 5. CI must pass: the **CI** workflow (unit tests on every target, build checks, coverage, interop,
    Apple targets, the browser and Android jobs, the API reference) and the **DCO** check.

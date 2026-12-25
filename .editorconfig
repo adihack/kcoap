@@ -1,0 +1,46 @@
+# The formatting rules of docs/code-style.md, for editors and for scripts/lint, which checks the Kotlin files with
+# ktlint in CI.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
+max_line_length = 120
+trim_trailing_whitespace = true
+
+# The Kotlin coding conventions as IntelliJ IDEA applies them.
+ktlint_code_style = intellij_idea
+# No wildcard import, and none that nothing uses. The list of packages that may be imported with a wildcard cannot be
+# empty, or java.util is in it, so it names a package that does not exist.
+ij_kotlin_packages_to_use_import_on_demand = none.*
+ktlint_standard_no-unused-imports = enabled
+
+# kcoap wraps for the reader, not by a scheme: a call or a signature may break where its arguments belong together.
+# So the rules that allow only one way to wrap are off.
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_binary-expression-wrapping = disabled
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-literal = disabled
+ktlint_standard_function-signature = disabled
+ktlint_standard_parameter-list-wrapping = disabled
+ktlint_standard_parameter-wrapping = disabled
+ktlint_standard_property-wrapping = disabled
+ktlint_standard_statement-wrapping = disabled
+ktlint_standard_wrapping = disabled
+
+# Blank lines group what belongs together; both orders of imports occur (IntelliJ IDEA's and plain ASCII); and a file
+# is named after its main type or its subject, which ktlint cannot judge.
+ktlint_standard_blank-line-between-when-conditions = disabled
+ktlint_standard_filename = disabled
+ktlint_standard_import-ordering = disabled
+ktlint_standard_spacing-between-declarations-with-comments = disabled
+
+# Test vectors that tools/ generates.
+[**/vectors/*.kt]
+ktlint = disabled
+max_line_length = off

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Developer Certificate of Origin sign-off on every commit a pull request adds.
 #
-#   scripts/check-dco <base-sha> <head-sha>
+#   scripts/check-dco [--dependabot <file>] <base-sha> <head-sha>
 #
 # Every commit reachable from <head-sha> but not from <base-sha> must carry a Signed-off-by trailer of
 # the form "Name <email>" whose email is the commit's author email, compared without regard to case
@@ -16,10 +16,15 @@
 # line that is neither blank nor a comment, a full SHA), and that commit and its ancestors are not
 # checked. The file is read from <base-sha> only: a baseline that only <head-sha> has, or that it
 # changes, is ignored, so a branch cannot exempt its own commits, and a base without the file exempts
-# nothing. In CI the DCO workflow runs on pull_request_target: the workflow, this script and the
-# baseline all come from the base branch, which has the baseline whenever it has the workflow, so a
-# pull request can change none of them. A baseline that is not a commit of this repository is ignored
-# with a warning.
+# nothing. In CI the DCO workflow takes this script and the baseline from the base commit, so a pull
+# request can change neither for its own check. A baseline that is not a commit of this repository is
+# ignored with a warning.
+#
+# Dependabot signs off with support@github.com and commits with its account's noreply address, so the
+# comparison above always fails for it. Its commits pass with that sign-off, but only those that <file>
+# names by their full SHA: the commits that GitHub confirms it made for Dependabot
+# (scripts/dependabot-commits). A commit that only claims to be Dependabot's fails, whatever its sign-off
+# says, and what a person adds to Dependabot's branch is checked like any other commit.
 #
 # Exit status: 0 when every commit passes or there is none to check, 1 when a commit fails, 2 for
 # invalid arguments. Needs nothing but bash and git.
@@ -31,8 +36,21 @@ baseline_path=.github/dco-baseline
 # A sign-off value: a name without < or >, then one address in angle brackets, and nothing after it.
 signoff_re='^([^<>]*[^<>[:space:]])[[:space:]]+<[[:space:]]*([^<>[:space:]]+@[^<>[:space:]]+)[[:space:]]*>$'
 
+# How the commits look that GitHub makes for Dependabot.
+dependabot_author='49699333+dependabot[bot]@users.noreply.github.com'
+dependabot_committer='noreply@github.com'
+dependabot_signoff=support@github.com
+
+confirmed=
+if [ "${1:-}" = "--dependabot" ] && [ "$#" -ge 2 ]; then
+  if ! confirmed=$(cat -- "$2"); then
+    echo "check-dco: cannot read the list of Dependabot's commits: $2" >&2
+    exit 2
+  fi
+  shift 2
+fi
 if [ "$#" -ne 2 ]; then
-  echo "usage: scripts/check-dco <base-sha> <head-sha>" >&2
+  echo "usage: scripts/check-dco [--dependabot <file>] <base-sha> <head-sha>" >&2
   exit 2
 fi
 base=$1
@@ -73,6 +91,11 @@ is_clean_merge() {
   [ "$#" -eq 2 ] || return 1
   remerge=$(git show --remerge-diff --no-ext-diff --no-color --format= "$commit" 2>/dev/null) || return 1
   [ -z "$remerge" ]
+}
+
+# True when --dependabot lists <commit>, which GitHub committed.
+is_confirmed() {
+  grep -qxF -- "$1" <<<"$confirmed" && [ "$(git log -1 --format=%ce "$1")" = "$dependabot_committer" ]
 }
 
 # The baseline, from the base commit's tree only.
@@ -123,17 +146,31 @@ while IFS= read -r commit; do
 
   values=()
   match=false
+  note=
+  expected=$author
+  impostor=false
+  if [ "$(lowercase "$author")" = "$dependabot_author" ]; then
+    if is_confirmed "$commit"; then
+      note=" (made by GitHub for Dependabot)"
+      expected=$dependabot_signoff
+    else
+      impostor=true
+    fi
+  fi
   while IFS= read -r value; do
     [ -n "$value" ] || continue
     values+=("$value")
     if [[ "$value" =~ $signoff_re ]] && [[ "$author" == *@* ]] &&
-      [ "$(lowercase "${BASH_REMATCH[2]}")" = "$(lowercase "$author")" ]; then
+      [ "$(lowercase "${BASH_REMATCH[2]}")" = "$(lowercase "$expected")" ]; then
       match=true
     fi
   done <<<"$signoffs"
 
-  if [ "$match" = true ]; then
-    printf '%s  OK    %s\n' "$short" "$subject"
+  if [ "$impostor" = true ]; then
+    printf '%s  FAIL  %s (claims to be by Dependabot, which GitHub did not confirm)\n' "$short" "$subject"
+    failed=$((failed + 1))
+  elif [ "$match" = true ]; then
+    printf '%s  OK    %s%s\n' "$short" "$subject" "$note"
   elif [[ "$author" != *@* ]]; then
     printf '%s  FAIL  %s (the author email "%s" is not an address)\n' "$short" "$subject" "$author"
     failed=$((failed + 1))
@@ -143,7 +180,7 @@ while IFS= read -r commit; do
   else
     found=$(printf '%s; ' "${values[@]}")
     printf '%s  FAIL  %s (no "Signed-off-by: Name <%s>"; found: %s)\n' \
-      "$short" "$subject" "$author" "${found%; }"
+      "$short" "$subject" "$expected" "${found%; }"
     failed=$((failed + 1))
   fi
 done <<<"$commits"
