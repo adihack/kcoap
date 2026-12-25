@@ -47,8 +47,8 @@ In order, as far as the order is known:
    WebCrypto keys, PKCS#11), and message-level AES-CCM on WebCrypto only if a browser benchmark asks for it (E8).
 3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
    proxying and multicast (RFC 7252), the companions' gaps, OSCORE's Outer Block-wise (also ahead of a combined
-   request) and Appendix B.2, EDHOC's reverse flow, suite 25 and CWT credentials; each lands with its libcoap or
-   libedhoc cross-test.
+   request), protected signaling over TCP and Appendix B.2, EDHOC's reverse flow, suite 25 and CWT credentials;
+   each lands with its libcoap or libedhoc cross-test.
 4. **Large bodies and proxies.** Streamed bodies beside the `ByteArray` API (E6); a kcoap cross-proxy for JVM
    servers that front browsers, if WP-I1's results ask for it (E11).
 
