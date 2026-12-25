@@ -264,6 +264,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
      */
     @Test
     fun rfc8446Section4_4_2AWriteThatFailsSaysWhyThePeerRefusedTheClient() = real {
+        assumeTls13()
         val required = TlsClientCertificates.Required(trust)
         for (isRead in listOf(true, false)) {
             val refusing = serverContext(required).serverEngine(required, Alpn.Platform)

@@ -40,6 +40,8 @@ internal fun assumeJdk(why: String) = assumeTrue(!TlsHere.isAndroid, why)
 /** For a test about ALPN itself: skipped where the platform's TLS has none. */
 internal fun assumeAlpn() = assumeTrue(TlsHere.hasAlpn, "Android has ALPN from API level 29 on")
 
+internal fun assumeTls13() = assumeTrue("TLSv1.3" in TlsHere.versions, "Android has TLS 1.3 from API level 29 on")
+
 /**
  * Whether the failure is the TLS alert [name] (RFC 8446 §6): Conscrypt has it in capitals, among words of its own, and
  * Android 10's leaves out the word alert.

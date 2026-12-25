@@ -113,9 +113,8 @@ class EdhocExchangeTest {
                 credentialResolver = TrustedCredentials(crypto, listOf(serverCredential.credential)),
             ).supportedBy(crypto)
             val handshake = EdhocClientHandshake.over(client, CoapUri.parse(origin), initiator, crypto)
-            val (session, protection) = handshake.runCombined()
+            val (_, protection) = handshake.runCombined()
             security.install(client, CoapUri.parse(origin), protection)
-            session.edhoc.destroy()
 
             assertEquals("client", client.get("$origin/who").payloadAsText())
             assertContentEquals(large, client.get("$origin/large").payload)
