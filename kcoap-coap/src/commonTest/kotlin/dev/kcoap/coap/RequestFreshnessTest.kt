@@ -497,6 +497,41 @@ class RequestFreshnessTest {
         }
     }
 
+    /** As without Q-Block: OSCORE asks once after a restart (RFC 8613 Appendix B.1.2), and then the resource. */
+    @Test
+    fun aRequestWithQBlockAnswersTwoLayersThatAskForAnEcho() = runTest {
+        for (isConfirmable in listOf(true, false)) {
+            for (size in listOf(10, 3000)) {
+                val fixture = StackFixture(this)
+                var handled = 0
+                val security = ServerSide(challengeFirst = true)
+                val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+                val server = fixture.server(CoapServerConfig(security = security, qBlock = qBlock)) {
+                    resource("asks") {
+                        post {
+                            if (options.echo.contentEquals(byteArrayOf(7))) {
+                                handled++
+                                CoapResponse.changed()
+                            } else {
+                                CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(7)) }
+                            }
+                        }
+                    }
+                }
+                val client = fixture.securedClient {
+                    this.qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
+                }
+
+                val response = client.post(fixture.uri(server, "/asks"), ByteArray(size)) {
+                    this.isConfirmable = isConfirmable
+                }
+
+                assertEquals(CoapCode.CHANGED, response.code, "confirmable=$isConfirmable, $size bytes")
+                assertEquals(1, handled)
+            }
+        }
+    }
+
     /** RFC 7959 §2.9.3: a 4.13 that names a block size is a hint for the whole upload, also when all blocks go again. */
     @Test
     fun anUploadThatGoesAgainWithTheValueKeepsTheBlockSizeOfTheServer() = runTest {

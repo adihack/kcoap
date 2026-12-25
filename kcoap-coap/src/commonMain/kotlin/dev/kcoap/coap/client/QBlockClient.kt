@@ -251,15 +251,14 @@ internal class QBlockClient(private val client: CoapClient) {
 
     /**
      * A request of a body: its exchange, the upload's sequence number for a block, the generation of the
-     * upload, whether a 4.01 had asked for Echo before it was sent ([knewEcho]), and for a Continue or a request for
-     * missing blocks its Q-Block2 options ([blocks]) and whether it repeats one that a 4.01 with Echo answered
-     * ([isEchoRetry]).
+     * upload, the Echo value the server had asked for by then ([echo]), and for a Continue or a request for missing
+     * blocks its Q-Block2 options ([blocks]) and whether it repeats one that a 4.01 with Echo answered ([isEchoRetry]).
      */
     private class Sent(
         val exchange: ClientExchange,
         val sequence: Int?,
         val generation: Int,
-        val knewEcho: Boolean,
+        val echo: BoundEcho?,
         val blocks: List<BlockOption>? = null,
         val isEchoRetry: Boolean = false,
     ) {
@@ -339,9 +338,13 @@ internal class QBlockClient(private val client: CoapClient) {
         private var sizeExponent = 6
         private var hasBlock = false
 
-        /** For a download alone: the request itself, how often it was sent again, and when it was last sent. */
+        /**
+         * For a download alone: the request itself, how often it was sent again, for want of an answer and with an
+         * Echo value, and when it was last sent.
+         */
         private var original: CoapMessage? = null
         private var originalResends = 0
+        private var originalEchoes = 0
         private var originalSentAt = Duration.ZERO
 
         private var outcome: Outcome? = null
@@ -570,8 +573,8 @@ internal class QBlockClient(private val client: CoapClient) {
             if (block != null) return onBlock(message, isFollowUp = origin.blocks != null)
             val echoValue = message.options.echo
             val isChallenge = message.code == CoapCode.UNAUTHORIZED && echoValue != null && client.config.echoRetry
-            if (isChallenge && echo != null && !origin.knewEcho && origin.blocks == null) {
-                // To a copy sent before the first challenge arrived. Only what answers the repeat with Echo counts.
+            if (isChallenge && origin.echo !== echo && origin.blocks == null) {
+                // To a copy sent before the last challenge arrived. Only what answers the repeat with its value counts.
                 return logger.debug { "Dropped a 4.01 with Echo to a request sent before the Echo value was known" }
             }
             if (hasBlock) {
@@ -588,9 +591,11 @@ internal class QBlockClient(private val client: CoapClient) {
                 fail(CoapException.Reason.BLOCKWISE_FAILED, "A request for blocks was answered with ${message.code}")
             }
             val original = original
-            if (isChallenge && echo == null && original != null) {
+            val nextEcho = if (isChallenge) client.echoToReturn(origin.exchange, message, originalEchoes) else null
+            if (nextEcho != null && original != null) {
                 logger.debug { "4.01 with Echo; repeating the request with it" }
-                echo = origin.exchange.echoOf(message)
+                echo = nextEcho
+                originalEchoes++
                 // The repeat gets the whole ladder of a request without answer (§7.2).
                 originalResends = 0
                 sendOriginal(original)
@@ -849,7 +854,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 echo = echo,
                 security = security,
             )
-            sent[exchange.key.token] = Sent(exchange, sequence, generation, knewEcho = echo != null, blocks, isEchoRetry)
+            sent[exchange.key.token] = Sent(exchange, sequence, generation, echo, blocks, isEchoRetry)
             if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
             lastActivity = endpoint.now()
             return exchange
