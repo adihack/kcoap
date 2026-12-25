@@ -598,7 +598,8 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
 - **OSCORE.** Q-Block under message security is opt-in on both sides: `withMessageSecurity = true` in
   `QBlockClientConfig` and in `QBlockServerConfig`, with kcoap-oscore on both. Otherwise protected bodies
   use Inner Block1 and Block2. libcoap 4.3.5 protects only one response per request, so against it keep
-  the defaults.
+  the defaults. After EDHOC's `runCombined()` a body as the first request waits one round trip for message_3
+  ([kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md#client)).
 - **Amplification.** RFC 9177 §11 does not recommend Q-Block without security, and the server warns
   once at start. Under the default `AmplificationPolicy.Q_BLOCK_BURSTS` a client that nothing
   authenticated gets a 4.01 with Echo before its first burst (RFC 9175 §2.4); kcoap's client, and libcoap's,

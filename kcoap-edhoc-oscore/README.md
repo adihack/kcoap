@@ -151,9 +151,13 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
   `x5t` credential, any request of a post-quantum suite) is sent after message_3, which goes alone to the EDHOC
   resource, as in `run()` (§3.2.2 step 3.1). That costs the round trip the combined request would have saved, or one for
   each block of a message_3 that goes block-wise; the `requestTimeout` holds for each block, not for all. The same
-  goes for a Non-confirmable request, whose loss would go unnoticed until the server has dropped the session. Only a
-  Non-confirmable Q-Block body (RFC 9177 §7.2) cannot wait for message_3: it carries it, or fails when it does not
-  fit, so send a Confirmable request before it.
+  goes for a Non-confirmable request, whose loss would go unnoticed until the server has dropped the session.
+- **A Q-Block body** (RFC 9177, off by default) goes after message_3 too, for one round trip more when it is the first
+  request: its blocks do not wait for each other, so the later ones could reach a server without a context, and a
+  Non-confirmable body holds the peer's one NSTART slot, which message_3 needs. Before the body takes that slot,
+  `prepareBody` sends message_3 alone or waits for the request under way with it. A Confirmable request of one message
+  still carries message_3, and so does the probe of `QBlockMode.PROBE`. When a new handshake's protection is installed
+  while a body is under way, the server may refuse the rest of it, mostly as `UNVERIFIED_RESPONSE`; send it again.
 - **A first request that got no verified response** (lost, timed out, cancelled) leaves open whether the server has
   message_3. The next request sends it alone first. When the server answers that there is no session for it (EDHOC
   error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
@@ -166,8 +170,10 @@ tries again, or an `EdhocPeerErrorException`. A bound of the client's own endpoi
 the request that met it. The requests that wait never use up the places of `maxExchangesPerPeer` and `maxExchanges` for
 message_3: it has one of its own.
 
-A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)` and
-`ProtectedRequest.onExchangeEnded()` on; without the second, a failed first request holds the others for up to 93 s.
+A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)`,
+`prepareBody(request, peer, mayWait)` and `ProtectedRequest.onExchangeEnded()` on, which Kotlin's `by` does. Without
+`prepareBody`, a Q-Block body as the first request is refused; without `onExchangeEnded`, a failed first request holds
+the others for up to 93 s.
 For a client with a response cache it passes both `cacheScope` members on as well; without them nothing is cached. Every
 session has a scope of its own, so what the client kept under one is not served under the next.
 
@@ -236,6 +242,10 @@ the first request after it probes.
   a message_3 of three blocks over a slow link (with ML-DSA-44 too), requests beside a first one that takes too long, a
   silent server, and a sequence number store that hangs. With as many requests as the endpoint allows, down to one,
   message_3 still goes out.
+- Q-Block bodies as the first request (`QBlockAfterEdhocTest`), through a real client and server in virtual time:
+  Non-confirmable and Confirmable, uploads and downloads, over datagrams and a connection, beside other requests, with
+  a message_3 that is slow or lost, a cancelled body, a second handshake during the wait, and over a network that loses
+  30 % of the messages, never two in a row in one direction.
 - The address check (`AddressCheckTest`): of 1000 message_1 from spoofed addresses 32 cost a key generation, and an
   honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of
   another server or sent to another address is refused; nothing is asked over connections and DTLS; the check works
