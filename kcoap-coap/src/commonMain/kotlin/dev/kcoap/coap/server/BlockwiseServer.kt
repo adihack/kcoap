@@ -281,8 +281,16 @@ internal class BlockwiseServer(
             block2(sizing.option(offset, more))
             size2(body.size.toLong())
         }.build()
-        // Later blocks are plain responses: a notification's Observe stays with its first block.
-        val representation = if (isMultiBlock) full.withOptions { remove(CoapOptions.OBSERVE.number) } else null
+        // Later blocks are plain responses: a notification's Observe stays with its first block, and so does the Block1
+        // that acknowledges the end of an upload (RFC 7959 §2.3, Figures 10 and 11).
+        val representation = if (isMultiBlock) {
+            full.withOptions {
+                remove(CoapOptions.OBSERVE.number)
+                remove(CoapOptions.BLOCK1.number)
+            }
+        } else {
+            null
+        }
         return Cut(CoapResponse(full.code, options, slice), representation)
     }
 
