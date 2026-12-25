@@ -202,6 +202,54 @@ class CallContextTest {
         assertEquals(CoapException.Reason.SECURITY, failure.reason)
     }
 
+    /**
+     * Protects each request in a context of its own, which it names only once it did, as when it is replaced at just
+     * that moment. The first one's cannot be used again: its store fails.
+     */
+    private class Failing : SimpleClientSecurity {
+        private val contexts = mutableListOf(ClientSide())
+
+        /** How many of the later requests it was told the end of. */
+        var ended = 0
+
+        override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = contexts.last().scope
+
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
+            val isFirst = contexts.first().protects == 0
+            if (!isFirst) contexts += ClientSide()
+            val protected = contexts.last().protectRequest(request, peer, maxMessageSize)
+            return object : ProtectedRequest by protected {
+                override suspend fun protectInSameContext(
+                    request: CoapMessage,
+                    maxMessageSize: Int,
+                ): ProtectedRequest? = error("The store is gone")
+
+                override suspend fun onExchangeEnded() {
+                    if (!isFirst) ended++
+                }
+            }
+        }
+    }
+
+    /** The layer may hold up others until then, as after EDHOC, where the first request carries message_3. */
+    @Test
+    fun aRequestThatIsNotSentInTheNewContextEndsAlsoWhenTheOldOneFails() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(security = ServerSide())) {
+            resource("large") { get { CoapResponse.content("a".repeat(SIZE)) } }
+        }
+        val security = Failing()
+        val client = fixture.client(CoapClientConfig { this.security = security })
+
+        val failure = assertFailsWith<CoapException> { client.get(fixture.uri(server, "/large")) }
+        assertEquals(CoapException.Reason.SECURITY, failure.reason)
+        assertEquals(1, security.ended)
+    }
+
     private companion object {
         const val SIZE = 5000
         const val BLOCKS = 5
