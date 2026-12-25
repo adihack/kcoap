@@ -39,7 +39,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Architecture](architecture.md) | What is built: modules and their dependencies, layers, the CoAP endpoint, transports, platform adapters, extension points |
 | [Target architecture](target-architecture.md) | Where the code is going: the review findings, the target module graph and the ordered refactoring work packages (WP-…) |
 | [Q-Block and platforms plan](plan-qblock-and-platforms.md) | The plan behind Q-Block (QB-0 to QB-7), the server work (SRV-1, SRV-2) and first-class platform use (PL-1 to PL-4) |
-| [0.2.0 plan](plan-0.2.0.md) | What the review of 0.1.0 found, the work packages of 0.2.0 (V2-A to V2-N) and what waits for later |
+| [0.2.0 plan](plan-0.2.0.md) | What the work packages of 0.2.0 did (V2-A to V2-R, P1 to P8), and what waits for later |
 | [Decision records](adr/README.md) | The index of accepted decisions and how records are kept |
 | [ADR 0001](adr/0001-crypto-capabilities.md) | Crypto capabilities are asked, memoized per backend, and checked against what throws |
 | [ADR 0002](adr/0002-delegation-not-subclassing.md) | Backends and adapters are final; extension is by delegation |
@@ -50,7 +50,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0007](adr/0007-build-governance.md) | The build guards the architecture: common-only cores, ABI dumps, opt-in markers |
 | [ADR 0008](adr/0008-fail-closed-message-security.md) | Fail-closed message security: access policies on the server, only verified responses acted on by the client |
 | [ADR 0009](adr/0009-browser-topology-interop.md) | The browser topology is cross-tested through libcoap's own forward-proxy, with the device on the default port |
-| [ADR 0010](adr/0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy now, a JVM SSLEngine listener later |
+| [ADR 0010](adr/0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy, and why the listener came later (0018) |
 | [ADR 0011](adr/0011-error-model.md) | One exception type per facade under `KcoapException`; SPI signals translated at each layer's boundary; `@Throws` for Swift |
 | [ADR 0012](adr/0012-configuration-shapes.md) | Builders only for the two configurations certain to grow; named-argument constructors elsewhere; no endpoint DSL; explicit `Endpoint` classes |
 | [ADR 0013](adr/0013-durable-state-is-the-applications.md) | Durable state is an SPI the application supplies: no default sequence-number store, recipes instead of store modules |
@@ -62,6 +62,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0019](adr/0019-revocation.md) | An observation ends when its security context or its permission does |
 | [ADR 0020](adr/0020-response-cache.md) | An optional response cache in the client, of whole representations, off by default |
 | [ADR 0021](adr/0021-fresh-requests.md) | A resource asks for fresh requests, which the server and the client settle with an Echo value |
+| [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 
 ## Protocol compliance and interop
 

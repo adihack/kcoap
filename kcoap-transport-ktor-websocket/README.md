@@ -106,9 +106,7 @@ keeps it without a limit.
   mounting in an application, frames refused by their header, a listener that closes and keeps its connections.
 - `NativeWebSocketLoopbackTest` (native): the default client against the listener on loopback sockets,
   and refused by a server that selects no subprotocol. On Linux it is CIO. On macOS and the iOS
-  simulator it is the Darwin engine, in CI's macOS job (`scripts/test apple`), which passed on pull
-  request #1 and for the release. In release run 42298365400 the default client's negotiation timed out
-  once on macOS, after 20 s, and passed when the job ran again.
+  simulator it is the Darwin engine, in CI's macOS job (`scripts/test apple`).
 - `DefaultEngineTest`: the default client's engine on the JVM, Linux, and on `js` and `wasmJs`
   (`webTest`, on Node.js), where an application's `HttpClient()` also finds the Js engine; on Apple, in
   a test binary that links ktor-client-cio too.
