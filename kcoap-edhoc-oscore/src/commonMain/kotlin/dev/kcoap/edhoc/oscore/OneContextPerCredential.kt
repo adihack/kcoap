@@ -10,7 +10,8 @@ import kotlinx.coroutines.sync.withLock
 /**
  * An [EdhocSessionListener] that keeps one OSCORE context for each client credential in [contexts]: when a client completes
  * EDHOC again, its older context is removed. Without it the old one stays until the repository evicts it, and with it the
- * observations the client made under it.
+ * observations the client made under it. The older one may also be a context that the application derived anew after
+ * [EdhocSession.keyUpdate] and put in the place of the first.
  *
  * ```
  * val contexts = InMemoryContextRepository()
@@ -43,19 +44,32 @@ public class OneContextPerCredential(
         val credential = session.peerCredential
         lock.withLock {
             // First, and under the lock: when it fails, so does the handshake, and the old context is still known here.
-            latest[credential]?.let { contexts.remove(it) }
+            val old = latest[credential]
+            if (old != null && !contexts.remove(old)) {
+                // Not the new context, which may have got the identifiers of one that the repository dropped.
+                inPlaceOf(old, credential)?.takeIf { it !== context }?.let { contexts.remove(it) }
+            }
             if (latest.size >= limit) forgetDropped()
             latest[credential] = context
         }
         next?.onEstablished(session, context)
     }
 
-    /** Lets go of the contexts, and so the keys, that the repository evicted or the application removed. */
+    /**
+     * The context of the client with [credential] that has the identifiers of [old]: [old] itself, or one from a key
+     * update (RFC 9528 Appendix H). Null when there is none, or when another client got the Recipient ID since.
+     */
+    private suspend fun inPlaceOf(old: SecurityContext, credential: AuthenticationCredential): SecurityContext? =
+        contexts.find(old.recipientId, old.idContext)
+            ?.takeIf { it === old || (it.identity as? EdhocIdentity)?.peerCredential == credential }
+
+    /** Lets go of the contexts, and so the keys, that the repository evicted or the application removed or replaced. */
     private suspend fun forgetDropped() {
-        val entries = latest.values.iterator()
+        val entries = latest.entries.iterator()
         while (entries.hasNext()) {
-            val context = entries.next()
-            if (contexts.find(context.recipientId, context.idContext) !== context) entries.remove()
+            val entry = entries.next()
+            val inUse = inPlaceOf(entry.value, entry.key)
+            if (inUse == null) entries.remove() else entry.setValue(inUse)
         }
         // Twice what is in use, so that a handshake pays for two lookups on average, however many clients there are.
         limit = maxOf(MIN_LIMIT, 2 * latest.size)

@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.ConnectionIdentifierProvider
@@ -16,13 +17,20 @@ import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.testkit.InMemoryLink
+import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.testkit.LinkConditions
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -99,6 +107,25 @@ class RenewedContextTest {
         stack.close()
     }
 
+    /** Also where the client may send unprotected requests: the body was given to a protected call. */
+    @Test
+    fun anUploadDoesNotGoOnInPlaintextOnceTheProtectionIsRemoved() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        network.conditions = LinkConditions(latency = 20.milliseconds)
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), allowUnprotected = true)
+        val peer = stack.security.install(stack.client, stack.base, stack.handshake().runCombined().security)
+        assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+
+        val upload = async { runCatching { stack.client.put(stack.uri("/firmware"), ByteArray(5000)) } }
+        delay(50.milliseconds)
+        stack.security.remove(peer)
+        val failure = upload.await().exceptionOrNull()
+
+        assertEquals(emptyList(), stack.requests().filter { it.options.path == "/firmware" })
+        assertEquals(CoapException.Reason.SECURITY, assertIs<CoapException>(failure).reason)
+        stack.close()
+    }
+
     @Test
     fun eachCredentialHasAContextOfItsOwn() = runTest {
         val contexts = InMemoryContextRepository()
@@ -111,6 +138,51 @@ class RenewedContextTest {
 
         assertEquals(listOf(false, true, true), listOf(old, other, new).map { contexts.has(it) })
         assertEquals(2, listener.size())
+    }
+
+    /** As the README shows it: the answer to "rekey" was lost, so the client runs EDHOC again. */
+    @Test
+    fun rfc9528AppendixHAContextFromAKeyUpdateIsReplacedToo() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        val session = session(peers, ownId = 1)
+        val old = listener.establish(session, contexts)
+        session.keyUpdate(crypto.randomBytes(16))
+        val updated = session.oscoreContext(crypto)
+        contexts.remove(old)
+        contexts.addIfAbsent(updated)
+
+        val new = listener.establish(session(peers, ownId = 2), contexts)
+
+        assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
+    }
+
+    /** A Recipient ID that the repository gave to another client since is that client's. */
+    @Test
+    fun theContextOfAnotherClientWithTheSameRecipientIdStays() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        contexts.remove(listener.establish(session(peers, ownId = 1), contexts))
+        val other = listener.establish(session(Peers.create(crypto), ownId = 1), contexts)
+
+        listener.establish(session(peers, ownId = 2), contexts)
+
+        assertEquals(true, contexts.has(other))
+    }
+
+    /** The repository dropped the old context, and the new one got its Recipient ID. */
+    @Test
+    fun aNewContextWithTheIdentifiersOfTheOldOneStays() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        contexts.remove(listener.establish(session(peers, ownId = 1), contexts))
+
+        val new = listener.establish(session(peers, ownId = 1), contexts)
+
+        assertEquals(true, contexts.has(new))
     }
 
     /** The keys of clients that are gone are not kept for ever. */

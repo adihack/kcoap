@@ -20,6 +20,7 @@ import dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved
 import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
 import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.OperationKey
+import dev.kcoap.coap.stack.PeerLink
 import dev.kcoap.coap.stack.RequestHandler
 import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.coap.stack.isOnSecureChannel
@@ -136,9 +137,22 @@ public class CoapServer private constructor(
     private val rootResource = DslResource("")
     internal val observations = ObservationRegistry(this)
     private val entityTags = EntityTags.random()
-    private val blockwise = BlockwiseServer(config, endpoint.parameters.exchangeLifetime, entityTags) { peer ->
+    private val verifiedTransfers = blockwiseServer()
+
+    /**
+     * The transfers of clients that nothing verified, on a server with message security: those with its public
+     * resources, such as the one for EDHOC. Anyone can start them, also from forged addresses, so they have places of
+     * their own and take none from verified clients.
+     */
+    private val openTransfers = if (config.security == null) verifiedTransfers else blockwiseServer()
+
+    private fun blockwiseServer() = BlockwiseServer(config, endpoint.parameters.exchangeLifetime, entityTags) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
+
+    /** Where the transfers of a client on [link] are, whose request message security verified as [unprotected]. */
+    private fun transfersOf(unprotected: UnprotectedRequest?, link: PeerLink): BlockwiseServer =
+        if (unprotected == null && link.peerIdentity == PeerIdentity.None) openTransfers else verifiedTransfers
 
     /** Protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2). */
     private val outerBlocks = OuterBlocks(
@@ -174,7 +188,7 @@ public class CoapServer private constructor(
 
             override suspend fun onSessionEnded(peer: Endpoint) {
                 observations.sessionEnded(peer)
-                blockwise.forget(peer)
+                for (transfers in setOf(verifiedTransfers, openTransfers)) transfers.forget(peer)
                 outerBlocks.forget(peer)
                 qBlock.forget(peer)
             }
@@ -205,13 +219,16 @@ public class CoapServer private constructor(
      * Reading takes no lock, so a metrics library may poll it as often as it likes, from any thread; what its
      * endpoint holds is [CoapEndpoint.stats].
      */
-    public fun stats(): ServerStats = ServerStats(
-        observers = observations.size,
-        block1Transfers = blockwise.uploadCount + outerBlocks.uploadCount,
-        block2Transfers = blockwise.representationCount + outerBlocks.responseCount,
-        qBlock1Bodies = qBlock.partialBodyCount,
-        qBlock2Bodies = qBlock.servedBodyCount,
-    )
+    public fun stats(): ServerStats {
+        val transfers = setOf(verifiedTransfers, openTransfers)
+        return ServerStats(
+            observers = observations.size,
+            block1Transfers = transfers.sumOf { it.uploadCount } + outerBlocks.uploadCount,
+            block2Transfers = transfers.sumOf { it.representationCount } + outerBlocks.responseCount,
+            qBlock1Bodies = qBlock.partialBodyCount,
+            qBlock2Bodies = qBlock.servedBodyCount,
+        )
+    }
 
     /**
      * Asks for every observation whether it may go on, now instead of at its next notification: whether the security
@@ -502,6 +519,7 @@ public class CoapServer private constructor(
             return qBlock.answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
         }
 
+        val blockwise = transfersOf(unprotected, inbound.link)
         // Before the freshness check: a block of what is kept runs no handler, so the request for it need not be fresh.
         if (block2 != null && block2.number > 0 && block1 == null) {
             blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
@@ -613,7 +631,8 @@ public class CoapServer private constructor(
             val next = target.echoValues.current(freshness.within, endpoint.config.timeSource)
             response = response.withOptions { echo(next) }
         }
-        val served = blockwise.serve(key, request.token, block2, response, reserve, now, limits)
+        val served = transfersOf(unprotected, inbound.link)
+            .serve(key, request.token, block2, response, reserve, now, limits)
         if (observation != null && !served.isSuccess) {
             // A representation that fits no block became 5.00, which ends the client's observation
             // (RFC 7641 §3.2), so the server keeps no observer for it either.
@@ -1094,7 +1113,8 @@ public class CoapServer private constructor(
             response = qBlock.notify(observation, type, response, limits) ?: return null
         } else {
             val requested = observation.blockSize?.let { Blockwise.block(0, false, it) }
-            response = blockwise.serve(observation.operationKey, observation.token, requested, response, reserve, endpoint.now(), limits)
+            response = transfersOf(observation.unprotected, observation.link)
+                .serve(observation.operationKey, observation.token, requested, response, reserve, endpoint.now(), limits)
         }
         if (!response.isSuccess) {
             // The handler's error, a 4.06, or block-wise's 5.00 for a representation that fits no block: the client's

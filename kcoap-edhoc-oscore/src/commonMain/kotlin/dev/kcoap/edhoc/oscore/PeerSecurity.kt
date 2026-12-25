@@ -117,7 +117,8 @@ public class PeerSecurity(
 
     /**
      * Removes the protection for [peer], and its context from [contexts] as [install] does: requests to it fail again,
-     * unless [allowUnprotected].
+     * unless [allowUnprotected]. Also with that, a call or an observation that began under the protection sends nothing
+     * without it: it fails with `CoapException.Reason.SECURITY` when it needs a further block.
      */
     public suspend fun remove(peer: Endpoint) {
         changes.withLock { retireUnused(lock.withLock { protections.remove(peer) }) }

@@ -28,8 +28,8 @@ import kotlinx.coroutines.sync.withLock
  * - by size: a message gets no larger than [maxSize], MAX_UNFRAGMENTED_SIZE, and takes memory for the bytes that came
  *   for it, not for what Size1 announces;
  * - by number and time: [CoapServerConfig.maxConcurrentTransfers] messages, each for EXCHANGE_LIFETIME after its last
- *   block, by the rules of [TransferCache]. They are counted apart from the transfers of [BlockwiseServer], which belong to
- *   verified clients on a server that asks for message security, so a flood without a key ends none of those.
+ *   block, by the rules of [TransferCache]. They are counted apart from the transfers of verified clients, so a flood
+ *   without a key ends none of those.
  *
  * **No mix-up.** All protected requests to a server look alike to a proxy. Blocks belong together when the sender and
  * every option of the cache key agree, and the OSCORE option is one (RFC 8613 §2): it holds the client's Sender ID and
