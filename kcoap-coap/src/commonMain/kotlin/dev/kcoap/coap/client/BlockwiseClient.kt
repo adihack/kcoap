@@ -167,6 +167,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * other error to a later block of theirs is what the resource answers now, and so the response. Not a FETCH whose body was uploaded in blocks:
      * without it, it would ask for something else (RFC 8132 §2).
      *
+     * A GET starts over with a Request-Tag of its own. GETs at the same time share the representation the server keeps for
+     * them, so when the resource changes with every read, each of them ends the downloads of the others. From then on this
+     * one has a representation to itself (RFC 7959 §2.4, RFC 9175 §3.5.2).
+     *
      * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
      * came, with the Block2 and Size2 that say which part of the body it is.
      *
@@ -184,6 +188,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
     suspend fun fetch(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): Body {
         if (asksForLaterBlock(request)) return Body.Whole(CoapResponse.from(first))
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
+        var asked = request
         var restarts = 0
         var head = first
         while (true) {
@@ -191,9 +196,14 @@ internal class BlockwiseClient(private val client: CoapClient) {
             // Without the blocks before it, a later one would pass for the whole body.
             if (block.number != 0L) throw failed("The body starts with block ${block.number}")
             if (!block.more) return Body.Whole(withoutBlockOptions(head, head.payload))
-            val body = download(peer, request, head, block, confirmable)
+            val body = download(peer, asked, head, block, confirmable)
             if (body is Body.Whole || !canRestart || restarts++ >= MAX_RESTARTS) return body
-            head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
+            // A FETCH that needs a tag has one (CoapClient.send).
+            if (request.code == CoapCode.GET) {
+                val tag = client.endpoint.requestTags.fresh()
+                asked = request.toBuilder().options { requestTag(tag) }.build()
+            }
+            head = client.exchange(peer, followUp(asked, BlockOption(0, false, block.sizeExponent)), confirmable)
         }
     }
 

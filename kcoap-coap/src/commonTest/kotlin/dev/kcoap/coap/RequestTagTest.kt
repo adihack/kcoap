@@ -227,6 +227,28 @@ class RequestTagTest {
         assertEquals(listOf(setOf('A'), setOf('B')), answers.map { it.payloadAsText().toSet() })
     }
 
+    /** RFC 7959 §2.4: the restart of one download must not end another, or none of them would come to its end. */
+    @Test
+    fun getsAtOnceOfAResourceThatChangesWithEveryReadAllComeToAnEnd() = runTest {
+        for (blockSize in listOf(1024, 64)) {
+            val fixture = StackFixture(this)
+            var reads = 0
+            val server = fixture.server(CoapServerConfig(maxBlockSize = blockSize)) {
+                resource("ticks") { get { CoapResponse.content(body('a' + reads++ % 26, 3000)) } }
+            }
+            val client = fixture.client()
+            fixture.network.conditions = LinkConditions(latency = 20.milliseconds, jitter = 5.milliseconds)
+            val uri = fixture.uri(server, "/ticks")
+
+            val answers = List(8) { async { client.get(uri) } }.awaitAll()
+
+            assertEquals(List(8) { 1 }, answers.map { it.payload.toSet().size }, "each of one representation")
+            assertEquals(List(8) { 3000 }, answers.map { it.payloadSize })
+            assertEquals(15, reads, "all but one started over, once")
+            assertEquals(7, tags(fixture.sentBy(client.endpoint)).count { it.isNotEmpty() })
+        }
+    }
+
     // ---------------------------------------------------------------- after an operation that did not conclude
 
     private fun serverConfig(isProtected: Boolean): CoapServerConfig =
