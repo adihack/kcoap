@@ -383,7 +383,7 @@ Everything else:
   ([ktor's releases](https://github.com/ktorio/ktor/releases)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 257 021 bytes (339 107 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 311 676 bytes (349 727 with gzip).
 
 ### Fixed
 

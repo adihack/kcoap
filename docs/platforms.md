@@ -330,15 +330,15 @@ exceeds the budget in [bundle-budget.properties](../samples/js-consumer/bundle-b
 
 | `js` bundle | Measured (0.2.0, 2026-12-25) | Budget |
 |---|---:|---:|
-| Minified, as served | 1 257 021 bytes (1.20 MiB) | 1 319 936 bytes (1 289 KiB) |
-| gzip, level 9 | 339 107 bytes (331 KiB) | 356 352 bytes (348 KiB) |
+| Minified, as served | 1 311 676 bytes (1.25 MiB) | 1 377 280 bytes (1 345 KiB) |
+| gzip, level 9 | 349 727 bytes (342 KiB) | 367 616 bytes (359 KiB) |
 
 - **Margin.** The budget is the measurement plus 5 %, rounded up to a whole KiB: room for the work packages still to
   come in kcoap-coap and for dependency updates, while a new module or library in the bundle (EDHOC adds two) fails
   the check. The measurement is every `.js` file webpack writes, without source maps; gzip is `java.util.zip` at
-  level 9, within a few bytes of `gzip -9`. Kotlin 2.4.21, ktor 3.6.1, webpack 5 as the sample's
+  level 9, within a few bytes of `gzip -9`. Kotlin 2.4.21, ktor 3.6.3, webpack 5 as the sample's
   `kotlin-js-store/yarn.lock` pins it.
-- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 9 % larger (7 % with gzip), nearly all of it
+- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 14 % larger (11 % with gzip), most of it
   kcoap's own code ([the sample's README](../samples/js-consumer/README.md#bundle-size)).
 - **Where the bytes go**, from the source map, approximately: kcoap's modules about 19 %, ktor's client and HTTP code
   10.5 %, kotlinx-coroutines 6 %, kotlinx-serialization and cryptography-kotlin 3 % each, the standard library and
