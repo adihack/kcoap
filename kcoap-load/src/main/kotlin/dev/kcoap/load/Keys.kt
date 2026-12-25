@@ -77,8 +77,8 @@ class Keys private constructor(
     companion object {
         suspend fun create(): Keys {
             val crypto = DefaultCryptoBackend()
-            val client = credential(crypto, "device", 1)
-            val server = credential(crypto, "server", 2)
+            val client = credential(crypto, "device", 1, DEVICE_KEY)
+            val server = credential(crypto, "server", 2, SERVER_KEY)
             val initiator = EdhocInitiatorConfig(
                 method = EdhocMethod.SIGNATURE_SIGNATURE,
                 cipherSuites = listOf(CipherSuite.SUITE_0),
@@ -94,8 +94,15 @@ class Keys private constructor(
             return Keys(crypto, initiator, responder)
         }
 
-        private suspend fun credential(crypto: CryptoBackend, subject: String, kid: Byte): LocalCredential {
-            val keys = crypto.generateKeyPair(KeyType.ED25519)
+        /** [pair] is a private key and its public key, one after the other. */
+        private suspend fun credential(
+            crypto: CryptoBackend,
+            subject: String,
+            kid: Byte,
+            pair: String,
+        ): LocalCredential {
+            val (private, public) = pair.hexToByteArray().let { it.copyOf(32) to it.copyOfRange(32, 64) }
+            val keys = crypto.importKeyPair(KeyType.ED25519, private, public)
             val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
             return LocalCredential(
                 AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
@@ -104,5 +111,12 @@ class Keys private constructor(
                 AuthenticationKind.SIGNATURE,
             )
         }
+
+        // The keys of RFC 8032 §7.1, tests 1 and 2: known to everybody, and the same in the server's process as in that
+        // of its clients.
+        private const val DEVICE_KEY = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60" +
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        private const val SERVER_KEY = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb" +
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
     }
 }

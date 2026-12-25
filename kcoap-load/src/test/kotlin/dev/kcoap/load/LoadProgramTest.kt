@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,14 @@ class LoadProgramTest {
         assertEquals(1, arriving(loss = 0.0, duplicates = 0.0))
         assertEquals(2, arriving(loss = 0.0, duplicates = 1.0))
         assertEquals(0, arriving(loss = 1.0, duplicates = 0.0))
+    }
+
+    /** The two processes agree on the keys of OSCORE and EDHOC; a request that fails makes the run fail. */
+    @Test
+    fun aBenchmarkReachesItsServerInAnotherProcess() = runBlocking {
+        val cases = "--cases=get-udp-oscore,edhoc-udp,notify-udp"
+        val options = listOf(cases, "--clients=2", "--rounds=1", "--seconds=1", "--warmup=0", "--heap=128m")
+        assertTrue(Bench(Options.parse(options)).run())
     }
 
     @Test

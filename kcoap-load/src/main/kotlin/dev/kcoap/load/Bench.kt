@@ -112,6 +112,7 @@ class Bench(options: Options) {
             ),
         )
         results.forEach { (key, of) -> println(describe(key.first, key.second, of)) }
+        if (tally.problemCount > 0) println("FAILED\n${tally.describeProblems()}")
         return tally.problemCount == 0L
     }
 
@@ -151,6 +152,7 @@ class Bench(options: Options) {
                                 step(this@Bench, device)
                             } catch (e: KcoapException) {
                                 tally.problem("a request failed", "${case.name} with $clients clients: ${e.message}")
+                                continue
                             }
                             if (start.hasPassedNow()) samples[index].add(System.nanoTime() - began)
                         }
