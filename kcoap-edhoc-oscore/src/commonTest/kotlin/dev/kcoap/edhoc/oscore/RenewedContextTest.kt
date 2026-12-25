@@ -140,6 +140,51 @@ class RenewedContextTest {
         assertEquals(2, listener.size())
     }
 
+    /** As the README shows it: the answer to "rekey" was lost, so the client runs EDHOC again. */
+    @Test
+    fun rfc9528AppendixHAContextFromAKeyUpdateIsReplacedToo() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        val session = session(peers, ownId = 1)
+        val old = listener.establish(session, contexts)
+        session.keyUpdate(crypto.randomBytes(16))
+        val updated = session.oscoreContext(crypto)
+        contexts.remove(old)
+        contexts.addIfAbsent(updated)
+
+        val new = listener.establish(session(peers, ownId = 2), contexts)
+
+        assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
+    }
+
+    /** A Recipient ID that the repository gave to another client since is that client's. */
+    @Test
+    fun theContextOfAnotherClientWithTheSameRecipientIdStays() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        contexts.remove(listener.establish(session(peers, ownId = 1), contexts))
+        val other = listener.establish(session(Peers.create(crypto), ownId = 1), contexts)
+
+        listener.establish(session(peers, ownId = 2), contexts)
+
+        assertEquals(true, contexts.has(other))
+    }
+
+    /** The repository dropped the old context, and the new one got its Recipient ID. */
+    @Test
+    fun aNewContextWithTheIdentifiersOfTheOldOneStays() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        contexts.remove(listener.establish(session(peers, ownId = 1), contexts))
+
+        val new = listener.establish(session(peers, ownId = 1), contexts)
+
+        assertEquals(true, contexts.has(new))
+    }
+
     /** The keys of clients that are gone are not kept for ever. */
     @Test
     fun contextsThatTheRepositoryDroppedAreForgotten() = runTest {
