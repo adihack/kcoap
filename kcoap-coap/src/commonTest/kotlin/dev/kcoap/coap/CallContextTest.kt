@@ -193,6 +193,37 @@ class CallContextTest {
         assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, failure.reason)
     }
 
+    /** A 2.xx without "more" says that the server applied that block by itself, so it would do so once more. */
+    @Test
+    fun rfc7959Section2_3APostWhoseBlocksAreAppliedOneByOneDoesNotBeginAgain() = runTest {
+        val replaced = listOf(
+            Replaced(2, keepsContext = false) to CoapException.Reason.SECURITY,
+            droppedAfter(2) to CoapException.Reason.UNVERIFIED_RESPONSE,
+        )
+        for ((security, reason) in replaced) {
+            val fixture = StackFixture(this)
+            val transport = fixture.transport()
+            val applied = mutableListOf<Long>()
+            fixture.scripted(transport) { request ->
+                if (request.options.oscore?.single() !in security.kids) {
+                    return@scripted CoapMessage.response(request, CoapCode.UNAUTHORIZED)
+                }
+                val inner = Toy.open(request)
+                val block = checkNotNull(inner.options.block1)
+                applied += block.number
+                val answer = CoapMessage.response(inner, CoapCode.CHANGED) {
+                    options { block1(BlockOption(block.number, false, block.sizeExponent)) }
+                }
+                Toy.seal(answer, CoapCode.CHANGED, ByteArray(0))
+            }
+            val client = fixture.client(CoapClientConfig { this.security = security })
+
+            val failure = assertFailsWith<CoapException> { client.post(transport.uri(), ByteArray(SIZE)) }
+            assertEquals(reason, failure.reason)
+            assertEquals(listOf(0L, 1L), applied)
+        }
+    }
+
     /** With Q-Block the call fails, and says why. */
     @Test
     fun aQBlockUploadFailsWhereItsContextCannotBeUsedAnyMore() = runTest {
