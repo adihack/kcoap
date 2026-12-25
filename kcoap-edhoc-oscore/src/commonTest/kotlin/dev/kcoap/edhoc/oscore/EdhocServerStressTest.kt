@@ -8,6 +8,7 @@ import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocError
@@ -20,6 +21,7 @@ import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.testkit.Stress
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -27,6 +29,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * One [EdhocServer] under many clients on real threads, with what the network and an attacker add at the worst
@@ -185,6 +188,20 @@ class EdhocServerStressTest {
             )
             assertEquals(1, outcomes.count { it.isSuccess }, "contexts of handshake $iteration")
             outcomes.mapNotNull { it.exceptionOrNull() }.forEach { assertIs<EdhocException>(it) }
+        }
+    }
+
+    /** RFC 9175 §2.4: the first clients that are asked for their address at once all get a value that verifies. */
+    @Test
+    fun theFirstChallengesOnSeveralThreadsShareOneKey() = runTest {
+        // The platform's generator lets one caller in at a time, which would keep the callers here apart.
+        val quick = object : CryptoBackend by crypto {
+            override suspend fun randomBytes(size: Int): ByteArray = Random.nextBytes(size)
+        }
+        Stress.run(iterations = 1_000, parallelism = 1) {
+            val check = AddressCheck(quick, TimeSource.Monotonic)
+            val echoes = Stress.race(*Array(4) { suspend { check.challenge(client(it)) } }).map { it.getOrThrow() }
+            for ((number, echo) in echoes.withIndex()) assertTrue(check.isVerified(client(number), echo), "$number")
         }
     }
 
