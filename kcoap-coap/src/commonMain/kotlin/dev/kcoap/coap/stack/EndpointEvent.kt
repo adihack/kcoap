@@ -436,8 +436,8 @@ public sealed interface EndpointEvent {
      * A client with Q-Block on (`QBlockClientConfig`) uses RFC 7959 block-wise transfer instead of Q-Block
      * towards [peer] (RFC 9177 §4.1); [detail] says why: the probe was answered with 4.02 Bad Option, a Reset or a
      * response without Q-Block, or not at all, or the server rejected a Q-Block request with 4.02 or a Reset
-     * before answering anything else, in which case that request is sent again with RFC 7959. Reported once
-     * per finding, not per request.
+     * before answering anything else, in which case that request is sent again with RFC 7959, but for a protected
+     * POST or PATCH after a Reset, which fails (ADR 0008). Reported once per finding, not per request.
      */
     public class QBlockFallback internal constructor(
         override val peer: Endpoint,

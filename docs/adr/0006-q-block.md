@@ -37,7 +37,8 @@ in [../plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), section 1
   answer per peer and protection for all its clients, so a client registers nothing with it. Only a 2.xx
   answer with Q-Block counts as support: libcoap without Q-Block answers 4.02 and repeats the Q-Block2
   option it rejects. A 4.02 or a Reset before any other answer to a body sends the request again with RFC
-  7959, since the server did not process it. A 2.31, a 4.08 or a block counts as an answer: a 4.02 after
+  7959, since the server did not process it (under message security a POST or PATCH is not repeated for a
+  Reset, which anyone can forge: ADR 0008). A 2.31, a 4.08 or a block counts as an answer: a 4.02 after
   one rejected another option (RFC 7252 §5.4.1), is returned, and leaves the capability as it is. A 4.01
   with Echo does not count, nor does an Empty ACK by itself, which a server that answers separately sends
   to each block before its 4.02 (§5.2.2). After Empty ACKs alone, a 4.02 to the request acknowledged first,

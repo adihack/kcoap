@@ -71,7 +71,8 @@ import kotlinx.coroutines.withContext
  *
  * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not
  * take Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with
- * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. Anything else counts first: a 2.31, a
+ * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. A protected POST or PATCH is not sent again for
+ * a Reset, which anyone can send, but fails with [CoapException.Reason.RESET]. Anything else counts first: a 2.31, a
  * 4.08 or a block shows that the server took Q-Block, so a later 4.02 rejected some other option and is the
  * answer. A 4.01 with Echo (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers
  * separately sends before its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers
@@ -167,7 +168,7 @@ internal class QBlockClient(private val client: CoapClient) {
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
-                support.rejected(peer, isProtected, outcome.reason)
+                support.rejected(peer, isProtected, outcome.reason, outcome.isVerified)
                 null
             }
             is Outcome.Rfc7959 -> null
@@ -191,7 +192,7 @@ internal class QBlockClient(private val client: CoapClient) {
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
-                support.rejected(peer, isProtected, outcome.reason)
+                support.rejected(peer, isProtected, outcome.reason, outcome.isVerified)
                 null
             }
             // The server answered with Block2: its other blocks are fetched with RFC 7959 only.
@@ -225,8 +226,11 @@ internal class QBlockClient(private val client: CoapClient) {
     private sealed interface Outcome {
         class Done(val response: CoapResponse) : Outcome
 
-        /** The peer rejected Q-Block before processing the request; it is sent again with RFC 7959. */
-        class Fallback(val reason: String) : Outcome
+        /**
+         * The peer rejected Q-Block before processing the request; it is sent again with RFC 7959. Not [isVerified] when
+         * message security protects the request but not what rejected it, a Reset ([QBlockSupport.rejected]).
+         */
+        class Fallback(val reason: String, val isVerified: Boolean) : Outcome
 
         /** The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps]. */
         class Rfc7959(val first: CoapMessage, val followUps: CoapMessage) : Outcome
@@ -661,9 +665,10 @@ internal class QBlockClient(private val client: CoapClient) {
                 is ExchangeEvent.Reset -> {
                     sent.remove(event.exchange.key.token)
                     when {
-                        !answered -> outcome = Outcome.Fallback("${event.exchange.request?.code} was answered with a Reset")
+                        !answered -> onRejectedWithReset(origin)
                         sender != null && sequence != null -> {
-                            support.rejected(peer, isProtected, "A Q-Block1 block was answered with a Reset")
+                            val reason = "A Q-Block1 block was answered with a Reset"
+                            support.rejected(peer, isProtected, reason, isVerified = !origin.isProtected)
                             uploadActions(sender.onReset(now, sequence))
                         }
                         else -> logger.debug { "A request for blocks was answered with a Reset" }
@@ -681,6 +686,22 @@ internal class QBlockClient(private val client: CoapClient) {
                 // The endpoint forgot the peer's capability already if its session ended or its connection closed.
                 is ExchangeEvent.Failed -> throw event.cause
             }
+        }
+
+        /**
+         * A Reset answered [origin] before anything else did: a server without Q-Block rejects a Non-confirmable request
+         * so, and did not process it (RFC 7252 §5.4.1, §4.3). Of a protected request nobody vouches for that: a Reset is
+         * outside message security, so whoever saw the Message ID may have sent it while the handler runs. Sent again,
+         * the request is a new one to the replay window (RFC 8613 §7.4), and the handler runs a second time. So a method
+         * that must not run twice ends here, as it does without Q-Block, and the application decides (ADR 0008).
+         */
+        private suspend fun onRejectedWithReset(origin: Sent) {
+            val reason = "$method was answered with a Reset"
+            if (origin.isProtected && method !in REPEATABLE) {
+                support.rejected(peer, isProtected, reason, isVerified = false)
+                fail(CoapException.Reason.RESET, "Request rejected with RST by $peer")
+            }
+            outcome = Outcome.Fallback(reason, isVerified = !origin.isProtected)
         }
 
         /**
@@ -805,7 +826,7 @@ internal class QBlockClient(private val client: CoapClient) {
             if (message.code != CoapCode.BAD_OPTION) return false
             val first = acknowledged
             if (answered && (first == null || first != message.tokenHex && sender?.hasUnsent != true)) return false
-            outcome = Outcome.Fallback("A Q-Block request was answered with 4.02")
+            outcome = Outcome.Fallback("A Q-Block request was answered with 4.02", isVerified = true)
             return true
         }
 

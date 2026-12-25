@@ -468,7 +468,7 @@ class QBlockSupportTest {
     fun rfc7252Section9_1_1AnEndedDtlsSessionForgetsWhatIsKnownAboutThePeer() = runTest {
         val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
         val session = Endpoint.Secure(SessionId(1), 0, setup.server.address, PeerIdentity.None)
-        setup.client.qBlock!!.support.rejected(session, isProtected = false, reason = "4.02")
+        setup.client.qBlock!!.support.rejected(session, isProtected = false, reason = "4.02", isVerified = true)
         assertEquals(Capability.UNSUPPORTED, setup.client.known(session))
         val transport = setup.client.endpoint.transport as InMemoryTransport
         setup.client.ping(setup.server.uri("/"))
@@ -494,7 +494,8 @@ class QBlockSupportTest {
         assertEquals(1, probes.size, "one probe for every client of the endpoint")
         assertEquals(1, endpoint.qBlockCapabilities.size())
         val session = Endpoint.Secure(SessionId(1), 0, server.address, PeerIdentity.None)
-        CoapClient(endpoint, config).qBlock!!.support.rejected(session, isProtected = false, reason = "4.02")
+        val other = CoapClient(endpoint, config).qBlock!!.support
+        other.rejected(session, isProtected = false, reason = "4.02", isVerified = true)
         (endpoint.transport as InMemoryTransport).inject(DatagramEvent.SessionEnded(session, SessionEndReason.CLOSED_BY_PEER))
         delay(1.seconds)
         assertNull(CoapClient(endpoint, config).known(session), "the endpoint forgets for all its clients")
