@@ -144,11 +144,10 @@ client.<span class="tok-f">observe</span>(<span class="tok-s">"coap://127.0.0.1:
     <span class="tok-t">CoapClientConfig</span> { <span class="tok-k">this</span>.security = security },
 )
 <span class="tok-k">val</span> server = <span class="tok-t">CoapUri</span>.<span class="tok-f">parse</span>(<span class="tok-s">"coap://192.0.2.1"</span>)
-<span class="tok-k">val</span> (session, protection) =
+<span class="tok-k">val</span> (_, protection) =
     <span class="tok-t">EdhocClientHandshake</span>.<span class="tok-f">over</span>(client, server, initiatorConfig, crypto)
         .<span class="tok-f">runCombined</span>()
 security.<span class="tok-f">install</span>(client, server, protection)
-session.edhoc.<span class="tok-f">destroy</span>()  <span class="tok-c">// the OSCORE context has its own keys</span>
 
 client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/lights"</span>)  <span class="tok-c">// protected and verified</span></code></pre></div>
         </div>
