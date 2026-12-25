@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Runs a command beside an Android emulator that it starts for it and stops afterwards.
+#
+#   scripts/android-emulator <API level> <command> [argument]...
+#
+#   scripts/android-emulator 26 scripts/test android
+#
+# The emulator has no window, begins with an empty device and keeps nothing. The command finds it through ANDROID_SERIAL.
+# It needs KVM, and the Android SDK at ANDROID_HOME with its command line tools; what else it takes from there, the
+# emulator and a system image of AOSP (without Google's apps) for x86_64, it installs when it is missing.
+#
+#   KCOAP_EMULATOR_PORT     the console port, an even number from 5554 to 5682 (default 5580)
+#   KCOAP_EMULATOR_MEMORY   the device's memory in MB (default 1536; the emulator would take 2560 for Android 16 itself)
+#   KCOAP_EMULATOR_IMAGE    the kind of system image (default `default`, or `aosp_atd`, made for tests, from level 30 on)
+#   ANDROID_AVD_HOME        where the virtual device is written (default: a temporary directory)
+set -euo pipefail
+
+if [[ $# -lt 2 ]]; then
+    sed -n '2,/^set -/{/^#/p;}' "$0"
+    exit 2
+fi
+level=$1
+shift
+: "${ANDROID_HOME:?The Android SDK, at ANDROID_HOME, is needed}"
+port="${KCOAP_EMULATOR_PORT:-5580}"
+serial="emulator-$port"
+kind="${KCOAP_EMULATOR_IMAGE:-$([[ $level -ge 30 ]] && echo aosp_atd || echo default)}"
+image="system-images/android-$level/$kind/x86_64"
+memory="${KCOAP_EMULATOR_MEMORY:-1536}"
+adb="$ANDROID_HOME/platform-tools/adb"
+log="$(mktemp)"
+work="$(mktemp -d)"
+export ANDROID_SDK_ROOT="$ANDROID_HOME" ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$work}"
+
+if [[ ! -w /dev/kvm ]]; then
+    echo "The emulator needs /dev/kvm, and may not write it." >&2
+    exit 1
+fi
+if [[ ! -x "$ANDROID_HOME/emulator/emulator" || ! -d "$ANDROID_HOME/$image" ]]; then
+    # It asks whether the licenses are accepted. Not a pipe, whose status would be that of `yes`, ended by a signal.
+    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" emulator platform-tools "${image//\//;}" \
+        >"$log" 2>&1 < <(yes 2>/dev/null) || { tail -n 20 "$log" >&2; exit 1; }
+fi
+
+name="kcoap-$level"
+mkdir -p "$ANDROID_AVD_HOME/$name.avd"
+printf 'path=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/$name.avd" "$level" >"$ANDROID_AVD_HOME/$name.ini"
+cat >"$ANDROID_AVD_HOME/$name.avd/config.ini" <<CONFIG
+abi.type=x86_64
+hw.cpu.arch=x86_64
+hw.cpu.ncore=2
+hw.lcd.width=320
+hw.lcd.height=640
+hw.lcd.density=160
+disk.dataPartition.size=2G
+image.sysdir.1=$image/
+tag.id=$kind
+CONFIG
+
+"$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -memory "$memory" -no-window -no-audio \
+    -no-boot-anim -no-snapshot -wipe-data -no-metrics -gpu swiftshader_indirect -camera-back none -qemu -m "$memory" >"$log" 2>&1 &
+emulator=$!
+
+stop() {
+    "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true
+    for _ in {1..20}; do kill -0 "$emulator" 2>/dev/null || break; sleep 1; done
+    kill -9 "$emulator" 2>/dev/null || true
+    rm -rf "$work" "$log"
+}
+trap stop EXIT
+
+booted=
+for _ in {1..300}; do
+    if ! kill -0 "$emulator" 2>/dev/null; then break; fi
+    if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then booted=1; break; fi
+    sleep 1
+done
+if [[ -z $booted ]]; then
+    cat "$log" >&2
+    echo "The emulator with API level $level did not start within five minutes." >&2
+    exit 1
+fi
+echo "Android $("$adb" -s "$serial" shell getprop ro.build.version.release | tr -d '\r'), API level $level, on $serial"
+ANDROID_SERIAL="$serial" "$@"

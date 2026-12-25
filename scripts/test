@@ -24,6 +24,10 @@
 #                           JVM WebSocket listener; command is google-chrome (the default), chromium or
 #                           firefox (on Ubuntu /snap/bin/firefox), and Gradle flags may follow it or
 #                           replace it
+#   scripts/test android [part of a name]
+#                           kcoap's jvm and common tests, and the sample app, on the Android device or
+#                           emulator that adb sees; needs the Android SDK (ANDROID_HOME). With an emulator
+#                           of its own:  scripts/android-emulator 26 scripts/test android
 #   scripts/test images     only build the pinned images of the interop peers
 #   scripts/test all        unit, interop and coverage
 #
@@ -156,6 +160,22 @@ browser() {
     fi
 }
 
+android() {
+    # The part of a test's name comes first when given; anything starting with '-' is already a Gradle flag.
+    local only=
+    if [[ $# -gt 0 && $1 != -* ]]; then
+        only=$1
+        shift
+    fi
+    say "kcoap and its tests as Android apps"
+    # What Android takes of a publication: the jvm artifacts, and the modules' metadata that lead to them.
+    gradle publishJvmPublicationToMavenLocal publishKotlinMultiplatformPublicationToMavenLocal \
+        :kcoap-bom:publishToMavenLocal jvmTestJar "$@"
+    gradle -p samples/android-consumer :device-tests:assembleDebug :app:assembleRelease "$@"
+    say "On the device"
+    scripts/android-device-tests "$only"
+}
+
 # The results directories the summary counts, as patterns: before a clean build there is nothing to match. A suite
 # narrows them to what it runs.
 results=('*/build/test-results/*')
@@ -185,6 +205,7 @@ case "$suite" in
     apple) results=('*/build/test-results/'{macosArm64Test,iosSimulatorArm64Test}); apple "$@" ;;
     swift) trap - EXIT; swift_smoke "$@" ;;
     browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest); browser "$@" ;;
+    android) trap - EXIT; android "$@" ;;
     images) trap - EXIT; build_images ;;
     all) unit "$@"; interop "$@"; coverage "$@"; results=('*/build/test-results/*') ;;
     *) trap - EXIT; sed -n '2,/^set -/{/^#/p;}' "$0"; exit 2 ;;

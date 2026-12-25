@@ -36,6 +36,11 @@ dependencyResolutionManagement {
             plugin("android-application", "com.android.application").versionRef("agp")
             plugin("kotlin-android", "org.jetbrains.kotlin.android").versionRef("kotlin")
             library("kotlin-test-junit", "org.jetbrains.kotlin", "kotlin-test-junit").versionRef("kotlin")
+            // device-tests: what kcoap's own jvm tests run on, JUnit 5 in the versions Kotlin and Gradle give them.
+            library("kotlin-test-junit5", "org.jetbrains.kotlin", "kotlin-test-junit5").versionRef("kotlin")
+            library("junit-jupiter-engine", "org.junit.jupiter:junit-jupiter-engine:5.10.1")
+            library("junit-platform-launcher", "org.junit.platform:junit-platform-launcher:1.10.1")
+            library("kotlinx-coroutines-android", "org.jetbrains.kotlinx", "kotlinx-coroutines-android").versionRef("coroutines")
         }
     }
 }
@@ -43,3 +48,5 @@ dependencyResolutionManagement {
 rootProject.name = "android-consumer"
 
 include(":app")
+// kcoap's own tests, run on a device: scripts/test android. It needs the test jars of the repository's build.
+include(":device-tests")
