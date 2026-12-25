@@ -375,6 +375,8 @@ Everything else:
   name the step and the peer. *Migration:* let alerts [count events](docs/operating.md#metrics) instead of log lines.
 - **An error about malformed input says less to the peer**: "Malformed message_1", with the reason in the exception
   only.
+- **In a browser, a WebSocket that does not open fails with a message that lists what may be wrong**, such as an origin
+  missing from `allowedOrigins`. It was the browser's event, which says nothing.
 - **The ETags that the server makes itself differ after a restart and between replicas.** *Migration:* set your own,
   such as a version, where downloads have to go on.
 - **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable

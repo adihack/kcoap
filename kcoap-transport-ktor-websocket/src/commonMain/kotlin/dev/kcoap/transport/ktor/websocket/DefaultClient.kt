@@ -51,3 +51,9 @@ internal const val FRAME_QUEUE_CAPACITY: Int = 8
  * - `js` and `wasmJs`: true. The browser's or Node.js's own `wss` does.
  */
 internal expect val defaultClientAuthenticatesServers: Boolean
+
+/**
+ * What [KtorWebSocketConnector.connect] fails with when the engine failed with [cause]: [cause] itself, except in a
+ * browser, whose error has no text that would help anybody.
+ */
+internal expect fun openingFailure(cause: Throwable): Throwable

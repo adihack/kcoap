@@ -37,13 +37,20 @@ class FileSequenceNumberStoreTest {
 
     @Test
     fun theReadmeAndTheAndroidSampleHaveTheStoreTestedHere() {
-        val readme = File("README.md").readText().substringAfter("```kotlin\nclass FileSequenceNumberStore")
-            .substringBefore("```")
+        val readme = readmeAfter("```kotlin\nclass FileSequenceNumberStore")
         val tested = File("src/jvmTest/kotlin/dev/kcoap/oscore/FileSequenceNumberStore.kt").readText()
         val sample = File("../samples/android-consumer/app/src/main/kotlin/dev/kcoap/sample/android")
             .resolve("FileSequenceNumberStore.kt")
         assertEquals(codeOf(tested), withoutComments(readme), "kcoap-oscore/README.md")
         assertEquals(codeOf(tested), codeOf(sample.readText()), sample.path)
+    }
+
+    /** `PosixSequenceNumberStoreTest` runs that one, on the native targets, where a test does not find the README. */
+    @Test
+    fun theReadmeHasTheNativeStoreThatItsOwnTestRuns() {
+        val tested = File("src/nativeTest/kotlin/dev/kcoap/oscore/PosixSequenceNumberStore.kt").readText()
+        val readme = readmeAfter("class PosixSequenceNumberStore")
+        assertEquals(withoutComments(tested.substringAfter("class PosixSequenceNumberStore")), withoutComments(readme))
     }
 
     @Test
@@ -157,6 +164,10 @@ class FileSequenceNumberStoreTest {
 
         suspend fun derive(store: SequenceNumberStore): SecurityContext =
             SecurityContext.derive(parameters, DefaultCryptoBackend(), store, persistInterval = 3)
+
+        /** What the README has after [start], up to the end of the example. */
+        fun readmeAfter(start: String): String =
+            File("README.md").readText().substringAfter(start).substringBefore("```")
 
         /** The class in the Kotlin [file], without its comments. */
         fun codeOf(file: String): String =

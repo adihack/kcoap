@@ -9,3 +9,5 @@ internal actual fun defaultClient(): HttpClient = HttpClient(CIO) { install(WebS
 // ktor-network-tls 3.6.3 does not check names as RFC 9525 §6 requires (CioWebSocketNameCheckTest in
 // kcoap-transport-ktor), so CIO does not authenticate a coaps+ws server here.
 internal actual val defaultClientAuthenticatesServers: Boolean = false
+
+internal actual fun openingFailure(cause: Throwable): Throwable = cause

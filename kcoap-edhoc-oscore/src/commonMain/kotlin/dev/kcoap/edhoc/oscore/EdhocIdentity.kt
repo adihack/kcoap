@@ -19,7 +19,8 @@ import dev.kcoap.oscore.OscoreIdentity
  * ```
  * resource("lights") {
  *     access = AccessPolicy { request ->
- *         (request.securityIdentity as? EdhocIdentity)?.peerCredential in operators
+ *         val client = request.securityIdentity as? EdhocIdentity
+ *         client != null && client.peerCredential in operators
  *     }
  * }
  * ```

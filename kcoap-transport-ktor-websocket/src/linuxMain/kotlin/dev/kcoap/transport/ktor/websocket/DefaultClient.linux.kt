@@ -8,3 +8,5 @@ internal actual fun defaultClient(): HttpClient = HttpClient(CIO) { install(WebS
 
 // CIO has no TLS on Linux native: ktor-network-tls's handshake is a stub that throws (LinuxSecureWebSocketTest).
 internal actual val defaultClientAuthenticatesServers: Boolean = false
+
+internal actual fun openingFailure(cause: Throwable): Throwable = cause

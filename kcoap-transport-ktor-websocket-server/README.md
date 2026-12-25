@@ -67,7 +67,7 @@ tests use; another engine with WebSocket support, such as Netty on the JVM, is p
 build's `verifyNoServerEngine` check fails if an engine appears among the published dependencies.
 
 ```kotlin
-// build.gradle.kts: implementation("io.ktor:ktor-server-cio:<ktor version>")
+// build.gradle.kts: implementation("io.ktor:ktor-server-cio:3.6.3") // the ktor that kcoap uses
 val server = CoapServer(listOf(KtorWebSocketListener.start(CIO, port = 8080)), scope) {
     resource("hello") { get { CoapResponse.content("Hello") } }
 }

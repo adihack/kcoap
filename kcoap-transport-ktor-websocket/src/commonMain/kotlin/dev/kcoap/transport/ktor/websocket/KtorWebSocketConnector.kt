@@ -118,7 +118,8 @@ public class KtorWebSocketConnector private constructor(
      * [schemes] leaves out `coaps+ws`; nothing is sent then.
      * @throws IllegalStateException when the [HttpClient] is closed already or cancelled during the handshake, and when
      * the handshake completes without the subprotocol `coap`. Where the WebSocket itself fails such a handshake, as
-     * browsers and the npm `ws` client do, the engine's own exception comes instead.
+     * browsers and the npm `ws` client do, the engine's own exception comes instead, and in a browser a
+     * `WebSocketException` with that one as its cause, whose message lists what may be wrong.
      */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.WebSocket) { "A WebSocket connector cannot reach $peer" }
@@ -167,7 +168,9 @@ public class KtorWebSocketConnector private constructor(
             } catch (e: Throwable) {
                 // It was the client that was cancelled then, and the caller must not take that for a cancellation of its own.
                 val isCancelled = e is CancellationException
-                opened.completeExceptionally(if (isCancelled) IllegalStateException("The WebSocket handshake was cancelled", e) else e)
+                opened.completeExceptionally(
+                    if (isCancelled) IllegalStateException("The WebSocket handshake was cancelled", e) else openingFailure(e),
+                )
             }
         }
         // A closed client runs nothing, and says so with a cancellation too. When the request did run, it has told how it

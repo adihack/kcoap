@@ -318,7 +318,7 @@ contexts yet). What to do for each kind:
 
 | Key | Change it | Without a restart |
 |---|---|---|
-| **OSCORE, pre-shared** | Derive a second context from the new Master Secret, **with a Recipient ID of its own**, and `add` it to the repository. Move the client over. Remove the old context once `RequestCompleted.securityIdentity` shows the new one. With the same Recipient ID, a client that sends no ID Context would find neither of the two | yes |
+| **OSCORE, pre-shared** | Derive a second context from the new Master Secret, **with a Recipient ID of its own**, and `add` it to the repository. Move the client over, [as below](#move-a-client-to-a-new-key), its observations included. Remove the old context once `RequestCompleted.securityIdentity` shows the new one. With the same Recipient ID, a client that sends no ID Context would find neither of the two | yes |
 | **OSCORE, from EDHOC** | The client runs EDHOC again and gets new keys. `InMemoryContextRepository(maxEstablishedContexts, establishedLifetime)` sets how long a session may live at most | yes |
 | **The server's EDHOC credential** | Give the clients the new credential beside the old one first, then start the server with it. `EdhocResponderConfig` is fixed once it is built | no |
 | **What clients the server trusts** | Your `CredentialResolver` decides at each handshake, so it can read a list that changes. Sessions that exist go on: revoke them, too | yes |
@@ -351,6 +351,31 @@ val listener = KtorTlsListener.bind(TlsServerConfig(TlsIdentity(keys)), port = 5
 // after each renewal:
 keys.current = TlsIdentity(renewedKeyStore, password).keyManager
 ```
+
+### Move a client to a new key
+
+A client with a pre-shared key asks a `ClientContextResolver` for the context of each request, so it can change without
+a restart:
+
+```kotlin
+val keys = MutableStateFlow(oldContext)
+val client = CoapClient(
+    KtorUdpTransport.bind(),
+    scope,
+    CoapClientConfig { security = OscoreClient(ClientContextResolver { _, _ -> keys.value }) },
+)
+scope.launch {
+    keys.collectLatest { client.observe(uri).collect { show(it) } } // registers again under each new key
+}
+// once the server has the new context, too:
+keys.value = newContext
+```
+
+An observation stays with the key that it began with. If the server removes that context, the observation ends without a
+message, since nothing can protect one any more, and the client keeps waiting. So the client registers again under the
+new key first, as `collectLatest` does here, and only then the server removes the old context.
+
+### A key in the wrong hands
 
 **A key that got into the wrong hands** is not rotated but revoked, at once: withdraw the client's right in the access
 policy, end its observations, and remove its context. The steps, and why in this order, are in

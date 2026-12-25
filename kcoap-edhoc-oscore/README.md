@@ -20,7 +20,10 @@ CoapServer(transport, scope, CoapServerConfig(security = security)) {
     resource(".well-known") { add(EdhocResource(edhoc)) }  // calls edhoc.handle(payload, peer, echo)
     resource("lights") {
         // Only OSCORE reaches it (the default with message security); the policy narrows it to operators.
-        access = AccessPolicy { (it.securityIdentity as? EdhocIdentity)?.peerCredential in operators }
+        access = AccessPolicy { request ->
+            val client = request.securityIdentity as? EdhocIdentity
+            client != null && client.peerCredential in operators
+        }
         get { CoapResponse.content("on") }
     }
 }

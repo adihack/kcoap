@@ -169,14 +169,28 @@ suspend fun useServer(scope: CoroutineScope) {
 `observe` makes one registration. This flow registers again when that failed, ended or fell silent:
 
 ```kotlin
-/** The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. */
+/**
+ * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
+ * when the server does not know the client's keys any more.
+ */
 @OptIn(FlowPreview::class) // Flow.timeout
-fun CoapClient.keepObserving(uri: String, silence: Duration): Flow<CoapResponse> = flow {
+fun CoapClient.keepObserving(
+    uri: String,
+    silence: Duration,
+    renewKeys: suspend () -> Unit = {},
+): Flow<CoapResponse> = flow {
+    var keysAreLost = false
     while (true) {
-        val observation = observe(uri).timeout(silence)
+        val observation = flow {
+            if (keysAreLost) renewKeys()
+            keysAreLost = false
+            emitAll(observe(uri).timeout(silence))
+        }
         emitAll(
             observation.catch { failure ->
                 val reason = (failure as? CoapException)?.reason
+                val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
+                if (isRefused) keysAreLost = true
                 val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
                 if (isOver && failure !is TimeoutCancellationException) throw failure
             },
@@ -187,7 +201,24 @@ fun CoapClient.keepObserving(uri: String, silence: Duration): Flow<CoapResponse>
 ```
 
 Choose a `silence` above the time between two notifications. If the resource changes rarely, it is how long the client
-may show an old state after a restart, and a registration that was still alive costs two more requests.
+may show an old state after a restart, and a registration that was still alive costs two more requests. An error code of
+the server, such as a 4.04, is an element of the flow too: look at `isSuccess`.
+
+With EDHOC, `renewKeys` is not optional. A server that restarted has lost the keys, refuses every registration, and only a
+new handshake helps:
+
+```kotlin
+suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
+    val session = EdhocClientHandshake.over(client, server, config, crypto).run()
+    peers.install(client, server, OscoreClient(session.oscore))
+}
+
+client.keepObserving("coap://192.0.2.1/state", 60.seconds) { runEdhoc(client, server, config, peers) }
+```
+
+A handshake that gets no answer is tried again. One that fails, since the server does not trust the client any more or
+cannot be trusted itself, ends the flow with its `EdhocException`. That is why this is `run()` and not `runCombined()`,
+where the client would learn of a refusal with its next request only and try again without end.
 
 ### Errors
 
@@ -706,16 +737,52 @@ What a client may do ends in one of two ways, and its observations end with it
   since the last one would have to be protected with the context that was withdrawn. The client notices at its next
   request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
 
-To do both and tell the client, take the steps in this order:
+To do both and tell a client with a pre-shared key, take the steps in this order:
 
 ```kotlin
+val contexts = InMemoryContextRepository()
+val revoked: MutableSet<SecurityIdentity> = ConcurrentHashMap.newKeySet()
+
+val config = CoapServerConfig(
+    security = OscoreServer(contexts),
+    defaultAccess = AccessPolicy { it.securityIdentity != null && it.securityIdentity !in revoked },
+)
+
 suspend fun revoke(client: OscoreIdentity, context: SecurityContext, server: CoapServer) {
-    revoked += client              // 1. what the AccessPolicy of the resources asks
+    revoked += client              // 1. what the policy asks
     server.recheckObservations()   // 2. each observation that may not go on ends with a protected 4.03
     delay(5.seconds)               // 3. leave time for those messages; the policy already refuses the client
     contexts.remove(context)       // 4. the context goes
 }
 ```
+
+Both halves of the policy count. A request without OSCORE has no identity, and that is in no set of revoked clients: the
+second half alone would let everybody in who does not use OSCORE. The policy governs every resource that has none of its
+own; one with an `access` of its own has to ask for `revoked`, too. The set does not outlive the process, so also take the
+key out of the place that the server reads its keys from when it starts.
+
+**A client of EDHOC** gets new keys, and with them a new `OscoreIdentity`, with every handshake. What stays is its
+credential. So a list of the credentials that are trusted decides about both, the handshake and each request:
+
+```kotlin
+val trusted: MutableSet<AuthenticationCredential> = ConcurrentHashMap.newKeySet()
+
+// for EdhocResponderConfig
+val resolver = CredentialResolver { TrustedCredentials(crypto, trusted.toList()).resolve(it) }
+
+// for CoapServerConfig.defaultAccess
+val onlyTrusted = AccessPolicy { request ->
+    val client = request.securityIdentity as? EdhocIdentity
+    client != null && client.peerCredential in trusted
+}
+
+fun revoke(client: AuthenticationCredential, server: CoapServer) {
+    trusted -= client              // no request and no handshake of the client succeeds from now on
+    server.recheckObservations()   // its observations end with a protected 4.03
+}
+```
+
+Its contexts may stay where they are. They open nothing that the policy governs, and give way to newer ones.
 
 `recheckObservations()` returns at once, and without it an observation ends at the next change of its resource. Until
 then it gives the client nothing new, but it counts against `maxObserversPerPeer`. Each observation that ends is an

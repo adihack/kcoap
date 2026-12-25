@@ -7,11 +7,14 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.oscore.ClientContextResolver
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.OscoreClient
@@ -37,9 +40,13 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
@@ -101,6 +108,26 @@ class OperatingExamplesTest {
             while (server.endpoint.stats().runningHandlers > 0) delay(50.milliseconds)
         }
         server.close()
+    }
+
+    suspend fun observingClient(
+        transport: DatagramTransport,
+        scope: CoroutineScope,
+        keys: MutableStateFlow<SecurityContext>,
+        uri: String,
+        config: CoapEndpointConfig,
+        show: (CoapResponse) -> Unit,
+    ): CoapClient {
+        val client = CoapClient(
+            transport,
+            scope,
+            CoapClientConfig { security = OscoreClient(ClientContextResolver { _, _ -> keys.value }) },
+            config,
+        )
+        scope.launch {
+            keys.collectLatest { client.observe(uri).collect { show(it) } } // registers again under each new key
+        }
+        return client
     }
 
     // ---------------------------------------------------------------- run
@@ -210,6 +237,45 @@ class OperatingExamplesTest {
         repeat(100) { assertEquals("up", anybody.get("$uri/status").payloadAsText()) }
         delay(247.seconds)
         assertEquals("on", known.get("$uri/lights").payloadAsText())
+        server.close()
+    }
+
+    @Test
+    fun aClientMovesToANewKeyWithItsObservations() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val transport = network.attach()
+        val old = context(senderId = 1, recipientId = 0)
+        val contexts = InMemoryContextRepository().apply { add(old) }
+        val observers = mutableListOf<EndpointEvent>()
+        val config = endpointConfig {
+            eventListener = EndpointEventListener { event ->
+                if (event is EndpointEvent.ObserverAdded || event is EndpointEvent.ObserverRemoved) observers += event
+            }
+        }
+        var state = "first"
+        val lights = object : ObservableResource("lights") {
+            override suspend fun handleGet(context: RequestContext) = CoapResponse.content(state)
+        }
+        val serverConfig = CoapServerConfig(security = OscoreServer(contexts))
+        val server = CoapServer(transport, backgroundScope, serverConfig, config) { add(lights) }
+        val keys = MutableStateFlow(context(senderId = 0, recipientId = 1))
+        val shown = mutableListOf<String>()
+        val client = observingClient(
+            network.attach(), backgroundScope, keys, "${uriOf(transport)}/lights", endpointConfig(),
+        ) { shown += it.payloadAsText() }
+        delay(1.seconds)
+        assertEquals(listOf("first"), shown)
+
+        contexts.add(context(senderId = 1, recipientId = 2)) // with a Recipient ID of its own
+        keys.value = context(senderId = 2, recipientId = 1)
+        delay(1.seconds)
+        contexts.remove(old)
+        state = "second"
+        lights.notifyObservers()
+        delay(1.seconds)
+        assertEquals(listOf("first", "first", "second"), shown)
+        assertEquals(1, lights.observerCount, "the registration under the old key is gone: $observers")
+        client.close()
         server.close()
     }
 

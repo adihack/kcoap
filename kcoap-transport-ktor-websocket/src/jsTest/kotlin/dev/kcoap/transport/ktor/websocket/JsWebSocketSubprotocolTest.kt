@@ -83,7 +83,8 @@ class JsWebSocketSubprotocolTest {
     @Test
     fun rfc6455Section10_2AListenerThatDoesNotListThePageRefusesIt() = real {
         val page = BrowserPage.current() ?: return@real
-        assertRefused(page.strict)
+        val message = assertRefused(page.strict).message.orEmpty()
+        assertTrue("allowedOrigins" in message, "it says what to look at, since the browser does not: $message")
     }
 
     /** The settings that the README gives for a client of the application's own on the Js engine, which refuses others. */
@@ -136,10 +137,10 @@ class JsWebSocketSubprotocolTest {
         }
     }
 
-    private suspend fun assertRefused(endpoint: Endpoint.WebSocket) {
+    private suspend fun assertRefused(endpoint: Endpoint.WebSocket): Throwable {
         val connector = KtorWebSocketConnector()
         try {
-            assertFails { connector.connect(endpoint) }
+            return assertFails { connector.connect(endpoint) }
         } finally {
             connector.close()
         }

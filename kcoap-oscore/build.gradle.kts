@@ -43,8 +43,9 @@ kotlin {
     }
 }
 
-// FileSequenceNumberStoreTest compares the store it tests with the ones that applications copy.
+// FileSequenceNumberStoreTest compares the stores that are tested with the ones that applications copy.
 tasks.named("jvmTest") {
     val sample = "../samples/android-consumer/app/src/main/kotlin/dev/kcoap/sample/android/FileSequenceNumberStore.kt"
-    inputs.files("README.md", sample).withPathSensitivity(PathSensitivity.RELATIVE)
+    val native = "src/nativeTest/kotlin/dev/kcoap/oscore/PosixSequenceNumberStore.kt"
+    inputs.files("README.md", sample, native).withPathSensitivity(PathSensitivity.RELATIVE)
 }

@@ -56,8 +56,8 @@ println(client.get("coap+ws://example.org/sensors/temperature?u=Cel").payloadAsT
 
 The server side is `kcoap-transport-ktor-websocket-server`, a module of its own so that a browser
 client never depends on ktor-server. Its listener refuses a page of another origin than its own, with 403, unless
-[`allowedOrigins`](../kcoap-transport-ktor-websocket-server/README.md#web-pages) has the page's origin; the browser says
-no more than that the WebSocket failed.
+[`allowedOrigins`](../kcoap-transport-ktor-websocket-server/README.md#web-pages) has the page's origin. The browser says
+no more than that the WebSocket failed, so the message of the `CoapException` lists this among the things to look at.
 
 ## Limits for a client of your own
 

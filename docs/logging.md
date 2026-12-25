@@ -22,12 +22,16 @@ KcoapLogging.configure {
 }
 ```
 
+ktor, which has the sockets, logs through SLF4J on the JVM. An application without an SLF4J provider therefore sees
+`SLF4J(W): No SLF4J providers were found` once at the start. It has nothing to do with the lines above, and ends when you
+add a provider, such as `org.slf4j:slf4j-nop` or the one your application logs with.
+
 Levels are inherited along dot-separated tags: a level for `coap` covers `coap.exchange` and
 `coap.message` unless they have their own. Changes apply immediately, also to loggers created earlier.
 
 | Tag (`LogTags`) | What logs there |
 |---|---|
-| `coap.message` | encoded and decoded messages (TRACE) |
+| `coap.message` | encoded and decoded messages (TRACE), rejected ones (DEBUG), a connection that the peer released or aborted (INFO) |
 | `coap.exchange` | requests, responses, retransmissions, timeouts |
 | `coap.client`, `coap.server` | client and server API events |
 | `transport` | sockets and connections |

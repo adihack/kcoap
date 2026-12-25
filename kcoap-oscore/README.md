@@ -196,12 +196,73 @@ needs API 26, kcoap's minSdk; the value is read as bytes because `Files.readStri
 [samples/android-consumer](../samples/android-consumer/README.md) compiles this store at API 26.
 `FileSequenceNumberStoreTest` runs it on real files, also in a process that is killed at any moment and started again.
 
-**iOS and macOS.** The same steps over POSIX from Kotlin/Native: `open`, `write`,
-`fcntl(fd, F_FULLFSYNC)` (on Apple platforms `fsync` does not flush the drive's cache), `close`,
-`rename`. Use a file in Application Support with `NSURLIsExcludedFromBackupKey` set. Do not use
-`NSUserDefaults`, which promises nothing about durability when a call returns.
+**iOS, macOS and Linux.** The same steps over POSIX, from Kotlin/Native:
 
-**Linux.** The same POSIX steps with `fsync` on the file and on its directory.
+```kotlin
+@OptIn(ExperimentalForeignApi::class)
+class PosixSequenceNumberStore(private val directory: String) : SequenceNumberStore {
+    private val lock = Mutex()
+
+    override suspend fun load(contextName: String): Long? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val path = "$directory/$contextName.seq"
+            val file = open(path, O_RDONLY)
+            if (file < 0 && errno == ENOENT) return@withContext null
+            check(file >= 0) { failed("open", path) }
+            try {
+                val bytes = ByteArray(20)
+                val count = bytes.usePinned { read(file, it.addressOf(0), bytes.size.convert()) }.toInt()
+                check(count >= 0) { failed("read", path) }
+                bytes.decodeToString(0, count).trim().toLong()
+            } finally {
+                close(file)
+            }
+        }
+    }
+
+    override suspend fun store(contextName: String, limit: Long) {
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                val path = "$directory/$contextName.seq"
+                val temporary = "$path.tmp"
+                val file = open(temporary, O_CREAT or O_WRONLY or O_TRUNC, OWNER_ONLY)
+                check(file >= 0) { failed("open", temporary) }
+                try {
+                    val bytes = limit.toString().encodeToByteArray()
+                    val count = bytes.usePinned { write(file, it.addressOf(0), bytes.size.convert()) }.toInt()
+                    check(count == bytes.size) { failed("write", temporary) }
+                    flush(file, temporary) // the new value is on disk
+                } finally {
+                    close(file)
+                }
+                // Readers see the old value or the new one, never a torn one.
+                check(rename(temporary, path) == 0) { failed("rename", path) }
+                val parent = open(directory, O_RDONLY)
+                check(parent >= 0) { failed("open", directory) }
+                try {
+                    flush(parent, directory) // the rename is on disk too
+                } finally {
+                    close(parent)
+                }
+            }
+        }
+    }
+
+    // On iOS and macOS: fcntl(file, F_FULLFSYNC), since fsync leaves the value in the drive's cache there.
+    private fun flush(file: Int, path: String) = check(fsync(file) == 0) { failed("fsync", path) }
+
+    private fun failed(call: String, path: String) = "$call of $path failed: ${strerror(errno)?.toKString()}"
+
+    private companion object {
+        const val OWNER_ONLY = 0x180 // 0600, which only the owner reads and writes
+    }
+}
+```
+
+The functions come from `platform.posix`. On iOS and macOS, change `flush` as its comment says, and use a directory in
+Application Support with `NSURLIsExcludedFromBackupKey` set. Do not use `NSUserDefaults`, which promises nothing about
+durability when a call returns. `PosixSequenceNumberStoreTest` runs the class on real files, on Linux, macOS and the iOS
+simulator.
 
 **Browsers.** Store the limits in IndexedDB, in a transaction opened with `{ durability: "strict" }`.
 `store()` resumes only on the transaction's `complete` event. Ask for `navigator.storage.persist()`.

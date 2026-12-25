@@ -30,6 +30,10 @@ import dev.kcoap.transport.PeerIdentity
  * }
  * ```
  *
+ * A request that no message security verified has no `securityIdentity`, so a policy looks for null first. One that only
+ * keeps revoked clients out, `it.securityIdentity !in revoked`, lets everybody in who does not use OSCORE at all. It is
+ * `it.securityIdentity != null && it.securityIdentity !in revoked`.
+ *
  * A policy decides about rights, it does not count: it may be asked at any time and more than once, for every request
  * to the resources it governs and for every notification. It runs in many coroutines at once, so it must be thread
  * safe, and it should be quick, since a request or a notification waits for it. One that throws permits nothing: the

@@ -6,6 +6,7 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.client.RetryAfter
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResponseException
 import dev.kcoap.coap.server.CoapServer
@@ -132,14 +133,28 @@ class GuideExamplesTest {
         client.close()
     }
 
-    /** The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. */
+    /**
+     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
+     * when the server does not know the client's keys any more.
+     */
     @OptIn(FlowPreview::class) // Flow.timeout
-    fun CoapClient.keepObserving(uri: String, silence: Duration): Flow<CoapResponse> = flow {
+    fun CoapClient.keepObserving(
+        uri: String,
+        silence: Duration,
+        renewKeys: suspend () -> Unit = {},
+    ): Flow<CoapResponse> = flow {
+        var keysAreLost = false
         while (true) {
-            val observation = observe(uri).timeout(silence)
+            val observation = flow {
+                if (keysAreLost) renewKeys()
+                keysAreLost = false
+                emitAll(observe(uri).timeout(silence))
+            }
             emitAll(
                 observation.catch { failure ->
                     val reason = (failure as? CoapException)?.reason
+                    val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
+                    if (isRefused) keysAreLost = true
                     val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
                     if (isOver && failure !is TimeoutCancellationException) throw failure
                 },
