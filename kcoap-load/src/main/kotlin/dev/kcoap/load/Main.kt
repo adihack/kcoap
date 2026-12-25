@@ -12,7 +12,7 @@ private const val USAGE = """Usage: kcoap-load <command> [--name=value ...]
   devices   many devices, each a client with a socket of its own, against a server in another process
             --peers=10000 --way=udp|tcp|ws --protection=none|oscore|edhoc --observe=true --interval=30 --minutes=6
             --heap=512m, and the server's bounds: --deduplication= --reserved= --requests= --connections= --observers=
-            --receive-buffer=
+            --receive-buffer= --handshakes=
   server    the server alone, which 'bench' and 'devices' start themselves
 
 docs/testing.md says how to read what they print."""

@@ -127,6 +127,7 @@ class LoadServer private constructor(
             maxObservers: Int = CoapServerConfig.DEFAULT_MAX_OBSERVERS,
             confirmableInterval: Duration = 24.hours,
             receiveBufferSize: Int? = null,
+            maxHandshakes: Int = 64,
         ): LoadServer {
             val loggers = endpointConfig.loggerFactory
             val udp = KtorUdpTransport.bind(
@@ -136,7 +137,9 @@ class LoadServer private constructor(
             val webSocketPort = if (port == 0) 0 else port + 1
             val webSocket = KtorWebSocketListener.start(CIO, host, webSocketPort, loggerFactory = loggers)
             val contexts = InMemoryContextRepository(maxContexts)
-            val edhoc = EdhocServer(keys.responder, keys.crypto, contexts, loggerFactory = loggers)
+            val edhoc = EdhocServer(
+                keys.responder, keys.crypto, contexts, maxPendingSessions = maxHandshakes, loggerFactory = loggers,
+            )
             val posts = Posts()
             val tickers = listOf(
                 Ticker(0, 24, 500.milliseconds, CoapMessageType.CON),
