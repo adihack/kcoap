@@ -1,0 +1,20 @@
+# The JDK 21 that GitHub's runner images hold, in place of setup-java, which on the Macs asks api.adoptium.net for one:
+# on 2026-12-25 that was offline for a security incident, and every macOS job failed. A release then needs one service
+# less. It is a Temurin of Adoptium all the same, put there when GitHub built the image.
+name: JDK of the image
+description: Sets JAVA_HOME and PATH to the JDK 21 of the runner's image, without a download, and says which one it is.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        jdk="${JAVA_HOME_21_arm64:-${JAVA_HOME_21_X64:-}}"
+        if [ ! -x "$jdk/bin/java" ]; then
+          echo "::error::This runner image has no JDK 21 (JAVA_HOME_21_arm64, JAVA_HOME_21_X64). See .github/actions/image-jdk."
+          exit 1
+        fi
+        echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+        echo "$jdk/bin" >> "$GITHUB_PATH"
+        "$jdk/bin/java" -version 2>&1 | tee "$RUNNER_TEMP/jdk.txt"
+        # On the page of the run, for the day somebody asks what a release was built with.
+        echo "Built with $(sed -n 2p "$RUNNER_TEMP/jdk.txt") on ${ImageOS:-an unknown image} ${ImageVersion:-}" >> "$GITHUB_STEP_SUMMARY"
