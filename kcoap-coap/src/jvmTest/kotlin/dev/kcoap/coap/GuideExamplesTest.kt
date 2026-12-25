@@ -18,6 +18,8 @@ import dev.kcoap.coap.server.ResourceAttributes
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.CoapException.Reason
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -39,18 +41,28 @@ import java.net.ServerSocket
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -118,6 +130,22 @@ class GuideExamplesTest {
 
         client.observe("$server/time").take(3).collect { println("time: ${it.payloadAsText()}") }
         client.close()
+    }
+
+    /** The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. */
+    @OptIn(FlowPreview::class) // Flow.timeout
+    fun CoapClient.keepObserving(uri: String, silence: Duration): Flow<CoapResponse> = flow {
+        while (true) {
+            val observation = observe(uri).timeout(silence)
+            emitAll(
+                observation.catch { failure ->
+                    val reason = (failure as? CoapException)?.reason
+                    val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
+                    if (isOver && failure !is TimeoutCancellationException) throw failure
+                },
+            )
+            delay(5.seconds) // so that a server that is down or refuses is not asked all the time
+        }
     }
 
     suspend fun peer(scope: CoroutineScope, port: Int): Pair<CoapClient, CoapServer> {
@@ -218,6 +246,40 @@ class GuideExamplesTest {
         val client = CoapClient(network.attach(), backgroundScope, endpointConfig = config)
         val address = serverTransport.localEndpoint
         assertEquals("Hello", client.get("coap://${address.host}:${address.port}/hello").payloadAsText())
+    }
+
+    @Test
+    fun observingForGoodOutlivesTheServer() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val config = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val address = Endpoint.Udp("192.0.2.1", 5683)
+        suspend fun serve(state: String): CoapServer {
+            val transport = network.attach(address)
+            return CoapServer(transport, backgroundScope, endpointConfig = config) {
+                resource("state") {
+                    observable()
+                    get { CoapResponse.content(state) }
+                }
+            }
+        }
+        val first = serve("before")
+        val client = CoapClient(network.attach(), backgroundScope, endpointConfig = config)
+        val states = Channel<String>(Channel.UNLIMITED)
+        val job = backgroundScope.launch {
+            val failure = assertFailsWith<CoapException> {
+                val observation = client.keepObserving("coap://192.0.2.1:5683/state", 60.seconds)
+                observation.collect { states.send(it.payloadAsText()) }
+            }
+            assertEquals(Reason.CLOSED, failure.reason)
+        }
+        assertEquals("before", states.receive())
+        first.close()
+        val second = serve("after")
+        assertEquals("after", withTimeout(70.seconds) { states.receive() })
+        // Where the client itself is over, so is the flow.
+        client.close()
+        withTimeout(70.seconds) { job.join() }
+        second.close()
     }
 
     val limits = CoapEndpointConfig {

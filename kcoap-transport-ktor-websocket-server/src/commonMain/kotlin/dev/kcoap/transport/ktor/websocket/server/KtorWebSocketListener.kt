@@ -1,5 +1,6 @@
 package dev.kcoap.transport.ktor.websocket.server
 
+import dev.kcoap.common.asException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.transport.CoapScheme
@@ -45,6 +46,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -55,6 +58,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 
 /**
  * Accepts WebSockets for `coap+ws` and `coaps+ws` (RFC 8323 §4) on the ktor server, at
@@ -145,10 +149,13 @@ public class KtorWebSocketListener(
      * Stops accepting and closes the WebSockets not accepted yet. A server started by [start] stops with it once the
      * accepted ones are closed, since they end with their server: at once when they are, as when a CoAP endpoint
      * closes, and otherwise in the background when the last one closes. Until then it turns new sessions away.
+     *
+     * A caller that is cancelled waits all the same, for about three seconds at most: nobody else stops the server, which
+     * would keep its port.
      */
-    override suspend fun close() {
+    override suspend fun close(): Unit = withContext(NonCancellable) {
         // One that is just being queued is in the queue by now, and later ones are turned away and not counted.
-        withContext(NonCancellable) { admission.withLock { pending.close() } }
+        admission.withLock { pending.close() }
         // All at once: each waits a second for a client that does not answer the Close frame.
         coroutineScope {
             while (true) {
@@ -156,9 +163,9 @@ public class KtorWebSocketListener(
                 launch { waiting.close() }
             }
         }
-        val stopping = server ?: return
+        val stopping = server ?: return@withContext
         server = null
-        if (open.value == 0) return stop(stopping)
+        if (open.value == 0) return@withContext stop(stopping)
         log.info { "The WebSocket server at $localEndpoint stops once its ${open.value} open connections are closed" }
         CoroutineScope(Dispatchers.Default + CoroutineName("coap-websocket-server-stop")).launch {
             open.first { it == 0 }
@@ -327,7 +334,10 @@ public class KtorWebSocketListener(
          *
          * @throws IllegalArgumentException for a port outside 0..65535, a frame size that is not positive, an entry of
          *   [allowedOrigins] that is not an origin, or an IPv6 address on the native targets.
+         * @throws IOException when the server cannot listen there, for example because the port is taken or [host] is a
+         *   name without an address.
          */
+        @Throws(IOException::class, CancellationException::class)
         public suspend fun <TEngine : ApplicationEngine, TConfiguration : ApplicationEngine.Configuration> start(
             engineFactory: ApplicationEngineFactory<TEngine, TConfiguration>,
             host: String = "0.0.0.0",
@@ -351,8 +361,18 @@ public class KtorWebSocketListener(
                 }
                 routing { coapOverWebSockets(listener) }
             }
-            server.startSuspend(wait = false)
-            val bound = server.engine.resolvedConnectors().first().port
+            val bound = try {
+                server.startSuspend(wait = false)
+                server.engine.resolvedConnectors().first().port
+            } catch (e: Throwable) {
+                // The engine may listen already, and nobody else could stop it.
+                withContext(NonCancellable) {
+                    server.stopSuspend(gracePeriodMillis = 0, timeoutMillis = STOP_TIMEOUT_MILLIS)
+                }
+                currentCoroutineContext().ensureActive()
+                val reason = e.message ?: e::class.simpleName
+                throw IOException("Cannot listen for WebSockets on $host:$port: $reason", e.asException())
+            }
             listener.server = server
             listener.localEndpoint = Endpoint.WebSocket.of(host, bound)
             loggerFactory.logger(LogTags.TRANSPORT).info { "Serving CoAP over WebSockets at ${listener.localEndpoint}" }

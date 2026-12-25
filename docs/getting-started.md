@@ -203,10 +203,12 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
   are new in this process run, as EDHOC's are.
 - **One live context per key.** Derive a pre-shared context once per process and share it, as `clientContext` is
   meant to be used; never derive it twice at the same time from the same store and context name, from two screens
-  say. Two live contexts hand out the same sequence numbers, so one nonce would protect two messages under one
-  Sender Key, which RFC 8613 §7.2 forbids and kcoap cannot detect
-  ([kcoap-oscore](../kcoap-oscore/README.md#sequence-numbers-and-freshness)). On the server, the one
-  `OscoreServer` holds the context for every request.
+  say. Two live contexts would hand out the same sequence numbers, so one nonce would protect two messages under one
+  Sender Key, which RFC 8613 §7.2 forbids. kcoap stops a context that finds another one's value in its store, but
+  not two that are derived at the same moment ([kcoap-oscore](../kcoap-oscore/README.md#sequence-numbers-and-freshness)).
+  On the server, the one `OscoreServer` holds the context for every request.
+- **One store per server that a client talks to.** The store tells contexts apart by their IDs, not by their keys. A
+  client that is `0x00` to two servers, both `0x01`, gives each context a store of its own, such as a directory.
 - **It fails closed** ([ADR 0008](adr/0008-fail-closed-message-security.md)). With `security` set, every resource
   takes OSCORE requests only, unless its `AccessPolicy` says otherwise; a plain request gets 4.01 before any handler
   runs. A client without a context for a server sends nothing and fails with `CoapException(SECURITY)`, and it acts
@@ -290,6 +292,10 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
   not answer with EDHOC at all.
+- After `runCombined()` the server has not seen the client's credential yet: message_3 brings it with the first request.
+  A client that the server refuses therefore fails there, with `CoapException(UNVERIFIED_RESPONSE)`. The EDHOC error is
+  the body of `exception.response`, with Content-Format `EDHOC_CBOR_SEQ` (`EdhocError.decode`), and nothing has verified
+  it. Running EDHOC again does not help before the server knows the credential.
 
 ## Post-quantum EDHOC
 

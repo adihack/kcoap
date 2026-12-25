@@ -111,7 +111,15 @@ private class KtorTcpServerSocket(private val socket: ServerSocket, private val 
     override val local: SocketAddress = socketAddressOf(socket.localAddress)
 
     override suspend fun accept(peer: (SocketAddress) -> Endpoint.Tcp, onReleased: () -> Unit): ByteStreamConnection {
-        val accepted = asFailure { socket.accept() }
+        val accepted = asFailure {
+            try {
+                socket.accept()
+            } catch (e: CancellationException) {
+                // It stays registered with the selector otherwise, which takes one at a time.
+                (socket as? Selectable)?.suspensions?.removeSuspension(SelectInterest.ACCEPT)
+                throw e
+            }
+        }
         return KtorTcpConnection(accepted, peer(socketAddressOf(accepted.remoteAddress)), selector, onReleased)
     }
 

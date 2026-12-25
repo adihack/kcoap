@@ -172,6 +172,10 @@ public class EdhocPeerErrorException @JvmOverloads constructor(
      * (RFC 9528 §6.3.1), or null when the session is aborted.
      */
     public val retryWith: CipherSuite? = null,
-) : EdhocException(error, "The peer sent $error") {
+) : EdhocException(
+    error,
+    "The peer sent $error" +
+        if (error.code == EdhocError.UNKNOWN_CREDENTIAL_REFERENCED) ": it does not know this side's credential" else "",
+) {
     override val errorMessage: ByteArray? get() = null
 }

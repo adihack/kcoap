@@ -53,6 +53,9 @@ public class SecurityContext private constructor(
 
     /** Numbers below this limit are durable in [sequenceStore]; only those may be handed out. */
     private var persistedLimit: Long = nextSequenceNumber
+
+    /** The limit last given to [sequenceStore], which has it or not when that write failed or was cancelled. */
+    private var writtenLimit: Long = nextSequenceNumber
     private val replayWindow = ReplayWindow(parameters.replayWindowSize)
 
     /**
@@ -145,12 +148,22 @@ public class SecurityContext private constructor(
      * The new limit is committed only after [SequenceNumberStore.store] returned. If the write throws or
      * is cancelled, nothing changes here and the next call writes again, so no number is ever handed out
      * at or above a limit that is not durable.
+     *
+     * A store that holds another value than this context wrote has another context under the same name. One of the same
+     * keys has reserved the next numbers itself (§7.2); one of other keys would find its limit replaced by a lower one and
+     * use numbers again after a restart. So this context stops there.
      */
     internal suspend fun takeSequenceNumber(): Long = senderLock.withLock {
         val number = nextSequenceNumber
         if (number > MAX_SEQUENCE_NUMBER) throw OscoreException(OscoreError.SEQUENCE_EXHAUSTED)
         if (number >= persistedLimit) {
+            val stored = sequenceStore.load(name)
+            check(stored == persistedLimit || stored == writtenLimit) {
+                "$sequenceStore holds $stored for $name, where this context stored $persistedLimit: another context " +
+                    "uses it under this name, or it does not keep what it is given. Contexts with the same IDs need a store each"
+            }
             val limit = minOf(number + persistInterval, MAX_SEQUENCE_NUMBER + 1)
+            writtenLimit = limit
             sequenceStore.store(name, limit)
             persistedLimit = limit
         }
@@ -248,13 +261,17 @@ public class SecurityContext private constructor(
          * - Keys that are new in this process run, such as EDHOC output, use
          *   [EphemeralSequenceNumberStore].
          *
-         * At most one live context may exist per store and context [name][SecurityContextParameters.name].
+         * At most one live context may exist per store and context [name][SecurityContextParameters.name]. The name is
+         * made of the IDs alone, so a client whose servers all gave it the same ones needs a store, such as a directory,
+         * for each server.
+         *
          * Deriving again from the same store, after a restart or within the process, is a restore: it is
          * safe only once the previous context for these parameters is discarded and no call is still
          * running on it. A context still in use goes on handing out numbers from the block it reserved, and
          * the new one reserves the next block, which the old one reaches later: the same nonce under the
-         * same Sender Key. Two derivations that run at the same time both find no value and both start at
-         * 0. The library does not detect either case.
+         * same Sender Key. A context therefore reads the store before it reserves a block, and fails with an
+         * `IllegalStateException` as the cause when another one has written there. Two derivations that run at the same
+         * time may both find no value and both start at 0, which nothing detects in time.
          *
          * A [crypto] without the AEAD of [parameters] is refused before anything else happens.
          *

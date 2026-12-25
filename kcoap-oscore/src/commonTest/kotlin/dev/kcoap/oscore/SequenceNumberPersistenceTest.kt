@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -201,6 +202,56 @@ class SequenceNumberPersistenceTest {
         store.failAlways = false
         assertEquals(5, context.takeSequenceNumber(), "once the store recovers, numbers continue")
         assertRestartReusesNothing(store, handedOut + 5, "recovered")
+    }
+
+    /**
+     * A client of two servers that gave it the same identifiers: their contexts have one name and two keys. Were the
+     * second to write its own limit, the first would start below numbers it has used.
+     */
+    @Test
+    fun aSecondContextOfTheSameNameNeverTakesTheFirstOnesLimitBack() = runTest {
+        val store = FlakyStore()
+        val first = SecurityContext.derive(parameters, crypto, store, persistInterval = 5)
+        val otherServer = SecurityContextParameters(ByteArray(16) { 9 }, parameters.senderId, parameters.recipientId)
+        val second = SecurityContext.derive(otherServer, crypto, store, persistInterval = 5)
+
+        val handedOut = first.take(20)
+        val refused = runCatching { second.take(6) }.exceptionOrNull()
+        assertRestartReusesNothing(store, handedOut, "two servers")
+        assertIs<IllegalStateException>(refused)
+        assertContains(refused.message.orEmpty(), parameters.name)
+    }
+
+    /** The contract of [SequenceNumberStore.load]: a value above the context's own looks like that of another context. */
+    @Test
+    fun aStoreThatAddsAMarginStopsTheContext() = runTest {
+        val exact = FlakyStore()
+        val padding = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = exact.load(contextName)?.plus(1)
+
+            override suspend fun store(contextName: String, limit: Long) = exact.store(contextName, limit)
+        }
+        exact.store(parameters.name, 0)
+        val context = SecurityContext.derive(parameters, crypto, padding, persistInterval = 5)
+        val handedOut = context.take(5)
+        assertFailsWith<IllegalStateException> { context.takeSequenceNumber() }
+        assertRestartReusesNothing(exact, handedOut, "a margin")
+    }
+
+    /** The mistake that RFC 8613 §7.2 is about: one key, derived twice. */
+    @Test
+    fun aContextDerivedAgainStopsTheOneBeforeItInsteadOfRepeatingItsNumbers() = runTest {
+        val store = FlakyStore()
+        val before = SecurityContext.derive(parameters, crypto, store, persistInterval = 5)
+        val handedOut = before.take(3).toMutableList()
+        val after = SecurityContext.derive(parameters, crypto, store, persistInterval = 5)
+        handedOut += after.take(5)
+
+        val refused = runCatching { repeat(5) { handedOut += before.takeSequenceNumber() } }.exceptionOrNull()
+        assertEquals(handedOut.distinct(), handedOut)
+        assertIs<IllegalStateException>(refused)
+        handedOut += after.take(20)
+        assertRestartReusesNothing(store, handedOut, "derived again")
     }
 
     @Test
