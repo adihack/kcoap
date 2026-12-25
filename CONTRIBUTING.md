@@ -228,9 +228,10 @@ Notes:
 - Check your branch before you push: `scripts/check-dco upstream/main HEAD`.
 
 The **DCO** workflow runs the same check on every pull request and names each commit that fails; a
-ruleset on `main` requires it to pass. It runs from the base branch, so changes to the workflow, to its scripts
-(`scripts/check-dco`, `scripts/dependabot-commits`) or to `.github/dco-baseline` in a pull request take effect only
-after it has merged.
+ruleset on `main` requires it to pass. It takes its scripts (`scripts/check-dco`, `scripts/dependabot-commits`) and
+`.github/dco-baseline` from the base of the pull request, so changes to them take effect only after they have merged.
+The workflow file is the pull request's own, as in every `pull_request` workflow. So a pull request could switch the
+check off, which its diff shows: whoever merges reads every change under `.github/workflows/`.
 
 ## Pull requests
 

@@ -16,10 +16,9 @@
 # line that is neither blank nor a comment, a full SHA), and that commit and its ancestors are not
 # checked. The file is read from <base-sha> only: a baseline that only <head-sha> has, or that it
 # changes, is ignored, so a branch cannot exempt its own commits, and a base without the file exempts
-# nothing. In CI the DCO workflow runs on pull_request_target: the workflow, this script and the
-# baseline all come from the base branch, which has the baseline whenever it has the workflow, so a
-# pull request can change none of them. A baseline that is not a commit of this repository is ignored
-# with a warning.
+# nothing. In CI the DCO workflow takes this script and the baseline from the base commit, so a pull
+# request can change neither for its own check. A baseline that is not a commit of this repository is
+# ignored with a warning.
 #
 # Dependabot signs off with support@github.com and commits with its account's noreply address, so the
 # comparison above always fails for it. Its commits pass with that sign-off, but only those that <file>
