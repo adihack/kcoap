@@ -125,8 +125,8 @@ import kotlin.time.TimeSource
  *   verified address: by default half of [maxPendingSessions], so that nobody pays the extra round trip while the
  *   server is not busy. 0 asks every client, which costs clients without support for Echo (RFC 9175) their access;
  *   [maxPendingSessions] asks once all places are taken, instead of evicting a session, and more than that never
- *   asks. A message_1 that is sent block-wise, which a large EAD_1 or a small block size makes necessary, gets no
- *   further than the question: kcoap's client repeats only its last block.
+ *   asks. A message_1 that is sent block-wise, which a large EAD_1 or a small block size makes necessary, is asked for
+ *   once the server has all of it, and kcoap's client sends all of its blocks again.
  * @param loggerFactory where the server's logger comes from, under [LogTags.EDHOC].
  */
 public class EdhocServer(

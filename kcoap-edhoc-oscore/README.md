@@ -97,7 +97,8 @@ client from the start, which locks out clients that do not support Echo; one abo
 asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it; the Echo passes
 through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
 of your own does the same, since the form without `echo` cannot ask. A message_1 sent block-wise, which a large
-EAD_1 or a small block size needs, does not get past the check with kcoap's client.
+EAD_1 or a small block size needs, is asked for once the server has all of it; kcoap's client then sends all its blocks
+again with the value. A client that repeats only the last one gets a 4.08.
 
 Both `EdhocServer` and `EdhocClientHandshake` take a `sequenceStore` for the contexts they derive. By
 default each context gets its own `EphemeralSequenceNumberStore`, which fits keys that are new with every

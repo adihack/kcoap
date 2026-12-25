@@ -410,6 +410,49 @@ class RequestFreshnessTest {
         assertEquals(2, fixture.events.count { it is SecurityRejected }, "the value is not kept beyond an upload")
     }
 
+    /**
+     * A handler that asks for an Echo value itself, as an EDHOC resource does (RFC 9528 Appendix A.2), asks when the
+     * server has the whole body and is done with its blocks. The last one alone says nothing then, so all go again, once.
+     */
+    @Test
+    fun anUploadToAHandlerThatAsksForItsEchoItselfGoesAgainWithTheValue() = runTest {
+        val fixture = StackFixture(this)
+        val bodies = mutableListOf<ByteArray>()
+        var answers = 0
+        val server = fixture.server {
+            resource("asks") {
+                post {
+                    answers++
+                    if (options.echo.contentEquals(byteArrayOf(7))) {
+                        bodies += payload
+                        CoapResponse.changed()
+                    } else {
+                        CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(7)) }
+                    }
+                }
+            }
+            resource("never") {
+                post { CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(answers++.toByte())) } }
+            }
+        }
+        val client = fixture.client(CoapClientConfig { preferredBlockSize = 64 })
+        val body = ByteArray(200) { it.toByte() }
+
+        assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/asks"), body).code)
+        assertContentEquals(body, bodies.single())
+        assertEquals(2, answers)
+        val requests = fixture.sentBy(client.endpoint).filter { it.isRequest }
+        val blocks = requests.map { it.options.block1?.number to it.options.echo?.toList() }
+        val echo = listOf<Byte>(7)
+        val first = listOf(0L to null, 1L to null, 2L to null, 3L to null, 3L to echo)
+        assertEquals(first + (0L..3L).map { it to echo }, blocks)
+
+        // One that takes no value at all gets the body twice, and its last answer is the client's.
+        answers = 0
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, client.post(fixture.uri(server, "/never"), body).code)
+        assertEquals(2, answers)
+    }
+
     @Test
     fun rfc9175Section2_3AnUploadOutlivesTheWindow() = runTest {
         val fixture = StackFixture(this)

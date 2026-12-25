@@ -236,6 +236,24 @@ class AddressCheckTest {
         stack.close()
     }
 
+    /** A message_1 larger than a datagram, for its EAD_1, is asked once the server has all of it, and all of it goes again. */
+    @Test
+    fun aMessage1InBlocksGetsPastTheCheck() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        val stack = edhocStack(crypto, udp = network) { peers, contexts ->
+            EdhocServer(peers.responderConfig(), crypto, contexts, addressVerificationThreshold = 0)
+        }
+        val config = stack.peers.initiatorConfig(eadHandler = Large(EdhocMessage.MESSAGE_1, 2_500))
+        stack.handshake(config).run()
+        assertEquals(1, stack.contexts.added)
+        assertEquals(1, stack.received.count { it.options.echo != null })
+        // A block of 1024 bytes no longer fits next to the value, so the second time they have 512.
+        val blocks = stack.requests().mapNotNull { it.options.block1 }.map { it.number.toInt() to it.size }
+        val again = List(5) { it to 512 }
+        assertEquals(listOf(0 to 1024, 1 to 1024, 2 to 1024, 2 to 1024) + again, blocks)
+        stack.close()
+    }
+
     /**
      * Two checks on one path: the EDHOC server's, and the CoAP server's under ALL_RESPONSES, which holds a message_2
      * much larger than message_1 back until the client answered an Echo of its own.
