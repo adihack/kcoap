@@ -5,6 +5,7 @@ dev.kcoap.edhoc.MessageAllocationTest measures allocations with java.lang.manage
 dev.kcoap.edhoc.oscore.RequestAllocationTest measures allocations with java.lang.management, which Android does not have
 dev.kcoap.crypto.ConsumerRulesTest reads the class files that R8 gets, and a DEX file has none
 dev.kcoap.transport.ktor.websocket.BrowserAgainstJvmListenerTest starts a browser
+dev.kcoap.coap.WriteOnlyOptionsTest runs the Kotlin compiler
 dev.kcoap.crypto.MissingEngineTest takes engines away by the names that the JDK's providers have
 dev.kcoap.crypto.EcdsaSignatureCodecJcaTest needs the JDK's SHA256withECDSAinP1363Format
 dev.kcoap.crypto.testsuite.CapabilityInvariantTest breaks a backend that has every classical algorithm

@@ -142,9 +142,10 @@ class ClassicalGapsTest {
 
         var agreements = 0
         val counting = object : CryptoBackend by jdk {
+            override suspend fun supports(type: KeyType): Boolean = true
             override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray {
                 agreements++
-                return jdk.keyAgreement(privateKey, peerPublicKey)
+                return ByteArray(32)
             }
         }
         BouncyCastleCryptoBackend(counting).keyAgreement(pair.privateKey, pair.publicKey)

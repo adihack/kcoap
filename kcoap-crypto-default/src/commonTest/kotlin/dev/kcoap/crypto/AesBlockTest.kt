@@ -28,9 +28,16 @@ class AesBlockTest {
     )
     private val fips197Plaintext = "00112233445566778899aabbccddeeff"
 
+    /** WebCrypto in Chromium has none. No algorithm that kcoap needs is among them. */
+    private suspend fun has192BitKeys(): Boolean = DefaultCryptoBackend().supports(AeadAlgorithm.A192GCM)
+
     @Test
     fun fips197AppendixCThroughTheBackendBlock() = runTest {
         for ((key, ciphertext) in fips197) {
+            if (key.length == 48 && !has192BitKeys()) {
+                assertFailsWith<UnsupportedAlgorithmException> { DefaultCryptoBackend().aesBlockCipher(key.hex()) }
+                continue
+            }
             val block = DefaultCryptoBackend().aesBlockCipher(key.hex())
             assertEquals(ciphertext, block.encryptBlock(fips197Plaintext.hex()).hex(), "${key.length * 4}-bit key")
         }
@@ -39,6 +46,7 @@ class AesBlockTest {
     @Test
     fun fips197AppendixCThroughTheCtrConstruction() = runTest {
         for ((key, ciphertext) in fips197) {
+            if (key.length == 48 && !has192BitKeys()) continue
             val block = PlatformAesBlock.fromCtr(provider.get(AES.CTR), key.hex())
             assertEquals(ciphertext, block.encryptBlock(fips197Plaintext.hex()).hex(), "${key.length * 4}-bit key")
         }
