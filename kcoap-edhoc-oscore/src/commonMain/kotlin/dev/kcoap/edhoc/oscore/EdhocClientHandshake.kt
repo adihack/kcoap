@@ -86,10 +86,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   restart, as [oscoreParameters] describes. The store keeps one limit per context name, "sid=C_R,rid=C_I"
  *   ([dev.kcoap.oscore.SecurityContextParameters.name]), and those names are not unique across servers:
  *   each server chooses its C_R on its own, and C_I is unique among the contexts in [contexts] only, not
- *   among those of an earlier start. Two live contexts
- *   with one name in one store break its contract and can lead to AEAD nonce reuse after a restore
- *   (RFC 8613 Appendix B.1.1), so give every server its own durable store, or a store that puts a name
- *   of the server in front of the context names (and restore with the same one).
+ *   among those of an earlier start. Of two live contexts with one name in one store, one soon fails, since the
+ *   other's limit would lead to AEAD nonce reuse after a restore (RFC 8613 Appendix B.1.1). So give every server its
+ *   own durable store, or a store that puts a name of the server in front of the context names (and restore with the
+ *   same one).
  * @param contexts the contexts of this client. The handshake chooses a C_I that is not the Recipient ID of another one
  *   (RFC 9668 §4.1.1) and adds its own; share it between all handshakes of the client. Without it (null) the
  *   [EdhocInitiatorConfig.connectionIdentifiers] of [config] have to see to that; [over] takes that of the client's

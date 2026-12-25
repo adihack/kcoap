@@ -138,8 +138,12 @@ Sender Sequence Number. A context that restarts at 0 with the same key reuses no
   counter. Every challenge repeats the same Echo value until a request returns it, so a replayed
   request cannot revoke the value the client is about to send back.
 - **One live context per store and name.** Deriving again from the same store is a restore: discard
-  the previous context first. Two live contexts with the same keys hand out the same numbers, and two
-  derivations at the same time both start at 0.
+  the previous context first. Two live contexts with the same keys would hand out the same numbers, so a
+  context reads the store before it reserves a block and fails when another one has written there. Two
+  derivations at the same time may both start at 0, which nothing detects in time.
+- **A store for each server.** The name is made of the Sender ID, Recipient ID and ID Context alone. A client
+  whose servers all gave it the same ones, as in the examples here, has several contexts of one name, so it needs a
+  store for each, such as a directory per server. In one store, the second of them fails.
 
 ### Writing a durable store
 

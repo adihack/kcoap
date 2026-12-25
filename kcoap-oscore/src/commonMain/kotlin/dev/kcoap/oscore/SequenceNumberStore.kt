@@ -19,7 +19,8 @@ package dev.kcoap.oscore
  *
  * At most one live context may use a store under one context name. Discard the previous context before
  * deriving it again from the same store: the store keeps one limit per name and cannot tell two contexts
- * apart, so both would hand out the same numbers ([SecurityContext.derive] explains how).
+ * apart, not even two with different keys ([SecurityContext.derive] explains what happens). A context [load]s its value
+ * again before each [store], and stops when another one has changed it.
  */
 public interface SequenceNumberStore {
     /** The last value [store]d for [contextName], or null when the store never saw that context. */
