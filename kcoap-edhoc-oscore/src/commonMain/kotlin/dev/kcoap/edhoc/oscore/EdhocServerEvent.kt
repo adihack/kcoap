@@ -7,7 +7,8 @@ import dev.kcoap.transport.Endpoint
  * Something an [EdhocServer] did to a handshake that is not complete yet, for metrics and diagnostics, like
  * the CoAP endpoint's `EndpointEvent`. The events cover what the server refuses or drops to bound the state
  * unauthenticated clients can make it keep (RFC 9528 §9.7); completed sessions go to [EdhocSessionListener].
- * Only kcoap creates events, so that they can gain properties.
+ * New subtypes may be added in any minor release, so a `when` over events should have an `else` branch. Only kcoap
+ * creates events, so that they can gain properties.
  */
 public sealed interface EdhocServerEvent {
     /** The peer the event concerns. */

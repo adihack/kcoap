@@ -139,7 +139,8 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
 - One exception type per facade for what goes wrong at runtime with the peer, the network, security or the
   lifecycle (`CoapException`, `OscoreException`, `EdhocException`, `CborException`, `CertificateFormatException`),
   carrying what the protocol needs to answer: a reason, an error code, a CoAP response code. It extends
-  `KcoapException` (kcoap-common). An enum of reasons that may grow says so in its KDoc, and callers keep an `else`.
+  `KcoapException` (kcoap-common). An enum or sealed type that kcoap only hands out may grow
+  ([versioning](versioning.md#how-the-build-enforces-it)); one of reasons or events says so in its KDoc.
 - The signals of the SPIs between the layers (`MessageSecurityException`, `CoapFormatException`,
   `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`)
   do not extend it, and each layer translates them at its boundary

@@ -275,8 +275,8 @@ The event listener gets retransmissions, timeouts, Resets, duplicates, rejected 
 responses the client rejected, the requests a server finished, bounds reached and observer changes
 ([Monitoring](#monitoring)); `EndpointEvent.ObserverRemoved` says why an observer went with a
 `Reason` (`DEREGISTERED`, `RESET`, `NOT_ACKNOWLEDGED`, `RESOURCE_REMOVED`, `ERROR_RESPONSE`, `SESSION_ENDED`,
-`FAILED`) to count by, and a `detail` to log. New events and reasons may come before 1.0, so keep an `else`
-branch in a `when` over them.
+`FAILED`) to count by, and a `detail` to log. New events and reasons may come in any minor release, so keep an
+`else` branch in a `when` over them.
 
 ## Monitoring
 
