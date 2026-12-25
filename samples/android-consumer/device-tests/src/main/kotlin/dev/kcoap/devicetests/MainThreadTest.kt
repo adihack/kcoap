@@ -52,7 +52,8 @@ class MainThreadTest {
 
     @Test
     fun coapsTcp() = onMainThread { scope ->
-        val listener = KtorTlsListener.bind(TlsServerConfig(serverIdentity(), allowsAnyPortWithoutAlpn = true), "127.0.0.1")
+        val config = TlsServerConfig(serverIdentity(), allowsAnyPortWithoutAlpn = true)
+        val listener = KtorTlsListener.bind(config, "127.0.0.1")
         val server = CoapServer(listOf(listener), scope) { hello() }
         val client = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(allowsAnyPortWithoutAlpn = true))), scope)
         client.getsHello("coaps+tcp://localhost:${listener.localEndpoint.port}")

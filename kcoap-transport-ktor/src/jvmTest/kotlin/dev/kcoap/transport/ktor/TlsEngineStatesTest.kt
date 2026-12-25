@@ -221,7 +221,8 @@ class TlsEngineStatesTest {
     /** In the handshake such an engine gets what the peer sends next, and with it the handshake its end or its timeout. */
     @Test
     fun anEngineThatTakesNothingInTheHandshakeWaitsForMore() = real {
-        val engine = ScriptedEngine(HandshakeStatus.NEED_UNWRAP, unwraps = listOf(wrote(Status.OK, HandshakeStatus.NEED_UNWRAP)), isStuck = true)
+        val nothing = wrote(Status.OK, HandshakeStatus.NEED_UNWRAP)
+        val engine = ScriptedEngine(HandshakeStatus.NEED_UNWRAP, unwraps = listOf(nothing), isStuck = true)
         val error = assertFailsWith<SSLHandshakeException> { streamOf(engine).handshake(5.seconds) }
         assertEquals("The peer ended the connection during the TLS handshake", error.message)
     }

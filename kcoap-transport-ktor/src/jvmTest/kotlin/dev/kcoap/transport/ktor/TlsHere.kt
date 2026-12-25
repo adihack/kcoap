@@ -25,7 +25,7 @@ internal object TlsHere {
 
     /** Android has both from API level 29 on; what a test does not find here, it leaves out. */
     val hasAlpn: Boolean = androidLevel == null || androidLevel >= 29
-    val versions: List<String> = if (androidLevel == null || androidLevel >= 29) listOf("TLSv1.2", "TLSv1.3") else listOf("TLSv1.2")
+    val versions: List<String> = listOfNotNull("TLSv1.2", "TLSv1.3".takeIf { hasAlpn })
 
     /**
      * Android 8's engine closes without close_notify (RFC 8446 §6.1), and has no other way to ask for it. The peer then
@@ -46,7 +46,7 @@ internal fun assumeAlpn() = assumeTrue(TlsHere.hasAlpn, "Android has ALPN from A
  */
 internal fun Throwable.isAlert(name: String): Boolean = generateSequence(this) { it.cause }.any {
     val message = it.message.orEmpty().lowercase()
-    "alert" in message && name in message || "tlsv1_$name" in message
+    ("alert" in message && name in message) || "tlsv1_$name" in message
 }
 
 /** Reads the end of a connection that the peer closed, which is a failure where its TLS sends no close_notify. */
@@ -60,8 +60,11 @@ internal suspend fun assertEnds(message: String? = null, read: suspend () -> Int
 }
 
 /** For a test that is not about ALPN and connects to a port that was free, which without ALPN has to be allowed. */
-internal fun clientConfig(trust: TlsTrust, pinner: CertificatePinner? = null, identity: TlsIdentity? = null): TlsClientConfig =
-    TlsClientConfig(trust, pinner, allowsAnyPortWithoutAlpn = !TlsHere.hasAlpn, identity)
+internal fun clientConfig(
+    trust: TlsTrust,
+    pinner: CertificatePinner? = null,
+    identity: TlsIdentity? = null,
+): TlsClientConfig = TlsClientConfig(trust, pinner, allowsAnyPortWithoutAlpn = !TlsHere.hasAlpn, identity)
 
 /** As [clientConfig], for the listener. */
 internal fun serverConfig(
@@ -69,4 +72,10 @@ internal fun serverConfig(
     clientCertificates: TlsClientCertificates = TlsClientCertificates.NotRequested,
     maxPendingHandshakes: Int = 128,
     handshakeTimeout: Duration = 10.seconds,
-): TlsServerConfig = TlsServerConfig(identity, clientCertificates, allowsAnyPortWithoutAlpn = !TlsHere.hasAlpn, maxPendingHandshakes, handshakeTimeout)
+): TlsServerConfig = TlsServerConfig(
+    identity,
+    clientCertificates,
+    allowsAnyPortWithoutAlpn = !TlsHere.hasAlpn,
+    maxPendingHandshakes,
+    handshakeTimeout,
+)

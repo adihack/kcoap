@@ -38,7 +38,8 @@ class ConnectingThreadTest {
                 Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
                     withContext(main) {
                         val caller = Thread.currentThread()
-                        runCatching { connectorOn(selector).connect(Endpoint.Tcp("127.0.0.1", server.localPort, usesTls)).close() }
+                        val peer = Endpoint.Tcp("127.0.0.1", server.localPort, usesTls)
+                        runCatching { connectorOn(selector).connect(peer).close() }
                         assertNotEquals(caller, selector.threads.single())
                         assertEquals(caller, Thread.currentThread())
                     }
@@ -51,7 +52,8 @@ class ConnectingThreadTest {
     fun aTcpConnectorConnectsOnAnotherThreadThanTheCallers() = connecting({ KtorTcpConnector(it) }, usesTls = false)
 
     @Test
-    fun aTlsConnectorConnectsOnAnotherThreadThanTheCallers() = connecting({ KtorTlsConnector(clientConfig(TlsTrust.Platform), it) }, usesTls = true)
+    fun aTlsConnectorConnectsOnAnotherThreadThanTheCallers() =
+        connecting({ KtorTlsConnector(clientConfig(TlsTrust.Platform), it) }, usesTls = true)
 
     /** The connection is there and on its way back to the caller's thread when the caller is cancelled: nobody else can close it. */
     @Test

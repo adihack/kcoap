@@ -297,7 +297,9 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
         // Twice at most: Android 8.0's engine first throws once more what it failed of, and has the alert after that.
         for (i in 1..2) {
             try {
-                return withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { !send(NOTHING, isDue = true).isEmpty } } ?: false
+                return withTimeoutOrNull(NOTIFY_TIMEOUT) {
+                    writeLock.withLock { !send(NOTHING, isDue = true).isEmpty }
+                } ?: false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SSLException) {

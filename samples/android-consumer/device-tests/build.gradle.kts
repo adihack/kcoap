@@ -21,7 +21,9 @@ val kcoapModules = listOf(
     "kcoap-transport-ktor-websocket-server", "kcoap-coap-message", "kcoap-coap", "kcoap-oscore", "kcoap-edhoc",
     "kcoap-edhoc-oscore",
 )
-val kcoapTestJars = files(kcoapModules.map { layout.settingsDirectory.file("../../$it/build/libs/$it-$kcoapVersion-tests.jar") })
+val kcoapTestJars = files(
+    kcoapModules.map { layout.settingsDirectory.file("../../$it/build/libs/$it-$kcoapVersion-tests.jar") },
+)
 
 android {
     namespace = "dev.kcoap.devicetests"
@@ -43,7 +45,8 @@ android {
 
     packaging {
         // The libraries' licence texts and module descriptors, of which several jars have one under the same name.
-        resources.excludes += setOf("META-INF/*.md", "META-INF/*.txt", "META-INF/INDEX.LIST", "META-INF/versions/9/OSGI-INF/**")
+        resources.excludes +=
+            setOf("META-INF/*.md", "META-INF/*.txt", "META-INF/INDEX.LIST", "META-INF/versions/9/OSGI-INF/**")
     }
 }
 
@@ -56,7 +59,10 @@ val mergeTestJars = tasks.register<Jar>("mergeTestJars") {
     val jars = kcoapTestJars
     doFirst {
         val missing = jars.filter { !it.exists() }
-        if (!missing.isEmpty) throw GradleException("Run ./gradlew jvmTestJar in the repository's root first. Missing: ${missing.joinToString { it.name }}")
+        if (!missing.isEmpty) {
+            val names = missing.joinToString { it.name }
+            throw GradleException("Run ./gradlew jvmTestJar in the repository's root first. Missing: $names")
+        }
     }
 }
 
@@ -99,25 +105,31 @@ abstract class PrepareDeviceTests : DefaultTask() {
         val work = temporaryDir.apply { deleteRecursively() }.apply { mkdirs() }
         val validity = arrayOf("-startdate", "-2d", "-validity", "3650")
         keytool(
-            work, "-genkeypair", "-alias", "ca", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=kcoap device test CA",
+            work, "-genkeypair", "-alias", "ca", "-keyalg", "EC", "-groupname", "secp256r1",
+            "-dname", "CN=kcoap device test CA",
             "-ext", "bc:critical=ca:true", "-ext", "ku:critical=keyCertSign", *validity,
         )
-        keytool(work, "-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=server", *validity)
+        keytool(
+            work, "-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1",
+            "-dname", "CN=server", *validity,
+        )
         keytool(work, "-certreq", "-alias", "server", "-file", "server.csr")
         keytool(
-            work, "-gencert", "-alias", "ca", "-infile", "server.csr", "-outfile", "server.crt", "-ext", "eku=serverAuth",
-            "-ext", "san=dns:localhost,dns:ip6-localhost,ip:127.0.0.1", *validity,
+            work, "-gencert", "-alias", "ca", "-infile", "server.csr", "-outfile", "server.crt",
+            "-ext", "eku=serverAuth", "-ext", "san=dns:localhost,dns:ip6-localhost,ip:127.0.0.1", *validity,
         )
         keytool(work, "-importcert", "-noprompt", "-alias", "server", "-file", "server.crt")
         keytool(work, "-exportcert", "-rfc", "-alias", "ca", "-file", "ca.pem")
         keytool(work, "-delete", "-alias", "ca")
-        work.resolve("ca.pem").copyTo(resources.dir("raw").get().asFile.apply { mkdirs() }.resolve("device_test_ca.pem"), overwrite = true)
+        val raw = resources.dir("raw").get().asFile.apply { mkdirs() }
+        work.resolve("ca.pem").copyTo(raw.resolve("device_test_ca.pem"), overwrite = true)
         work.resolve("keys.p12").copyTo(assets.file("server.p12").get().asFile, overwrite = true)
     }
 
     /** With the older encryption of key stores: Android reads the newer one, which keytool prefers, from API level 31 on. */
     private fun keytool(work: File, vararg arguments: String) {
-        val command = listOf(keytool.get(), "-J-Dkeystore.pkcs12.legacy", *arguments, "-keystore", "keys.p12", "-storetype", "PKCS12", "-storepass", "device-tests")
+        val store = arrayOf("-keystore", "keys.p12", "-storetype", "PKCS12", "-storepass", "device-tests")
+        val command = listOf(keytool.get(), "-J-Dkeystore.pkcs12.legacy", *arguments, *store)
         val process = ProcessBuilder(command).directory(work).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         if (process.waitFor() != 0) throw GradleException("keytool ${arguments[0]} failed: $output")

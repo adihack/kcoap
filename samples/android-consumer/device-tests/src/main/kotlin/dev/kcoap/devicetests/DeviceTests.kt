@@ -35,8 +35,9 @@ import org.junit.platform.launcher.core.LauncherFactory
  * ```
  *
  * Many tests take a key of a type that Android has no provider for, and those are skipped; PlatformAlgorithmsTest says
- * which algorithms there have to be. It ends with `INSTRUMENTATION_CODE: -1` when every test passed or was skipped. An exception that no test and no
- * coroutine catches ends the process, as it does in an application, and there is no such line then.
+ * which algorithms there have to be. It ends with `INSTRUMENTATION_CODE: -1` when every test passed or was skipped. An
+ * exception that no test and no coroutine catches ends the process, as it does in an application, and there is no such
+ * line then.
  */
 class DeviceTests : Instrumentation() {
     private var only: List<String> = emptyList()
@@ -63,16 +64,20 @@ class DeviceTests : Instrumentation() {
         val report = Report()
         // Whatever goes wrong here has to end the instrumentation, or `am instrument` waits for ever.
         val outcome = runCatching { run(report) }
-        val summary = "API level ${Build.VERSION.SDK_INT}: ${report.passed} tests passed, ${report.failed} failed, ${report.skipped} skipped"
+        val counts = "${report.passed} tests passed, ${report.failed} failed, ${report.skipped} skipped"
+        val summary = "API level ${Build.VERSION.SDK_INT}: $counts"
+        val failure = outcome.exceptionOrNull()?.let(::stackOf).orEmpty()
         val isGreen = outcome.isSuccess && report.failed.get() == 0 && report.passed.get() > 0
         finish(
             if (isGreen) Activity.RESULT_OK else Activity.RESULT_CANCELED,
-            Bundle().apply { putString(REPORT_KEY_STREAMRESULT, "\n$summary\n${outcome.exceptionOrNull()?.let(::stackOf).orEmpty()}") },
+            Bundle().apply { putString(REPORT_KEY_STREAMRESULT, "\n$summary\n$failure") },
         )
     }
 
     private fun lines(asset: String): List<String> =
-        targetContext.assets.open(asset).bufferedReader().useLines { lines -> lines.map { it.substringBefore(' ') }.filter { it.isNotEmpty() && it[0] != '#' }.toList() }
+        targetContext.assets.open(asset).bufferedReader().useLines { lines ->
+            lines.map { it.substringBefore(' ') }.filter { it.isNotEmpty() && it[0] != '#' }.toList()
+        }
 
     private fun run(report: Report) {
         val excluded = lines("not-on-android.txt").toSet()
@@ -93,7 +98,8 @@ class DeviceTests : Instrumentation() {
                 PostDiscoveryFilter { test ->
                     val source = test.source.orElse(null) as? MethodSource
                     val name = source?.let { "${it.className}#${it.methodName}" }
-                    val isMeant = name == null || name !in excluded && (only.none { '#' in it } || only.any { it in name })
+                    val isWanted = name == null || only.none { '#' in it } || only.any { it in name }
+                    val isMeant = isWanted && name !in excluded
                     FilterResult.includedIf(isMeant)
                 },
             )
@@ -146,7 +152,8 @@ class DeviceTests : Instrumentation() {
                 }
                 // A class too, whose @BeforeAll failed.
                 TestExecutionResult.Status.FAILED -> {
-                    val missing = lacking.firstOrNull { name -> generateSequence(result.throwable.orElse(null)) { it.cause }.any { name in it.message.orEmpty() } }
+                    val causes = generateSequence(result.throwable.orElse(null)) { it.cause }.toList()
+                    val missing = lacking.firstOrNull { name -> causes.any { name in it.message.orEmpty() } }
                     if (missing != null) {
                         skipped.incrementAndGet()
                         send(ASSUMPTION_FAILED, test, "needs $missing")
@@ -183,7 +190,8 @@ class DeviceTests : Instrumentation() {
         )
     }
 
-    private fun stackOf(thrown: Throwable): String = StringWriter().also { thrown.printStackTrace(PrintWriter(it)) }.toString()
+    private fun stackOf(thrown: Throwable): String =
+        StringWriter().also { thrown.printStackTrace(PrintWriter(it)) }.toString()
 
     internal companion object {
         /** For the tests of this app, which JUnit creates. */

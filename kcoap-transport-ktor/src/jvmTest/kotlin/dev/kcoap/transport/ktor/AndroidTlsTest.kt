@@ -33,7 +33,8 @@ class AndroidTlsTest {
         for (tls in PlatformTls.here) for (version in TlsHere.versions) {
             TlsEchoServer(listOf(server.certificate), server.keys.private, arrayOf(version)).use { echo ->
                 var checkedOn: Thread? = null
-                val connector = KtorTlsConnector(clientConfig(trust, pinner = { _, _ -> true.also { checkedOn = Thread.currentThread() } }))
+                val pinner = CertificatePinner { _, _ -> true.also { checkedOn = Thread.currentThread() } }
+                val connector = KtorTlsConnector(clientConfig(trust, pinner))
                 Executors.newSingleThreadExecutor { Thread(it, "main thread of an app") }.asCoroutineDispatcher().use { main ->
                     withContext(main) {
                         val caller = Thread.currentThread()

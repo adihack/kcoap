@@ -40,7 +40,8 @@ dependencyResolutionManagement {
             library("kotlin-test-junit5", "org.jetbrains.kotlin", "kotlin-test-junit5").versionRef("kotlin")
             library("junit-jupiter-engine", "org.junit.jupiter:junit-jupiter-engine:5.10.1")
             library("junit-platform-launcher", "org.junit.platform:junit-platform-launcher:1.10.1")
-            library("kotlinx-coroutines-android", "org.jetbrains.kotlinx", "kotlinx-coroutines-android").versionRef("coroutines")
+            library("kotlinx-coroutines-android", "org.jetbrains.kotlinx", "kotlinx-coroutines-android")
+                .versionRef("coroutines")
         }
     }
 }

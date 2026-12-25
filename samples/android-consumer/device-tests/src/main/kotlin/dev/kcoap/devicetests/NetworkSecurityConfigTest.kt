@@ -26,20 +26,23 @@ import kotlinx.coroutines.coroutineScope
 class NetworkSecurityConfigTest {
     @Test
     fun theTrustAnchorsOfADomainApplyToIt() = onServer { connector, port ->
-        val connection = assertIs<ByteStreamConnection>(connector.connect(Endpoint.Tcp("localhost", port, usesTls = true)))
+        val peer = Endpoint.Tcp("localhost", port, usesTls = true)
+        val connection = assertIs<ByteStreamConnection>(connector.connect(peer))
         connection.write(byteArrayOf(1))
         connection.close()
     }
 
     @Test
     fun theyDoNotApplyToAnotherHost() = onServer { connector, port ->
-        val error = assertFailsWith<SSLHandshakeException> { connector.connect(Endpoint.Tcp("127.0.0.1", port, usesTls = true)) }
+        val peer = Endpoint.Tcp("127.0.0.1", port, usesTls = true)
+        val error = assertFailsWith<SSLHandshakeException> { connector.connect(peer) }
         assertTrue(error.isAboutTheCertificate(), "$error")
     }
 
     @Test
     fun thePinsOfADomainApplyToIt() = onServer { connector, port ->
-        val error = assertFailsWith<SSLHandshakeException> { connector.connect(Endpoint.Tcp("ip6-localhost", port, usesTls = true)) }
+        val peer = Endpoint.Tcp("ip6-localhost", port, usesTls = true)
+        val error = assertFailsWith<SSLHandshakeException> { connector.connect(peer) }
         assertTrue(error.causes().any { it is CertificateException && "Pin" in it.message.orEmpty() }, "$error")
     }
 
@@ -72,6 +75,7 @@ class NetworkSecurityConfigTest {
 /** The server that the build made a certificate for. */
 internal fun serverIdentity(): TlsIdentity {
     val password = "device-tests".toCharArray()
-    val keys = KeyStore.getInstance("PKCS12").apply { DeviceTests.app.assets.open("server.p12").use { load(it, password) } }
+    val keys = KeyStore.getInstance("PKCS12")
+    DeviceTests.app.assets.open("server.p12").use { keys.load(it, password) }
     return TlsIdentity(keys, password)
 }

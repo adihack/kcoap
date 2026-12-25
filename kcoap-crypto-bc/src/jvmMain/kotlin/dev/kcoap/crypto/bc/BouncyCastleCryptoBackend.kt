@@ -61,7 +61,8 @@ public class BouncyCastleCryptoBackend(
         algorithm in ClassicalGaps.algorithms && (gaps[algorithm] ?: !isInClassical().also { gaps[algorithm] = !it })
 
     private suspend fun isGap(type: KeyType): Boolean = isGap(type) { classical.supports(type) }
-    private suspend fun isGap(algorithm: SignatureAlgorithm): Boolean = isGap(algorithm) { classical.supports(algorithm) }
+    private suspend fun isGap(algorithm: SignatureAlgorithm): Boolean =
+        isGap(algorithm) { classical.supports(algorithm) }
     private suspend fun isGap(algorithm: AeadAlgorithm): Boolean = isGap(algorithm) { classical.supports(algorithm) }
 
     /** True for the ML-KEM and ML-DSA key types, X25519 and Ed25519; [classical]'s answer for the others. */
@@ -92,7 +93,9 @@ public class BouncyCastleCryptoBackend(
         MlKem.of(type)?.let { kem -> return withRandomBytes(kem.seedLength) { seed -> kem.generateKeyPair(seed) } }
         MlDsa.of(type)?.let { dsa -> return withRandomBytes(dsa.seedLength) { seed -> dsa.generateKeyPair(seed) } }
         if (isGap(type)) {
-            return withRandomBytes(type.publicKeyLength) { raw -> KeyPair(ClassicalGaps.publicKeyOf(type, raw), SoftwarePrivateKey(type, raw)) }
+            return withRandomBytes(type.publicKeyLength) { raw ->
+                KeyPair(ClassicalGaps.publicKeyOf(type, raw), SoftwarePrivateKey(type, raw))
+            }
         }
         return classical.generateKeyPair(type)
     }
@@ -120,7 +123,9 @@ public class BouncyCastleCryptoBackend(
 
     /** [classical]'s, or X25519 (RFC 7748 §5) where that has none; a public key of low order is refused (§6.1). */
     override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray {
-        if (privateKey.type != KeyType.X25519 || !isGap(privateKey.type)) return classical.keyAgreement(privateKey, peerPublicKey)
+        if (privateKey.type != KeyType.X25519 || !isGap(privateKey.type)) {
+            return classical.keyAgreement(privateKey, peerPublicKey)
+        }
         return privateKey.withMaterial { raw -> ClassicalGaps.x25519(raw, peerPublicKey) }
     }
 

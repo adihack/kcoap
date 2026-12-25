@@ -80,7 +80,8 @@ class KtorTlsConnectorTest {
     fun aHostNameIsSentAsServerNameAndMatchedAgainstTheDnsNames() = real {
         val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example"))
         serverFor(leaf).use { server ->
-            val connector = KtorTlsConnector(clientConfig(TlsTrust.Anchors(listOf(authority.certificate))), HostLookup { listOf(IpAddress.parse("127.0.0.1")!!) })
+            val lookup = HostLookup { listOf(IpAddress.parse("127.0.0.1")!!) }
+            val connector = KtorTlsConnector(clientConfig(TlsTrust.Anchors(listOf(authority.certificate))), lookup)
             try {
                 connector.connect(Endpoint.Tcp("Device.Example", server.port, usesTls = true)).close()
                 eventually { assertEquals(listOf<String?>("device.example"), server.serverNames.toList()) }
@@ -414,10 +415,10 @@ class KtorTlsConnectorTest {
                     val error = assertFailsWith<IOException> {
                         assertIs<ByteStreamConnection>(anonymous.connect(peer)).read(ByteArray(1), 0, 1)
                     }
-                    val isAlert = error.isAlert(if (version == "TLSv1.3") "certificate_required" else "handshake_failure")
+                    val alert = if (version == "TLSv1.3") "certificate_required" else "handshake_failure"
                     // This server on Conscrypt closes with the client's messages unread, and the reset can overtake the alert.
                     val isReset = TlsHere.isAndroid && "reset" in error.message.orEmpty()
-                    assertTrue(isAlert || isReset, "$version: ${error.causes()}")
+                    assertTrue(error.isAlert(alert) || isReset, "$version: ${error.causes()}")
                 } finally {
                     known.close()
                     anonymous.close()
@@ -491,7 +492,8 @@ class KtorTlsConnectorTest {
         }
         for (host in listOf("::1", "fe80::1%1", "192.0.2.1", "gate_way.local")) assertFalse(SERVER_NAME in helloTo(host).extensions, host)
         assertEquals(!TlsHere.isAndroid, SERVER_NAME in helloTo("gateway").extensions)
-        assertEquals(TlsHere.androidLevel == null || TlsHere.androidLevel >= 29, SERVER_NAME in helloTo("localhost").extensions)
+        val sendsLocalhost = TlsHere.androidLevel == null || TlsHere.androidLevel >= 29
+        assertEquals(sendsLocalhost, SERVER_NAME in helloTo("localhost").extensions)
     }
 
     /** The ClientHello of a connection to [host], which goes to this test instead. */

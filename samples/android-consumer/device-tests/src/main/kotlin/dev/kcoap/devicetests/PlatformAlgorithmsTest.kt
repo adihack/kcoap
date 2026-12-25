@@ -21,10 +21,11 @@ class PlatformAlgorithmsTest {
 
     @Test
     fun theAlgorithmsOfThisApiLevelAreThere() = real {
-        val chaCha = if (Build.VERSION.SDK_INT >= 29) setOf(AeadAlgorithm.CHACHA20_POLY1305) else emptySet()
-        assertEquals(AeadAlgorithm.entries.toSet() - AeadAlgorithm.CHACHA20_POLY1305 + chaCha, AeadAlgorithm.entries.filter { crypto.supports(it) }.toSet())
+        val lacking = if (Build.VERSION.SDK_INT >= 29) emptySet() else setOf(AeadAlgorithm.CHACHA20_POLY1305)
+        assertEquals(lacking, AeadAlgorithm.entries.filterNot { crypto.supports(it) }.toSet())
         assertEquals(HashAlgorithm.entries.toSet(), HashAlgorithm.entries.filter { crypto.supports(it) }.toSet())
-        assertEquals(setOf(SignatureAlgorithm.ES256, SignatureAlgorithm.ES384), SignatureAlgorithm.entries.filter { crypto.supports(it) }.toSet())
+        val signatures = SignatureAlgorithm.entries.filter { crypto.supports(it) }.toSet()
+        assertEquals(setOf(SignatureAlgorithm.ES256, SignatureAlgorithm.ES384), signatures)
         assertEquals(setOf(KeyType.P256, KeyType.P384) + xdh, KeyType.entries.filter { crypto.supports(it) }.toSet())
     }
 

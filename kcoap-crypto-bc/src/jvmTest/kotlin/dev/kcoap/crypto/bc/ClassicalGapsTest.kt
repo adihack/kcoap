@@ -21,7 +21,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-private val lacking = setOf<Any>(KeyType.X25519, KeyType.X448, KeyType.ED25519, SignatureAlgorithm.EDDSA, AeadAlgorithm.CHACHA20_POLY1305)
+private val lacking = setOf<Any>(
+    KeyType.X25519,
+    KeyType.X448,
+    KeyType.ED25519,
+    SignatureAlgorithm.EDDSA,
+    AeadAlgorithm.CHACHA20_POLY1305,
+)
 
 /** The default backend with what Android 8 and 9 have (docs/platforms.md): neither RFC 7748, RFC 8032 nor RFC 8439. */
 private class LikeAndroid8(private val whole: CryptoBackend = DefaultCryptoBackend()) : CryptoBackend by whole {
@@ -39,11 +45,18 @@ private class LikeAndroid8(private val whole: CryptoBackend = DefaultCryptoBacke
     }
     override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray): ByteArray =
         whole.sign(algorithm.orMissing(), privateKey, data)
-    override suspend fun verify(algorithm: SignatureAlgorithm, publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean =
-        whole.verify(algorithm.orMissing(), publicKey, data, signature)
-    override suspend fun supports(algorithm: AeadAlgorithm): Boolean = (algorithm !in lacking && whole.supports(algorithm)).also { questions++ }
-    override suspend fun supports(type: KeyType): Boolean = (type !in lacking && whole.supports(type)).also { questions++ }
-    override suspend fun supports(algorithm: SignatureAlgorithm): Boolean = (algorithm !in lacking && whole.supports(algorithm)).also { questions++ }
+    override suspend fun verify(
+        algorithm: SignatureAlgorithm,
+        publicKey: ByteArray,
+        data: ByteArray,
+        signature: ByteArray,
+    ): Boolean = whole.verify(algorithm.orMissing(), publicKey, data, signature)
+    override suspend fun supports(algorithm: AeadAlgorithm): Boolean =
+        (algorithm !in lacking && whole.supports(algorithm)).also { questions++ }
+    override suspend fun supports(type: KeyType): Boolean =
+        (type !in lacking && whole.supports(type)).also { questions++ }
+    override suspend fun supports(algorithm: SignatureAlgorithm): Boolean =
+        (algorithm !in lacking && whole.supports(algorithm)).also { questions++ }
 }
 
 /** The capability contract and the published answers, with what Bouncy Castle adds on Android. */
@@ -78,7 +91,10 @@ class ClassicalGapsTest {
         repeat(20) {
             val ours = filled.generateKeyPair(KeyType.X25519)
             val theirs = jdk.generateKeyPair(KeyType.X25519)
-            assertContentEquals(jdk.keyAgreement(theirs.privateKey, ours.publicKey), filled.keyAgreement(ours.privateKey, theirs.publicKey))
+            assertContentEquals(
+                jdk.keyAgreement(theirs.privateKey, ours.publicKey),
+                filled.keyAgreement(ours.privateKey, theirs.publicKey),
+            )
         }
         val ours = filled.generateKeyPair(KeyType.X25519)
         assertFailsWith<IllegalArgumentException>("a low order") { filled.keyAgreement(ours.privateKey, ByteArray(32)) }
@@ -98,8 +114,12 @@ class ClassicalGapsTest {
             assertFalse(filled.verify(SignatureAlgorithm.EDDSA, pair.publicKey, message, signature.copyOf(63)))
         }
         val x25519 = filled.generateKeyPair(KeyType.X25519)
-        assertFailsWith<IllegalArgumentException> { filled.sign(SignatureAlgorithm.EDDSA, x25519.privateKey, ByteArray(1)) }
-        assertFailsWith<IllegalArgumentException> { filled.verify(SignatureAlgorithm.EDDSA, ByteArray(31), ByteArray(1), ByteArray(64)) }
+        assertFailsWith<IllegalArgumentException> {
+            filled.sign(SignatureAlgorithm.EDDSA, x25519.privateKey, ByteArray(1))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            filled.verify(SignatureAlgorithm.EDDSA, ByteArray(31), ByteArray(1), ByteArray(64))
+        }
     }
 
     @Test
@@ -111,7 +131,8 @@ class ClassicalGapsTest {
             val associatedData = random.nextBytes(size)
             val ours = filled.aead(AeadAlgorithm.CHACHA20_POLY1305, key.copyOf())
             val sealed = ours.encrypt(nonce, message, associatedData)
-            assertContentEquals(jdk.aead(AeadAlgorithm.CHACHA20_POLY1305, key.copyOf()).encrypt(nonce, message, associatedData), sealed)
+            val theirs = jdk.aead(AeadAlgorithm.CHACHA20_POLY1305, key.copyOf())
+            assertContentEquals(theirs.encrypt(nonce, message, associatedData), sealed)
             assertContentEquals(message, ours.decrypt(nonce, sealed, associatedData))
         }
         assertFailsWith<IllegalArgumentException> { filled.aead(AeadAlgorithm.CHACHA20_POLY1305, ByteArray(16)) }
@@ -126,7 +147,11 @@ class ClassicalGapsTest {
         val signerPublic = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c".hexToBytes()
         assertContentEquals(alicePublic, filled.importKeyPair(KeyType.X25519, alice, alicePublic).publicKey)
         assertContentEquals(signerPublic, filled.importKeyPair(KeyType.ED25519, signer, signerPublic).publicKey)
-        for ((type, raw, other) in listOf(Triple(KeyType.X25519, alice, signerPublic), Triple(KeyType.ED25519, signer, alicePublic))) {
+        val mixed = listOf(
+            Triple(KeyType.X25519, alice, signerPublic),
+            Triple(KeyType.ED25519, signer, alicePublic),
+        )
+        for ((type, raw, other) in mixed) {
             assertFailsWith<IllegalArgumentException> { filled.importKeyPair(type, raw, other) }
             assertFailsWith<IllegalArgumentException> { filled.importKeyPair(type, raw.copyOf(31), other) }
         }

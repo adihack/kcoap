@@ -42,7 +42,9 @@ internal object ClassicalGaps {
     fun x25519(privateKey: ByteArray, peerPublicKey: ByteArray): ByteArray {
         requirePublicKeyLength(KeyType.X25519, peerPublicKey)
         val secret = ByteArray(X25519.SCALAR_SIZE)
-        require(X25519.calculateAgreement(privateKey, 0, peerPublicKey, 0, secret, 0)) { "The X25519 public key has a low order" }
+        require(X25519.calculateAgreement(privateKey, 0, peerPublicKey, 0, secret, 0)) {
+            "The X25519 public key has a low order"
+        }
         return secret
     }
 
@@ -53,16 +55,21 @@ internal object ClassicalGaps {
     /** Ed25519.Verify (RFC 8032 §5.1.7); a key that encodes no point verifies nothing. */
     fun verifyEd25519(publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean {
         requirePublicKeyLength(KeyType.ED25519, publicKey)
-        return signature.size == Ed25519.SIGNATURE_SIZE && Ed25519.verify(signature, 0, publicKey, 0, data, 0, data.size)
+        return signature.size == Ed25519.SIGNATURE_SIZE &&
+            Ed25519.verify(signature, 0, publicKey, 0, data, 0, data.size)
     }
 
     private fun requirePublicKeyLength(type: KeyType, publicKey: ByteArray) =
-        require(publicKey.size == type.publicKeyLength) { "$type public key must be ${type.publicKeyLength} bytes, got ${publicKey.size}" }
+        require(publicKey.size == type.publicKeyLength) {
+            "$type public key must be ${type.publicKeyLength} bytes, got ${publicKey.size}"
+        }
 
     /** AEAD_CHACHA20_POLY1305 (RFC 8439 §2.8) under [key], which it keeps. */
     class ChaCha20Poly1305Aead(private val key: ByteArray) : Aead {
         init {
-            require(key.size == ALGORITHM.keyLength) { "$ALGORITHM needs a ${ALGORITHM.keyLength}-byte key, got ${key.size}" }
+            require(key.size == ALGORITHM.keyLength) {
+                "$ALGORITHM needs a ${ALGORITHM.keyLength}-byte key, got ${key.size}"
+            }
         }
 
         override val tagLength: Int get() = ALGORITHM.tagLength
@@ -77,7 +84,12 @@ internal object ClassicalGaps {
         }
 
         /** With a cipher of its own for each message, since Bouncy Castle's keeps the state of one. */
-        private fun run(isEncrypting: Boolean, nonce: ByteArray, input: ByteArray, associatedData: ByteArray): ByteArray {
+        private fun run(
+            isEncrypting: Boolean,
+            nonce: ByteArray,
+            input: ByteArray,
+            associatedData: ByteArray,
+        ): ByteArray {
             require(nonce.size == nonceLength) { "Nonce must be $nonceLength bytes, got ${nonce.size}" }
             val cipher = ChaCha20Poly1305()
             cipher.init(isEncrypting, AEADParameters(KeyParameter(key), tagLength * 8, nonce, associatedData))

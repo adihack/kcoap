@@ -83,9 +83,15 @@ class EdhocExchangeTest {
         )
         val transport = KtorUdpTransport.bind("127.0.0.1")
         val large = ByteArray(20_000) { (it * 31).toByte() }
-        val server = CoapServer(transport, scope, CoapServerConfig(security = CombinedRequestServer(edhoc, OscoreServer(contexts)))) {
+        val config = CoapServerConfig(security = CombinedRequestServer(edhoc, OscoreServer(contexts)))
+        val server = CoapServer(transport, scope, config) {
             resource(".well-known") { add(EdhocResource(edhoc)) }
-            resource("who") { get { CoapResponse.content((securityIdentity as EdhocIdentity).peerCredential.claimsSet?.subject.orEmpty()) } }
+            resource("who") {
+                get {
+                    val peer = (securityIdentity as EdhocIdentity).peerCredential
+                    CoapResponse.content(peer.claimsSet?.subject.orEmpty())
+                }
+            }
             resource("large") {
                 get { CoapResponse.content(large) }
                 put { if (payload.contentEquals(large)) CoapResponse.changed() else CoapResponse(CoapCode.BAD_REQUEST) }
@@ -96,16 +102,18 @@ class EdhocExchangeTest {
             }
         }
         val security = PeerSecurity()
-        val client = CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope, CoapClientConfig { this.security = security })
+        val clientConfig = CoapClientConfig { this.security = security }
+        val client = CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope, clientConfig)
         try {
             val origin = "coap://127.0.0.1:${transport.localEndpoint.port}"
-            val config = EdhocInitiatorConfig(
+            val initiator = EdhocInitiatorConfig(
                 method = EdhocMethod.SIGNATURE_SIGNATURE,
                 cipherSuites = listOf(suite),
                 credentials = listOf(clientCredential),
                 credentialResolver = TrustedCredentials(crypto, listOf(serverCredential.credential)),
             ).supportedBy(crypto)
-            val (session, protection) = EdhocClientHandshake.over(client, CoapUri.parse(origin), config, crypto).runCombined()
+            val handshake = EdhocClientHandshake.over(client, CoapUri.parse(origin), initiator, crypto)
+            val (session, protection) = handshake.runCombined()
             security.install(client, CoapUri.parse(origin), protection)
             session.edhoc.destroy()
 
@@ -120,7 +128,8 @@ class EdhocExchangeTest {
                         counter.notifyObservers()
                     }
                 }
-                assertEquals(List(3) { "tick" }, client.observe("$origin/counter").take(3).toList().map { it.payloadAsText() })
+                val seen = client.observe("$origin/counter").take(3).toList()
+                assertEquals(List(3) { "tick" }, seen.map { it.payloadAsText() })
                 changing.cancel()
             }
         } finally {
@@ -136,7 +145,9 @@ class EdhocExchangeTest {
             CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
         } else {
             // An uncompressed SEC1 point, 04 || x || y.
-            CoseKey(CoseKeyType.EC2, CoseCurve.P_256, keys.publicKey.copyOfRange(1, 33), keys.publicKey.copyOfRange(33, 65), kid = byteArrayOf(kid))
+            val x = keys.publicKey.copyOfRange(1, 33)
+            val y = keys.publicKey.copyOfRange(33, 65)
+            CoseKey(CoseKeyType.EC2, CoseCurve.P_256, x, y, kid = byteArrayOf(kid))
         }
         return LocalCredential.signature(
             AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
