@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
  * the keys of a session; [establishedLifetime] is for an application that wants each client to authenticate again
  * after a time, however often it uses its context. An observation ends then as well.
  *
+ * Thread safe: one repository serves every request and every handshake of a server at once.
+ *
  * @param maxEstablishedContexts how many established contexts are held, at least 1.
  * @param establishedLifetime how long an established context is found, from [addIfAbsent] on; without a limit by
  *   default. There is no timer: an expired context is dropped when it is looked for or its place is needed.

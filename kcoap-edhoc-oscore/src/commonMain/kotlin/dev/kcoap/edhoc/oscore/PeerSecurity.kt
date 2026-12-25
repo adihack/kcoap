@@ -42,6 +42,9 @@ import kotlinx.coroutines.sync.withLock
  * an EDHOC resource at another path than the default. A client with Q-Block in `QBlockMode.PROBE` under message
  * security needs nothing of the kind: its probe, refused until [install], leaves the request to the rules here.
  *
+ * Thread safe: [install] and [remove] may run while requests are sent. A request takes the protection that is there
+ * when it is protected, and keeps it for its response.
+ *
  * An application that uses OSCORE without EDHOC routes its contexts per peer with kcoap-oscore's
  * `OscoreClient(ClientContextResolver)` instead.
  *

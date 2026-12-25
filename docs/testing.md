@@ -9,8 +9,8 @@ first byte that differs, which pins down the exact step that is wrong.
 
 | Module | Vectors |
 |---|---|
-| `kcoap-crypto` | FIPS 202 (SHAKE256), NIST SP 800-185 (KMAC256) |
-| `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), RFC 7748 (X25519), RFC 8032 (Ed25519), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
+| `kcoap-crypto` | FIPS 202 (SHAKE256) and NIST CAVP's SHAKE256 vectors around the bounds of its block, NIST SP 800-185 (the three KMAC256 samples) |
+| `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), Project Wycheproof (HKDF with SHA-384), RFC 7748 (X25519 and X448: §5.2 with 1,000 iterations, §6), RFC 8032 §7.1 (Ed25519, all five), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
@@ -50,6 +50,20 @@ Every decoder and verifier is fed thousands of mutated RFC messages and random b
 the OSCORE option and OSCORE verification, and EDHOC message_1 to message_3. Each must fail only with
 its own protocol exception, never with an index or state error, and a tampered protected message must
 never verify. These run on every platform, natively included.
+
+What protects a handshake before the peer is known gets more than changed bytes:
+
+- `EdhocStateMachineTest` drives the Initiator and the Responder with every call and every message at every point of a
+  handshake: early, late, twice, from another session and after an error. No key comes out of anything but a complete run,
+  and a call out of order changes nothing.
+- `EdhocMessageFuzzTest` changes the messages of every method with every cipher suite the platform runs, message_4 and the error message
+  included, and `CoseFuzzTest` COSE keys, CWT claims sets and headers.
+- `CombinedRequestFuzzTest` changes the EDHOC + OSCORE request of RFC 9668: it is refused cleanly, leaves at most one
+  context, and the genuine request it was made from still arrives.
+
+**Round trips.** `RoundTripPropertyTest` (messages, options, URIs, links), `CborFuzzTest`, `OscoreOptionPropertyTest` and
+the fuzz tests above also hold the codecs against each other: what was encoded decodes to the same, and what decodes
+encodes to the same bytes where the RFC allows one encoding only.
 
 ### Fuzzing a running client and server
 
@@ -423,6 +437,9 @@ Kotlin/Native and interleaves at suspension points on JS and Wasm:
 - Endpoints under stress use the real clock: the default `TimeSource.Monotonic`, never
   `testScheduler.timeSource`, because their dispatcher is a real one. Keep the iterations bounded (tens,
   not thousands) and wait for invariants with `withTimeoutOrNull(...) ?: fail(...)`.
+- What must hold whatever the threads do is checked where it counts. kcoap-oscore's `NonceStressTest` watches the cipher
+  itself (`NonceRecorder`): no nonce is used twice with one key, by an endpoint that is client and server at once, across
+  restarts, and by freshness challenges.
 - `kcoap-coap`'s `ConcurrencyStressTest` shows the pattern: close racing requests, observe collectors,
   observer churn against the bounds, the connection pool and connection setup. `QBlockStressTest` does the
   same for Q-Block bodies: five bodies at once both ways (Non-confirmable and Confirmable, an upload answered

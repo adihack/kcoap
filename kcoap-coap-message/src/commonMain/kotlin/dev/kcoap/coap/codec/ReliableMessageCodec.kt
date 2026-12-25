@@ -119,6 +119,8 @@ internal class FrameHeader(
  * Splits a TCP or TLS byte stream into messages (RFC 8323 §3.2). Feed it whatever bytes arrive; it
  * returns every message completed so far and keeps the rest.
  *
+ * One decoder serves one connection and its one reader; it is not thread safe.
+ *
  * [maxMessageSize] bounds the memory one peer can make us hold; set it from the Max-Message-Size this
  * endpoint announces in its CSM (RFC 8323 §5.3.1).
  */

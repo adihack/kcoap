@@ -91,6 +91,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * does not start the endpoint receiving; its first request or ping does, so on an endpoint shared with
  * a [dev.kcoap.coap.server.CoapServer] the two may be created in either order.
  *
+ * Thread safe: one client serves any number of requests and observations at once, from any coroutine.
+ *
  * The URI's scheme picks the transport: `coap` goes over the endpoint's datagram transport, `coap+tcp`,
  * `coaps+tcp`, `coap+ws` and `coaps+ws` (RFC 8323 §8) over connections that its connectors open on
  * demand. On connections, message sizes and block sizes follow the server's Max-Message-Size, with BERT

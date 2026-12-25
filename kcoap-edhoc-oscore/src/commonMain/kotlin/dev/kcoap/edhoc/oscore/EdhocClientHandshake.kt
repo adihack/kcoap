@@ -68,6 +68,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * exception, whatever became of the message. Nothing is sent in reply to an error message, nor when the run is
  * cancelled.
  *
+ * Thread safe: a handshake object keeps nothing between runs but its parameters, so it can run again, and several
+ * times at once; every run is a session of its own.
+ *
  * [run] and [runCombined] list [KcoapException], the root of both, and `CancellationException` in `@Throws`, so on
  * Apple platforms Swift catches a failed handshake as an `NSError`, with the Kotlin exception in its `userInfo`
  * under `"KotlinException"`.

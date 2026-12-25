@@ -14,6 +14,10 @@ import dev.kcoap.common.wipe
  * [UnsupportedAlgorithmException], so an OSCORE-only deployment can use a minimal backend. Backends
  * override what they support; see `DefaultCryptoBackend` and `BouncyCastleCryptoBackend`.
  *
+ * **Threads.** One backend serves a whole endpoint, so every operation may run many times at once and on any thread.
+ * The same holds for the [Aead]s and [AesBlockCipher]s it makes: an OSCORE context has one for each direction and uses
+ * it for all its messages. An implementation that wraps a stateful cipher object makes one per call, or locks it.
+ *
  * ## Capabilities
  *
  * Platforms differ in what their cryptography offers (WebCrypto has no ChaCha20/Poly1305, a secure
