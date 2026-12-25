@@ -222,6 +222,22 @@ class SequenceNumberPersistenceTest {
         assertContains(refused.message.orEmpty(), parameters.name)
     }
 
+    /** The contract of [SequenceNumberStore.load]: a value above the context's own looks like that of another context. */
+    @Test
+    fun aStoreThatAddsAMarginStopsTheContext() = runTest {
+        val exact = FlakyStore()
+        val padding = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = exact.load(contextName)?.plus(1)
+
+            override suspend fun store(contextName: String, limit: Long) = exact.store(contextName, limit)
+        }
+        exact.store(parameters.name, 0)
+        val context = SecurityContext.derive(parameters, crypto, padding, persistInterval = 5)
+        val handedOut = context.take(5)
+        assertFailsWith<IllegalStateException> { context.takeSequenceNumber() }
+        assertRestartReusesNothing(exact, handedOut, "a margin")
+    }
+
     /** The mistake that RFC 8613 §7.2 is about: one key, derived twice. */
     @Test
     fun aContextDerivedAgainStopsTheOneBeforeItInsteadOfRepeatingItsNumbers() = runTest {

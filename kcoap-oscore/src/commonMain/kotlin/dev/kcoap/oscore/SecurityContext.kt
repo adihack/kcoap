@@ -160,7 +160,7 @@ public class SecurityContext private constructor(
             val stored = sequenceStore.load(name)
             check(stored == persistedLimit || stored == writtenLimit) {
                 "$sequenceStore holds $stored for $name, where this context stored $persistedLimit: another context " +
-                    "uses it under this name, or it lost the value. Contexts with the same IDs need a store each"
+                    "uses it under this name, or it does not keep what it is given. Contexts with the same IDs need a store each"
             }
             val limit = minOf(number + persistInterval, MAX_SEQUENCE_NUMBER + 1)
             writtenLimit = limit

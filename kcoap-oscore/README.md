@@ -149,7 +149,8 @@ Sender Sequence Number. A context that restarts at 0 with the same key reuses no
 
 `SequenceNumberStore` is an SPI the application supplies, because durable storage differs per runtime.
 Whatever the runtime, `store()` returns only when the value is on stable storage. A value written halfway
-must never be read back, and the stored value never goes back. Keep the file out of backups that can be
+must never be read back, and the stored value never goes back. `load()` returns exactly what was stored last, since a
+context stops when it finds another value than its own. Keep the file out of backups that can be
 restored onto a device: an older value brought back is exactly a nonce reuse.
 
 **JVM and Android.** One file per context, written to a temporary file, forced to disk, then renamed
