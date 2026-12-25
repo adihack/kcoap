@@ -378,6 +378,9 @@ CoAP:
 - **Block-wise bodies with a wrong or missing block are refused.** They were returned shifted or without their start.
 - **No notification comes late** (RFC 7641 §4.5). A client that registered again while one was prepared could get it
   afterwards, and keep an older state than the server's.
+- **A server that gets no more requests frees what block-wise transfers left behind.** By default up to 64 uploads, of
+  1 MiB at most, and 64 answers stayed in memory after their 247 seconds until another transfer started. So did answers
+  held back from clients that never proved their address.
 - **Clients that leave are forgotten**, also when they leave before the first response, and so are connections of
   clients that vanished. A resource that is removed leaves no observer behind.
 - **`CoapClient` calls fail with a `CoapException` whatever a server sends**, and elective options of a bad length are
