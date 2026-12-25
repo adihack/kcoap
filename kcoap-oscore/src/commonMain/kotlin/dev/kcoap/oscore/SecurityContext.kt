@@ -4,6 +4,7 @@ import dev.kcoap.cbor.CborWriter
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.common.constantTimeEquals
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.Aead
@@ -15,6 +16,8 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -24,16 +27,15 @@ import kotlinx.coroutines.sync.withLock
  * Replay Window).
  *
  * Thread safe: sequence numbers are handed out and the replay window updated under a lock (§7.2, §7.4).
- * The derived Sender and Recipient Keys and the Common IV never leave the object. The input parameters,
- * Master Secret included, stay inside the module for re-deriving the context and are not reachable from
- * here; `toString()` shows only identifiers.
+ * The derived Sender and Recipient Keys and the Common IV never leave the object, which does not keep the Master
+ * Secret and Salt they came from; `toString()` shows only identifiers.
  *
  * Use one instance per set of keys and share it. Two live instances derived from the same parameters
  * hand out the same sequence numbers, so their nonces repeat (see [derive]).
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class SecurityContext private constructor(
-    internal val parameters: SecurityContextParameters,
+    parameters: SecurityContextParameters,
     internal val commonIv: ByteArray,
     internal val senderAead: Aead,
     internal val recipientAead: Aead,
@@ -95,16 +97,27 @@ public class SecurityContext private constructor(
     public val name: String = parameters.name
 
     /** The AEAD algorithm that protects messages (RFC 8613 §3.1). */
-    public val aeadAlgorithm: AeadAlgorithm get() = parameters.aeadAlgorithm
+    public val aeadAlgorithm: AeadAlgorithm = parameters.aeadAlgorithm
+
+    // Copies of what is no secret. The parameters are not kept, since they hold the Master Secret.
+    private val sender = parameters.senderId
+    private val recipient = parameters.recipientId
+    private val contextId = parameters.idContext
+
+    /** Whether requests carry the ID Context ([SecurityContextParameters.includeIdContext]). */
+    internal val includeIdContext: Boolean = parameters.includeIdContext
+
+    /** [SecurityContextParameters.replayWindowSize]. */
+    internal val replayWindowSize: Int = parameters.replayWindowSize
 
     /** This endpoint's Sender ID (RFC 8613 §3.1), a copy. */
-    public val senderId: ByteArray get() = parameters.senderId
+    public val senderId: ByteArray get() = sender.copyOf()
 
     /** The peer's Sender ID, which selects this context for its requests (§3.1), a copy. */
-    public val recipientId: ByteArray get() = parameters.recipientId
+    public val recipientId: ByteArray get() = recipient.copyOf()
 
     /** The ID Context, or null when none is used (§3.1), a copy. */
-    public val idContext: ByteArray? get() = parameters.idContext
+    public val idContext: ByteArray? get() = contextId?.copyOf()
 
     /**
      * Who the peer of this context is, for authorization: the identity of every request this context verifies
@@ -245,6 +258,9 @@ public class SecurityContext private constructor(
          *
          * A [crypto] without the AEAD of [parameters] is refused before anything else happens.
          *
+         * The context keeps nothing of the Master Secret and Salt, and [parameters] stay as they are, for the caller to
+         * derive from again after a restart or to [destroy][SecurityContextParameters.destroy].
+         *
          * The store is read, and a new context recorded, before any key exists, so a failing store leaves
          * no key material behind. When the backend cannot build the AEAD, the derived keys and the Common
          * IV are wiped before the exception reaches the caller.
@@ -257,14 +273,15 @@ public class SecurityContext private constructor(
          *   for a context restored from [sequenceStore] and for any store but the ephemeral one.
          * @param identity who the peer of the context is, for authorization ([SecurityContext.identity]); null
          *   for its [OscoreIdentity].
-         * @throws UnsupportedAlgorithmException when [crypto] does not [support][CryptoBackend.supports] the AEAD,
-         *   such as ChaCha20-Poly1305 on Android 8.
-         * @throws IllegalArgumentException when [persistInterval] is out of range, or [sequenceStore]
-         *   returns a value outside 0 to 2^40. Exceptions of [sequenceStore] and of [crypto] reach the
-         *   caller unchanged. When the first write for a new context throws after it became durable, the
-         *   next derivation counts as a restore. `@Throws` lists [KcoapException] and `CancellationException`, as
-         *   on kcoap's other entry points, so Swift calls it with `try`; the exceptions named here are not in that
-         *   list, and on Apple platforms they end the process, as a failed precondition does.
+         * @throws OscoreException with [OscoreError.CONTEXT_NOT_DERIVED] when there is no context, whose cause says why:
+         *   whatever [sequenceStore] or [crypto] threw, its own timeout included; an [UnsupportedAlgorithmException] when
+         *   [crypto] does not [support][CryptoBackend.supports] the AEAD, such as ChaCha20-Poly1305 on Android 8; or an
+         *   `IllegalStateException` when [sequenceStore] returned a value outside 0 to 2^40. When the first write for a
+         *   new context threw after it became durable, the next derivation counts as a restore. The cancellation of the
+         *   caller passes as it is.
+         * @throws IllegalArgumentException when [persistInterval] is out of range, and `IllegalStateException` when
+         *   [parameters] are destroyed. Neither is in the `@Throws` list, so on Apple platforms they end the process, as a
+         *   failed precondition does.
          */
         @Throws(KcoapException::class, CancellationException::class)
         public suspend fun derive(
@@ -276,12 +293,31 @@ public class SecurityContext private constructor(
             identity: SecurityIdentity? = null,
         ): SecurityContext {
             require(persistInterval in 1..MAX_SEQUENCE_NUMBER + 1) { "persistInterval must be in 1..2^40" }
+            parameters.checkNotDestroyed()
+            return try {
+                build(parameters, crypto, sequenceStore, persistInterval, freshness, identity)
+            } catch (thrown: Throwable) {
+                if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
+                val failure = thrown.asException()
+                throw OscoreException(OscoreError.CONTEXT_NOT_DERIVED, failure.message, failure)
+            }
+        }
+
+        /** [derive] without the translation of what the store and the backend throw. */
+        private suspend fun build(
+            parameters: SecurityContextParameters,
+            crypto: CryptoBackend,
+            sequenceStore: SequenceNumberStore,
+            persistInterval: Long,
+            freshness: FreshnessPolicy,
+            identity: SecurityIdentity?,
+        ): SecurityContext {
             // A platform's AEAD may be missed only when it is first used, which is each message then.
             val algorithm = parameters.aeadAlgorithm
             if (!crypto.supports(algorithm)) throw UnsupportedAlgorithmException(algorithm.name)
             val name = parameters.name
             val restored = sequenceStore.load(name)
-            require(restored == null || restored in 0..MAX_SEQUENCE_NUMBER + 1) {
+            check(restored == null || restored in 0..MAX_SEQUENCE_NUMBER + 1) {
                 "$sequenceStore returned $restored for $name, outside 0..2^40"
             }
             // Recorded, so that deriving this context again from the same store counts as a restore.

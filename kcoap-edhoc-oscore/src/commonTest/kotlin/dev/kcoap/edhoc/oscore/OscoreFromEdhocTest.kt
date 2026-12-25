@@ -11,8 +11,10 @@ import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocMethod
 import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.edhoc.EdhocSession
+import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.oscore.OscoreException
 import dev.kcoap.oscore.OscoreOptionValue
 import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.oscore.SecurityContext
@@ -178,6 +180,24 @@ class OscoreFromEdhocTest {
         assertContentEquals(initiator.oscoreMasterSecret(), parameters.masterSecret())
         assertContentEquals(initiator.oscoreMasterSalt(), parameters.masterSalt())
         assertFalse(parameters.masterSecret().isWiped())
+    }
+
+    @Test
+    fun theParametersOfAContextAreDestroyedWithOrWithoutIt() = runTest {
+        val (initiator, _) = handshake()
+        val used = initiator.oscoreParameters()
+        initiator.oscoreContextFrom(used, crypto, EphemeralSequenceNumberStore())
+        assertFailsWith<IllegalStateException>("the context has its keys") { used.masterSecret() }
+
+        val refused = initiator.oscoreParameters()
+        val failing = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = error("no store")
+
+            override suspend fun store(contextName: String, limit: Long) = Unit
+        }
+        val error = assertFailsWith<OscoreException> { initiator.oscoreContextFrom(refused, crypto, failing) }
+        assertEquals("Security context not derived: no store", error.message)
+        assertFailsWith<IllegalStateException>("there is no context") { refused.masterSecret() }
     }
 
     @Test

@@ -205,8 +205,9 @@ which destructures into the session and the protection. A handshake fails with a
 `EdhocPeerErrorException` when the server sent an EDHOC error, `EdhocTransferException` (with the
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
-run fails with an `EdhocException` (error code 1) with that failure as cause, as `EdhocServer` does on its side; so
-it does when a `withTimeout` of the credential resolver expires, while the caller's own cancellation passes.
+run fails with an `EdhocException` (error code 1), as `EdhocServer` does on its side: its cause is the
+`OscoreException` of `SecurityContext.derive`, whose own cause is that failure. It also fails so when a `withTimeout`
+of the credential resolver expires, while the caller's own cancellation passes.
 When this side fails after message_2 arrived (message_2 or message_4 does not verify, a C_R equal to C_I), the server
 gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3) and frees the session at once; the run waits at most 5 s for
 that and fails with its own exception in any case.

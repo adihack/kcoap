@@ -22,13 +22,7 @@ class Rfc8613VectorsTest {
         override suspend fun store(contextName: String, limit: Long) {}
     }
 
-    private suspend fun context(
-        senderId: String,
-        recipientId: String,
-        salt: Boolean,
-        withIdContext: Boolean = false,
-        sequence: Long = 0,
-    ) = SecurityContext.derive(
+    private fun parameters(senderId: String, recipientId: String, salt: Boolean, withIdContext: Boolean = false) =
         SecurityContextParameters(
             masterSecret = masterSecret,
             senderId = senderId.hexToBytes(),
@@ -36,7 +30,16 @@ class Rfc8613VectorsTest {
             masterSalt = if (salt) masterSalt else ByteArray(0),
             idContext = if (withIdContext) idContext else null,
             includeIdContext = withIdContext,
-        ),
+        )
+
+    private suspend fun context(
+        senderId: String,
+        recipientId: String,
+        salt: Boolean,
+        withIdContext: Boolean = false,
+        sequence: Long = 0,
+    ) = SecurityContext.derive(
+        parameters(senderId, recipientId, salt, withIdContext),
         crypto,
         startingAt(sequence),
         // The vectors are about the message transformation, not about freshness (Appendix B.1.2).
@@ -45,8 +48,9 @@ class Rfc8613VectorsTest {
 
     private class Derived(val senderKey: String, val recipientKey: String, val commonIv: String, val senderNonce: String, val recipientNonce: String)
 
-    private suspend fun assertDerivation(context: SecurityContext, expected: Derived, label: String) {
-        val keys = SecurityContext.deriveKeys(context.parameters, crypto)
+    private suspend fun assertDerivation(parameters: SecurityContextParameters, expected: Derived, label: String) {
+        val keys = SecurityContext.deriveKeys(parameters, crypto)
+        val context = ephemeralContext(parameters, crypto)
         assertEquals(expected.senderKey, keys.senderKey.toHex(), "$label Sender Key")
         assertEquals(expected.recipientKey, keys.recipientKey.toHex(), "$label Recipient Key")
         assertEquals(expected.commonIv, keys.commonIv.toHex(), "$label Common IV")
@@ -58,17 +62,17 @@ class Rfc8613VectorsTest {
     /** C.1: key derivation with Master Salt. */
     @Test
     fun c1KeyDerivationWithMasterSalt() = runTest {
-        val client = context(senderId = "", recipientId = "01", salt = true)
-        assertEquals("8540f60a634b657910", SecurityContext.info(client.parameters, client.senderId, "Key", 16).toHex())
-        assertEquals("854101f60a634b657910", SecurityContext.info(client.parameters, client.recipientId, "Key", 16).toHex())
-        assertEquals("8540f60a6249560d", SecurityContext.info(client.parameters, ByteArray(0), "IV", 13).toHex())
+        val client = parameters(senderId = "", recipientId = "01", salt = true)
+        assertEquals("8540f60a634b657910", SecurityContext.info(client, client.senderId, "Key", 16).toHex())
+        assertEquals("854101f60a634b657910", SecurityContext.info(client, client.recipientId, "Key", 16).toHex())
+        assertEquals("8540f60a6249560d", SecurityContext.info(client, ByteArray(0), "IV", 13).toHex())
         assertDerivation(
             client,
             Derived("f0910ed7295e6ad4b54fc793154302ff", "ffb14e093c94c9cac9471648b4f98710", "4622d4dd6d944168eefb54987c", "4622d4dd6d944168eefb54987c", "4722d4dd6d944169eefb54987c"),
             "C.1.1",
         )
         assertDerivation(
-            context(senderId = "01", recipientId = "", salt = true),
+            parameters(senderId = "01", recipientId = "", salt = true),
             Derived("ffb14e093c94c9cac9471648b4f98710", "f0910ed7295e6ad4b54fc793154302ff", "4622d4dd6d944168eefb54987c", "4722d4dd6d944169eefb54987c", "4622d4dd6d944168eefb54987c"),
             "C.1.2",
         )
@@ -78,12 +82,12 @@ class Rfc8613VectorsTest {
     @Test
     fun c2KeyDerivationWithoutMasterSalt() = runTest {
         assertDerivation(
-            context(senderId = "00", recipientId = "01", salt = false),
+            parameters(senderId = "00", recipientId = "01", salt = false),
             Derived("321b26943253c7ffb6003b0b64d74041", "e57b5635815177cd679ab4bcec9d7dda", "be35ae297d2dace910c52e99f9", "bf35ae297d2dace910c52e99f9", "bf35ae297d2dace810c52e99f9"),
             "C.2.1",
         )
         assertDerivation(
-            context(senderId = "01", recipientId = "00", salt = false),
+            parameters(senderId = "01", recipientId = "00", salt = false),
             Derived("e57b5635815177cd679ab4bcec9d7dda", "321b26943253c7ffb6003b0b64d74041", "be35ae297d2dace910c52e99f9", "bf35ae297d2dace810c52e99f9", "bf35ae297d2dace910c52e99f9"),
             "C.2.2",
         )
@@ -92,16 +96,16 @@ class Rfc8613VectorsTest {
     /** C.3: key derivation with ID Context. */
     @Test
     fun c3KeyDerivationWithIdContext() = runTest {
-        val client = context(senderId = "", recipientId = "01", salt = true, withIdContext = true)
-        assertEquals("85404837cbf3210017a2d30a634b657910", SecurityContext.info(client.parameters, client.senderId, "Key", 16).toHex())
-        assertEquals("85404837cbf3210017a2d30a6249560d", SecurityContext.info(client.parameters, ByteArray(0), "IV", 13).toHex())
+        val client = parameters(senderId = "", recipientId = "01", salt = true, withIdContext = true)
+        assertEquals("85404837cbf3210017a2d30a634b657910", SecurityContext.info(client, client.senderId, "Key", 16).toHex())
+        assertEquals("85404837cbf3210017a2d30a6249560d", SecurityContext.info(client, ByteArray(0), "IV", 13).toHex())
         assertDerivation(
             client,
             Derived("af2a1300a5e95788b356336eeecd2b92", "e39a0c7c77b43f03b4b39ab9a268699f", "2ca58fb85ff1b81c0b7181b85e", "2ca58fb85ff1b81c0b7181b85e", "2da58fb85ff1b81d0b7181b85e"),
             "C.3.1",
         )
         assertDerivation(
-            context(senderId = "01", recipientId = "", salt = true, withIdContext = true),
+            parameters(senderId = "01", recipientId = "", salt = true, withIdContext = true),
             Derived("e39a0c7c77b43f03b4b39ab9a268699f", "af2a1300a5e95788b356336eeecd2b92", "2ca58fb85ff1b81c0b7181b85e", "2da58fb85ff1b81d0b7181b85e", "2ca58fb85ff1b81c0b7181b85e"),
             "C.3.2",
         )

@@ -7,6 +7,7 @@ import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.EdhocSession
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.FreshnessPolicy
+import dev.kcoap.oscore.OscoreException
 import dev.kcoap.oscore.OscoreIdentity
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SecurityContextParameters
@@ -21,8 +22,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * - AEAD and HKDF from the application algorithms of the selected cipher suite
  * - Sender ID = the peer's connection identifier, Recipient ID = this side's own (Table 14)
  *
- * The parameters hold copies of the exported Master Secret and Salt; the exporter outputs themselves are
- * wiped, also when the second export fails.
+ * The parameters hold copies of the exported Master Secret and Salt, which the caller
+ * [destroys][SecurityContextParameters.destroy] when done with them; the exporter outputs themselves are wiped, also when
+ * the second export fails.
  *
  * Persisting the parameters to resume the context after a restart is safe only when the context had a
  * durable [SequenceNumberStore] from its first derivation, that is when it came from
@@ -110,10 +112,11 @@ internal fun requireHkdf(suite: CipherSuite): Unit = require(!suite.appHash.isXo
  * The context's [SecurityContext.identity] is an [EdhocIdentity]: the peer's authenticated credential and the
  * context's Recipient ID, which the requests it verifies carry to access policies and handlers (ADR 0008).
  *
- * `@Throws` lists [KcoapException] and `CancellationException`, as for [SecurityContext.derive], and as there the
- * exceptions of [sequenceStore] and [crypto] pass unchanged and are not in that list, so from Swift they end the
- * process. [EdhocClientHandshake] and [EdhocServer], which call this, turn them into an
- * [dev.kcoap.edhoc.EdhocException] with the failure as cause.
+ * The Master Secret and Salt are wiped once the context has its keys.
+ *
+ * `@Throws` lists [KcoapException] and `CancellationException`. What [sequenceStore] or [crypto] throws comes as the
+ * cause of an [OscoreException], as from [SecurityContext.derive]. [EdhocClientHandshake] and [EdhocServer], which call
+ * this, turn that into an [dev.kcoap.edhoc.EdhocException].
  */
 @Throws(KcoapException::class, CancellationException::class)
 public suspend fun EdhocSession.oscoreContext(
@@ -121,13 +124,25 @@ public suspend fun EdhocSession.oscoreContext(
     sequenceStore: SequenceNumberStore = EphemeralSequenceNumberStore(),
     keyLength: Int = cipherSuite.appAead.keyLength,
     saltLength: Int = DEFAULT_SALT_LENGTH,
-): SecurityContext = SecurityContext.derive(
-    oscoreParameters(keyLength, saltLength),
-    crypto,
-    sequenceStore = sequenceStore,
-    freshness = FreshnessPolicy.ASSUME_FRESH,
-    identity = EdhocIdentity(OscoreIdentity(ownConnectionIdentifier.bytes, null), peerCredential, peerCredentialIdentifier),
-)
+): SecurityContext = oscoreContextFrom(oscoreParameters(keyLength, saltLength), crypto, sequenceStore)
+
+/** [oscoreContext] from [parameters], which this function owns and destroys. A seam for the tests, which see them here. */
+internal suspend fun EdhocSession.oscoreContextFrom(
+    parameters: SecurityContextParameters,
+    crypto: CryptoBackend,
+    sequenceStore: SequenceNumberStore,
+): SecurityContext =
+    try {
+        SecurityContext.derive(
+            parameters,
+            crypto,
+            sequenceStore = sequenceStore,
+            freshness = FreshnessPolicy.ASSUME_FRESH,
+            identity = EdhocIdentity(OscoreIdentity(ownConnectionIdentifier.bytes, null), peerCredential, peerCredentialIdentifier),
+        )
+    } finally {
+        parameters.destroy()
+    }
 
 /** RFC 9528 Appendix A.1: the default oscore_salt_length. */
 private const val DEFAULT_SALT_LENGTH = 8

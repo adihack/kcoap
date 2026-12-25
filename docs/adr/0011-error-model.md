@@ -52,9 +52,9 @@ lambdas).
   surface. `CoapException.Reason` and `OscoreError` may gain constants in any minor release, so a `when` over them
   keeps an `else` branch.
 - From Swift, a caller's mistake still ends the process, as a failed precondition does; a URI as text is the exception
-  (see the last amendment). `SecurityContext.derive`, called directly, passes the store's and the backend's
-  exceptions on unchanged, so a Swift caller gives it a store that does not throw; the EDHOC handshake translates
-  them.
+  (see the amendment on hosts and URIs). What a sequence-number store or a crypto backend throws is no such mistake:
+  `SecurityContext.derive` reports it as `OscoreException(CONTEXT_NOT_DERIVED)` with it as cause, and the EDHOC
+  handshake as an `EdhocException`.
 - `ErrorModelTest` (kcoap-edhoc-oscore) asserts that every facade's type is a `KcoapException` and no SPI signal
   is; `ThrowsDeclarationsTest` reads every `@Throws` list back from the JVM class files; kcoap-swift-smoke catches a
   timeout, a host without a resolver, a malformed URI and a port that is taken from Swift in the macOS CI job.

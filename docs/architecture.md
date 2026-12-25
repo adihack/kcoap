@@ -524,9 +524,9 @@ kcoap-transport-ktor throw the platform's `IOException` too:
 The signals of the SPIs between the layers stay outside the root, since each layer translates them at its
 boundary: `MessageSecurityException` (the table above, and the server's error response), `CoapFormatException`,
 `SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`) and
-`UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, a configuration mistake at
-setup). A `CertificateValidator` that does not trust a chain says so in its answer
-(`CertificateValidation.Refused`), which EDHOC turns into an `EdhocException`.
+`UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, to an `OscoreException` in
+`SecurityContext.derive`, a configuration mistake at setup). A `CertificateValidator` that does not trust a chain
+says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into an `EdhocException`.
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
@@ -546,10 +546,9 @@ host without a resolver, a malformed URI and a port that is taken this way. On t
 which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
-sequence-number store's or crypto backend's, or a credential resolver's own timeout, through `EdhocClientHandshake`
-and `EdhocServer` as an `EdhocException`.
-`SecurityContext.derive`, called directly, passes them unchanged, so a Swift caller gives it a store that does not
-throw.
+sequence-number store's or crypto backend's through `SecurityContext.derive` and `EdhocSession.oscoreContext` as
+`OscoreException(CONTEXT_NOT_DERIVED)`, and those two or a credential resolver's own timeout through
+`EdhocClientHandshake` and `EdhocServer` as an `EdhocException`.
 
 **Tests.** `kcoap-testkit`'s `InMemoryNetwork` simulates loss, duplication, latency and reordering on
 virtual time; its `Stress` helper runs the concurrency stress tests on real threads; the JVM tests also

@@ -680,7 +680,7 @@ suspend fun revoke(client: OscoreIdentity, context: SecurityContext, server: Coa
     revoked += client              // 1. what the AccessPolicy of the resources asks
     server.recheckObservations()   // 2. each observation that may not go on ends with a protected 4.03
     delay(5.seconds)               // 3. leave time for those messages; the policy already refuses the client
-    contexts.remove(context)       // 4. the keys go
+    contexts.remove(context)       // 4. the context goes
 }
 ```
 

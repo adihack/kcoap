@@ -32,7 +32,9 @@ public interface SequenceNumberStore {
      *   [limit].
      * - It may throw or be cancelled. The persisted value is then the previous or the new limit, never a
      *   torn or lower one. The context assumes nothing was persisted: it hands out no number at or above
-     *   the previous limit and writes again on its next use. Its exception reaches the caller unchanged.
+     *   the previous limit and writes again on its next use. The call that needed the number fails with the store's
+     *   exception as a cause: [SecurityContext.derive] with an [OscoreException], a request of the client with a
+     *   `CoapException` of reason `SECURITY`.
      * - The limits of one context never decrease; a retry repeats the same value.
      */
     public suspend fun store(contextName: String, limit: Long)

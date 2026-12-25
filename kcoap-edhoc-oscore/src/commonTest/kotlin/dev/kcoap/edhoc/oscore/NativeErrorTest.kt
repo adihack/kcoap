@@ -54,7 +54,8 @@ class NativeErrorTest {
         val failure = assertFailsWith<EdhocException> {
             EdhocClientHandshake(peers.initiatorConfig(), crypto, server, sequenceStore = failing) { edhoc.handle(it.payload, peer) }.run()
         }
-        assertIs<NativeError>(assertNotNull(failure.cause).cause)
+        // The EDHOC exception, OSCORE's, and the exception that stands for the Throwable.
+        assertIs<NativeError>(assertNotNull(assertNotNull(failure.cause).cause).cause)
     }
 
     @Test

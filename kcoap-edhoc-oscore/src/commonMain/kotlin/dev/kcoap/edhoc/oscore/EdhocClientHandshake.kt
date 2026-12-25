@@ -58,8 +58,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * answered with an EDHOC error, an [EdhocTransferException] when it answered with something that is not
  * EDHOC, and the exception itself when a step of this side failed. When the OSCORE context cannot be derived
  * at the end (RFC 9528 Appendix A.1) because [sequenceStore] or [crypto] threw, the run fails with an
- * `EdhocException` of error code 1 whose cause is that exception. Whatever [exchange] throws, such as
- * kcoap-coap's `CoapException` for a request that got no response, passes through as it is. A run that fails or
+ * `EdhocException` of error code 1. Its cause is the `OscoreException` of [SecurityContext.derive], whose own cause is
+ * what they threw. Whatever [exchange] throws, such as kcoap-coap's `CoapException` for a request that got no
+ * response, passes through as it is. A run that fails or
  * is cancelled at any step wipes what it holds (RFC 9528 §9.8): the Initiator's ephemeral key X while it waits
  * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out. A run that succeeds leaves
  * only the last two, in the [EdhocOscoreSession.edhoc] it returns, which the caller destroys.
@@ -206,7 +207,7 @@ public class EdhocClientHandshake(
 
     /**
      * The session's OSCORE context, which is in [contexts] once this returns and keeps [ownId] there. A failure that is
-     * not kcoap's, of [sequenceStore], of [crypto] or of the repository, becomes an
+     * not EDHOC's, of [sequenceStore], of [crypto] or of the repository, becomes an
      * [EdhocClientFailure] with it as cause, as the server's becomes an [EdhocServerFailure]; so does a
      * cancellation of their own, such as a store's `withTimeout` expiring, while the caller is still active. The
      * caller's cancellation passes unchanged. [isMessage2Answered]: message_3 is out, so the server waits no longer.
@@ -224,7 +225,7 @@ public class EdhocClientHandshake(
                 throw EdhocClientFailure(diagnostic, cause = null, isReply = !isMessage2Answered, diagnostic)
             }
             context
-        } catch (e: KcoapException) {
+        } catch (e: EdhocException) {
             throw e
         } catch (thrown: Throwable) {
             if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
