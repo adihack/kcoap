@@ -15,7 +15,8 @@ import dev.kcoap.crypto.PrivateKey
  * @property privateKey the private authentication key; its type must be the credential's.
  * @property authentication whether the key signs or does static Diffie-Hellman. The `key_ops` of a CCS, if it has
  *   any, must allow the peer its part: "verify" for a key that signs, none or "derive key" / "derive bits" for
- *   static Diffie-Hellman. So must the keyUsage of a certificate: digitalSignature or keyAgreement.
+ *   static Diffie-Hellman; so must its `alg` ([AuthenticationCredential.ccs]), and the keyUsage of a certificate:
+ *   digitalSignature or keyAgreement.
  */
 public class LocalCredential(
     public val credential: AuthenticationCredential,
@@ -34,7 +35,7 @@ public class LocalCredential(
             if (credential.certificate != null) {
                 "The keyUsage of the certificate does not allow $authentication (RFC 5280 §4.2.1.3)"
             } else {
-                "The key_ops of the credential do not allow $authentication (RFC 9052 §7.1)"
+                "The key_ops or alg of the credential do not allow $authentication (RFC 9052 §7.1)"
             }
         }
     }

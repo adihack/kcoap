@@ -9,6 +9,7 @@ import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
+import dev.kcoap.crypto.SignatureAlgorithm
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -223,6 +224,31 @@ class CoseTest {
             "a108a201a301012006${x}01a301012006$x",
         )) {
             assertFailsWith<CborException>(ccs) { CwtClaimsSet.decode(ccs.hexToBytes()) }
+        }
+    }
+
+    /**
+     * RFC 9052 §7.1 alg. RFC 9864 §4.2.1 gives ES256 with P-256, ES384 with P-384 and EdDSA with Ed25519 identifiers of
+     * their own, -9, -51 and -19.
+     */
+    @Test
+    fun rfc9864TheAlgorithmOfAKeyMayBeGivenUnderEitherName() {
+        fun key(algorithm: Int?) =
+            CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, ByteArray(32), algorithm = algorithm)
+        val names = mapOf(
+            SignatureAlgorithm.ES256 to setOf(-7, -9),
+            SignatureAlgorithm.ES384 to setOf(-35, -51),
+            SignatureAlgorithm.EDDSA to setOf(-8, -19),
+            SignatureAlgorithm.ML_DSA_44 to setOf(-48),
+            SignatureAlgorithm.ML_DSA_65 to setOf(-49),
+            SignatureAlgorithm.ML_DSA_87 to setOf(-50),
+        )
+        assertEquals(SignatureAlgorithm.entries.toSet(), names.keys)
+        for ((algorithm, ids) in names) {
+            assertTrue(key(null).permitsAlgorithm(algorithm))
+            for (id in names.values.flatten() + listOf(-36, -52, -53, 0, 10)) {
+                assertEquals(id in ids, key(id).permitsAlgorithm(algorithm), "$algorithm and $id")
+            }
         }
     }
 

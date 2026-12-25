@@ -11,7 +11,8 @@ messages, so this module provides the structures they authenticate and the key f
   computes the coordinate.
   `CoseKey.fromCbor` refuses a key whose curve does not belong to its type, whose coordinates do not have the
   curve's length, or that names a parameter twice. `permitsVerification` and `permitsKeyAgreement` say what
-  `key_ops` restricts it to.
+  `key_ops` restricts it to, and `permitsAlgorithm` compares its `alg` with the algorithm in use, under the names of RFC
+  9053 and those of RFC 9864.
 - `CwtClaimsSet`: the CCS credential of EDHOC, keeping the exact received bytes. It is decoded with
   `CborStrictness.STRICT`. `issuer`, `audience`, `expirationTime`, `notBefore` and `issuedAt` are there to
   read; kcoap has no wall clock and **does not enforce them**. An application whose credentials expire checks

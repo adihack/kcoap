@@ -444,6 +444,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig {
 	public static final field DEFAULT_MAX_EXCHANGES_PER_PEER I
 	public static final field DEFAULT_MAX_RESERVED_MESSAGE_IDS I
 	public static final field DEFAULT_MAX_RESERVED_MESSAGE_IDS_PER_PEER I
+	public static final field DEFAULT_MAX_UNFRAGMENTED_SIZE I
 	public final fun getEventListener ()Ldev/kcoap/coap/stack/EndpointEventListener;
 	public final fun getInterceptors ()Ljava/util/List;
 	public final fun getLoggerFactory ()Ldev/kcoap/log/LoggerFactory;
@@ -455,6 +456,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig {
 	public final fun getMaxExchangesPerPeer ()I
 	public final fun getMaxReservedMessageIds ()I
 	public final fun getMaxReservedMessageIdsPerPeer ()I
+	public final fun getMaxUnfragmentedSize ()I
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun getRandom ()Lkotlin/random/Random;
 	public final fun getReliable ()Ldev/kcoap/coap/stack/ReliableTransportConfig;
@@ -479,6 +481,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun getMaxExchangesPerPeer ()I
 	public final fun getMaxReservedMessageIds ()I
 	public final fun getMaxReservedMessageIdsPerPeer ()I
+	public final fun getMaxUnfragmentedSize ()I
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun getRandom ()Lkotlin/random/Random;
 	public final fun getReliable ()Ldev/kcoap/coap/stack/ReliableTransportConfig;
@@ -496,6 +499,7 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun setMaxExchangesPerPeer (I)V
 	public final fun setMaxReservedMessageIds (I)V
 	public final fun setMaxReservedMessageIdsPerPeer (I)V
+	public final fun setMaxUnfragmentedSize (I)V
 	public final fun setParameters (Ldev/kcoap/coap/stack/TransmissionParameters;)V
 	public final fun setRandom (Lkotlin/random/Random;)V
 	public final fun setReliable (Ldev/kcoap/coap/stack/ReliableTransportConfig;)V

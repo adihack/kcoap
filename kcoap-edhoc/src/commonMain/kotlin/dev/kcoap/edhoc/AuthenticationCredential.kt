@@ -55,16 +55,21 @@ public class AuthenticationCredential private constructor(
 
     /**
      * Whether the credential lets a peer use its key for [kind]. The keyUsage of a certificate (RFC 5280 §4.2.1.3, RFC
-     * 9528 Appendix D.1) and the `key_ops` of a COSE_Key can forbid it.
+     * 9528 Appendix D.1) and the `key_ops` and the `alg` of a COSE_Key can forbid it. Each signature key has one algorithm
+     * in EDHOC. Static DH has none in COSE: its suites name a curve, and COSE's ECDH-SS algorithms derive keys in another
+     * way (RFC 9053 §6.3.1), so a key with an `alg` is for something else.
      */
     internal fun permits(kind: AuthenticationKind): Boolean {
         val usages = certificate?.keyUsage
-        val key = claimsSet?.confirmationKey
+        val needed = if (kind == AuthenticationKind.SIGNATURE) KeyUsage.DIGITAL_SIGNATURE else KeyUsage.KEY_AGREEMENT
+        if (usages != null && needed !in usages) return false
+        val key = claimsSet?.confirmationKey ?: return true
         return when (kind) {
-            AuthenticationKind.SIGNATURE ->
-                (usages == null || KeyUsage.DIGITAL_SIGNATURE in usages) && key?.permitsVerification != false
-            AuthenticationKind.STATIC_DH ->
-                (usages == null || KeyUsage.KEY_AGREEMENT in usages) && key?.permitsKeyAgreement != false
+            AuthenticationKind.SIGNATURE -> {
+                val algorithm = SignatureAlgorithm.entries.firstOrNull { it.keyType == keyType }
+                key.permitsVerification && (algorithm == null || key.permitsAlgorithm(algorithm))
+            }
+            AuthenticationKind.STATIC_DH -> key.permitsKeyAgreement && key.algorithm == null
         }
     }
 
@@ -99,7 +104,8 @@ public class AuthenticationCredential private constructor(
          * A CCS credential. Its [CwtClaimsSet.encoded] bytes become CRED_x, so a claims set decoded from
          * received or provisioned bytes keeps exactly those bytes. A `key_ops` in the COSE_Key (RFC 9052 §7.1)
          * restricts what the credential authenticates with: "verify" is needed for signatures, and none or
-         * "derive key" / "derive bits" for static DH.
+         * "derive key" / "derive bits" for static DH. So does an `alg`: a key that signs has that of its curve, such as
+         * EdDSA or Ed25519 (RFC 9864), and one for static DH has none.
          *
          * @throws IllegalArgumentException when the COSE_Key is not an authentication key kcoap supports.
          */

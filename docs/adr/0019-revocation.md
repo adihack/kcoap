@@ -57,7 +57,7 @@ what it was already subscribed to. In the other direction, `InMemoryContextRepos
 - **Least recently used by a callback of the repository.** Rejected: a decorator that misses the callback turns it into
   first in, first out, which evicts contexts in use; and it takes the repository's lock once more per request.
 - **Replacing a client's old context when it runs EDHOC again.** Rejected as a default: devices may share a credential.
-  The kcoap-edhoc-oscore README has it as a recipe.
+  `OneContextPerCredential` of kcoap-edhoc-oscore does it where each device has a credential of its own.
 - **An idle timeout.** Rejected: silence is what many observers are for.
 
 ## Consequences
@@ -69,4 +69,5 @@ what it was already subscribed to. In the other direction, `InMemoryContextRepos
   `SecurityContext` for each `find` was never safe, since two of them repeat nonces; now its observations end as well.
 - A context removed before its observation has ended leaves the client without a last message. To tell it, withdraw the
   right in the policy, call `recheckObservations()`, and remove the context after that.
-- Key update (EDHOC_KeyUpdate) is still open (checklist edhoc-oscore-x5).
+- After EDHOC_KeyUpdate the application replaces the context itself, since only it knows when both sides have updated; the
+  kcoap-edhoc-oscore README shows how.

@@ -13,8 +13,9 @@ kotlin {
             api(libs.kotlinx.coroutines.core)
         }
         commonTest {
-            // The endpoint fuzzer, which kcoap-oscore and kcoap-edhoc-oscore compile into their tests as well.
-            kotlin.srcDir("src/commonFuzz/kotlin")
+            // The endpoint fuzzer, and a proxy without message security: kcoap-oscore and kcoap-edhoc-oscore compile
+            // both into their tests as well.
+            kotlin.srcDirs("src/commonFuzz/kotlin", "src/commonProxy/kotlin")
             dependencies {
                 implementation(project(":kcoap-testkit"))
             }

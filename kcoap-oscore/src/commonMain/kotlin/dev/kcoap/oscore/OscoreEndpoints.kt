@@ -11,6 +11,7 @@ import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.common.readUnsigned
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
@@ -119,7 +120,16 @@ public class OscoreClient(
 
     /** Protects every request with [context]. */
     public constructor(context: SecurityContext, loggerFactory: LoggerFactory = LoggerFactory.Global) :
-        this(ClientContextResolver { _, _ -> context }, loggerFactory)
+        this(OnlyContext(context), loggerFactory)
+
+    /** For every request the same one. */
+    private class OnlyContext(val context: SecurityContext) : ClientContextResolver {
+        override suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext = context
+    }
+
+    /** The context of a client that has one for every request, for kcoap-edhoc-oscore; null when it asks a resolver. */
+    @InternalKcoapApi
+    public val onlyContext: SecurityContext? get() = (contexts as? OnlyContext)?.context
 
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         val context = contexts.contextFor(peer, request) ?: return noContext(request, peer)

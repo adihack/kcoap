@@ -71,6 +71,13 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 }
 
+final class dev.kcoap.edhoc.oscore/ClientContexts { // dev.kcoap.edhoc.oscore/ClientContexts|null[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository = ...) // dev.kcoap.edhoc.oscore/ClientContexts.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository){}[0]
+
+    final val repository // dev.kcoap.edhoc.oscore/ClientContexts.repository|{}repository[0]
+        final fun <get-repository>(): dev.kcoap.oscore/MutableSecurityContextRepository // dev.kcoap.edhoc.oscore/ClientContexts.repository.<get-repository>|<get-repository>(){}[0]
+}
+
 final class dev.kcoap.edhoc.oscore/CombinedHandshake { // dev.kcoap.edhoc.oscore/CombinedHandshake|null[0]
     constructor <init>(dev.kcoap.edhoc.oscore/EdhocOscoreSession, dev.kcoap.edhoc.oscore/CombinedRequestSecurity) // dev.kcoap.edhoc.oscore/CombinedHandshake.<init>|<init>(dev.kcoap.edhoc.oscore.EdhocOscoreSession;dev.kcoap.edhoc.oscore.CombinedRequestSecurity){}[0]
 
@@ -99,13 +106,13 @@ final class dev.kcoap.edhoc.oscore/CombinedRequestServer : dev.kcoap.coap.securi
 }
 
 final class dev.kcoap.edhoc.oscore/EdhocClientHandshake { // dev.kcoap.edhoc.oscore/EdhocClientHandshake|null[0]
-    constructor <init>(dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.coap/CoapUri, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap/CoapRequest, dev.kcoap.coap/CoapResponse>) // dev.kcoap.edhoc.oscore/EdhocClientHandshake.<init>|<init>(dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.coap.CoapUri;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.CoapRequest,dev.kcoap.coap.CoapResponse>){}[0]
+    constructor <init>(dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.coap/CoapUri, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., dev.kcoap.edhoc.oscore/ClientContexts? = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap/CoapRequest, dev.kcoap.coap/CoapResponse>) // dev.kcoap.edhoc.oscore/EdhocClientHandshake.<init>|<init>(dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.coap.CoapUri;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;dev.kcoap.edhoc.oscore.ClientContexts?;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.CoapRequest,dev.kcoap.coap.CoapResponse>){}[0]
 
     final suspend fun run(kotlin/Boolean = ...): dev.kcoap.edhoc.oscore/EdhocOscoreSession // dev.kcoap.edhoc.oscore/EdhocClientHandshake.run|run(kotlin.Boolean){}[0]
     final suspend fun runCombined(): dev.kcoap.edhoc.oscore/CombinedHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.runCombined|runCombined(){}[0]
 
     final object Companion { // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion|null[0]
-        final fun over(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ...): dev.kcoap.edhoc.oscore/EdhocClientHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion.over|over(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?){}[0]
+        final fun over(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., dev.kcoap.edhoc.oscore/ClientContexts? = ...): dev.kcoap.edhoc.oscore/EdhocClientHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion.over|over(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;dev.kcoap.edhoc.oscore.ClientContexts?){}[0]
     }
 }
 
@@ -167,8 +174,17 @@ final class dev.kcoap.edhoc.oscore/EdhocTransferException : dev.kcoap.edhoc/Edho
         final fun <get-response>(): dev.kcoap.coap/CoapResponse? // dev.kcoap.edhoc.oscore/EdhocTransferException.response.<get-response>|<get-response>(){}[0]
 }
 
+final class dev.kcoap.edhoc.oscore/OneContextPerCredential : dev.kcoap.edhoc.oscore/EdhocSessionListener { // dev.kcoap.edhoc.oscore/OneContextPerCredential|null[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository, dev.kcoap.edhoc.oscore/EdhocSessionListener? = ...) // dev.kcoap.edhoc.oscore/OneContextPerCredential.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository;dev.kcoap.edhoc.oscore.EdhocSessionListener?){}[0]
+
+    final suspend fun onEstablished(dev.kcoap.edhoc/EdhocSession, dev.kcoap.oscore/SecurityContext) // dev.kcoap.edhoc.oscore/OneContextPerCredential.onEstablished|onEstablished(dev.kcoap.edhoc.EdhocSession;dev.kcoap.oscore.SecurityContext){}[0]
+}
+
 final class dev.kcoap.edhoc.oscore/PeerSecurity : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.edhoc.oscore/PeerSecurity|null[0]
-    constructor <init>(kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ...) // dev.kcoap.edhoc.oscore/PeerSecurity.<init>|<init>(kotlin.collections.Set<kotlin.String>;kotlin.Boolean){}[0]
+    constructor <init>(kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ..., dev.kcoap.edhoc.oscore/ClientContexts = ...) // dev.kcoap.edhoc.oscore/PeerSecurity.<init>|<init>(kotlin.collections.Set<kotlin.String>;kotlin.Boolean;dev.kcoap.edhoc.oscore.ClientContexts){}[0]
+
+    final val contexts // dev.kcoap.edhoc.oscore/PeerSecurity.contexts|{}contexts[0]
+        final fun <get-contexts>(): dev.kcoap.edhoc.oscore/ClientContexts // dev.kcoap.edhoc.oscore/PeerSecurity.contexts.<get-contexts>|<get-contexts>(){}[0]
 
     final suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.edhoc.oscore/PeerSecurity.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
     final suspend fun install(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.coap.security/ClientMessageSecurity): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/PeerSecurity.install|install(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.coap.security.ClientMessageSecurity){}[0]

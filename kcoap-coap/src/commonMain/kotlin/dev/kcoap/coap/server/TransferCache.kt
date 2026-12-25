@@ -15,9 +15,9 @@ import kotlin.time.Duration
  *
  * Among those, one that never went past its first block, or whose last block the client asked for, goes before one
  * under way: a flood of first blocks from spoofed addresses, each a peer of its own, ends only such. One that sends
- * second blocks as well gets past that: only a server that asks for message security keeps nothing for such peers.
- * Then the one used longest ago goes. Choosing takes time in proportion to [capacity], and only when full. Not thread
- * safe.
+ * second blocks as well gets past that: only the [BlockwiseServer] of a server that asks for message security keeps
+ * nothing for such peers, and [OuterBlocks] therefore has caches of its own. Then the one used longest ago goes.
+ * Choosing takes time in proportion to [capacity], and only when full. Not thread safe.
  *
  * @param isUnderWay whether a transfer went past its first block and did not reach its last.
  */

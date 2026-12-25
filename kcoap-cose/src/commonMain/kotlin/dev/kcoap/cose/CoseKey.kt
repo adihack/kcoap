@@ -61,7 +61,7 @@ public class CoseKey(
     x: ByteArray,
     y: ByteArray? = null,
     kid: ByteArray? = null,
-    /** COSE algorithm id, when the key is restricted to one. */
+    /** COSE algorithm id, when the key is restricted to one; [permitsAlgorithm] compares it with the one in use. */
     public val algorithm: Int? = null,
     keyOperations: Set<Int>? = null,
 ) {
@@ -109,6 +109,15 @@ public class CoseKey(
      */
     public val permitsKeyAgreement: Boolean
         get() = keyOperations?.let { it.isEmpty() || OPERATION_DERIVE_KEY in it || OPERATION_DERIVE_BITS in it } ?: true
+
+    /**
+     * Whether `alg` lets the key be used with [signature] (RFC 9052 §7.1: "If this parameter is present in the key
+     * structure, the application MUST verify that this algorithm matches the algorithm for which the key is being
+     * used"). RFC 9864 deprecates ES256, ES384 and EdDSA for identifiers that name the curve as well, ESP256, ESP384
+     * and Ed25519. As kcoap uses each algorithm with one curve only, the two mean the same, and either is a match.
+     */
+    public fun permitsAlgorithm(signature: SignatureAlgorithm): Boolean =
+        algorithm == null || algorithm == signature.coseId || algorithm == signature.fullySpecifiedCoseId
 
     /** The public key in the raw encoding [dev.kcoap.crypto.CryptoBackend] expects. */
     public fun rawPublicKey(): ByteArray = when (keyType) {
@@ -236,3 +245,12 @@ public class CoseKey(
         }
     }
 }
+
+/** The identifier that names the curve too (RFC 9864 §4.2.1). Those of ML-DSA have always named the parameter set. */
+private val SignatureAlgorithm.fullySpecifiedCoseId: Int
+    get() = when (this) {
+        SignatureAlgorithm.ES256 -> -9 // ESP256
+        SignatureAlgorithm.ES384 -> -51 // ESP384
+        SignatureAlgorithm.EDDSA -> -19 // Ed25519
+        SignatureAlgorithm.ML_DSA_44, SignatureAlgorithm.ML_DSA_65, SignatureAlgorithm.ML_DSA_87 -> coseId
+    }

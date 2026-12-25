@@ -47,6 +47,7 @@ class CoapEndpointConfigTest {
         maxExchanges = 5
         maxReservedMessageIds = 6
         maxReservedMessageIdsPerPeer = 7
+        maxUnfragmentedSize = 1_280
     }
 
     private fun assertEverythingSet(config: CoapEndpointConfig) {
@@ -67,6 +68,7 @@ class CoapEndpointConfigTest {
         assertEquals(5, config.maxExchanges)
         assertEquals(6, config.maxReservedMessageIds)
         assertEquals(7, config.maxReservedMessageIdsPerPeer)
+        assertEquals(1_280, config.maxUnfragmentedSize)
     }
 
     @Test
@@ -100,6 +102,7 @@ class CoapEndpointConfigTest {
         assertEquals(16_384, defaults.maxExchanges)
         assertEquals(262_144, defaults.maxReservedMessageIds)
         assertEquals(65_536, defaults.maxReservedMessageIdsPerPeer, "the whole Message ID space")
+        assertEquals(65_535, defaults.maxUnfragmentedSize, "the most AES-CCM-16-64-128 takes")
     }
 
     @Test
@@ -137,6 +140,8 @@ class CoapEndpointConfigTest {
         assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxReservedMessageIds = 0 } }
         assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxReservedMessageIdsPerPeer = 0 } }
         assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxReservedMessageIdsPerPeer = 65_537 } }
+        assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxUnfragmentedSize = 255 } }
+        assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxUnfragmentedSize = 65_536 } }
         assertNull(CoapEndpointConfig { separateResponseDelay = null }.separateResponseDelay, "null turns it off")
     }
 }

@@ -23,8 +23,10 @@ import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SequenceNumberStore
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -84,10 +86,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   with every session, and goes away with the context. Pass a durable store to resume a context after a
  *   restart, as [oscoreParameters] describes. The store keeps one limit per context name, "sid=C_R,rid=C_I"
  *   ([dev.kcoap.oscore.SecurityContextParameters.name]), and those names are not unique across servers:
- *   each server chooses its C_R on its own, and nothing on this side makes C_I unique. Two live contexts
+ *   each server chooses its C_R on its own, and C_I is unique among the contexts in [contexts] only, not
+ *   among those of an earlier start. Two live contexts
  *   with one name in one store break its contract and can lead to AEAD nonce reuse after a restore
  *   (RFC 8613 Appendix B.1.1), so give every server its own durable store, or a store that puts a name
  *   of the server in front of the context names (and restore with the same one).
+ * @param contexts the contexts of this client. The handshake chooses a C_I that is not the Recipient ID of another one
+ *   (RFC 9668 §4.1.1) and adds its own; share it between all handshakes of the client. Without it (null) the
+ *   [EdhocInitiatorConfig.connectionIdentifiers] of [config] have to see to that; [over] takes that of the client's
+ *   [PeerSecurity].
  * @param exchange sends one request and returns its response.
  */
 public class EdhocClientHandshake(
@@ -97,6 +104,7 @@ public class EdhocClientHandshake(
     path: String = EdhocOverCoap.WELL_KNOWN_PATH,
     private val loggerFactory: LoggerFactory = LoggerFactory.Global,
     private val sequenceStore: SequenceNumberStore? = null,
+    private val contexts: ClientContexts? = null,
     private val exchange: suspend (CoapRequest) -> CoapResponse,
 ) {
     private val log = loggerFactory.logger(LogTags.EDHOC).child("client")
@@ -109,7 +117,7 @@ public class EdhocClientHandshake(
 
     /** The sequential flow: message_1 to message_3 (and message_4 when [expectMessage4]). */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun run(expectMessage4: Boolean = false): EdhocOscoreSession = wipingOnFailure { initiator ->
+    public suspend fun run(expectMessage4: Boolean = false): EdhocOscoreSession = wipingOnFailure { initiator, ownId ->
         exchangeMessages1And2(initiator)
         val (message3, session) = initiator.createMessage3()
         val response = exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, message3))
@@ -121,7 +129,7 @@ public class EdhocClientHandshake(
             throw EdhocPeerErrorException(EdhocError.decode(response.payload))
         }
         initiator.complete()
-        EdhocOscoreSession(session, deriveContext(session, isMessage2Answered = true))
+        EdhocOscoreSession(session, deriveContext(session, ownId, isMessage2Answered = true))
     }
 
     /**
@@ -132,11 +140,11 @@ public class EdhocClientHandshake(
      * [CombinedRequestSecurity.isMessage3Pending] is false.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator ->
+    public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator, ownId ->
         exchangeMessages1And2(initiator)
         val (message3, session) = initiator.createMessage3()
         initiator.complete()
-        val context = deriveContext(session, isMessage2Answered = false)
+        val context = deriveContext(session, ownId, isMessage2Answered = false)
         val edhocPath = resource.pathSegments.joinToString("/", prefix = "/") // as OptionSet.path, not percent-encoded
         val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory, edhocPath) {
             exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))
@@ -146,21 +154,26 @@ public class EdhocClientHandshake(
 
     /**
      * Runs [block] with a new Initiator. When it fails or is cancelled at any step, the Initiator is aborted,
-     * which wipes X or PRK_4e3m, whichever it holds, its session is destroyed (RFC 9528 §9.8), and the server is
-     * told if the failure answers a message of its ([reportFailure]).
+     * which wipes X or PRK_4e3m, whichever it holds, its session is destroyed (RFC 9528 §9.8), its C_I is free again,
+     * and the server is told if the failure answers a message of its ([reportFailure]).
      *
      * A cancellation while the caller is still active came out of something of the application, such as a credential
      * resolver whose own `withTimeout` expired. It becomes an [EdhocClientFailure], since a `CancellationException`
      * would end a coroutine launched for the handshake without a word.
      */
-    private suspend inline fun <T> wipingOnFailure(block: (EdhocInitiator) -> T): T {
-        val initiator = EdhocInitiator(config, crypto, loggerFactory).also(onInitiator)
+    private suspend inline fun <T> wipingOnFailure(
+        block: (EdhocInitiator, ownId: ClientContexts.Reservation?) -> T,
+    ): T {
+        val ownId = contexts?.Reservation(config.connectionIdentifiers)
+        val ownConfig = if (ownId == null) config else config.withConnectionIdentifiers(ownId)
+        val initiator = EdhocInitiator(ownConfig, crypto, loggerFactory).also(onInitiator)
         return try {
-            block(initiator)
+            block(initiator, ownId)
         } catch (e: Throwable) {
             val session: EdhocSession? = initiator.session
             initiator.abort(HANDSHAKE_FAILED)
             session?.destroy()
+            withContext(NonCancellable) { ownId?.release() }
             val responderId = initiator.peerConnectionIdentifier
             val failure = if (e is CancellationException && currentCoroutineContext().isActive) {
                 val diagnostic = EdhocClientFailure.CANCELLED
@@ -192,14 +205,25 @@ public class EdhocClientHandshake(
     }
 
     /**
-     * The session's OSCORE context. A failure that is not kcoap's, of [sequenceStore] or of [crypto], becomes an
+     * The session's OSCORE context, which is in [contexts] once this returns and keeps [ownId] there. A failure that is
+     * not kcoap's, of [sequenceStore], of [crypto] or of the repository, becomes an
      * [EdhocClientFailure] with it as cause, as the server's becomes an [EdhocServerFailure]; so does a
      * cancellation of their own, such as a store's `withTimeout` expiring, while the caller is still active. The
      * caller's cancellation passes unchanged. [isMessage2Answered]: message_3 is out, so the server waits no longer.
      */
-    private suspend fun deriveContext(session: EdhocSession, isMessage2Answered: Boolean): SecurityContext =
+    private suspend fun deriveContext(
+        session: EdhocSession,
+        ownId: ClientContexts.Reservation?,
+        isMessage2Answered: Boolean,
+    ): SecurityContext =
         try {
-            session.oscoreContext(crypto, sequenceStore ?: EphemeralSequenceNumberStore())
+            val context = session.oscoreContext(crypto, sequenceStore ?: EphemeralSequenceNumberStore())
+            if (ownId?.keep(context) == false) {
+                log.warn { "Context $context not added: its Recipient ID is in use, or the repository is full" }
+                val diagnostic = EdhocClientFailure.IDENTIFIER_IN_USE
+                throw EdhocClientFailure(diagnostic, cause = null, isReply = !isMessage2Answered, diagnostic)
+            }
+            context
         } catch (e: KcoapException) {
             throw e
         } catch (thrown: Throwable) {
@@ -262,6 +286,8 @@ public class EdhocClientHandshake(
          *
          * @param sequenceStore as for the constructor: null gives each context its own ephemeral store, and
          *   a durable store must hold the contexts of this one server only.
+         * @param contexts as for the constructor, by default those of the [PeerSecurity] that [client] was made with.
+         *   When the application wrapped that one in another `ClientMessageSecurity`, pass [PeerSecurity.contexts].
          */
         public fun over(
             client: CoapClient,
@@ -271,7 +297,8 @@ public class EdhocClientHandshake(
             path: String = EdhocOverCoap.WELL_KNOWN_PATH,
             loggerFactory: LoggerFactory = LoggerFactory.Global,
             sequenceStore: SequenceNumberStore? = null,
+            contexts: ClientContexts? = (client.config.security as? PeerSecurity)?.contexts,
         ): EdhocClientHandshake =
-            EdhocClientHandshake(config, crypto, server, path, loggerFactory, sequenceStore, client::request)
+            EdhocClientHandshake(config, crypto, server, path, loggerFactory, sequenceStore, contexts, client::request)
     }
 }

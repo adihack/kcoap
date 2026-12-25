@@ -72,7 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [dev.kcoap.coap.client.QBlockMode.PROBE] fails like that in either case; the client then goes on without Q-Block.
  */
 public class CombinedRequestSecurity internal constructor(
-    private val oscore: ClientMessageSecurity,
+    internal val oscore: ClientMessageSecurity,
     message3: ByteArray,
     loggerFactory: LoggerFactory,
     /** The Uri-Path that [sendAlone] posts to. */

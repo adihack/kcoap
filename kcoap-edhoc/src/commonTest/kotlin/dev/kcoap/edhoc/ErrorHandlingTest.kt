@@ -389,22 +389,25 @@ class ErrorHandlingTest {
     }
 
     /**
-     * RFC 9053 §2.2: a key with `key_ops` verifies signatures only if they name "verify". The right key, of the right
-     * type and trusted, ends the session without it, and this side's logs can say that it was that.
+     * RFC 9053 §2.2: a key with `key_ops` verifies signatures only if they name "verify", and one with `alg` only if it
+     * is EdDSA. The right key, of the right type and trusted, ends the session without that, and this side's logs can
+     * say that it was that.
      */
     @Test
     fun resolvedCredentialMustBeAllowedItsUse() = runTest {
         val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
         val key = responderConfig.credentials.single().credential.claimsSet!!.confirmationKey
-        fun restricted(operations: Set<Int>) = AuthenticationCredential.ccs(
-            CwtClaimsSet("x", CoseKey(key.keyType, key.curve, key.x, kid = key.kid, keyOperations = operations)),
-        )
-        val initiator = EdhocInitiator(initiatorConfig.withResolver { listOf(restricted(setOf(1, 7))) }, backend)
-        val responder = EdhocResponder(responderConfig, backend)
-        responder.processMessage1(initiator.createMessage1())
-        val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
-        assertEquals("The keyUsage or key_ops of the peer credential do not allow SIGNATURE", failure.message)
-        assertEquals(authenticationFailed, failure.error, "the peer is not told why")
+        val wrongOperations = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, keyOperations = setOf(1, 7))
+        val wrongAlgorithm = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, algorithm = -7)
+        for (restricted in listOf(wrongOperations, wrongAlgorithm)) {
+            val credential = AuthenticationCredential.ccs(CwtClaimsSet("x", restricted))
+            val initiator = EdhocInitiator(initiatorConfig.withResolver { listOf(credential) }, backend)
+            val responder = EdhocResponder(responderConfig, backend)
+            responder.processMessage1(initiator.createMessage1())
+            val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+            assertEquals("The keyUsage, key_ops or alg of the peer credential do not allow SIGNATURE", failure.message)
+            assertEquals(authenticationFailed, failure.error, "the peer is not told why")
+        }
     }
 
     @Test

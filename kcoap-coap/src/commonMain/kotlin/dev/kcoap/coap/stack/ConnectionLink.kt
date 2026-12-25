@@ -22,6 +22,7 @@ internal class ConnectionLink(
     config: CoapEndpointConfig,
 ) : PeerLink {
     private val reliable = config.reliable
+    private val maxUnfragmentedSize = config.maxUnfragmentedSize
     private val log = config.loggerFactory.logger(LogTags.COAP_EXCHANGE).with("peer" to driver.peer)
 
     override val peer: Endpoint get() = driver.peer
@@ -35,6 +36,7 @@ internal class ConnectionLink(
                 // RFC 8323 §6: BERT only when both CSMs indicated it.
                 allowsBert = settings.supportsBert && reliable.announcesBert,
                 isReliable = true,
+                maxUnfragmentedSize = maxUnfragmentedSize,
             )
         }
 

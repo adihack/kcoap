@@ -14,11 +14,21 @@ import kotlin.coroutines.CoroutineContext
 internal class InboundRequest(
     /** The link the request came on, where its response must go (on a connection, that connection: RFC 8323 §3.3). */
     val link: PeerLink,
-    /** The request as received, possibly OSCORE protected. */
-    val message: CoapMessage,
+    message: CoapMessage,
     /** Its number on a connection, for Custody and Release (RFC 8323 §5.4.1, §5.5); -1 for a datagram. */
     val sequence: Long = -1,
 ) {
+    /**
+     * The request as received, possibly OSCORE protected; for one that came in outer blocks, the whole message once
+     * [frameResponses] put it here.
+     */
+    @Volatile
+    var message: CoapMessage = message
+        private set
+
+    @Volatile
+    private var framing: ResponseFraming? = null
+
     /** The client's endpoint. */
     val peer: Endpoint get() = link.peer
 
@@ -49,6 +59,15 @@ internal class InboundRequest(
     val peerIdentity: PeerIdentity get() = link.peerIdentity
 
     /**
+     * This request had an Outer Block option (RFC 8613 §4.1.3.4.2): [whole] is the message it completed, or its own, and
+     * [framing] makes the answer to it out of the response that [respond] gets.
+     */
+    fun frameResponses(whole: CoapMessage, framing: ResponseFraming) {
+        message = whole
+        this.framing = framing
+    }
+
+    /**
      * Sends [response] with the request's token: piggybacked if still possible, else in a message of its own,
      * Confirmable for a Confirmable request when [confirmable]; on a connection, on that connection. Returns
      * the delivery of a separate datagram response, whose outcome goes to [owner].
@@ -56,7 +75,8 @@ internal class InboundRequest(
     suspend fun respond(response: CoapMessage, owner: DeliveryOwner? = null, confirmable: Boolean = true): Delivery? {
         // RFC 7252 §5.3.1: the token is echoed unchanged; OSCORE does not protect it, so the stack keeps it.
         val withToken = if (response.hasToken(message.token)) response else response.toBuilder().apply { token = message.token }.build()
-        return link.respond(this, withToken, owner, confirmable).also { isAnswered = true }
+        val framed = framing?.frame(withToken) ?: withToken
+        return link.respond(this, framed, owner, confirmable).also { isAnswered = true }
     }
 
     /** Answers with [response], made for this request, in place of handling it, without waiting for the peer. */
@@ -91,6 +111,11 @@ internal class InboundRequest(
     }
 
     override fun toString(): String = "InboundRequest($peer, $message)"
+}
+
+/** How the response to a request with an Outer Block option goes out, after message security protected it. */
+internal fun interface ResponseFraming {
+    suspend fun frame(response: CoapMessage): CoapMessage
 }
 
 /** What the server side of an endpoint implements. */

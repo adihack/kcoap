@@ -103,6 +103,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
         var offset = 0
         var restarted = false
+        var isSentAgain = false
         while (true) {
             Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
             val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
@@ -120,6 +121,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     }
                 }
             }.build()
+            val carried = echo.value
             val response = try {
                 client.exchange(peer, block, confirmable, carried = echo)
             } catch (e: CoapException) {
@@ -136,6 +138,16 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 sizing = BlockSizing.of(control.size)
                 offset = 0
                 restarted = true
+                continue
+            }
+            val wasAsked = echo.value !== carried
+            if (response.code == CoapCode.REQUEST_ENTITY_INCOMPLETE && offset > 0 && wasAsked && !isSentAgain) {
+                // The server asked for an Echo value and got this block again with it, but no longer has those before
+                // it: a resource that asks itself, such as an EDHOC resource, does so once it had the whole body.
+                // Neither its 4.01 nor this 4.08 processed anything, so all blocks go again, each with the value.
+                sizing = sizingWithEcho()
+                offset = 0
+                isSentAgain = true
                 continue
             }
             if (!more) return complete(peer, later, response, confirmable)

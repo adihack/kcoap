@@ -138,7 +138,7 @@ MISSING = [
         "reverse message flow": "edhoc-oscore-3", "live interop": "edhoc-oscore-7"}),
     ("SECURITY.md", "- features documented as not implemented", {
         "DTLS": "coap-core-21", "Appendix B.2": "oscore-8"}),
-    ("docs/roadmap.md", "| 3 |", {"`alg`": "foundations-2"}),
+    ("docs/roadmap.md", "| 3 |", {"`cnf`": "foundations-2"}),
     ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "CWT": "edhoc-3"}),
     ("docs/roadmap.md", "| 7 |", {"Outer Block-wise": "oscore-2", "B.2 open": "oscore-8"}),
     ("docs/roadmap.md", "| 8 |", {"proxying": "coap-core-7", "multicast": "coap-core-8"}),

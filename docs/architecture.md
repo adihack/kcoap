@@ -90,7 +90,7 @@ App API            CoapClient / CoapServer: suspend calls, Flow for Observe, Byt
 Request/Response   tokens, Observe, inner Block-wise, Q-Block, Echo / Request-Tag, access policies,
                    EDHOC resource
 OSCORE             protect / verify, identical on every transport           (end to end)
-Outer Block-wise   only when a proxy has to fragment                         (not built)
+Outer Block-wise   puts together what a proxy cut, before OSCORE sees it
 Messaging          UdpMessaging:      CON/NON/ACK/RST, MID dedup, retransmission, NSTART
                    ReliableMessaging: CSM, Ping/Pong, Release/Abort, BERT
 Framing            UDP header | TCP/TLS length framing | WebSocket (Len = 0)
@@ -167,6 +167,7 @@ Q-Block (RFC 9177), opt-in    QBlockClient / QBlockServer driving the sans-IO co
                               QBlock1Receiver, QBlock2Sender, QBlock2Receiver (stack.*)
 Exchanges                     CoapEndpoint + ClientExchange: tokens, matching by (Endpoint, token)
 Message security              ClientMessageSecurity / ServerMessageSecurity, called per message
+Outer blocks of a proxy       OuterBlocks on the server, OuterBlockResponse on the client (RFC 8613 §4.1.3.4.2)
 ──────── PeerLink (internal)  send, respond, acknowledge, reject, ping, notify; limits, capabilities;
                               how a delivery ended (Delivered, Released, Rejected, TimedOut, Failed)
 DatagramLink                  ConnectionLink (one per connection, on a ConnectionDriver)
@@ -177,7 +178,10 @@ DatagramTransport             Connector / ConnectionListener (TCP, WebSocket), I
 ```
 
 Block-wise and Observe sit above message security, so OSCORE protects each block and each notification
-on its own (inner Block-wise, RFC 8613 §4.1.3.4.1); outer Block-wise for proxies is not built.
+on its own (inner Block-wise, RFC 8613 §4.1.3.4.1). Outer Block-wise (§4.1.3.4.2; [ADR 0022](adr/0022-outer-blocks.md))
+sits below it: `OuterBlocks` puts a protected request together that a proxy cut, and cuts the protected response when
+the proxy asks for blocks; `OuterBlockResponse` fetches the rest of a protected response. Nobody has authenticated these
+blocks, so they have places of their own and a bound on size, `CoapEndpointConfig.maxUnfragmentedSize`.
 
 **One exchange layer, a link per peer.** The endpoint picks the link once, by the kind of the peer's
 `Endpoint`, in one exhaustive `when`: `Udp`, `Secure` and `Opaque` peers go to the datagram link, `Tcp` and
@@ -359,6 +363,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s), and up to four `writeStallTimeout` more after much was sent |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
+| `CoapServerConfig.maxConcurrentTransfers` (protected messages that a proxy cut into Outer Blocks, and their responses) | 64 of each, apart from those above, each up to `CoapEndpointConfig.maxUnfragmentedSize` (65 535 bytes) | the same rules decide which one goes (`BLOCKWISE_TRANSFERS`); its next block gets 4.08. A longer request gets 4.13 |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
@@ -1050,7 +1055,7 @@ benchmarks and deployments ask for them.
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
-| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; Outer Block-wise, protected signaling and Appendix B.2 open |
+| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |

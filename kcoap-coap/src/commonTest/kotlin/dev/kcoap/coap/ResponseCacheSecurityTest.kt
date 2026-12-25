@@ -30,7 +30,7 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * Whose responses a client with a response cache hands to whom: only those of the same security context (RFC 7252 §11.2).
- * The toy layer protects nothing. It marks a message with an OSCORE option that holds the role of the context, so that the
+ * The toy layer protects nothing. It marks a message with an option that holds the role of the context, so that the
  * server answers for that role, and the test decides which context protects which exchange. What it shows is which response
  * the client serves and stores, not whether it verifies.
  */
@@ -59,13 +59,13 @@ class ResponseCacheSecurityTest {
             protecting(request)
             val used = (if (next.isEmpty()) context else next.removeFirst()) ?: return null
             return object : SimpleProtected {
-                override val message = request.toBuilder().options { oscore(byteArrayOf(used.role.code.toByte())) }.build()
+                override val message = request.toBuilder().options { add(CoapOption(TOY_MARK, byteArrayOf(used.role.code.toByte()))) }.build()
 
                 override val cacheScope: CacheScope? get() = used.scope
 
                 override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
-                    if (CoapOptions.OSCORE.number !in response.options) return ResponseVerification.Unverified(response, "unprotected")
-                    return ResponseVerification.Verified(response.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build())
+                    if (TOY_MARK !in response.options) return ResponseVerification.Unverified(response, "unprotected")
+                    return ResponseVerification.Verified(response.toBuilder().options { remove(TOY_MARK) }.build())
                 }
             }
         }
@@ -77,14 +77,14 @@ class ResponseCacheSecurityTest {
 
     private object ServerLayer : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
-            val role = (request.options.oscore ?: return null).single().toInt().toChar()
+            val role = (request.options.first(TOY_MARK) ?: return null).value.single().toInt().toChar()
             if (role == UNKNOWN) throw MessageSecurityException("No context", CoapCode.UNAUTHORIZED, "No context")
             return object : SimpleUnprotected {
-                override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
+                override val message = request.toBuilder().options { remove(TOY_MARK) }.build()
                 override val identity: SecurityIdentity = Role(role)
 
                 override suspend fun protectResponse(response: CoapMessage): CoapMessage =
-                    response.toBuilder().options { oscore(ByteArray(0)) }.build()
+                    response.toBuilder().options { add(CoapOption(TOY_MARK, ByteArray(0))) }.build()
             }
         }
     }

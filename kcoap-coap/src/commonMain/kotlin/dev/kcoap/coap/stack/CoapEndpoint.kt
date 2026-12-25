@@ -286,7 +286,8 @@ public class CoapEndpoint private constructor(
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
      *   whose granted [BodyLease] towards [peer] holds the slot (RFC 9177 §7.2).
-     * @param isForSecurity whether message security sends [request] while it protects another one ([reservedPlaces]).
+     * @param isForSecurity whether [request] serves message security while another request waits for it
+     *   ([reservedPlaces]): it sends one while it protects another, or an outer block of a response is missing.
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
      *   transport for [peer], with [CoapException.Reason.CONNECTION_CLOSED] when its connection cannot be
      *   opened, with [CoapException.Reason.SECURITY] when [security] fails to protect the request, which is then
@@ -331,7 +332,7 @@ public class CoapEndpoint private constructor(
         }
         try {
             val plain = link.address(request, exchange.token, confirmable)
-            val protected = security?.let { protect(it, plain, peer, link.limits.maxMessageSize) }
+            val protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
             exchange.install(protected)
             // The exchange may have ended while the request was being protected, when there was nothing to tell yet.
             if (!exchange.isOpen) protected?.let { exchangeEnded(it, peer) }
@@ -862,6 +863,11 @@ public class CoapEndpoint private constructor(
                 is ClientExchange.Inspection.Unverified -> {
                     acknowledgeConfirmable(link, message)
                     exchange.acceptUnverified(inspection.response, inspection.reason, reservation)
+                }
+                is ClientExchange.Inspection.Fragment -> {
+                    acknowledgeConfirmable(link, message)
+                    exchange.reassemble(inspection.first)
+                    true
                 }
                 ClientExchange.Inspection.Dropped -> true
             }

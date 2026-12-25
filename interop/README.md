@@ -607,6 +607,23 @@ What the runs showed about libcoap 4.3.5b's proxy (details and source lines in A
 - libcoap logs a message after handling it, block-buffered when its output is not a terminal; the proxy runs
   with `docker run -t` so its log has each message at once.
 
+### Outer Block-wise with libcoap as the proxy
+
+`OuterBlockInteropTest` (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`, [ADR 0022](../docs/adr/0022-outer-blocks.md))
+has libcoap cut OSCORE messages that it cannot read, as a proxy may (RFC 8613 §4.1.3.4.2). Its proxy corrupts request bodies of
+several blocks (above), so for requests `coap-client -b 64` stands in: without an OSCORE configuration it sends the
+ciphertext that kcoap made, with its OSCORE option (9) and EDHOC option (21) given by `-O`.
+
+| Test | What libcoap cuts |
+|---|---|
+| `rfc8613Section8_2_1AnOscoreRequestThatLibcoapCutIntoBlocksIsDecrypted` | A protected PUT of 700 bytes, in outer Block1 of 64 bytes |
+| `rfc9668Section3_3_2ACombinedRequestThatLibcoapCutIntoBlocksCompletesTheHandshake` | The same as an EDHOC + OSCORE request, whose message_3 spans the first blocks |
+| `rfc8613Section8_4_1AnOscoreResponseThatLibcoapsProxyCutIntoBlocksIsVerified` | A protected response of 1134 bytes, which fits a datagram up to the UDP forward-proxy but not from there on, in outer Block2 |
+
+```bash
+./gradlew :kcoap-edhoc-oscore:jvmTest --tests '*OuterBlockInteropTest*'
+```
+
 ### Planned
 
 Loss, duplication and reordering for DTLS (flight retransmission and record replay), with the DTLS engine.

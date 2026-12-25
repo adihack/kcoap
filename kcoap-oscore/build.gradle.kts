@@ -17,8 +17,12 @@ kotlin {
             implementation(project(":kcoap-cbor"))
             implementation(libs.kotlinx.coroutines.core)
         }
-        // The endpoint fuzzer of kcoap-coap, here with OSCORE in front, and what kcoap-edhoc-oscore needs of it too.
-        commonTest { kotlin.srcDirs("../kcoap-coap/src/commonFuzz/kotlin", "src/commonFuzz/kotlin") }
+        // The endpoint fuzzer and the proxy of kcoap-coap, here with OSCORE, and what kcoap-edhoc-oscore needs of it too.
+        commonTest {
+            kotlin.srcDirs(
+                "../kcoap-coap/src/commonFuzz/kotlin", "../kcoap-coap/src/commonProxy/kotlin", "src/commonFuzz/kotlin",
+            )
+        }
         jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }
         commonTest.dependencies {
             // OscoreOverLinksTest, and in jvmTest the Q-Block end-to-end and stack interop tests, run OSCORE through
