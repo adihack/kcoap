@@ -141,9 +141,12 @@ Sender Sequence Number. A context that restarts at 0 with the same key reuses no
   the previous context first. Two live contexts with the same keys would hand out the same numbers, so a
   context reads the store before it reserves a block and fails when another one has written there. Two
   derivations at the same time may both start at 0, which nothing detects in time.
-- **A store for each server.** The name is made of the Sender ID, Recipient ID and ID Context alone. A client
-  whose servers all gave it the same ones, as in the examples here, has several contexts of one name, so it needs a
-  store for each, such as a directory per server. In one store, the second of them fails.
+- **A store for each server, from the start.** The name is made of the Sender ID, Recipient ID and ID Context
+  alone. A client whose servers all gave it the same ones, as in the examples here, has several contexts of one
+  name, so it needs a store for each, such as a directory per server. In one store, one of them fails. Do not move
+  a context that has sent messages to an empty store, where it starts at 0 again. Give it a copy of the old one, or
+  new keys. If kcoap 0.1.0 wrote the old one for several servers, only new keys will do: that version did not
+  notice, and may have kept the lower number.
 
 ### Writing a durable store
 

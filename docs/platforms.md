@@ -395,7 +395,8 @@ application-driven rebind when a datagram transport fails) are not built yet.
 - **Call `CoapClient.clearCache()` on resume** when the client has a response cache, for the reason above.
 - **Keep OSCORE sequence numbers durable.** The process can be killed at any moment, so a pre-shared context's
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
-  `SecurityContext` per process ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);
+  `SecurityContext` per process; an app with several servers needs a store for each
+  ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);
   [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). EDHOC-derived contexts are
   fresh per handshake and use `EphemeralSequenceNumberStore`; after a restart the app runs EDHOC again.
 - **Android.** In Doze and App Standby the system suspends network access outside maintenance windows, so

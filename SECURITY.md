@@ -16,7 +16,7 @@ fixes, so upgrade to the latest one.
 
 The latest release is 0.1.0.
 
-**Do not use 0.1.0.** Version 0.2.0 closes more than 30 weaknesses in it, which [CHANGELOG.md](CHANGELOG.md) lists under
+**Do not use 0.1.0.** Version 0.2.0 closes more than 40 weaknesses in it, which [CHANGELOG.md](CHANGELOG.md) lists under
 "Security".
 
 ## How to report
