@@ -13,6 +13,8 @@ package dev.kcoap.cbor
  *
  * The writer does not check that headers are followed by the right number of items; [CborReader]
  * round-trips in the tests guard the protocol code that uses it.
+ *
+ * Not thread safe.
  */
 public class CborWriter {
     private var buffer = ByteArray(64)

@@ -32,6 +32,16 @@ class PrimeFieldTest {
         assertEquals("004001", field.squareRootExponent().toHex())
     }
 
+    /** A sum of exactly p is 0, which has one form only: [PrimeField.isEqual] compares limbs. */
+    @Test
+    fun aSumOfTheModulusIsZero() {
+        for (value in listOf(1, 2, 65_535, 65_538)) {
+            val sum = field.add(element(value), field.negate(element(value)))
+            assertEquals(0, valueOf(sum), "$value")
+            assertTrue(field.isEqual(element(0), sum), "$value")
+        }
+    }
+
     @Test
     fun rejectsWhatIsNotAnElementOrAUsableModulus() {
         assertFailsWith<IllegalArgumentException> { field.fromBytes("010003".hexToBytes()) }

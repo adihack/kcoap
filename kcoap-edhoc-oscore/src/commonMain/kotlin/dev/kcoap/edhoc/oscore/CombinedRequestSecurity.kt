@@ -61,6 +61,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   plain OSCORE, once. If the server has no context either, its OSCORE error says so, and the application
  *   runs EDHOC again.
  *
+ * Thread safe, as every [ClientMessageSecurity] must be: any number of requests may ask at once, and one of them
+ * carries message_3.
+ *
  * [oscore] protects requests with the context derived from the session; [message3] is the Initiator's message_3.
  * [EdhocClientHandshake.runCombined] makes one that can send message_3 alone. One made with this constructor cannot:
  * it attaches message_3 to the next request again instead, until a response verifies or a repeated one is answered

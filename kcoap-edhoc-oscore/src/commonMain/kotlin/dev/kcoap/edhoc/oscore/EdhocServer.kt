@@ -93,6 +93,9 @@ import kotlin.time.TimeSource
  * [pendingSessionLifetime] and one HMAC for each message beyond them, and the places above the threshold stay free for
  * clients that answer. A flood from addresses the attacker holds meets the bounds above.
  *
+ * Thread safe: one server handles the messages of any number of sessions at once. When several message_3 for one
+ * session arrive together, one of them is processed.
+ *
  * The cipher suites [config] names are narrowed once to those [crypto] runs, on first use, and the answer is
  * kept with [config] for every later session (docs/adr/0001-crypto-capabilities.md).
  *

@@ -540,6 +540,11 @@ class EdhocServerSessionsTest {
             server.completeCombined(responderId, ByteArray(32 * 1024 + 1), alice)
         }
         assertEquals(EdhocError.unspecified("message_3 too large"), large.error)
+        // As CombinedRequestServer asks, which must leave the session waiting too.
+        val largeOnce = assertFailsWith<EdhocException> {
+            server.completeCombinedOnce(responderId, null, ByteArray(32 * 1024 + 1), alice)
+        }
+        assertEquals(large.error, largeOnce.error)
         assertEquals(1, server.pendingSessions(), "the session still waits")
         assertContentEquals(responderId.bytes, server.completeCombined(responderId, message3, alice).recipientId)
     }

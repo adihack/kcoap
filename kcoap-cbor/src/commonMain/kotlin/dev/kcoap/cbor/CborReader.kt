@@ -38,6 +38,8 @@ public enum class CborType { UNSIGNED, NEGATIVE, BYTES, TEXT, ARRAY, MAP, TAG, S
  * them. Input that is accepted costs up to about 50 bytes per byte once [readValue] turns it into values, for an array
  * of the smallest items. Give [maxItems], which bounds both, for input from a peer that is not authenticated yet.
  *
+ * Not thread safe: a reader has a position.
+ *
  * @param maxDepth how deep arrays, maps and tags may nest.
  * @param strictness what the encoding must keep to beyond being well-formed. Repeated and unsorted keys are found in
  *   maps read as a whole ([readValue], [readEncodedItem], [skip]); a caller that reads a map entry by entry after

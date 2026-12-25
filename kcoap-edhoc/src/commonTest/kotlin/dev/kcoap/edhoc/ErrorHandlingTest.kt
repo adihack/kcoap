@@ -793,8 +793,8 @@ class ErrorHandlingTest {
 
     /**
      * RFC 9528 §9.8: an ephemeral key pair EDHOC cannot use, here a P-256 key pair whose public key the
-     * application's EphemeralKeySource cut to 10 bytes, is destroyed before the failure surfaces, as X in
-     * message_1 and as Y in message_2.
+     * application's EphemeralKeySource cut to 40 bytes, is destroyed before the failure surfaces, as X in
+     * message_1 and as Y in message_2. The x-coordinate, all that is sent, is still whole: only the length tells.
      */
     @Test
     fun anUnusableEphemeralKeyPairIsDestroyed() = runTest {
@@ -802,7 +802,7 @@ class ErrorHandlingTest {
         val shortPublicKeys = EphemeralKeySource { crypto, type ->
             val pair = crypto.generateKeyPair(type)
             keys += pair.privateKey as SoftwarePrivateKey
-            KeyPair(pair.publicKey.copyOf(10), pair.privateKey)
+            KeyPair(pair.publicKey.copyOf(40), pair.privateKey)
         }
         val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_2)
         val initiator = EdhocInitiator(initiatorConfig.withEphemeralKeys(shortPublicKeys), backend)
