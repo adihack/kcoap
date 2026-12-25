@@ -21,4 +21,5 @@ dev.kcoap.transport.ktor.AndroidTlsStreamTest brings Conscrypt for a JVM; TlsStr
 dev.kcoap.transport.ktor.AndroidClientTlsStreamTest brings Conscrypt for a JVM
 dev.kcoap.transport.ktor.AndroidServerTlsStreamTest brings Conscrypt for a JVM
 dev.kcoap.oscore.FileSequenceNumberStoreTest#theReadmeAndTheAndroidSampleHaveTheStoreTestedHere reads files of the repository
+dev.kcoap.oscore.FileSequenceNumberStoreTest#theReadmeHasTheNativeStoreThatItsOwnTestRuns reads files of the repository
 dev.kcoap.oscore.FileSequenceNumberStoreTest#aKilledProcessNeverUsesANumberAgain starts a JVM
