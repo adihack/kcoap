@@ -283,7 +283,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
                 val reason = if (ended) ObserverRemoved.Reason.SESSION_ENDED else ObserverRemoved.Reason.FAILED
                 reason to outcome.cause.message
             }
-            is DeliveryOutcome.Delivered, DeliveryOutcome.Released -> null
+            is DeliveryOutcome.Delivered, DeliveryOutcome.Released, DeliveryOutcome.Sent -> null
         }
     }
 }

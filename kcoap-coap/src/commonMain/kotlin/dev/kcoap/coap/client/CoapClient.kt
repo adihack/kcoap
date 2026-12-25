@@ -2,6 +2,7 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
@@ -194,12 +195,56 @@ public class CoapClient private constructor(
      * is and whether more follow. In every other response the body is whole and Block2 is gone. A Block2 option of
      * block 0 proposes the block size, in place of [CoapClientConfig.preferredBlockSize].
      *
-     * A request with No-Response (RFC 7967) to which the server keeps quiet fails with
-     * [CoapException.Reason.RESPONSE_TIMEOUT], since a lost request looks the same. That goes for a body uploaded in
-     * blocks as well: with 8 in the option's value, a server that takes every block but refuses the whole says nothing.
+     * A request with No-Response (RFC 7967) that leaves some classes of responses open waits for one of those, and
+     * fails with [CoapException.Reason.RESPONSE_TIMEOUT] when the server keeps quiet, since a lost request looks the
+     * same. That goes for a body uploaded in blocks as well: with 8 in the option's value, a server that takes every
+     * block but refuses the whole says nothing. One that wants no response at all goes with [send].
+     *
+     * @throws IllegalArgumentException for a request whose No-Response option suppresses every response.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun request(request: CoapRequest): CoapResponse = outsideSendLimit { resolveAndSend(request) }
+    public suspend fun request(request: CoapRequest): CoapResponse {
+        requireResponse(request)
+        return outsideSendLimit { resolveAndSend(request) }
+    }
+
+    private fun requireResponse(request: CoapRequest) = require(!request.options.wantsNoResponse) {
+        "No-Response ${request.options.noResponse} suppresses every response (RFC 7967 §2.1): use send()"
+    }
+
+    /**
+     * Sends [request] and wants no response (RFC 7967), as for an update that the next one replaces anyway. It gets a
+     * No-Response option of 26, which suppresses every class of them, if it has none.
+     *
+     * Returns when a Confirmable request was acknowledged, which says that it arrived but not what came of it, and when
+     * a Non-confirmable one, or one on a connection, went out, which says nothing at all (§2.1). A body in blocks is
+     * uploaded as always, and only its last block goes unanswered. The result is null, or the response of a server that
+     * answered in its ACK all the same: one that does not know the option, or refuses a block that more follow.
+     *
+     * Non-confirmable requests to one server follow each other at PROBING_RATE (RFC 7252 §4.7), 1 byte per second
+     * unless [dev.kcoap.coap.stack.TransmissionParameters.probingRate] says otherwise, since nothing tells that it gets
+     * them: this waits for its turn. A resource that asks for fresh requests (RFC 9175 §2.3) needs a Confirmable one,
+     * whose ACK can bring the Echo value.
+     *
+     * @throws IllegalArgumentException for a request whose No-Response option leaves a class of responses open.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun send(request: CoapRequest): CoapResponse? {
+        val isSilent = request.options.wantsNoResponse
+        require(isSilent || CoapOptions.NO_RESPONSE.number !in request.options) {
+            "No-Response ${request.options.noResponse} leaves some responses open (RFC 7967 §2.1): use request()"
+        }
+        val silent = if (isSilent) request else request.toBuilder().options { noResponse(NO_RESPONSE_AT_ALL) }.build()
+        return outsideSendLimit {
+            val peer = resolve(silent.uri)
+            log.debug { "${if (config.security == null) "$silent" else "${silent.method}"} to $peer, silently" }
+            val message = message(silent, peer)
+            when (caching) {
+                null -> sendSilently(peer, message, silent.isConfirmable)
+                else -> caching.sendSilently(peer, message, silent.isConfirmable)
+            }
+        }
+    }
 
     private suspend fun resolveAndSend(request: CoapRequest): CoapResponse {
         val peer = resolve(request.uri)
@@ -369,6 +414,7 @@ public class CoapClient private constructor(
      */
     public fun observe(request: CoapRequest): Flow<CoapResponse> = flow {
         require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH can be observed" }
+        requireResponse(request)
         val peer = resolve(request.uri)
         val registration = message(request, peer).toBuilder().options { observe(0) }.build()
         val observation = acquire(peer, registration, request.isConfirmable)
@@ -465,14 +511,24 @@ public class CoapClient private constructor(
      *
      * GETs do without. They ask for the same representation, which the server then keeps once for all of them.
      */
-    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse {
-        if (message.code == CoapCode.GET) return transfer(peer, message, confirmable)
+    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
+        withTag(peer, message) { qBlock?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable) }
+
+    /**
+     * Like [send], for a [message] that [wants no response][wantsNoResponse]. Without one the operation did not conclude,
+     * for which "an empty Acknowledgement (ACK) is insufficient" (RFC 9175 §3.5.1), so its key is held.
+     */
+    internal suspend fun sendSilently(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse? =
+        withTag(peer, message) { blockwise.sendOrNull(peer, it, confirmable) }
+
+    private suspend fun <R : CoapResponse?> withTag(peer: Endpoint, message: CoapMessage, send: suspend (CoapMessage) -> R): R {
+        if (message.code == CoapCode.GET) return send(message)
         val key = OperationKey.ofUpload(peer, message)
         val tag = endpoint.requestTags.acquire(key, endpoint.now())
         var isConcluded = false
         try {
             val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
-            return transfer(peer, tagged, confirmable).also { isConcluded = true }
+            return send(tagged).also { isConcluded = it != null }
         } catch (e: CoapException) {
             isConcluded = e.reason in AFTER_EVERY_ANSWER
             throw e
@@ -484,9 +540,6 @@ public class CoapClient private constructor(
             }
         }
     }
-
-    private suspend fun transfer(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
-        qBlock?.send(peer, message, confirmable) ?: blockwise.send(peer, message, confirmable)
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
@@ -579,12 +632,27 @@ public class CoapClient private constructor(
         confirmable: Boolean,
         recognized: Set<Int> = recognizedOptions,
         carried: CarriedEcho? = null,
-    ): CoapMessage {
+    ): CoapMessage =
+        checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried)) { "No response was wanted" }
+
+    /** Like [exchange], but null for a [request] that [wants no response][wantsNoResponse] and got none. */
+    internal suspend fun exchangeOrNull(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        recognized: Set<Int> = recognizedOptions,
+        carried: CarriedEcho? = null,
+    ): CoapMessage? {
+        val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
         var current = carried?.value?.let { request.withEcho(it) } ?: request
         var repeats = 0
         while (true) {
-            val exchange = openExchange(peer, current, confirmable, ResponseMode.Single, recognizedOptions = recognized)
-            val response = endpoint.awaitResponse(exchange, requestTimeout)
+            val exchange = openExchange(peer, current, confirmable, mode, recognizedOptions = recognized)
+            val response = if (mode == ResponseMode.Single) {
+                endpoint.awaitResponse(exchange, requestTimeout)
+            } else {
+                endpoint.awaitArrival(exchange, requestTimeout) ?: return null
+            }
             val echo = echoToReturn(response, current.options.echo, repeats) ?: return response
             log.debug { "4.01 with Echo from $peer; repeating the request with it" }
             current = current.withEcho(echo)

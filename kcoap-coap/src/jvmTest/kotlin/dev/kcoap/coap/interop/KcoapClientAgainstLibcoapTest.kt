@@ -5,6 +5,8 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.CoapRequest
+import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
@@ -18,6 +20,7 @@ import java.util.Collections
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -150,6 +153,30 @@ class KcoapClientAgainstLibcoapTest {
         }
         withClient { client ->
             assertTrue(client.fetch("${server.uri}/example_data", byteArrayOf(1), ContentFormat.OCTET_STREAM).isSuccess)
+        }
+    }
+
+    /**
+     * RFC 7967 §2.1: libcoap acknowledges a Confirmable request that wants no response, and the client is done then. What
+     * libcoap answers to one that is Non-confirmable is nothing, so sending is all there is.
+     */
+    @Test
+    fun rfc7967Section2_1LibcoapOnlyAcknowledgesWhatIsSentWithoutWantingAResponse() = withClient { client ->
+        for (type in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            wire.clear()
+            val text = "sent as $type"
+            val request = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse("${server.uri}/example_data")).apply {
+                payload = text.encodeToByteArray()
+                if (type == CoapMessageType.NON) nonConfirmable()
+            }.build()
+
+            assertNull(withTimeout(5.seconds) { client.send(request) }, "$type")
+
+            assertEquals(26, wire.first { it.first == "out" }.second.options.noResponse)
+            delay(500.milliseconds)
+            val answers = wire.filter { it.first == "in" }.map { it.second }
+            assertEquals(if (type == CoapMessageType.CON) listOf(CoapCode.EMPTY) else emptyList(), answers.map { it.code })
+            assertEquals(text, client.get("${server.uri}/example_data").payloadAsText())
         }
     }
 

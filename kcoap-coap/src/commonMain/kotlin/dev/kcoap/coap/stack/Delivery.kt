@@ -32,7 +32,7 @@ internal sealed interface Delivery {
     }
 }
 
-/** How a [Delivery] ended, as its [PeerLink] reports it to its [DeliveryOwner]. */
+/** How a [Delivery] ended, or how far it got, as its [PeerLink] reports it to its [DeliveryOwner]. */
 internal sealed interface DeliveryOutcome {
     /**
      * The peer acknowledged it (RFC 7252 §4.2); [piggybacked] is the response, when the ACK of a request
@@ -41,6 +41,12 @@ internal sealed interface DeliveryOutcome {
     class Delivered(val piggybacked: CoapMessage?) : DeliveryOutcome {
         override fun toString(): String = "Delivered(piggybacked=${piggybacked?.code})"
     }
+
+    /**
+     * It went out, and nothing will say that it arrived: a Non-confirmable message, or one on a connection. Only for an
+     * owner that [asks for it][DeliveryOwner.hearsOfSending].
+     */
+    data object Sent : DeliveryOutcome
 
     /**
      * It no longer counts as outstanding, without word from the peer: a Non-confirmable message held its
@@ -66,4 +72,7 @@ internal sealed interface DeliveryOutcome {
 /** Is told how a [Delivery] it started ended. */
 internal fun interface DeliveryOwner {
     suspend fun onOutcome(delivery: Delivery, outcome: DeliveryOutcome)
+
+    /** Whether it is told when a request that nothing acknowledges went out ([DeliveryOutcome.Sent]). */
+    val hearsOfSending: Boolean get() = false
 }

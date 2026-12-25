@@ -809,6 +809,9 @@ internal class UdpMessaging(
             }
         }
         transmission.bytes?.let { transmit(peer, transmission.message, it, transmission) }
+        if (!transmission.isConfirmable && transmission.owner?.hearsOfSending == true) {
+            effects += MessagingEffect.Completed(transmission, TransmissionOutcome.Sent)
+        }
     }
 
     /** §4.2: a random duration between ACK_TIMEOUT and ACK_TIMEOUT × ACK_RANDOM_FACTOR. */

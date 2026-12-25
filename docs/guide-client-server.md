@@ -121,6 +121,10 @@ suspend fun useServer(scope: CoroutineScope) {
 - `fetch`, `patch` and `ipatch` take a body and its Content-Format, since only that says what is asked
   (RFC 8132 §2.3.1, §3): `client.fetch(uri, "[1,2]".encodeToByteArray(), ContentFormat.JSON)`. A server refuses such a
   body without one with 4.15, and `CoapRequest` does not let you build it.
+- `send(request)` is for a request whose answer nobody needs, such as a measurement that the next one replaces. It has
+  the server keep quiet (No-Response, RFC 7967) and returns when a Confirmable request was acknowledged, or when a
+  Non-confirmable one went out. Non-confirmable ones to one server go out at 1 byte per second on average (PROBING_RATE,
+  RFC 7252 §4.7), unless its `TransmissionParameters` say that it can take more.
 - Error codes come back as responses (`response.isSuccess`); everything else that goes wrong throws
   `CoapException` with a `reason` ([Errors](#errors)). Cancelling the coroutine cancels the exchange.
 - `observe` returns a cold `Flow`: it registers when collected and deregisters (GET with Observe 1)

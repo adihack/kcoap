@@ -59,6 +59,7 @@ internal class ConnectionLink(
 
     override suspend fun sendRequest(request: CoapMessage, pacing: Pacing, owner: DeliveryOwner, queued: (Delivery) -> Unit) {
         driver.send(request)
+        if (owner.hearsOfSending) owner.onOutcome(Delivery.Written, DeliveryOutcome.Sent)
     }
 
     /** A request on a connection is written and done; nothing to settle. */

@@ -766,7 +766,7 @@ internal class QBlockServer(
                 log.debug { "Block $num of $body to $target ended with $outcome" }
                 if (isObserved) sender.onReset(now, target) else sender.onReset(now)
             }
-            DeliveryOutcome.Released -> null
+            DeliveryOutcome.Released, DeliveryOutcome.Sent -> null
         }
         val removal = if (!isObserved || !target.carriesObserve) {
             null

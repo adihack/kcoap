@@ -176,7 +176,7 @@ internal class DatagramLink(
                 TransmissionOutcome.Reset, is TransmissionOutcome.Acknowledged -> answer.complete(true)
                 TransmissionOutcome.TimedOut -> answer.complete(false)
                 is TransmissionOutcome.Failed -> answer.completeExceptionally(outcome.cause)
-                TransmissionOutcome.SlotReleased -> Unit
+                TransmissionOutcome.SlotReleased, TransmissionOutcome.Sent -> Unit
             }
         }
         var transmission: Transmission? = null
@@ -548,8 +548,14 @@ internal class DatagramLink(
 
     private companion object {
         /** The [TransmissionOwner] that reports a datagram's outcome to this [DeliveryOwner]. */
-        fun DeliveryOwner.forTransmissions(): TransmissionOwner = TransmissionOwner { transmission, outcome ->
-            onOutcome(transmission, outcome.asDelivery())
+        fun DeliveryOwner.forTransmissions(): TransmissionOwner {
+            val owner = this
+            return object : TransmissionOwner {
+                override val hearsOfSending: Boolean get() = owner.hearsOfSending
+
+                override suspend fun onOutcome(transmission: Transmission, outcome: TransmissionOutcome) =
+                    owner.onOutcome(transmission, outcome.asDelivery())
+            }
         }
 
         fun TransmissionOutcome.asDelivery(): DeliveryOutcome = when (this) {
@@ -557,6 +563,7 @@ internal class DatagramLink(
             TransmissionOutcome.Reset -> DeliveryOutcome.Rejected
             TransmissionOutcome.TimedOut -> DeliveryOutcome.TimedOut
             TransmissionOutcome.SlotReleased -> DeliveryOutcome.Released
+            TransmissionOutcome.Sent -> DeliveryOutcome.Sent
             is TransmissionOutcome.Failed -> DeliveryOutcome.Failed(cause)
         }
     }

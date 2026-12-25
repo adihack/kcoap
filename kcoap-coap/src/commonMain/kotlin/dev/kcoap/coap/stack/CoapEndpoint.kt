@@ -511,6 +511,22 @@ public class CoapEndpoint private constructor(
     }
 
     /**
+     * Waits until the request of [exchange], which wants no response ([ResponseMode.Unwanted]), was acknowledged, or
+     * went out where nothing acknowledges it, and returns the response if one came before that.
+     */
+    internal suspend fun awaitArrival(exchange: ClientExchange, timeout: Duration): CoapMessage? {
+        try {
+            val end = withTimeoutOrNull(timeout) { exchange.receiveCatching() }
+                ?: throw exchange.responseTimeout(timeout)
+            end.exceptionOrNull()?.let { throw it }
+            return end.getOrNull()
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { exchange.cancel() }
+            throw e
+        }
+    }
+
+    /**
      * The exchange ends: its token is free again, and its link no longer counts it. Cleanup, so it runs to the
      * end in a cancelled coroutine too.
      */

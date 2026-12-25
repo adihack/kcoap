@@ -155,8 +155,11 @@ class FuzzedClient(
             }
         }
         val built = request.build()
-        if (method == CoapCode.GET || method == CoapCode.FETCH) remember(Read(asked, built, first))
-        val response = client.request(built)
+        val isRead = method == CoapCode.GET || method == CoapCode.FETCH
+        if (isRead && (built.options.noResponse ?: 0) and 26 != 26) remember(Read(asked, built, first))
+        // Every class of responses suppressed (RFC 7967 §2.1): nothing to wait for, and mostly nothing to verify.
+        val isSilent = (built.options.noResponse ?: 0) and 26 == 26
+        val response = (if (isSilent) client.send(built) else client.request(built)) ?: return
         if (isStrict && asked.verify(response, first) != null) successes++
     }
 

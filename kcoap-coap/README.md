@@ -49,7 +49,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   stops off-path response spoofing (§5.3.1); sequence-number tokens from zero on each DTLS session and TLS
   connection (`coaps+tcp`, `coaps+ws`), where only the peer can answer and a count binds each response to
   its request better than chance (RFC 9175 §4.2); matching by peer `Endpoint` equality and token; piggybacked,
-  separate and Non-confirmable responses; response timeouts; cancellation through coroutines; the
+  separate and Non-confirmable responses; requests that want none (`CoapClient.send`, No-Response of 26, RFC 7967
+  §2.1), which end with their ACK or once sent; response timeouts; cancellation through coroutines; the
   message-security SPI around each message. A separate response is answered only after it was verified
   and its critical options checked: one with an unknown critical option gets a Reset and fails the
   request (§5.4.1). For Q-Block (RFC 9177) exchanges can take several responses on one token into a
@@ -114,9 +115,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   Max-Message-Size on a connection.
 - **RFC 9175 Request-Tag**: requests other than GET that ask one resource for something at the same time, from any client
   of the endpoint, carry a tag each but for the first, so neither their bodies nor their answers mix (§3.5.2). A request
-  that runs alone carries none, unless the one before it did not conclude: a block that arrives late stays out of the
-  next body, under message security for as long as the endpoint lives (§3.5.1). The server keeps bodies and answers apart
-  by it, and refuses an upload in which one block comes twice with different bytes.
+  that runs alone carries none, unless the one before it did not conclude, which one that wants no response never does:
+  a block that arrives late stays out of the next body, under message security for as long as the endpoint lives
+  (§3.5.1). The server keeps bodies and answers apart by it, and refuses an upload in which one block comes twice with
+  different bytes.
 - **Outer Block-wise of proxies** (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)): a protected
   message that a proxy without a security context cut into blocks is put together before message security sees it, by
   the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these

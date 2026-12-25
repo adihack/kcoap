@@ -51,6 +51,7 @@ public final class dev/kcoap/coap/client/CoapClient {
 	public final fun request (Ldev/kcoap/coap/CoapRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun request-vNWM5LQ (ILdev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun request-vNWM5LQ$default (Ldev/kcoap/coap/client/CoapClient;ILdev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun send (Ldev/kcoap/coap/CoapRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 

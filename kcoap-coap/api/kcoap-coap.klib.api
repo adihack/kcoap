@@ -540,6 +540,7 @@ final class dev.kcoap.coap.client/CoapClient { // dev.kcoap.coap.client/CoapClie
     final suspend fun put(kotlin/String, kotlin/ByteArray = ..., kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.put|put(kotlin.String;kotlin.ByteArray;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun request(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.request|request(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun request(dev.kcoap.coap/CoapRequest): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.request|request(dev.kcoap.coap.CoapRequest){}[0]
+    final suspend fun send(dev.kcoap.coap/CoapRequest): dev.kcoap.coap/CoapResponse? // dev.kcoap.coap.client/CoapClient.send|send(dev.kcoap.coap.CoapRequest){}[0]
 }
 
 final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/CoapClientConfig|null[0]
