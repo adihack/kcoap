@@ -136,7 +136,13 @@ class LossyProxy(
 
     private companion object {
         const val SWEEP_NANOS = 5_000_000_000
-        const val IDLE_NANOS = 30_000_000_000
+
+        /**
+         * Longer than a client is silent while a call of its goes on, 48 s at most: after the last retransmission it waits
+         * for ACK_TIMEOUT × 2^MAX_RETRANSMIT × ACK_RANDOM_FACTOR (RFC 7252 §4.8), and with NSTART 1 its other calls wait
+         * too. From a new socket the server would take the next block of an upload for one of another client.
+         */
+        const val IDLE_NANOS = 60_000_000_000
         const val MAX_DELAY_NANOS = 80_000_000L
     }
 }

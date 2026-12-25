@@ -27,6 +27,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Clients of every kind against one server in this process, for as long as asked: they come, work ([Work]), and leave,
@@ -238,6 +239,8 @@ class Soak(options: Options) {
     /** What is held once everything that has a lifetime is over: EXCHANGE_LIFETIME is the longest (RFC 7252 §4.8.2). */
     private suspend fun settled(server: LoadServer, name: String): Vitals {
         val lifetime = server.server.endpoint.parameters.exchangeLifetime
+        // Only a Confirmable notification finds an observer that vanished, and each one before that may start a transfer.
+        withTimeoutOrNull(LIMIT) { while (server.server.stats().observers > 0) delay(1.seconds) }
         println("Waiting $lifetime until nothing is remembered")
         delay(lifetime + 15.seconds)
         Vitals.write(report, "histogram-$name.txt", Vitals.histogram())
@@ -245,12 +248,13 @@ class Soak(options: Options) {
     }
 
     private fun compare(before: Vitals, after: Vitals, server: LoadServer) {
-        val stats = "${server.server.endpoint.stats()} ${server.server.stats()}"
-        println("The server holds $stats")
         val endpoint = server.server.endpoint.stats()
+        val resources = server.server.stats()
+        val stats = "$endpoint $resources"
+        println("The server holds $stats")
         val held = endpoint.exchanges + endpoint.runningHandlers + endpoint.transmissions +
-            endpoint.deduplicationEntries +
-            endpoint.reservedMessageIds + endpoint.connections + server.server.stats().observers
+            endpoint.deduplicationEntries + endpoint.reservedMessageIds + endpoint.connections +
+            resources.observers + resources.block1Transfers + resources.block2Transfers
         if (held > 0) tally.problem("the server kept something", stats)
         if (after.heap > before.heap + HEAP_SLACK) tally.problem("the heap grew", "from $before to $after")
         if (after.threads > before.threads + THREAD_SLACK) {
