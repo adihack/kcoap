@@ -133,6 +133,10 @@ suspend fun useServer(scope: CoroutineScope) {
   representation that cannot be downloaded, since a request got no answer or an error or the resource kept changing,
   does not end the flow: it goes on with the newest notification or asks again, reports
   `EndpointEvent.PartialBodyDropped`, and fails after the fifth such failure in a row.
+- An observation ends with its server, and only over a connection does the client notice: the flow fails with
+  `CONNECTION_CLOSED`. Over UDP it stays silent for good, since nothing tells a client that the server restarted
+  ([operating.md](operating.md)). To go on observing, register again after an error and after a silence that the
+  server would not keep. [Below](#observing-for-good) is a flow that does.
 - A request with a Block2 option of its own that names a later block, `options { block2(BlockOption(4, false, 6)) }`,
   gets that block alone, with its Block2 and Size2 options. Every other response holds the whole body.
 - `CoapClientConfig { ... }` sets the request timeout, which bounds the sending of a request and then the wait for its
@@ -160,6 +164,31 @@ suspend fun useServer(scope: CoroutineScope) {
 - A `coaps+tcp://` or `coaps+ws://` URI needs TLS (RFC 8323 §9): it fails the same way unless a connector or
   listener of the endpoint runs TLS for its scheme, and when the resolver maps it to a peer not reached over TLS.
 
+### Observing for good
+
+`observe` makes one registration. This flow registers again when that failed, ended or fell silent:
+
+```kotlin
+/** The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. */
+@OptIn(FlowPreview::class) // Flow.timeout
+fun CoapClient.keepObserving(uri: String, silence: Duration): Flow<CoapResponse> = flow {
+    while (true) {
+        val observation = observe(uri).timeout(silence)
+        emitAll(
+            observation.catch { failure ->
+                val reason = (failure as? CoapException)?.reason
+                val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
+                if (isOver && failure !is TimeoutCancellationException) throw failure
+            },
+        )
+        delay(5.seconds) // so that a server that is down or refuses is not asked all the time
+    }
+}
+```
+
+Choose a `silence` above the time between two notifications. If the resource changes rarely, it is how long the client
+may show an old state after a restart, and a registration that was still alive costs two more requests.
+
 ### Errors
 
 Every call of `CoapClient`, `CoapEndpoint` and `CoapServer` fails at runtime with `CoapException` only, its
@@ -176,7 +205,7 @@ than GET or FETCH.
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
-| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run |
+| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
 | `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |

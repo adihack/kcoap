@@ -142,6 +142,10 @@ public class EdhocClientHandshake(
      * that request gets no verified answer, `security` sends message_3 through this handshake's `exchange` instead,
      * before the request ([CombinedRequestSecurity]). So a client of its own for the handshake stays open until
      * [CombinedRequestSecurity.isMessage3Pending] is false.
+     *
+     * The server learns who this client is from message_3 only. One that refuses its credential therefore fails that first
+     * request, with a `CoapException` of reason `UNVERIFIED_RESPONSE` whose `response` carries the EDHOC error
+     * ([EdhocError.decode]), and not this call.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun runCombined(): CombinedHandshake = wipingOnFailure { initiator, ownId ->

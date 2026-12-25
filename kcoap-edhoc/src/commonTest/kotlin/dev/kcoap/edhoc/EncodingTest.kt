@@ -214,6 +214,10 @@ class EncodingTest {
         val peer = EdhocPeerErrorException(unspecified)
         assertNull(peer.errorMessage)
         assertTrue(peer.message!!.startsWith("The peer sent"))
+        assertEquals(
+            "The peer sent EdhocError(3, true): it does not know this side's credential",
+            EdhocPeerErrorException(EdhocError.unknownCredentialReferenced()).message,
+        )
     }
 
     @Test
