@@ -70,16 +70,21 @@ class HostileWebSocketServerTest {
     }
 
     /**
-     * RFC 6455 §5.2: ten bytes announce a frame of 1 GiB, for which ktor by itself would set the memory aside. Sent a
-     * moment after the handshake, since ktor's CIO client reads before it sets the limit (docs/platforms.md).
+     * RFC 6455 §5.2: ten bytes announce a frame of 1 GiB, for which ktor by itself would set the memory aside. Sent
+     * once the client is connected, since ktor's CIO client reads before it sets the limit (docs/platforms.md).
      */
     @Test
-    fun aServerThatAnnouncesAHugeFrameIsLeft() = against({ socket ->
-        Thread.sleep(300)
-        socket.getOutputStream().write(byteArrayOf(0x82.toByte(), 127) + ByteBuffer.allocate(8).putLong(1L shl 30).array())
-    }) { client ->
-        val refused = assertFailsWith<WebSocketException> { client.receive() }
-        assertEquals("The peer sent a frame above ${1 shl 20} bytes", refused.message)
+    fun aServerThatAnnouncesAHugeFrameIsLeft() {
+        val connected = CountDownLatch(1)
+        val header = byteArrayOf(0x82.toByte(), 127) + ByteBuffer.allocate(8).putLong(1L shl 30).array()
+        against({ socket ->
+            connected.await()
+            socket.getOutputStream().write(header)
+        }) { client ->
+            connected.countDown()
+            val refused = assertFailsWith<WebSocketException> { client.receive() }
+            assertEquals("The peer sent a frame above ${1 shl 20} bytes", refused.message)
+        }
     }
 
     /** RFC 6455 §7.4.1: why a server closed is worth knowing, or a client sends the same message again and again. */
