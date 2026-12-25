@@ -5,6 +5,7 @@ import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.nio.channels.spi.SelectorProvider
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -16,6 +17,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -55,22 +57,18 @@ class ConnectingThreadTest {
     fun aTlsConnectorConnectsOnAnotherThreadThanTheCallers() =
         connecting({ KtorTlsConnector(clientConfig(TlsTrust.Platform), it) }, usesTls = true)
 
-    /** The connection is there and on its way back to the caller's thread when the caller is cancelled: nobody else can close it. */
+    /** The connection is there and on its way back to the caller when that is cancelled: nobody else can close it. */
     @Test
     fun aConnectionThatComesTooLateIsClosed() = real {
         ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 10_000
             val selector = SelectorManager(Dispatchers.IO)
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+                // As often as it takes: a connection that is there before the caller waits for it is the caller's.
                 val accepted = withContext(main) {
-                    val connecting = async(start = CoroutineStart.UNDISPATCHED) {
-                        KtorTcpConnector(selector).connect(Endpoint.Tcp("127.0.0.1", server.localPort))
-                    }
-                    // The caller's thread is busy until the connection is there and waits for it.
-                    server.accept().also {
-                        Thread.sleep(300)
-                        connecting.cancel()
-                    }
+                    var late: Socket? = null
+                    while (late == null) late = connectTooLate(server, selector)
+                    late
                 }
                 accepted.soTimeout = 10_000
                 assertEquals(-1, accepted.getInputStream().read())
@@ -78,5 +76,19 @@ class ConnectingThreadTest {
             }
             selector.close()
         }
+    }
+
+    /** What [server] accepted from a caller that was cancelled before it had the connection; null if it had it by then. */
+    private suspend fun connectTooLate(server: ServerSocket, selector: SelectorManager): Socket? = coroutineScope {
+        val connecting = async(start = CoroutineStart.UNDISPATCHED) {
+            KtorTcpConnector(selector).connect(Endpoint.Tcp("127.0.0.1", server.localPort))
+        }
+        // The caller's thread is busy until the connection is there and waits for it.
+        val accepted = server.accept()
+        Thread.sleep(300)
+        if (!connecting.isCompleted) return@coroutineScope accepted.also { connecting.cancel() }
+        accepted.close()
+        connecting.await().close()
+        null
     }
 }
