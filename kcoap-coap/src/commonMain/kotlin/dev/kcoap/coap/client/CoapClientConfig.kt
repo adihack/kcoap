@@ -24,7 +24,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * Message security (OSCORE) for outgoing requests, called below block-wise and Observe and above the
      * messaging layer (RFC 8613 Figure 1); null sends requests unprotected.
      */
-    public val security: ClientMessageSecurity? = builder.security
+    public val security: ClientMessageSecurity? = builder.messageSecurity
 
     /**
      * How long to wait for the response to one request (one block), measured from sending; null waits
@@ -107,8 +107,26 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * property of the same name. Not thread safe: build on one thread, then share the configuration.
      */
     public class Builder public constructor() {
-        /** See [CoapClientConfig.security]. Default: null, requests go unprotected. */
-        public var security: ClientMessageSecurity? = null
+        /**
+         * See [CoapClientConfig.security]. Default: null, requests go unprotected.
+         *
+         * Write only. In the DSL block `security` is this option, on both sides of the `=`, so `security = security`
+         * with a property of your class would leave every request unprotected. It does not compile; name your value:
+         * `security = this@YourClass.security`.
+         */
+        public var security: ClientMessageSecurity?
+            @Deprecated(
+                "Write only: `security` is the option itself here. Name your value: this@YourClass.security",
+                level = DeprecationLevel.ERROR,
+            )
+            get() = messageSecurity
+            set(value) {
+                messageSecurity = value
+            }
+
+        /** What [security] was set to, for [CoapClientConfig]. */
+        internal var messageSecurity: ClientMessageSecurity? = null
+            private set
 
         /** See [CoapClientConfig.requestTimeout]. Default: null, EXCHANGE_LIFETIME. */
         public var requestTimeout: Duration? = null

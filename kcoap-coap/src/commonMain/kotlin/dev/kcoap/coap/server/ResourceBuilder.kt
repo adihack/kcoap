@@ -55,8 +55,15 @@ public class ResourceBuilder internal constructor(private val resource: DslResou
      * Who may use the resource and the resources below it without a policy of their own (ADR 0008); null, the
      * default, inherits the parent's. At the top level of the server's routes it is the root's, which governs
      * every resource that sets none. See [AccessPolicy].
+     *
+     * Write only. In the block `access` is this option, on both sides of the `=`, so `access = access` with a property
+     * of your class would drop your policy. It does not compile; name your value: `access = this@YourClass.access`.
      */
     public var access: AccessPolicy?
+        @Deprecated(
+            "Write only: `access` is the option itself here. Name your value: this@YourClass.access",
+            level = DeprecationLevel.ERROR,
+        )
         get() = resource.dslAccess
         set(value) {
             resource.dslAccess = value
@@ -66,8 +73,14 @@ public class ResourceBuilder internal constructor(private val resource: DslResou
      * Whether requests to the resource, and to those below it that set nothing themselves, must be fresh (RFC 9175
      * §2.3); null, the default, inherits the parent's. At the top level of the server's routes it is the root's, which
      * governs every resource that sets none. See [RequestFreshness].
+     *
+     * Write only, like [access].
      */
     public var freshness: RequestFreshness?
+        @Deprecated(
+            "Write only: `freshness` is the option itself here. Name your value: this@YourClass.freshness",
+            level = DeprecationLevel.ERROR,
+        )
         get() = resource.dslFreshness
         set(value) {
             resource.dslFreshness = value

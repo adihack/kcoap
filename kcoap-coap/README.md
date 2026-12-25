@@ -170,7 +170,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   (`CoapClientConfig { requestTimeout = 5.seconds }`) or a `Builder`, which Swift uses too, and have a `Default`
   and `toBuilder()`; new options go into the builder, so neither source nor compiled callers break when one is
   added. They have no public constructor: WP-P1 removed the ones WP-D1 had deprecated. Values are checked
-  when the configuration is built (`CoapClientConfigTest`, `CoapEndpointConfigTest`).
+  when the configuration is built (`CoapClientConfigTest`, `CoapEndpointConfigTest`). `security`, and `access` and
+  `freshness` of a resource, can be set but not read, so a block that would assign one to itself does not compile
+  (`WriteOnlyOptionsTest`).
 - **Lifecycle**: one terminal transition however the endpoint ends (`close()`, cancellation of its
   scope, a failed datagram transport), with `closeCause` (`CLOSED` or `TRANSPORT_FAILED`) and
   `awaitClosed()`; open exchanges fail, `observe` collectors get a terminal failure, later calls fail at

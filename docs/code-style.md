@@ -98,6 +98,10 @@ The same concept has the same name in every module, so a named-argument call sit
   a DSL factory named after the class), as `CoapEndpointConfig` and `CoapClientConfig` have; when any other
   configuration gains a parameter, its previous constructor stays as a `@Deprecated(level = HIDDEN)` overload
   ([ADR 0012](adr/0012-configuration-shapes.md)).
+- **An option of a DSL whose loss weakens security is write-only**: its getter is `@Deprecated` with
+  `DeprecationLevel.ERROR`, and kcoap reads an `internal` property. Inside the block the option hides a property of the
+  same name in the application's class, so `security = security` would assign the option to itself and drop the
+  protection in silence. `WriteOnlyOptionsTest` compiles both forms for every such option.
 - Equality that is a protocol rule is written out, not generated: the `Endpoint` variants compare as RFC 7252 and
   RFC 8323 match peers, so they are final classes with their own `equals`, not data classes. Data classes are for
   shapes an RFC fixes (`CborValue`).
