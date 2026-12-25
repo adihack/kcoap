@@ -65,13 +65,17 @@ class QBlockObserveTest {
         /** The FETCH payloads the handler saw. */
         val queries = mutableListOf<ByteArray>()
 
+        /** The ETag of version 0, which a registration may name to get a 2.03 (RFC 7252 §5.10.6.2). */
+        var firstTag: ByteArray? = null
+
         override val notificationType: CoapMessageType get() = type
 
         override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
 
         override suspend fun handleFetch(context: RequestContext): CoapResponse {
             queries += context.payload
-            return CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
+            val content = CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
+            return firstTag?.takeIf { version == 0 }?.let { tag -> content.withOptions { etag(tag) } } ?: content
         }
 
         fun change() {
@@ -187,11 +191,13 @@ class QBlockObserveTest {
     /** M of block [num] of a body of [count] blocks, as the figures write it. */
     private fun m(num: Int, count: Int): Int = if (num < count - 1) 1 else 0
 
-    private fun fetch(setup: Setup, query: ByteArray): CoapRequest = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(setup.uri)).apply {
-        payload = query
-        contentFormat(ContentFormat.OCTET_STREAM)
-        nonConfirmable()
-    }.build()
+    private fun fetch(setup: Setup, query: ByteArray, etag: ByteArray? = null): CoapRequest =
+        CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(setup.uri)).apply {
+            payload = query
+            contentFormat(ContentFormat.OCTET_STREAM)
+            etag?.let { tag -> options { etag(tag) } }
+            nonConfirmable()
+        }.build()
 
     /** Nothing is left once the observation ended and NON_PARTIAL_TIMEOUT passed: no exchange, lease, observer or body. */
     private suspend fun assertNothingLeft(setup: Setup) {
@@ -537,6 +543,49 @@ class QBlockObserveTest {
                 "$name: §4.3, one token for the 2.05 and the notifications",
             )
             assertEquals(2, setup.resource.queries.size, "$name: the handler ran once for the registration")
+            assertEquals(1, setup.client.endpoint.exchangeCount(), "$name: only the observation's token is kept")
+        }
+    }
+
+    /**
+     * The same for a registration answered without a body, by a 2.03 or an empty 2.05. The client took the copy's
+     * token for the observation's when the answer came there, and reset the first notification: the observation was
+     * over on the server, and silent for the application.
+     */
+    @Test
+    fun rfc9177Section4_3ALostRegistrationResponseWithoutABodyComesAgainOnTheTokenOfTheNotifications() = runTest {
+        val tag = byteArrayOf(0x51, 0x52)
+        for ((expected, first) in listOf(CoapCode.VALID to body(100, 2), CoapCode.CONTENT to ByteArray(0))) {
+            val name = if (expected == CoapCode.VALID) "a 2.03" else "an empty 2.05"
+            val bodies = listOf(first, body(3 * 1024 + 300, 3), body(200, 4))
+            val setup = setup({ bodies[it] })
+            var isLost = false
+            setup.fixture.network.filter = { datagram ->
+                val message = runCatching { UdpMessageCodec.decode(datagram.bytes) }.getOrNull()
+                val loses = !isLost && message?.code == expected
+                if (loses) isLost = true
+                !loses
+            }
+            val request = fetch(setup, body(2 * 1024 + 100, 1), tag.takeIf { expected == CoapCode.VALID })
+            setup.resource.firstTag = tag.takeIf { expected == CoapCode.VALID }
+            setup.observe(this, request)
+            repeat(2) {
+                delay(10.seconds)
+                setup.resource.change()
+            }
+            delay(10.seconds)
+
+            assertEquals(listOf(expected, CoapCode.CONTENT, CoapCode.CONTENT), setup.received.map { it.code }, name)
+            assertEquals(bodies.drop(1).map { it.toList() }, setup.received.drop(1).map { it.payload.toList() }, name)
+            assertEquals(1, setup.resource.observerCount, name)
+            val sent = setup.fixture.sentBy(setup.client.endpoint)
+            assertTrue(sent.none { it.type == CoapMessageType.RST }, "$name: no Reset")
+            val uploads = sent.filter { it.options.qBlock1 != null }
+            assertEquals(listOf(0L, 1L, 2L, 2L), uploads.map { it.options.qBlock1!!.number }, "$name: block 2 again")
+            val answers = setup.fixture.sentBy(setup.server.endpoint)
+            assertTrue(answers.none { it.hasToken(uploads[3].token) }, "$name: nothing on the copy's token")
+            assertEquals(2, answers.count { it.code == expected && it.hasToken(uploads[2].token) && it.options.observe == 0L }, name)
+            assertEquals(3, setup.resource.queries.size, "$name: the handler ran once for the registration")
             assertEquals(1, setup.client.endpoint.exchangeCount(), "$name: only the observation's token is kept")
         }
     }

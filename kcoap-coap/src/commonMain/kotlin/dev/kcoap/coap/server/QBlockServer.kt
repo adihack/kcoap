@@ -106,7 +106,7 @@ import kotlinx.coroutines.withContext
  *   factor: a client whose address is checked verified it to register ([CoapServer]), and once that
  *   verification lapses its bodies go Confirmable ([CoapServer.mustConfirmBodies]), so an address that does
  *   not acknowledge gets one block before the observer goes. A FETCH registration uploaded in Q-Block1 whose
- *   2.05 was lost gets it again on the token of the request that completed it, where its notifications go
+ *   response was lost gets it again on the token of the request that completed it, where its notifications go
  *   (§4.3), when the client sends a block again on a new token, which gets nothing of its own.
  * - **Teardown** ([forget], [close]). A peer's session or connection ending drops its bodies and timers.
  *
@@ -338,12 +338,13 @@ internal class QBlockServer(
 
     /**
      * A block of a completed body, [ref], that asks for the final response again (§4.3). For a FETCH whose upload
-     * registered an observer that is still there, the client did not get the 2.05: it goes again on the request
+     * registered an observer that is still there, the client did not get the response: it goes again on the request
      * that completed the body, whose token the client still holds for the body and the observation's
      * notifications use (§4.3: "the same token as used for the 2.05 (Content) response"), and [ref] gets nothing
-     * of its own. Sent again as a new body, it never replaces the observation's latest body in the cache, which
-     * its client's follow-ups need. An observer removed meanwhile gets the response without Observe (RFC 7641
-     * §4.1), which ends the client's observation.
+     * of its own. The same holds for a 2.03 and an empty 2.05, which are no body: on [ref]'s token, they would have
+     * the client take that one for the observation's and reset the notifications. Sent again as a new body, it never
+     * replaces the observation's latest body in the cache, which its client's follow-ups need. An observer removed
+     * meanwhile gets the response without Observe (RFC 7641 §4.1), which ends the client's observation.
      */
     private suspend fun repeat(ref: QBlockRequest, key: OperationKey, record: CompletedBody, limits: MessageLimits): Reply {
         val registered = record.observation
@@ -353,6 +354,11 @@ internal class QBlockServer(
             if (isGone) response.withOptions { remove(CoapOptions.OBSERVE.number) } else response
         }
         val target = if (observation != null) checkNotNull(record.completing) else ref
+        if (observation != null && !isBody(response)) {
+            // It is a notification like the first one: a Reset to it ends the observation (RFC 7641 §3.6).
+            respond(target, response.toMessage(target.token), observation)
+            return Reply.None
+        }
         val etag = record.etag
         if (etag != null && (registered == null || observation != null)) {
             val now = endpoint.now()
