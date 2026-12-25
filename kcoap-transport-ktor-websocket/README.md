@@ -54,7 +54,9 @@ println(client.get("coap+ws://example.org/sensors/temperature?u=Cel").payloadAsT
 ```
 
 The server side is `kcoap-transport-ktor-websocket-server`, a module of its own so that a browser
-client never depends on ktor-server.
+client never depends on ktor-server. Its listener refuses a page of another origin than its own, with 403, unless
+[`allowedOrigins`](../kcoap-transport-ktor-websocket-server/README.md#web-pages) has the page's origin; the browser says
+no more than that the WebSocket failed.
 
 ## Limits for a client of your own
 
@@ -126,7 +128,7 @@ keeps it without a limit.
   refused.
 - `BrowserAgainstJvmListenerTest` (JVM, with `-Pkcoap.browser`): the js tests above in a headless
   browser against a `KtorWebSocketListener` on the JVM, which accepts only handshakes that ask for
-  `coap`. CI's browser job runs them in headless Chrome; they have also passed in headless Firefox
+  `coap` and lists the page's origin; one that does not list it refuses the page. CI's browser job runs them in headless Chrome; they have also passed in headless Firefox
   (`scripts/test browser firefox`). The
   page loads the compiled js tests with a small AMD loader and runs them with mocha, both served by the
   test; no bundler and no extra npm packages are involved.

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -124,6 +125,47 @@ class EndpointOverRealSocketsTest {
             received += next
         }
         assertTrue(received.toList().windowed(2).contains(listOf<Byte>(0x45, 0x2A)), received.toList().toString())
+        peer.close()
+        server.close()
+    }
+
+    /**
+     * A web page can make its visitor's browser send HTTP, a TLS ClientHello or, with WebRTC, a STUN request to any port.
+     * RFC 8323 §5.3: the first message must be a CSM, whose code is 0xE1. The second byte of an HTTP request is an ASCII
+     * letter and that of the others is 3, so the server ends the connection there, whatever the page put into the rest.
+     */
+    @Test
+    fun rfc8323Section5_3AServerDoesNothingForWhatABrowserCanSend() = withScope { scope ->
+        val listener = KtorTcpListener.bind("127.0.0.1")
+        val reached = MutableStateFlow(0)
+        val server = CoapServer(listOf(listener), scope) {
+            resource("door") {
+                put {
+                    reached.update { it + 1 }
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val csm = byteArrayOf(0x00, 0xE1.toByte())
+        val put = byteArrayOf(0x50, 0x03, 0xB4.toByte()) + "door".encodeToByteArray()
+        val openings = listOf("GET", "HEAD", "POST", "PUT", "OPTIONS").map { method ->
+            method to "$method /door HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\n\r\n".encodeToByteArray()
+        } + listOf(
+            "ClientHello" to byteArrayOf(0x16, 0x03, 0x01, 0x00, 0x0A, 0x01, 0x00, 0x00, 0x06),
+            "STUN Allocate" to byteArrayOf(0x00, 0x03, 0x00, 0x00, 0x21, 0x12, 0xA4.toByte(), 0x42) + ByteArray(12),
+        )
+        for ((what, opening) in openings) {
+            val peer = connectRaw(listener.localEndpoint)
+            peer.send(opening + csm + put)
+            // The server's CSM and its Abort, then the end, which is a reset where the server left something unread.
+            while (runCatching { peer.receive(1) }.getOrDefault(ByteArray(0)).isNotEmpty()) Unit
+            peer.close()
+            assertEquals(0, reached.value, what)
+        }
+        // The same bytes without anything in front of them do open the door.
+        val peer = connectRaw(listener.localEndpoint)
+        peer.send(csm + put)
+        reached.first { it == 1 }
         peer.close()
         server.close()
     }

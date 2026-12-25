@@ -76,6 +76,16 @@ class JsWebSocketSubprotocolTest {
         }
     }
 
+    /**
+     * RFC 6455 §10.2: a browser says in the Origin header which page opens a WebSocket, and a listener that does not
+     * list it refuses it. Node.js sends no Origin, so only a browser shows this.
+     */
+    @Test
+    fun rfc6455Section10_2AListenerThatDoesNotListThePageRefusesIt() = real {
+        val page = BrowserPage.current() ?: return@real
+        assertRefused(page.strict)
+    }
+
     /** The settings that the README gives for a client of the application's own on the Js engine, which refuses others. */
     @Test
     fun aClientWithTheDocumentedLimitsConnects() = real {

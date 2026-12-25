@@ -91,6 +91,7 @@ KcoapLogging.configure {
 | `Session … failed after message_3`, `Processing … failed` | WARN | An EDHOC listener, credential resolver or store of yours threw or timed out |
 | `Sending <n> bytes to … failed: …` | WARN | The system refused a datagram, for example because the route is gone. kcoap sends Confirmable messages again. Alert on many |
 | `Refused a WebSocket from …: this listener serves coaps+ws, but it arrived over http` | WARN | The listener stands behind a proxy that ends TLS. Give it `coap+ws` ([proxies](#proxies-load-balancers-and-nat)) |
+| `Refused a WebSocket from …: its page is from …` | WARN | A web page of another origin tried to use the server from its visitor's browser and got 403. If it is a page of yours, add the origin that the line names to [`allowedOrigins`](guide-client-server.md#web-pages). Only the first refusal of a listener is a warning, later ones are at DEBUG |
 | `The WebSockets plugin takes frames of up to …`, `… queues frames without a limit …` | WARN | At the start: the application's ktor configuration lets one client fill the memory. The line says what to set |
 | `Q-Block (RFC 9177) is on …` | WARN | At the start: a reminder of what RFC 9177 §11 advises against |
 | `The endpoint's timeSource does not advance with its dispatcher's clock …` | WARN | The configuration has a clock that belongs to a test |
@@ -267,6 +268,8 @@ the certificate there ([which, and how](platforms.md#terminating-tls-in-front-of
   does not read the PROXY protocol. Where a `KtorWebSocketListener` is mounted in your own ktor application, ktor's
   `XForwardedHeaders` plugin gives it the address from the HTTP header; install it only if no request can come past the
   proxy.
+- For [web pages](guide-client-server.md#web-pages) that the proxy serves under the same name, it has to pass the browser's
+  `Host` on, or the pages are refused until `allowedOrigins` has their origin.
 - The limits per connection still count per client, as long as the proxy opens one connection for each. For one that
   brings all clients on one connection, raise `maxConcurrentRequestsPerConnection`.
 - Proxies close connections that are quiet, nginx after one minute for HTTP. Raise that time for clients that observe,

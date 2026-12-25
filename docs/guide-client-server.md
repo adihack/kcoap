@@ -420,6 +420,9 @@ suspend fun reliableClient(scope: CoroutineScope, tcpPort: Int, webSocketPort: I
   (a standalone server on the ktor engine you pass, such as `io.ktor.server.cio.CIO` from
   `io.ktor:ktor-server-cio`, or `routing { coapOverWebSockets(listener) }` inside your own ktor
   application). The server module brings no engine of its own.
+- Binding to 127.0.0.1 keeps other machines out, but not web pages: any page in a browser on this machine can open a
+  WebSocket to it. The WebSocket listener therefore refuses pages from elsewhere ([below](#web-pages)). The TCP listener
+  needs no such check: it closes the connection on whatever a browser can send it.
 - The client opens a connection when a request needs one, sends its CSM, waits for the server's
   (RFC 8323 §3.3) and reuses the connection for every request to that peer. An idle connection it opened
   is released (§5.5). If a connection closes, its exchanges fail with
@@ -474,6 +477,30 @@ fun overConnections() = runTest {
     assertEquals("Hello", client.get("coap+tcp://127.0.0.1:5683/hello").payloadAsText())
 }
 ```
+
+### Web pages
+
+A browser lets any page open a WebSocket to any server that it reaches, one on 127.0.0.1 or in a home network included,
+and only says in the `Origin` header where the page comes from (RFC 6455 §10.2). `KtorWebSocketListener` accepts clients
+that are no browsers and pages of the server's own origin, and answers others with 403. A page that is served from
+somewhere else, during development too, has to be listed:
+
+```kotlin
+suspend fun serverForAPage(scope: CoroutineScope, port: Int): CoapServer {
+    val pages = listOf("https://app.example", "http://localhost:3000") // scheme, host and port
+    val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port, allowedOrigins = pages)
+    return CoapServer(listOf(listener), scope) { resource("hello") { get { CoapResponse.content("Hello") } } }
+}
+```
+
+`KtorWebSocketListener(allowedOrigins = pages)` is the same for a listener in your own ktor application. The server's own
+page needs no entry over `https`, or over `http` at an IP address or `localhost`. Over `http` under a name it does,
+because of DNS rebinding. When a page is refused, the log has the origin to list. The rules are in the
+[module's README](../kcoap-transport-ktor-websocket-server/README.md#web-pages), the reasons in
+[ADR 0023](adr/0023-web-origins.md).
+
+This is no access control: every other program connects without an `Origin`. A resource that is not for everybody needs
+[message security](#message-security) and an access policy, on 127.0.0.1 too.
 
 ### `coaps+tcp` on the JVM
 

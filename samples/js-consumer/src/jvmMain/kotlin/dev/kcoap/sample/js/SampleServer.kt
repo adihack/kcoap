@@ -37,8 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * - `POST /report`: the outcome the page saw, handed to the server's report callback, for the headless-browser
  *   check.
  *
- * Page and CoAP share one origin, so the page needs no CORS and the WebSocket goes where the page came from. In
- * production the same application runs behind TLS, and the page then speaks `coaps+ws`.
+ * Page and CoAP share one origin, so the page needs no CORS and the WebSocket goes where the page came from. The
+ * listener accepts pages of its own origin and refuses others (RFC 6455 §10.2), so there is no page to list in its
+ * `allowedOrigins`. In production the same application runs behind TLS, and the page then speaks `coaps+ws`.
  *
  * The sample hands a session to anyone who asks, and every session may read `lights`: OSCORE here protects the
  * exchange, it does not decide who may make it. In production `/oscore-session` sits behind the application's own

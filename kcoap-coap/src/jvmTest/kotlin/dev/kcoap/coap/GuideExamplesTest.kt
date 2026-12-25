@@ -154,6 +154,12 @@ class GuideExamplesTest {
         client.close()
     }
 
+    suspend fun serverForAPage(scope: CoroutineScope, port: Int): CoapServer {
+        val pages = listOf("https://app.example", "http://localhost:3000") // scheme, host and port
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port, allowedOrigins = pages)
+        return CoapServer(listOf(listener), scope) { resource("hello") { get { CoapResponse.content("Hello") } } }
+    }
+
     val reliableConfig = CoapEndpointConfig {
         reliable = ReliableTransportConfig(
             maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB, 63 KiB under OSCORE
@@ -395,6 +401,24 @@ class GuideExamplesTest {
             assertEquals("Hello, Udp(host=127.0.0.1", output[0].substringBefore(", port="))
             assertEquals(listOf("on", "finally", "[/time]"), output.subList(1, 4))
             assertEquals(3, output.count { it.startsWith("time: ") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** A client that is no browser needs no place on the list. HandshakeOriginTest shows what becomes of pages. */
+    @Test
+    fun theServerForAPageServesOtherClientsToo() = runBlocking(Dispatchers.IO) {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            withTimeout(30.seconds) {
+                val port = ServerSocket(0).use { it.localPort }
+                val server = serverForAPage(scope, port)
+                val client = CoapClient(listOf(KtorWebSocketConnector()), scope)
+                assertEquals("Hello", client.get("coap+ws://127.0.0.1:$port/hello").payloadAsText())
+                client.close()
+                server.close()
+            }
         } finally {
             scope.cancel()
         }

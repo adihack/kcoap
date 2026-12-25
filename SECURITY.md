@@ -133,6 +133,8 @@ platform.
   check an access policy before any processing, and clients act only on verified responses.
 - [ADR 0019](docs/adr/0019-revocation.md): what revoking a peer ends, and how fast.
 - [ADR 0021](docs/adr/0021-fresh-requests.md): which requests a server asks to repeat with Echo before it acts.
+- [ADR 0023](docs/adr/0023-web-origins.md): web pages may use a WebSocket server only from its own origin or a
+  listed one. Without that check any page could, also when the server is bound to 127.0.0.1.
 - [Architecture: layers](docs/architecture.md#layers): the two kinds of security (OSCORE end to end,
   DTLS and TLS hop by hop), where authorization sits and which identity each layer reports.
 - [ADR 0018](docs/adr/0018-tls-from-the-platform.md): TLS comes from the platform, not from kcoap.

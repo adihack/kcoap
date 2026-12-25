@@ -292,6 +292,9 @@ For 0.2.0 also, which the search below does not find:
   On Apple and Linux native the sockets are kcoap's own, and only the selector is ktor's.
 - The answers to "configure an EndpointResolver" on `/start/jvm/` and `/start/linux/` can name
   `CoapClientConfig { resolver = DnsEndpointResolver() }`.
+- The first server on `/start/browser/` has to list the page of the Gradle plugin's development server, or it answers it
+  with 403: `KtorWebSocketListener.start(CIO, "127.0.0.1", 8080, allowedOrigins = listOf("http://localhost:8081"))`,
+  with the port that the development server prints (8081 while the CoAP server has 8080).
 
 `grep -rn -e '0\.1\.0' -e SNAPSHOT web/public web/TEMPLATE.md` lists the places. Run `scripts/check-site` and
 commit. This was done for 0.1.0 on 7 November 2026.

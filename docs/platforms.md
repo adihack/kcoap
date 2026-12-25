@@ -293,6 +293,10 @@ certificates are managed at the proxy. The options, for every runtime the listen
   `coap+ws`; or, on the JVM, the listener mounted in a ktor application whose engine runs TLS (Netty or Jetty with an
   SSL connector), created with the scheme `coaps+ws`, which closes any session that did not arrive over TLS. Neither
   is tested over TLS in kcoap.
+- **A proxy in front of `KtorWebSocketListener`** passes the browser's `Host` header on (nginx:
+  `proxy_set_header Host $http_host`), so that the listener knows the pages of its own origin from others and refuses
+  those (RFC 6455 §10.2, [ADR 0023](adr/0023-web-origins.md)). With another `Host`, and for a page that comes from
+  somewhere else, the page's origin goes into `allowedOrigins`.
 - **Behind any proxy**, bind the plain listener only where the proxy reaches it (the loopback interface or a private
   network), so the `coaps` origin is never reachable in plaintext, and keep the plain scheme on the listener, as the
   table above says. Authorize by OSCORE or EDHOC identity (`AccessPolicy.MessageSecurityRequired`, the default with

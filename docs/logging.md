@@ -52,6 +52,9 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
   line in the log and the time to write it. kcoap-coap reports each rejection as an `EndpointEvent` instead
   (`MalformedMessage`, `MessageRejected`, `ResponseRejected`, `SecurityRejected`, `LimitReached`), which is the place to
   count them; the log line is for following one exchange.
+  One such line is a warning once: the first web page that a `KtorWebSocketListener` refuses because of its origin. That
+  is probably the application's own page, missing from `allowedOrigins`, and the browser does not say why. Further
+  refusals are DEBUG.
 - **One line per event.** The layer that decides what happens to a rejected message logs it, once: the messaging
   layer for what it drops or resets, the client's exchange for a response it drops, the server for a request it
   refuses. A layer that throws does not log the same failure too, except at DEBUG to add what its caller cannot know
