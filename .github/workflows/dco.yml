@@ -7,6 +7,11 @@
 # code from them; its token can only read. The SHAs reach the scripts through environment variables,
 # never through expressions inside a script.
 #
+# Dependabot signs off with another address than it commits with. Its pull requests pass because GitHub is asked which
+# of their commits it made for Dependabot (scripts/dependabot-commits). That step runs only when Dependabot itself
+# opened the pull request, from a branch of this repository. GitHub fills in who opened it, by an account number that
+# nobody can take, unlike the author of a commit or the name of a branch.
+#
 # A pull request into a branch that does not have this workflow yet, such as the one that adds it, is
 # not checked.
 name: DCO
@@ -34,8 +39,19 @@ jobs:
         run: git fetch --no-tags origin "$HEAD_SHA"
       - name: Test the sign-off check
         run: scripts/check-dco-test
+      - name: Ask GitHub which commits it made for Dependabot
+        if: >-
+          github.event.pull_request.user.id == 49699333
+          && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/dependabot-commits "$GITHUB_REPOSITORY" "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/dependabot-commits"
       - name: Check the pull request's commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/check-dco "$BASE_SHA" "$HEAD_SHA"
+        run: |
+          touch "$RUNNER_TEMP/dependabot-commits"
+          scripts/check-dco --dependabot "$RUNNER_TEMP/dependabot-commits" "$BASE_SHA" "$HEAD_SHA"

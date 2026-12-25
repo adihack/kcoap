@@ -3,12 +3,14 @@
 #
 #   scripts/check-dco-test
 #
-# Exits 0 when every case passes. Needs nothing but bash and git; the user's git configuration is not
-# read, so signing hooks or a global identity do not change the results.
+# Exits 0 when every case passes. Needs bash, git and jq (which scripts/dependabot-commits uses); the user's
+# git configuration is not read, so signing hooks or a global identity do not change the results. Nothing here
+# asks GitHub: a stand-in for gh answers.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 check="$here/check-dco"
+confirm="$here/dependabot-commits"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -55,10 +57,13 @@ write_baseline() {
 }
 
 # expect <pass|fail> <description> <repo> <base> <head> [text the output must contain]
+#
+# With $confirmed set, it is passed on as the file of commits that GitHub made for Dependabot.
+confirmed=
 expect() {
   local want=$1 description=$2 repo=$3 base=$4 head=$5 needle=${6:-} output status=0 got
   cases=$((cases + 1))
-  output=$(cd "$repo" && "$check" "$base" "$head" 2>&1) || status=$?
+  output=$(cd "$repo" && "$check" ${confirmed:+--dependabot "$confirmed"} "$base" "$head" 2>&1) || status=$?
   if [ "$status" -eq 0 ]; then got=pass; elif [ "$status" -eq 1 ]; then got=fail; else got="error $status"; fi
   if [ "$got" = "$want" ] && { [ -z "$needle" ] || grep -qF -- "$needle" <<<"$output"; }; then
     echo "ok - $description"
@@ -227,8 +232,148 @@ base=$(write_baseline "$r" "$short" "Adopt the DCO with a short SHA" "Signed-off
 head=$(author "$r" "$bob" "Unsigned work" "")
 expect fail "a baseline that is not a full SHA is ignored with a warning" "$r" "$base" "$head" "warning:"
 
+# Dependabot: GitHub commits for it under one address and signs off with another. Such a commit passes only when
+# --dependabot names it, which the workflow does for commits that GitHub confirms (scripts/dependabot-commits).
+dependabot="dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+dependabot_signoff="Signed-off-by: dependabot[bot] <support@github.com>"
+# The end of a real message: the YAML document before the trailer must not hide it.
+dependabot_body="Bumps the actions group with 1 update.
+
+---
+updated-dependencies:
+- dependency-name: actions/checkout
+  dependency-type: direct:production
+...
+
+$dependabot_signoff"
+
+# by_github <command...>: runs it with GitHub as the committer.
+by_github() {
+  GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com "$@"
+}
+
+r=$(new_repo dependabot)
+base=$(git -C "$r" rev-parse HEAD)
+bump=$(by_github author "$r" "$dependabot" "Bump the actions group" "$dependabot_body")
+expect fail "a commit that only claims to be Dependabot's fails" "$r" "$base" "$bump" "GitHub did not confirm"
+
+confirmed="$tmp/confirmed"
+printf '%s\n' "$bump" >"$confirmed"
+expect pass "a commit that GitHub made for Dependabot passes" "$r" "$base" "$bump" "made by GitHub for Dependabot"
+
+git -C "$r" rev-parse --short "$bump" >"$confirmed"
+expect fail "a short SHA confirms nothing" "$r" "$base" "$bump" "FAIL  Bump the actions group"
+
+: >"$confirmed"
+expect fail "an empty list confirms nothing" "$r" "$base" "$bump" "FAIL  Bump the actions group"
+
+fixup=$(author "$r" "$alice" "Update the yarn lock" "")
+printf '%s\n' "$bump" "$fixup" >"$confirmed"
+expect fail "a person's commit on Dependabot's branch needs its sign-off, listed or not" "$r" "$base" "$fixup" \
+  "1 of 2"
+
+git -C "$r" reset -q --hard "$base"
+unsigned=$(by_github author "$r" "$dependabot" "Bump without a sign-off" "")
+printf '%s\n' "$unsigned" >"$confirmed"
+expect fail "a confirmed commit without Dependabot's sign-off fails" "$r" "$base" "$unsigned" \
+  "no Signed-off-by trailer"
+
+git -C "$r" reset -q --hard "$base"
+person=$(author "$r" "$dependabot" "Bump committed by a person" "$dependabot_signoff")
+printf '%s\n' "$person" >"$confirmed"
+expect fail "a listed commit that GitHub did not commit fails" "$r" "$base" "$person" "GitHub did not confirm"
+
+git -C "$r" reset -q --hard "$base"
+: >"$confirmed"
+impostor=$(author "$r" "$dependabot" "Impostor" "Signed-off-by: $dependabot")
+expect fail "an impostor who signs off with the address it took from Dependabot fails" "$r" "$base" "$impostor" \
+  "GitHub did not confirm"
+
+git -C "$r" reset -q --hard "$base"
+other=$(by_github author "$r" "$alice" "Someone else's commit" "$dependabot_signoff")
+printf '%s\n' "$other" >"$confirmed"
+expect fail "Dependabot's sign-off does not cover another author" "$r" "$base" "$other" "alice@example.org"
+
+confirmed="$tmp/no-such-file"
+expect "error 2" "a list that cannot be read is an error" "$r" "$base" "$other"
+confirmed=
+
+# scripts/dependabot-commits: which commits GitHub confirms. The stand-in for gh answers with $tmp/api/<sha>.json,
+# and like gh it fails when there is no answer.
+mkdir -p "$tmp/bin" "$tmp/api"
+cat >"$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = api ] && [ "${2%/*}" = repos/example/project/commits ] || { echo "unexpected call: gh $*" >&2; exit 1; }
+cat "$KCOAP_TEST_API/${2##*/}.json"
+GH
+chmod +x "$tmp/bin/gh"
+
+# answer <sha> <author id> <committer id> <verified> <reason>: what GitHub says about that commit.
+answer() {
+  jq -n --arg sha "$1" --argjson author "$2" --argjson committer "$3" --argjson verified "$4" --arg reason "$5" '
+    {sha: $sha, author: {id: $author}, committer: {id: $committer},
+     commit: {verification: {verified: $verified, reason: $reason}}}' >"$tmp/api/$1.json"
+}
+
+# confirms <description> <repo> <base> <head> <expected output, or "error"> [text on standard error]
+confirms() {
+  local description=$1 repo=$2 base=$3 head=$4 want=$5 needle=${6:-} got status=0
+  cases=$((cases + 1))
+  got=$(cd "$repo" && PATH="$tmp/bin:$PATH" KCOAP_TEST_API="$tmp/api" \
+    "$confirm" example/project "$base" "$head" 2>"$tmp/stderr") || status=$?
+  [ "$status" -eq 0 ] || got=error
+  if [ "$got" = "$want" ] && { [ -z "$needle" ] || grep -qF -- "$needle" "$tmp/stderr"; }; then
+    echo "ok - $description"
+  else
+    failures=$((failures + 1))
+    echo "not ok - $description (expected '$want'${needle:+ with \"$needle\"}, got '$got')"
+    sed 's/^/    | /' "$tmp/stderr"
+  fi
+}
+
+github=19864447  # web-flow, the account GitHub commits with
+bot=49699333     # dependabot[bot]
+
+r=$(new_repo dependabot-commits)
+base=$(git -C "$r" rev-parse HEAD)
+bump=$(by_github author "$r" "$dependabot" "Bump one" "$dependabot_body")
+bump2=$(by_github author "$r" "$dependabot" "Bump two" "$dependabot_body")
+person=$(author "$r" "$alice" "Signed work" "Signed-off-by: $alice")
+
+answer "$bump" "$bot" "$github" true valid
+answer "$bump2" "$bot" "$github" true valid
+# No answer for $person: only commits that claim to be Dependabot's are asked about.
+confirms "commits that GitHub signed for Dependabot are confirmed" "$r" "$base" "$person" "$bump
+$bump2"
+
+answer "$bump2" "$bot" "$github" false unsigned
+confirms "an unsigned commit is not" "$r" "$base" "$person" "$bump" "unsigned"
+
+answer "$bump2" "$bot" "$github" false bad_email
+confirms "a commit signed by someone else's key is not" "$r" "$base" "$person" "$bump" "bad_email"
+
+answer "$bump2" "$bot" 1234 true valid
+confirms "a commit that a person committed and signed is not" "$r" "$base" "$person" "$bump"
+
+answer "$bump2" 1234 "$github" true valid
+confirms "a commit whose author is another account is not" "$r" "$base" "$person" "$bump"
+
+answer "$bump2" null null true valid
+confirms "a commit whose accounts GitHub does not know is not" "$r" "$base" "$person" "$bump"
+
+answer "$bump" "$bot" "$github" true valid
+mv "$tmp/api/$bump.json" "$tmp/api/$bump2.json"
+answer "$bump" "$bot" "$github" true valid
+confirms "an answer about another commit confirms nothing" "$r" "$base" "$person" "$bump"
+
+echo '<html>' >"$tmp/api/$bump2.json"
+confirms "an answer that is not JSON is an error" "$r" "$base" "$person" error
+rm "$tmp/api/$bump2.json"
+confirms "no answer from GitHub is an error" "$r" "$base" "$person" error
+confirms "a range without commits by Dependabot confirms nothing" "$r" "$bump2" "$person" ""
+
 # Invalid arguments.
-expect "error 2" "a base that is not a commit is an error" "$r" "no-such-revision" "$head"
+expect "error 2" "a base that is not a commit is an error" "$r" "no-such-revision" "$person"
 
 echo
 if [ "$failures" -eq 0 ]; then

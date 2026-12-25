@@ -220,11 +220,14 @@ Notes:
   question ([pull requests](#pull-requests)).
 - Commits from before the DCO was adopted are exempt (`.github/dco-baseline`). The check reads that file
   from the base of the range only, so a branch cannot exempt its own commits.
+- Dependabot's commits pass without this rule, but only the ones that GitHub confirms it made for Dependabot, in a pull
+  request that Dependabot opened. What a person adds to such a branch needs a sign-off as usual.
 - Check your branch before you push: `scripts/check-dco upstream/main HEAD`.
 
 The **DCO** workflow runs the same check on every pull request and names each commit that fails; a
-ruleset on `main` requires it to pass. It runs from the base branch, so changes to the workflow, to
-`scripts/check-dco` or to `.github/dco-baseline` in a pull request take effect only after it has merged.
+ruleset on `main` requires it to pass. It runs from the base branch, so changes to the workflow, to its scripts
+(`scripts/check-dco`, `scripts/dependabot-commits`) or to `.github/dco-baseline` in a pull request take effect only
+after it has merged.
 
 ## Pull requests
 
