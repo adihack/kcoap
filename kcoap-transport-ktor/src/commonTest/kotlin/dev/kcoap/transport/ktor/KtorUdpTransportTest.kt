@@ -11,8 +11,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 
 class KtorUdpTransportTest {
@@ -64,10 +66,34 @@ class KtorUdpTransportTest {
             assertFailsWith<IllegalArgumentException> { a.send(secure, ByteArray(1)) }
             assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(port = 70000) }
             assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(maxDatagramSize = 10) }
+            assertFailsWith<IllegalArgumentException> { KtorUdpTransport.bind(receiveBufferSize = 0) }
         } finally {
             a.close()
             selector.close()
         }
+    }
+
+    @Test
+    fun theSystemKeepsAsManyUnreadDatagramsAsTheReceiveBufferHolds() = real {
+        // Fewer than any system's default holds, and many times what 4 KiB do.
+        val sent = 150
+        suspend fun kept(receiveBufferSize: Int?): Int {
+            val receiver = KtorUdpTransport.bind("127.0.0.1", receiveBufferSize = receiveBufferSize)
+            val sender = KtorUdpTransport.bind("127.0.0.1")
+            try {
+                repeat(sent) { sender.send(receiver.localEndpoint, ByteArray(100)) }
+                var count = 0
+                while (withTimeoutOrNull(500.milliseconds) { receiver.receive() } != null) count++
+                return count
+            } finally {
+                sender.close()
+                receiver.close()
+            }
+        }
+        assertEquals(sent, kept(receiveBufferSize = null))
+        assertEquals(sent, kept(receiveBufferSize = 1 shl 20))
+        val few = kept(receiveBufferSize = 4096)
+        assertTrue(few in 1 until sent / 2, "4 KiB held $few datagrams of 100 bytes")
     }
 
     @Test

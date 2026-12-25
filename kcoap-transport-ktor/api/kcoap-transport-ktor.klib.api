@@ -54,6 +54,6 @@ final class dev.kcoap.transport.ktor/KtorUdpTransport : dev.kcoap.transport/Data
         final const val DEFAULT_MAX_DATAGRAM_SIZE // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.DEFAULT_MAX_DATAGRAM_SIZE|{}DEFAULT_MAX_DATAGRAM_SIZE[0]
             final fun <get-DEFAULT_MAX_DATAGRAM_SIZE>(): kotlin/Int // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.DEFAULT_MAX_DATAGRAM_SIZE.<get-DEFAULT_MAX_DATAGRAM_SIZE>|<get-DEFAULT_MAX_DATAGRAM_SIZE>(){}[0]
 
-        final suspend fun bind(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., io.ktor.network.selector/SelectorManager? = ..., dev.kcoap.log/LoggerFactory = ...): dev.kcoap.transport.ktor/KtorUdpTransport // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.bind|bind(kotlin.String;kotlin.Int;kotlin.Int;io.ktor.network.selector.SelectorManager?;dev.kcoap.log.LoggerFactory){}[0]
+        final suspend fun bind(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., io.ktor.network.selector/SelectorManager? = ..., dev.kcoap.log/LoggerFactory = ..., kotlin/Int? = ...): dev.kcoap.transport.ktor/KtorUdpTransport // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.bind|bind(kotlin.String;kotlin.Int;kotlin.Int;io.ktor.network.selector.SelectorManager?;dev.kcoap.log.LoggerFactory;kotlin.Int?){}[0]
     }
 }
