@@ -6,12 +6,10 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.stack.OperationKey
-import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What a client with a response cache does with its requests (RFC 7252 §5.6): it answers a GET or FETCH from [store] while it
@@ -29,7 +27,7 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
     /** The response to [message], from the store unless [bypasses], or from the server. */
     suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean, bypasses: Boolean): CoapResponse {
         if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable).first }
-        val scope = if (goesAround(message)) null else scopeOf(peer, message)
+        val scope = if (goesAround(message)) null else client.scopeNow(peer, message)
         if (scope == null) {
             log.debug { "Cache for $peer: not used" }
             return witnessed(peer, message, confirmable).first
@@ -105,22 +103,6 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
      */
     private fun goesAround(message: CoapMessage): Boolean =
         message.code == CoapCode.GET && message.payloadSize > 0 || message.options.any { it.number in GOES_AROUND }
-
-    /**
-     * The security scope [message] would go out in now, or null when nothing may be served or stored for it, as when message
-     * security fails to say. That is no failure of the request: message security is asked again to protect it, and says then
-     * what is wrong. It has as long for the answer as a request has to go out, so that it holds no call for ever.
-     */
-    private suspend fun scopeOf(peer: Endpoint, message: CoapMessage): CacheScope? {
-        val security = client.config.security ?: return CacheScope.Unprotected
-        return try {
-            withTimeoutOrNull(client.requestTimeout) { security.cacheScope(message, peer) }
-        } catch (thrown: Throwable) {
-            val e = failureOf(thrown)
-            log.debug(e) { "Cache for $peer: no security scope" }
-            null
-        }
-    }
 
     /**
      * The response of the server, and the one scope all exchanges for it had, or null. Every call has a witness of its own,

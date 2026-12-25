@@ -46,6 +46,10 @@ response it keeps doubtful. Mistakes there do not fail: they serve an old state,
 - The plaintext of protected responses stays in memory until it is evicted or the client goes, also after its context
   is replaced. `CoapClient.clearCache()` drops it.
 - With message security, `ClientContextResolver` is asked once more for each GET and FETCH.
+- Observations use the scope too, with or without a cache: collectors of one resource share a registration (RFC 7641
+  §3.1) only within a scope. One that joined the registration of an earlier context got what that context may see, or
+  nothing more when the server had dropped it. Where a layer names no scope they are shared as before, since RFC 7641
+  forbids a client to register twice for one resource and nobody can say that these are two.
 - A change the server makes by itself is not noticed before Max-Age is over: servers choose it with that in mind.
 - The server's side needs no cache: it answers a request that names the current ETag with 2.03 (RFC 7252 §5.10.6.2),
   which is what makes a stale response cheap to refresh.

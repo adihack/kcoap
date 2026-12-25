@@ -989,7 +989,8 @@ benchmarks and deployments ask for them.
 - **Message security**: `ClientMessageSecurity` and `ServerMessageSecurity` (kcoap-coap-message), which OSCORE
   implements and RFC 9668 decorates. A client layer that wants its responses cached gives one `CacheScope` per security
   context, in `ClientMessageSecurity.cacheScope` and `ProtectedRequest.cacheScope`, and a decorator passes both on
-  ([ADR 0020](adr/0020-response-cache.md)); without them nothing is cached.
+  ([ADR 0020](adr/0020-response-cache.md)); without them nothing is cached, and a collector may join an observation
+  that another context made.
 - **Authorization**: an `AccessPolicy` per resource, which sees the method, the path, both identities and the peer
   ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where

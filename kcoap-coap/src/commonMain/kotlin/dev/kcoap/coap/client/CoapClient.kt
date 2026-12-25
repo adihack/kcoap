@@ -9,6 +9,7 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -160,7 +161,7 @@ public class CoapClient private constructor(
 
     /** Guards [observations]; internal for tests. */
     internal val observationLock = Mutex()
-    private val observations = HashMap<OperationKey, ClientObservation>()
+    private val observations = HashMap<ClientObservation.Key, ClientObservation>()
 
     internal val requestTimeout: Duration get() = config.requestTimeout ?: endpoint.parameters.exchangeLifetime
 
@@ -403,7 +404,8 @@ public class CoapClient private constructor(
      * Collectors of the same target share one registration (RFC 7641 §3.1), and two FETCH requests have the same
      * target only when their bodies are equal too (RFC 8132 §2); when the last collector stops, the observation
      * is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector misses intermediate
-     * notifications rather than holding up the client.
+     * notifications rather than holding up the client. Once message security uses another context, a new collector gets a
+     * registration of its own, while the ones before stay with the old context until they stop.
      *
      * With [CoapClientConfig.qBlock] on and a server that supports it, notification bodies come in Q-Block2
      * (RFC 9177 §4.5) and each is emitted once, whole; a FETCH registration whose body needs blocks is
@@ -773,8 +775,10 @@ public class CoapClient private constructor(
         )
     }
 
+    /** The observation that [registration] asks for, shared by its collectors (RFC 7641 §3.1) and started if need be. */
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
-        val key = OperationKey.of(peer, identity = null, registration)
+        val operation = OperationKey.of(peer, identity = null, registration)
+        val key = ClientObservation.Key(operation, scopeNow(peer, registration))
         return observationLock.withLock {
             val observation = observations.getOrPut(key) {
                 ClientObservation(this, peer, key, registration, confirmable, loggerFor(peer, registration))
@@ -800,6 +804,13 @@ public class CoapClient private constructor(
             if (observations[observation.key] === observation) observations.remove(observation.key)
         }
     }
+
+    /**
+     * What names the context that [message] would go out in now ([CoapEndpoint.scopeNow]). Message security has as long
+     * for the answer as a request has to go out, so that it holds no call for ever; after that there is no name.
+     */
+    internal suspend fun scopeNow(peer: Endpoint, message: CoapMessage): CacheScope? =
+        withTimeoutOrNull(requestTimeout) { endpoint.scopeNow(config.security, message, peer) }
 
     /** Registrations the client keeps, for tests. */
     internal suspend fun observationCount(): Int = observationLock.withLock { observations.size }

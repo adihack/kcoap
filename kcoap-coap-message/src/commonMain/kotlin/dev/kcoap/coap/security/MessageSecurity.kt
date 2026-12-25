@@ -26,8 +26,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * is unchanged.
  *
  * **Implementing it.** A member has a default only where forgetting it is safe, which is so for the two `cacheScope`s:
- * nothing is cached then. Everything else is abstract, so that a decorator, for an audit log or metrics, cannot leave
- * out what the layer it wraps relies on, such as [UnprotectedRequest.challenge]. The shortest correct decorator is
+ * nothing is cached then, and the collectors of a resource share one observation as they do without message security.
+ * Everything else is abstract, so that a decorator, for an audit log or metrics, cannot leave out what the layer it wraps
+ * relies on, such as [UnprotectedRequest.challenge]. The shortest correct decorator is
  * `object : UnprotectedRequest by verified { override ... }`.
  *
  * **Errors.** The operations list [MessageSecurityException] and `CancellationException` in `@Throws`: the
@@ -97,6 +98,9 @@ public interface ClientMessageSecurity {
      * - with an Echo value for the request, which may go only over the security association it came from (RFC 9175
      *   §2.3). With null the value goes no further than the request, and the blocks of its body, that the server asked
      *   it for. So a layer that may replace a context during an upload should name its contexts.
+     * - for each collector of an observation: collectors of one resource share a registration (RFC 7641 §3.1) only within a
+     *   scope. With null the client cannot tell contexts apart, so a collector also joins a registration made under an
+     *   earlier one: it gets what that context may see, or nothing if the server dropped it.
      *
      * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
      * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the

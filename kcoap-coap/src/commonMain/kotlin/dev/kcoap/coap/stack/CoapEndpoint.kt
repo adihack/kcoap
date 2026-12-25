@@ -339,6 +339,7 @@ public class CoapEndpoint private constructor(
             var plain = addressed
             // The application's own value goes before one that nobody asked for.
             if (echo != null && echo.link == link && !(echo.isOptional && request.options.echo != null)) {
+                // This saves protecting the request twice where the answer is known.
                 val now = scopeNow(security, addressed, peer)
                 if (now == null || now === echo.scope) plain = addressed.withEcho(echo.value)
             }
@@ -374,10 +375,10 @@ public class CoapEndpoint private constructor(
 
     /**
      * What names the context that [security] would protect [request] with now ([ClientMessageSecurity.cacheScope]).
-     * This saves protecting the request twice where the answer is known. Null, for no name, also when it fails to say:
-     * it is asked again to protect the request, and says then what is wrong.
+     * Null, for no name, also when it fails to say: it is asked again to protect the request, and says then what is
+     * wrong.
      */
-    private suspend fun scopeNow(security: ClientMessageSecurity?, request: CoapMessage, peer: Endpoint): CacheScope? {
+    internal suspend fun scopeNow(security: ClientMessageSecurity?, request: CoapMessage, peer: Endpoint): CacheScope? {
         if (security == null) return CacheScope.Unprotected
         return try {
             security.cacheScope(request, peer)

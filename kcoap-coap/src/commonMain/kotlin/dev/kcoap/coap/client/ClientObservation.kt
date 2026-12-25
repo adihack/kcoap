@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapException
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * One registration with a server (RFC 7641 §3.1), shared by every collector that observes the same
- * target resource, since a client MUST NOT register more than once for it.
+ * target resource in the same security context ([Key]), since a client MUST NOT register more than once for it.
  *
  * Notifications are ordered by §3.4 and stale ones dropped; with message security, ordering and replay
  * protection are the security layer's job (RFC 8613 §4.1.3.5.2), whose verified notifications are all
@@ -66,11 +67,18 @@ import kotlinx.coroutines.withContext
 internal class ClientObservation(
     private val client: CoapClient,
     val peer: Endpoint,
-    val key: OperationKey,
+    val key: Key,
     private val registration: CoapMessage,
     private val confirmable: Boolean,
     private val log: Logger,
 ) {
+    /**
+     * What is observed, and in which security scope, null when nobody tells. A collector does not join the observation of
+     * another context: that one shows what the other context may see, or nothing more if the server dropped it, of
+     * which its client hears nothing (RFC 8613 §8.3). For the response cache ADR 0020 says the same.
+     */
+    data class Key(val operation: OperationKey, val scope: CacheScope?)
+
     sealed interface Event {
         class Notification(val response: CoapResponse) : Event
 

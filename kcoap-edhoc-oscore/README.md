@@ -167,8 +167,9 @@ A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectReques
 `prepareBody(request, peer, mayWait)` and `ProtectedRequest.onExchangeEnded()` on, which Kotlin's `by` does. Without
 `prepareBody`, a Q-Block body as the first request is refused; without `onExchangeEnded`, a failed first request holds
 the others for up to 93 s.
-For a client with a response cache it passes both `cacheScope` members on as well; without them nothing is cached. Every
-session has a scope of its own, so what the client kept under one is not served under the next.
+It passes both `cacheScope` members on as well; without them nothing is cached, and a new collector joins an observation
+made under an earlier session. Every session has a scope of its own, so what the client kept or observes under one is
+not served under the next.
 
 **One C_I per session.** The server's kid towards this client is C_I, so the client must not give the same one to two
 servers (RFC 9668 §4.1.1). `PeerSecurity.contexts`, a `ClientContexts`, holds the contexts of the installed protections
