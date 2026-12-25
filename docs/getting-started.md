@@ -6,9 +6,9 @@ on the loopback interface with the platform's cryptography, by
 `kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt` (on free ports
 instead of 5683).
 
-> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Every breaking change is listed
-> in the [changelog](../CHANGELOG.md) with a migration note, and [versioning](versioning.md) says what each kind of
-> release may change.
+> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Do not use it for more than trying
+> kcoap out: 0.2.0 closes more than 30 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
+> a migration note, and [versioning](versioning.md) says what each kind of release may change.
 
 ## Add kcoap to a build
 
@@ -103,7 +103,7 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 | **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). Which algorithms exist depends on the device's providers, and EDHOC offers only what runs |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
 | **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
-| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.1 MB minified, 310 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
+| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.3 MB minified, 340 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
 | **Node.js** (js, wasmJs) | as the browser | The WebSocket client only: kcoap ships no Node socket transport |
 
 [Platforms](platforms.md) has the minimum versions, the algorithms and EDHOC suites each target runs, the TLS per

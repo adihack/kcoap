@@ -224,6 +224,7 @@ What the `coaps+tcp` client does, and what it does not:
   `<pin-set>` included, checked through `android.net.http.X509TrustManagerExtensions`) or under trust anchors the application
   gives (`TlsTrust.Anchors`), and must name the host by its subjectAltName (RFC 9525 §6: DNS names with a wildcard
   only as the whole left-most label, IP addresses by their octets, never the Common Name).
+- **No revocation check of its own** (CRL or OCSP): kcoap turns none on, and the JDK's default is none.
 - **A pinning hook** (`CertificatePinner`) on top of that, with SPKI SHA-256 pins built in (RFC 7469 §2.4).
 - **TLS 1.3 and 1.2**, with the three suites of TLS 1.3 and ECDHE with AES-GCM for 1.2 (RFC 9325 §4.2). The extended
   master secret (RFC 7627) and the renegotiation indication (RFC 5746) are sent, as RFC 9325 §3.5 requires. No RFC 7925

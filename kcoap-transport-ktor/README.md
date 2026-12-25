@@ -30,9 +30,10 @@ it, and its ABI follows ktor-network's. It also exports `kcoap-coap`, for `DnsEn
     each but the last for 5 seconds. A host without an address fails with `UNRESOLVED_HOST`.
   - Closing the connector or the listener leaves its open connections open, as `Connector.close` and
     `ConnectionListener.close` say.
-  - Closing a connection waits until the peer has taken what was written, for at most 5 seconds on the JVM. A peer
-    that does not read is reset then, so it holds no socket and no memory. On the native targets the system goes on
-    sending, and `close()` returns at once.
+  - `close()` waits. If something was written, it ends its own direction and gives the peer up to 1 second to end the
+    other one, so that the last message is not lost to a reset. On the JVM the peer first has 5 seconds to take what
+    was written. One that does not read is reset then, so it holds no socket and no memory. On the native targets the
+    system goes on sending after `close()` has returned.
 - `DnsEndpointResolver`: looks up the host names of `coap` URIs, which `EndpointResolver.Default` refuses. It takes
   the first IPv4 address, or IPv6 with `prefersIpv6 = true`, and gives a lookup 5 seconds.
 
