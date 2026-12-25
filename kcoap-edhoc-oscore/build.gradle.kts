@@ -34,6 +34,8 @@ kotlin {
             implementation(project(":kcoap-transport-ktor-websocket"))
             // docs/getting-started.md's post-quantum backend, compiled by GettingStartedExamplesTest.
             implementation(project(":kcoap-crypto-bc"))
+            // The metrics library of docs/operating.md's example, compiled by OperatingExamplesTest.
+            implementation(libs.micrometer.core)
         }
     }
 }

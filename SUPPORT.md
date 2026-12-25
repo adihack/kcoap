@@ -7,6 +7,7 @@
 | [README](README.md) | what kcoap is, quick start, modules, platforms |
 | [Documentation hub](docs/README.md) | every guide and reference, in one place |
 | [Client and server guide](docs/guide-client-server.md) | how to write a CoAP client and server with kcoap, with security |
+| [Running a server](docs/operating.md) | how to keep one running in production: limits, logs, metrics, restarts, keys, upgrades |
 | Module READMEs, such as [kcoap-oscore](kcoap-oscore/README.md) | each module's purpose, API and verification |
 | [RFC compliance](docs/rfc-compliance.md) | what is implemented, section by section, and what is not yet |
 | [API reference](https://adihack.github.io/kcoap/) | the KDoc of every public declaration; published by each release |

@@ -71,6 +71,8 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
   and names no peer. Events are different: `RequestCompleted`, `ObserverAdded` and `ObserverRemoved` carry the
   resource's path, since they go to the application only. An application that writes them to a log decides that itself.
 
+Which lines an operator should alert on is in [Running a server](operating.md#logs).
+
 kcoap-coap, kcoap-oscore and kcoap-edhoc-oscore follow these rules. For rejected OSCORE input there are two DEBUG lines,
 one under `oscore` with what was wrong and one of kcoap-coap with what became of the message.
 
