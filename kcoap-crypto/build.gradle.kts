@@ -22,6 +22,8 @@ kotlin {
         jvmTest.dependencies {
             // Independent SHAKE256, KMAC256 and SEC1 point decompression for differential tests.
             implementation(libs.bouncycastle.prov)
+            // ML-DSA signatures under certificate chains, on a JDK before 24.
+            implementation(project(":kcoap-crypto-bc"))
         }
     }
 }
