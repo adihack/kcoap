@@ -941,6 +941,24 @@ class QBlockObserveTest {
         assertEquals(bodies.map { it.toList() }, setup.received.map { it.payload.toList() })
     }
 
+    /** The rest of its first body says that the registration arrived, so an ACK that never comes ends nothing. */
+    @Test
+    fun rfc7252Section5_2_2AnObservationOutlivesTheAckOfItsRegistration() = runTest {
+        val bodies = List(2) { body(3 * 1024 + 300, it) }
+        val setup = setup({ bodies[it] }, type = CoapMessageType.CON)
+        val id by lazy { setup.fixture.sentBy(setup.client.endpoint).first().messageId }
+        setup.drop { message, _ -> message.type == CoapMessageType.ACK && message.messageId == id }
+        setup.observe(this, CoapRequest.Builder(CoapCode.GET, CoapUri.parse(setup.uri)).build())
+        delay(parameters.maxTransmitWait + 10.seconds)
+        val copies = setup.fixture.sentBy(setup.client.endpoint).count { it.isRequest && it.messageId == id }
+        assertEquals(1 + parameters.maxRetransmit, copies)
+        setup.resource.change()
+        delay(10.seconds)
+
+        assertEquals(bodies.map { it.toList() }, setup.received.map { it.payload.toList() })
+        assertEquals(1, setup.resource.observerCount)
+    }
+
     /**
      * RFC 7641 §4.5: a Confirmable notification block that is never acknowledged removes the observer. The client
      * still completes that body after MAX_TRANSMIT_SPAN, asking for the missing blocks (RFC 9177 §4.4).
