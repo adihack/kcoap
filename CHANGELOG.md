@@ -17,7 +17,7 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
 - kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
 
-**Do not use 0.1.0.** *Security* lists more than 30 weaknesses in it. With some, anybody who reaches a server can stop
+**Do not use 0.1.0.** *Security* lists more than 40 weaknesses in it. With some, anybody who reaches a server can stop
 it; with others, somebody on the path gets past the protection that you switched on. 0.2.0 closes them, but for what is
 marked *Not fixed*.
 
@@ -46,10 +46,20 @@ CoAP servers (kcoap-coap):
   own](#changed-breaking) now.
 - **Clients that registered an observation and disconnected at once could keep others from observing**, over TCP, TLS
   and WebSockets: their observers stayed until the resource next changed and used up the limits.
+- **Registrations from forged addresses could keep the clients of a server with message security from observing**, where
+  one observable resource is open to all. They took all places for observers, or the 32 of one client, which then got
+  its answer and never heard of a change. Clients that nothing verified have places of their own now. *Migration:* such
+  a server can have twice the observers; lower `CoapServerConfig.maxObservers`, `maxObserversPerResource` and
+  `maxObserversPerPeer` where that is too many.
 - **One client, or a flood of blocks from forged addresses, could end the block-wise transfers of everybody else.** A
   client that has many now loses its own first. On a server with message security, clients that nothing verified, such
   as those of the EDHOC resource, have places of their own. *Migration:* the bodies of such a server can take twice the
   memory; lower `CoapServerConfig.maxConcurrentTransfers` or `maxRequestBodySize` where that is too much.
+- **With Q-Block on, strangers could refuse the uploads of clients that message security had verified, and make a POST
+  of theirs run twice**, where a resource is open to all. Clients that nothing verified have places of their own here,
+  too. And over TCP, TLS and WebSockets one upload could take several times the memory that `maxRequestBodySize`
+  allows. *Migration:* `QBlockServerConfig.maxPartialBodies` and `maxCachedBodies` count for each of the two groups;
+  lower them where that is too much.
 - **A UDP server whose clients use OSCORE stopped answering for minutes** when they sent more than about 150 requests a
   second. It remembered each for 247 seconds and dropped what came once it had no room; now each makes room after 45.
   *Migration:* a `ServerMessageSecurity` of your own must refuse a request that it verified before.
@@ -98,8 +108,14 @@ CoAP clients (kcoap-coap):
 
 OSCORE (kcoap-oscore):
 
+- **A client that kept the sequence numbers of several servers in one durable `SequenceNumberStore` could use nonces
+  twice after a restart, which breaks the encryption.** That took two servers that gave it the same IDs, as those of
+  kcoap's examples do: a store tells contexts apart by their IDs only, so one overwrote the number of the other. A
+  context that was derived twice used nonces twice even without a restart. A context now fails when its store holds
+  another value than its own. *Migration:* give each server a store of its own, such as a directory. Where two of them
+  shared one, make new keys as well, since an empty store starts at zero and the number in the old one may be too low.
 - **A client whose security context was removed or replaced went on receiving notifications**, protected with the old
-  one. Its observations end now, without a message to it ([revoking a
+  one, and the rest of a Q-Block body. Its observations and such a body end now, without a message to it ([revoking a
   client](docs/guide-client-server.md#revoking-a-client)). (also kcoap-coap)
 - **A context that had used up its sequence numbers went on answering requests.** The server answers 4.01 now (RFC 8613
   §7.2.1).
@@ -227,6 +243,8 @@ Interfaces that you implement:
   `X509PathValidator`.
 - **A `SecurityContextRepository` must return the same `SecurityContext` as long as it is in force**, or observations
   end. *Migration:* keep the instances instead of deriving one for each `find`.
+- **`SequenceNumberStore.load` must return exactly the value that was stored last**, or the context stops. *Migration:*
+  leave out a margin that you add; every number in use is below the value.
 - **A `Connection` must not wait without a limit in `close()`, and `write` and `send` must end when they are
   cancelled.** A `ConnectionListener` returns null from `accept` only when it is closed. *Migration:* check your own
   transports.
@@ -275,8 +293,9 @@ Sockets:
 - **A host that cannot be resolved is always a `CoapException` with `Reason.UNRESOLVED_HOST`**, in requests, in `bind`
   and in `PeerSecurity.install`. TCP and TLS reported `CONNECTION_CLOSED`, and a name given to the default resolver was
   an `IllegalArgumentException`. *Migration:* handle it where you handled those two.
-- **`KtorUdpTransport.bind` and `KtorTcpListener.bind` declare `IOException`**, such as for a port that is taken.
-  *Migration:* Java code has to catch it; Kotlin code does not change.
+- **`KtorUdpTransport.bind`, `KtorTcpListener.bind` and `KtorWebSocketListener.start` throw an `IOException` that names
+  the address** when they cannot listen there, such as for a port that is taken. *Migration:* Java code has to catch it,
+  and code that caught a `BindException` catches it instead.
 - **`KtorUdpTransport.send` refuses host names.** *Migration:* use the new `DnsEndpointResolver`, or look names up
   first.
 - **`KtorWebSocketConnection.receive()` throws when the connection was lost** and returns null only after an orderly
@@ -438,6 +457,12 @@ Sockets:
   that stores such an endpoint sees the zone.
 - **Closing a `KtorWebSocketListener` no longer cuts its clients off.** Its server stopped before the last messages and
   the Close frames had gone out. It now waits for the clients' own Close frames, for a second at most.
+- **`close()` of a `KtorWebSocketListener` or a `CoapServer` runs to its end in a cancelled coroutine**, such as in a
+  `finally`, or in a handler that closes its own server. The server could stay and keep its port, also after a
+  cancelled `KtorWebSocketListener.start()`.
+- **On the JVM and Android a `KtorTcpListener` accepts again after an `accept()` that was cancelled.** The next calls
+  failed until a client connected, and a connection that came at that moment was never closed. A `CoapEndpoint` does not
+  cancel these calls.
 - **A connection that ends says why**, also when a write failed first: the error has the reason of the peer's Abort,
   Release or WebSocket Close frame. A WebSocket's `connect` fails at once when its `HttpClient` is closed.
 - **A TLS handshake that stalls fails after 10 seconds** (`TlsClientConfig.handshakeTimeout`).

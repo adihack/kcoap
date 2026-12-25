@@ -392,8 +392,9 @@ val limits = CoapEndpointConfig {
 | `maxConcurrentRequests` | 256 | A Confirmable request gets a piggybacked 5.03 with Max-Age 2, a Non-confirmable one is dropped |
 
 The observer bounds are in `CoapServerConfig` (`maxObservers`, `maxObserversPerPeer`,
-`maxObserversPerResource`: a registration beyond them is served without Observe, RFC 7641 §4.1), the
-connection bounds in `ReliableTransportConfig`. What a bound refuses is reported as
+`maxObserversPerResource`: a registration beyond them is served without Observe, RFC 7641 §4.1; with message security,
+clients that nothing verified have as many places again, apart), the connection bounds in `ReliableTransportConfig`.
+What a bound refuses is reported as
 `EndpointEvent.LimitReached`, whose `limit` names the bound, so a metrics adapter can count each.
 
 A response much larger than its request, sent to a forged address, still amplifies an attack on that address
@@ -700,7 +701,8 @@ What a client may do ends in one of two ways, and its observations end with it
 - **Its right.** The `AccessPolicy` refuses it from now on. Its next request gets a 4.03, and so does each of its
   observations, instead of the next notification.
 - **Its context.** `contexts.remove(context)` makes the client unknown: its requests get an unprotected 4.01 "Security
-  context not found", and no notification is protected with that context again. Its observations end without a message,
+  context not found", and no notification is protected with that context again, nor the rest of a Q-Block body. Its
+  observations end without a message,
   since the last one would have to be protected with the context that was withdrawn. The client notices at its next
   request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
 

@@ -7,7 +7,7 @@ on the loopback interface with the platform's cryptography, by
 instead of 5683).
 
 > **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Do not use it for more than trying
-> kcoap out: 0.2.0 closes more than 30 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
+> kcoap out: 0.2.0 closes more than 40 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
 > a migration note, and [versioning](versioning.md) says what each kind of release may change.
 
 ## Add kcoap to a build

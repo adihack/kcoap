@@ -31,7 +31,7 @@ works like HTTP, with requests, responses and URIs, but in small messages over U
 a resource changes. OSCORE (RFC 8613) encrypts the messages end to end, also through proxies, and EDHOC (RFC 9528)
 agrees on the keys for that. kcoap has all three, for clients and servers.
 
-> **Do not use 0.1.0.** Version 0.2.0 closes more than 30 weaknesses in it ([changelog](CHANGELOG.md)). Until 0.2.0 is
+> **Do not use 0.1.0.** Version 0.2.0 closes more than 40 weaknesses in it ([changelog](CHANGELOG.md)). Until 0.2.0 is
 > out, take 0.1.0 only to try kcoap out.
 
 ## What works and what does not
