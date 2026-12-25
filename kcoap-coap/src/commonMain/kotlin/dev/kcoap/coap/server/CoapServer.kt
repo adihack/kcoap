@@ -33,9 +33,13 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * A CoAP server: routes requests on a [CoapEndpoint] to a tree of [CoapResource]s.
@@ -137,6 +141,9 @@ public class CoapServer private constructor(
     private val rootResource = DslResource("")
     internal val observations = ObservationRegistry(this)
     private val entityTags = EntityTags.random()
+
+    /** Tells [expireWhatIsKept] that there is something again. */
+    private val keptSignal = Channel<Unit>(Channel.CONFLATED)
     private val verifiedTransfers = blockwiseServer()
 
     /**
@@ -145,8 +152,11 @@ public class CoapServer private constructor(
      * their own and take none from verified clients.
      */
     private val openTransfers = if (config.security == null) verifiedTransfers else blockwiseServer()
+    private val allTransfers = setOf(verifiedTransfers, openTransfers)
 
-    private fun blockwiseServer() = BlockwiseServer(config, endpoint.parameters.exchangeLifetime, entityTags) { peer ->
+    private fun blockwiseServer() = BlockwiseServer(
+        config, endpoint.parameters.exchangeLifetime, entityTags, { keptSignal.trySend(Unit) },
+    ) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
 
@@ -157,6 +167,7 @@ public class CoapServer private constructor(
     /** Protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2). */
     private val outerBlocks = OuterBlocks(
         config, endpoint.config.maxUnfragmentedSize, endpoint.parameters.exchangeLifetime, entityTags, endpoint::now,
+        { keptSignal.trySend(Unit) },
     ) { peer ->
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
@@ -188,7 +199,7 @@ public class CoapServer private constructor(
 
             override suspend fun onSessionEnded(peer: Endpoint) {
                 observations.sessionEnded(peer)
-                for (transfers in setOf(verifiedTransfers, openTransfers)) transfers.forget(peer)
+                allTransfers.forEach { it.forget(peer) }
                 outerBlocks.forget(peer)
                 qBlock.forget(peer)
             }
@@ -206,6 +217,7 @@ public class CoapServer private constructor(
                     "unauthenticated clients once their address is verified (${config.amplification})"
             }
         }
+        CoroutineScope(endpoint.scope.coroutineContext + handlers).launch(CoroutineName("coap-server-expiry")) { expireWhatIsKept() }
         // Only now, with the resources and the handler in place, does the endpoint start receiving.
         endpoint.attach()
         log.info { "Server started on $endpoint" }
@@ -219,16 +231,13 @@ public class CoapServer private constructor(
      * Reading takes no lock, so a metrics library may poll it as often as it likes, from any thread; what its
      * endpoint holds is [CoapEndpoint.stats].
      */
-    public fun stats(): ServerStats {
-        val transfers = setOf(verifiedTransfers, openTransfers)
-        return ServerStats(
-            observers = observations.size,
-            block1Transfers = transfers.sumOf { it.uploadCount } + outerBlocks.uploadCount,
-            block2Transfers = transfers.sumOf { it.representationCount } + outerBlocks.responseCount,
-            qBlock1Bodies = qBlock.partialBodyCount,
-            qBlock2Bodies = qBlock.servedBodyCount,
-        )
-    }
+    public fun stats(): ServerStats = ServerStats(
+        observers = observations.size,
+        block1Transfers = allTransfers.sumOf { it.uploadCount } + outerBlocks.uploadCount,
+        block2Transfers = allTransfers.sumOf { it.representationCount } + outerBlocks.responseCount,
+        qBlock1Bodies = qBlock.partialBodyCount,
+        qBlock2Bodies = qBlock.servedBodyCount,
+    )
 
     /**
      * Asks for every observation whether it may go on, now instead of at its next notification: whether the security
@@ -267,6 +276,21 @@ public class CoapServer private constructor(
         handlers.cancel()
         observations.close()
         qBlock.close()
+    }
+
+    /**
+     * Drops the bodies of block-wise transfers, and the responses held back from unverified addresses, when they expire.
+     * Their caches look for expired entries only when they take the next one, which on a server that went quiet may
+     * never come. All these have one lifetime, so what is kept meanwhile expires after what this waits for, give or take
+     * the time its handler took.
+     */
+    private suspend fun expireWhatIsKept() {
+        while (true) {
+            val now = endpoint.now()
+            val next = (allTransfers.map { it.expire(now) } + outerBlocks.expire(now) + addressVerification.expire(now))
+                .filterNotNull().minOrNull()
+            if (next == null) keptSignal.receive() else delay(next - now)
+        }
     }
 
     // ---------------------------------------------------------------- the request pipeline
@@ -1052,11 +1076,12 @@ public class CoapServer private constructor(
 
     /**
      * RFC 9175 §2.4 item 3: a short 4.01 Unauthorized whose Echo value the client returns to show that it
-     * receives at its address, in place of the response, which [kept] holds for the repeat when the request
+     * receives at its address, in place of the response, which [withheld] holds for the repeat when the request
      * must not run twice.
      */
-    internal suspend fun challenge(peer: Endpoint, now: Duration, kept: AddressVerification.Withheld? = null): Reply.Single {
-        val echo = addressVerification.challenge(peer, now, kept)
+    internal suspend fun challenge(peer: Endpoint, now: Duration, withheld: AddressVerification.Withheld? = null): Reply.Single {
+        val echo = addressVerification.challenge(peer, now, withheld)
+        keptSignal.trySend(Unit)
         log.debug { "Asked $peer to verify its address with Echo before a large response (RFC 9175 §2.4)" }
         return Reply.Single(CoapResponse(CoapCode.UNAUTHORIZED, OptionSet.build { echo(echo) }), isChallenge = true)
     }

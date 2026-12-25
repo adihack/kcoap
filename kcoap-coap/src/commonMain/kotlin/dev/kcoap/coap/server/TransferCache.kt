@@ -53,9 +53,10 @@ internal class TransferCache<V : Any>(
         entries.removeAll { it.peer == peer }
     }
 
-    /** Drops the expired transfers. */
-    fun prune(now: Duration) {
+    /** Drops the expired transfers; returns when the next one expires, or null when none is left. */
+    fun prune(now: Duration): Duration? {
         entries.prune(now)
+        return entries.earliestExpiry
     }
 
     private fun victimFor(newcomer: Endpoint): OperationKey {

@@ -465,6 +465,20 @@ class OuterBlocksTest {
         assertEquals(0, setup.server.stats().block2Transfers)
     }
 
+    /** RFC 7959 §2.4, §2.5: EXCHANGE_LIFETIME after its last use, also when nobody asks any more. */
+    @Test
+    fun expiredOuterBlocksGoWithoutAnotherRequest() = runTest {
+        val setup = setup(answer = bytes(200))
+        val proxy = setup.proxy()
+        assertEquals(CoapCode.CONTINUE, proxy.ask(block(protected(bytes(200)), 0)).code)
+        val answer = proxy.ask(asking(protected(bytes(10)), BlockOption(0, false, 2)))
+        assertEquals(BlockOption(0, true, 2), answer.options.block2)
+        assertEquals(1 to 1, setup.server.stats().let { it.block1Transfers to it.block2Transfers })
+
+        delay(setup.server.endpoint.parameters.exchangeLifetime + 1.seconds)
+        assertEquals(0 to 0, setup.server.stats().let { it.block1Transfers to it.block2Transfers })
+    }
+
     // ---------------------------------------------------------------- connections
 
     /** RFC 8323 §6: on a connection a proxy may send BERT blocks. */

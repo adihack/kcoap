@@ -47,6 +47,8 @@ internal class OuterBlocks(
     entityTags: EntityTags,
     /** Time for a response that goes out long after its request came. */
     private val now: () -> Duration,
+    /** Told that something was kept, so that somebody calls [expire] in time; called under a lock. */
+    private val onKept: () -> Unit,
     /** Told of each transfer dropped for a new one, with the peer that lost it; called without the lock. */
     private val onEvicted: (Endpoint) -> Unit,
 ) {
@@ -54,7 +56,7 @@ internal class OuterBlocks(
     private val uploads = TransferCache<Upload>(config.maxConcurrentTransfers, lifetime) { it.isUnderWay }
 
     /** Only for its Block2 side: protected responses kept for their later blocks. */
-    private val responses = BlockwiseServer(config, lifetime, entityTags, onEvicted)
+    private val responses = BlockwiseServer(config, lifetime, entityTags, onKept, onEvicted)
 
     /** The messages being put together, for [CoapServer.stats]: written under [lock], read without it. */
     @Volatile
@@ -147,7 +149,12 @@ internal class OuterBlocks(
             // message, repeated by the network once deduplication forgot it, and would undo what came since.
             kept != null && (block.number > 0L || kept.firstBlock.contentEquals(payload)) -> kept
             block.number > 0L -> return answer(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No earlier blocks of this message")
-            else -> Upload(payload).also { if (block.more) onEvicted(uploads.put(key, it, now)) }
+            else -> Upload(payload).also {
+                if (block.more) {
+                    onEvicted(uploads.put(key, it, now))
+                    onKept()
+                }
+            }
         }
         val received = upload.body.size.toLong()
         val end = block.offset + payload.size
@@ -211,6 +218,12 @@ internal class OuterBlocks(
                 control?.let { options { block1(it) } }
             }.build()
         }
+    }
+
+    /** Drops what expired; returns when the next of the rest expires, or null when nothing is left. */
+    suspend fun expire(now: Duration): Duration? {
+        val upload = lock.withLock { uploads.prune(now).also { uploadCount = uploads.size } }
+        return listOfNotNull(upload, responses.expire(now)).minOrNull()
     }
 
     /** Drops everything of [peer], whose endpoint is gone. */
