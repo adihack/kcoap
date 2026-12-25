@@ -273,7 +273,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
 
     /** Whether [request] asks for a block after the first. A Block2 option too long to be read is the server's to refuse. */
     private fun asksForLaterBlock(request: CoapMessage): Boolean {
-        val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.hasRegisteredLength == true
+        val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.isWellFormed == true
         return isReadable && (request.options.block2?.number ?: 0) > 0
     }
 

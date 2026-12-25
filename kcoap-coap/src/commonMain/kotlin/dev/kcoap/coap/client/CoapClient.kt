@@ -536,6 +536,15 @@ public class CoapClient private constructor(
         is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> false
     }
 
+    /**
+     * The `coap+ws` or `coaps+ws` URI with the host and port of this WebSocket's own URI, which has the same default ports
+     * (RFC 8323 §8.3, §8.4), and nothing else of it. Null for a WebSocket whose URI has no host, which no connector opens.
+     */
+    private fun Endpoint.WebSocket.authority(): CoapUri? {
+        val authority = uri.substringAfter("://", "").substringBefore('/').substringBefore('?').substringAfterLast('@')
+        return CoapUri.parseOrNull("${scheme.scheme}://$authority")
+    }
+
     /** The request message for [peer] without token and Message ID: URI options (RFC 7252 §6.4), options, body. */
     private fun message(request: CoapRequest, peer: Endpoint): CoapMessage = CoapMessage.request(request.method) {
         options {
@@ -544,7 +553,9 @@ public class CoapClient private constructor(
                     // Steps 5 and 7: the authority of the URI is named where the resolver mapped it to another one.
                     is Endpoint.Udp -> request.uri.toOptions(peer.host, peer.port)
                     is Endpoint.Tcp -> request.uri.toOptions(peer.host, peer.port)
-                    is Endpoint.WebSocket, is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
+                    // RFC 8323 §8.5, §8.6: the server knows those of the ws URI, from the Host field and its own port.
+                    is Endpoint.WebSocket -> peer.authority()?.let { request.uri.toOptions(it.host, it.port) } ?: request.uri.toOptions()
+                    is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
                 },
             )
             addAll(request.options)
