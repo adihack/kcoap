@@ -689,6 +689,37 @@ class RequestFreshnessTest {
         }
     }
 
+    /** Nobody vouches for a Reset to a protected request (ADR 0008), so for one the client could not send a POST again. */
+    @Test
+    fun rfc9177Section4_1ACoveredPostFallsBackFromQBlockToo() = runTest {
+        val offered = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        for (mode in listOf(QBlockMode.PROBE, QBlockMode.ASSUME_SUPPORTED)) {
+            for (isConfirmable in listOf(true, false)) {
+                for (size in listOf(10, 3000)) {
+                    val fixture = StackFixture(this)
+                    val received = mutableListOf<Int>()
+                    val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = offered)) {
+                        resource("lock") {
+                            freshness = RequestFreshness(within = 30.seconds)
+                            post {
+                                received += payloadSize
+                                CoapResponse.changed()
+                            }
+                        }
+                    }
+                    val client = fixture.securedClient { qBlock = QBlockClientConfig(mode, withMessageSecurity = true) }
+
+                    val response = client.post(fixture.uri(server, "/lock"), ByteArray(size)) {
+                        this.isConfirmable = isConfirmable
+                    }
+
+                    assertEquals(CoapCode.CHANGED, response.code, "$mode, confirmable=$isConfirmable, $size bytes")
+                    assertEquals(listOf(size), received)
+                }
+            }
+        }
+    }
+
     @Test
     fun rfc9177Section4_1ACoveredDownloadAndObservationFallBackFromQBlock() = runTest {
         val body = Random(3).nextBytes(3000)
