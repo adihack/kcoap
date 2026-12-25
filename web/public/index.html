@@ -66,7 +66,7 @@
         <p class="hero-brand"><img src="/assets/kcoap-logo.svg" alt="" width="56" height="56">kcoap</p>
         <h1 id="hero-title"><span class="visually-hidden">kcoap: </span>CoAP, OSCORE and EDHOC for <span class="accent">Kotlin Multiplatform</span></h1>
         <p class="lede">One implementation in common Kotlin for Android, iOS, macOS, JVM servers, Linux gateways, browsers and Node.js. Checked against the RFCs’ own test vectors, and in live interop with libcoap and libedhoc.</p>
-        <p class="status-line"><span class="status-pill">In development</span> <span>Version <code>0.1.0</code> is on Maven Central, <a href="#install-status">to try out only</a>.</span></p>
+        <p class="status-line"><span class="status-pill">In development</span> <span>Version <code>0.2.0</code> is on Maven Central.</span></p>
         <div class="btn-row">
           <a class="btn btn-primary btn-lg" href="/start/">Get started <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-secondary btn-lg" href="https://github.com/adihack/kcoap"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5 3.5-10.5 7"/></svg> View on GitHub</a>
@@ -334,7 +334,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
       <div class="section-head">
         <p class="eyebrow">Get started</p>
         <h2 id="setup-title">Add it to your build</h2>
-        <p class="lede">kcoap 0.1.0 is on Maven Central. Name the modules you need, with one version for all of them, and depend on them like any other library.</p>
+        <p class="lede">kcoap 0.2.0 is on Maven Central. Name the modules you need, with one version for all of them, and depend on them like any other library.</p>
       </div>
       <ol class="steps">
         <li>
@@ -349,7 +349,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)            <span class="tok-c">// client, server</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)  <span class="tok-c">// UDP, TCP</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)  <span class="tok-c">// cryptography</span>
@@ -361,7 +361,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
               <p class="tab-panel-title">Version catalog</p>
               <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-c"># gradle/libs.versions.toml</span>
 <span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -397,13 +397,9 @@ kcoap = [
           <p class="btn-row"><a class="btn btn-primary" href="/start/">Choose your platform <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
         </li>
       </ol>
-      <div id="install-status" class="callout callout-warning mt-2">
-        <span class="callout-title">Do not use 0.1.0 in production</span>
-        <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-      </div>
       <div class="callout callout-status mt-2">
         <span class="callout-title">On Maven Central</span>
-        <p>The coordinates are <code>dev.kcoap:&lt;module&gt;:0.1.0</code> from <code>mavenCentral()</code>, under the verified <code>dev.kcoap</code> namespace, and the release key signs every artifact. <a href="/releases/">Releases</a> lists the versions.</p>
+        <p>The coordinates are <code>dev.kcoap:&lt;module&gt;:0.2.0</code> from <code>mavenCentral()</code>, under the verified <code>dev.kcoap</code> namespace, and the release key signs every artifact. <a href="/releases/">Releases</a> lists the versions.</p>
       </div>
     </div>
   </section>
@@ -418,8 +414,8 @@ kcoap = [
       <div class="grid grid-2">
         <article class="card status-card">
           <h3>Releases</h3>
-          <p class="status-big"><code>0.1.0</code> <span class="badge badge-done badge-dot">released</span></p>
-          <p>0.1.0 came out on 6 November 2026, once the API-breaking work packages of the refactoring plan had merged, all thirteen of them:</p>
+          <p class="status-big"><code>0.2.0</code> <span class="badge badge-done badge-dot">released</span></p>
+          <p>0.2.0 came out on 25 December 2026 and closes more than 40 weaknesses of 0.1.0, so do not use 0.1.0 any more. That first release had waited for the API-breaking work packages of the refactoring plan, all thirteen of them:</p>
           <ol class="meter" aria-label="Work packages in the release freeze">
             <li class="meter-block is-done">A1<span class="visually-hidden">, merged</span></li>
             <li class="meter-block is-done">A2<span class="visually-hidden">, merged</span></li>
@@ -484,7 +480,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

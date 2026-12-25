@@ -89,13 +89,9 @@
         </ul>
 
         <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
-          <p>kcoap 0.1.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. There is no npm package and there are no TypeScript declarations: your Node.js code is Kotlin/JS or Kotlin/Wasm. CI runs every common test on Node.js, as JavaScript and as Wasm, and the WebSocket client against an npm <code>ws</code> server.</p>
+          <p>kcoap 0.2.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. There is no npm package and there are no TypeScript declarations: your Node.js code is Kotlin/JS or Kotlin/Wasm. CI runs every common test on Node.js, as JavaScript and as Wasm, and the WebSocket client against an npm <code>ws</code> server.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -121,7 +117,7 @@
     }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor-websocket"</span>)
@@ -137,7 +133,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.4.21"</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -252,7 +248,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

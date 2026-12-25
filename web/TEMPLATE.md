@@ -182,7 +182,7 @@ Copy it as is, followed by `</body></html>`.
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>
@@ -437,7 +437,7 @@ and `fig-release` (on `/releases/`); `d-head-lost` colours an arrow head in the 
 
 The release-freeze meter on the home page and on `/releases/` records what 0.1.0 waited for: all 13 work
 packages, merged by 6 November 2026, C3 last (`docs/releasing.md` "Release freeze"). It stays as that record,
-together with the table of work packages and the fact tile “13 of 13 merged” on `/releases/`.
+together with the table of work packages on `/releases/`.
 
 The release itself is a dated fact on several pages: the footer’s status line on every page (section 4), the
 hero’s status line and the release card on the home page, the install steps on `/start/` and in the platform

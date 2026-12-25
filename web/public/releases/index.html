@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Releases · kcoap</title>
-<meta name="description" content="kcoap&#x27;s releases: 0.1.0, the first, is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
+<meta name="description" content="kcoap&#x27;s releases: 0.2.0 is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
 <link rel="canonical" href="https://kcoap.dev/releases/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -20,7 +20,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="Releases · kcoap">
-<meta property="og:description" content="kcoap&#x27;s releases: 0.1.0, the first, is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
+<meta property="og:description" content="kcoap&#x27;s releases: 0.2.0 is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
 <meta property="og:url" content="https://kcoap.dev/releases/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -28,7 +28,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Releases · kcoap">
-<meta name="twitter:description" content="kcoap&#x27;s releases: 0.1.0, the first, is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
+<meta name="twitter:description" content="kcoap&#x27;s releases: 0.2.0 is on Maven Central. The latest releases on GitHub, what 0.1.0 waited for, how a tag becomes a release, and the versioning policy in short.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -67,11 +67,11 @@
       </ol></nav>
       <p class="eyebrow">Releases</p>
       <h1>Releases and versions</h1>
-      <p class="lede">kcoap 0.1.0, the first release, came out on 6 November 2026, on Maven Central and GitHub Packages. It waited for the API-breaking work of the refactoring plan to land, so that it would not break its users right after.</p>
+      <p class="lede">kcoap 0.2.0 came out on 25 December 2026, on Maven Central and GitHub Packages. It closes more than 40 weaknesses of 0.1.0, so do not use 0.1.0 any more. The API changed; the changelog has a migration note for every break.</p>
       <ul class="fact-tiles" aria-label="Release status">
-        <li class="fact-tile"><span class="fact-tile-label">Latest release</span><span class="fact-tile-value"><code>0.1.0</code></span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">6 November 2026</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Release freeze</span><span class="fact-tile-value">13 of 13 merged</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Latest release</span><span class="fact-tile-value"><code>0.2.0</code></span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">25 December 2026</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">First release</span><span class="fact-tile-value"><code>0.1.0</code>, 6 November 2026</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Published to</span><span class="fact-tile-value">Maven Central, GitHub Packages</span></li>
       </ul>
     </div>
@@ -84,18 +84,14 @@
         <h2 id="latest">Latest releases</h2>
         <p class="lede">Read live from GitHub when this page loads. Each release opens with the summary of its changelog entry, followed by the merged pull requests.</p>
       </div>
-      <div class="callout callout-warning">
-        <span class="callout-title">Do not use 0.1.0 in production</span>
-        <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-      </div>
-      <div class="release-feed mt-2" data-release-feed>
+      <div class="release-feed" data-release-feed>
         <div class="callout callout-status">
-          <span class="callout-title">0.1.0, the first release</span>
-          <p>kcoap 0.1.0 came out on 6 November 2026. <a href="https://github.com/adihack/kcoap/releases/tag/v0.1.0">Its GitHub Release</a> has the notes, and <a href="/start/">Get started</a> shows how to add it from Maven Central.</p>
+          <span class="callout-title">0.2.0, the latest release</span>
+          <p>kcoap 0.2.0 came out on 25 December 2026. <a href="https://github.com/adihack/kcoap/releases/tag/v0.2.0">Its GitHub Release</a> has the notes, and <a href="/start/">Get started</a> shows how to add it from Maven Central.</p>
         </div>
         <p class="release-status" data-release-status role="status"></p>
       </div>
-      <p class="muted">The <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists every notable change by release, with a migration note for each breaking change; what changes after 0.1.0 goes under “Unreleased” until the next release.</p>
+      <p class="muted">The <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists every notable change by release, with a migration note for each breaking change; what changes after 0.2.0 goes under “Unreleased” until the next release.</p>
     </div>
   </section>
 
@@ -257,12 +253,12 @@
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2.75 8.25 4.5v9.5L12 21.25 3.75 16.75v-9.5z"/><path d="m3.75 7.25 8.25 4.5 8.25-4.5M12 11.75v9.5"/></svg></div>
           <h3>Maven Central</h3>
-          <p>Every release, under the verified <code>dev.kcoap</code> namespace: <code>dev.kcoap:&lt;module&gt;:&lt;version&gt;</code> from <code>mavenCentral()</code>, with no other repository. <span class="badge badge-done">0.1.0</span></p>
+          <p>Every release, under the verified <code>dev.kcoap</code> namespace: <code>dev.kcoap:&lt;module&gt;:&lt;version&gt;</code> from <code>mavenCentral()</code>, with no other repository. <span class="badge badge-done">0.2.0</span></p>
         </article>
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2.75 8.25 4.5v9.5L12 21.25 3.75 16.75v-9.5z"/><path d="m3.75 7.25 8.25 4.5 8.25-4.5M12 11.75v9.5"/></svg></div>
           <h3>GitHub Packages</h3>
-          <p>Every release, from <code>https://maven.pkg.github.com/adihack/kcoap</code>. Gradle needs a GitHub token with <code>read:packages</code> to read it, even for a public package. <span class="badge badge-done">0.1.0</span></p>
+          <p>Every release, from <code>https://maven.pkg.github.com/adihack/kcoap</code>. Gradle needs a GitHub token with <code>read:packages</code> to read it, even for a public package. <span class="badge badge-done">0.2.0</span></p>
         </article>
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 12.25V4.5a1 1 0 0 1 1-1h7.75l8.25 8.25-8.75 8.75z"/><path d="M8 8h.01"/></svg></div>
@@ -272,7 +268,7 @@
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4.75A1.75 1.75 0 0 1 5.75 3H20v15H5.75A1.75 1.75 0 0 0 4 19.75z"/><path d="M4 19.75A1.75 1.75 0 0 0 5.75 21.5H20V18"/></svg></div>
           <h3>API reference</h3>
-          <p>Every release, at <a href="https://adihack.github.io/kcoap/">adihack.github.io/kcoap</a>: every public declaration with its KDoc. <code>./gradlew dokkaGenerate</code> in a clone of kcoap builds it into <code>build/dokka/html</code>. <span class="badge badge-done">0.1.0</span></p>
+          <p>Every release, at <a href="https://adihack.github.io/kcoap/">adihack.github.io/kcoap</a>: every public declaration with its KDoc. <code>./gradlew dokkaGenerate</code> in a clone of kcoap builds it into <code>build/dokka/html</code>. <span class="badge badge-done">0.2.0</span></p>
         </article>
       </div>
     </div>
@@ -284,7 +280,7 @@
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JVM servers and desktop · kcoap</title>
-<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.2.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <link rel="canonical" href="https://kcoap.dev/start/jvm/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="JVM servers and desktop · kcoap">
-<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.2.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta property="og:url" content="https://kcoap.dev/start/jvm/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="JVM servers and desktop · kcoap">
-<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.2.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -88,13 +88,9 @@
         </ul>
 
         <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
         <div class="callout callout-status">
           <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.1.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
+          <p>kcoap 0.2.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -115,7 +111,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -132,7 +128,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.4.21"</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -182,7 +178,7 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
                 <thead><tr><th scope="col">For</th><th scope="col">Add</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">WebSocket client</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket</code></td></tr>
-                  <tr><th scope="row">WebSocket server</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket-server</code> and a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.1</code>, the ktor version kcoap is built with</td></tr>
+                  <tr><th scope="row">WebSocket server</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket-server</code> and a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.3</code>, the ktor version kcoap is built with</td></tr>
                   <tr><th scope="row">Post-quantum EDHOC</th><td><code>dev.kcoap:kcoap-crypto-bc</code> (ML-KEM and ML-DSA on Bouncy Castle 1.86), next to <code>kcoap-crypto-default</code></td></tr>
                   <tr><th scope="row">Tests on virtual time</th><td><code>dev.kcoap:kcoap-testkit</code> and <code>org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0</code></td></tr>
                 </tbody>
@@ -239,7 +235,7 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
 on</code></pre></div>
 
         <h3 id="tcp-and-websockets">Over TCP and WebSockets</h3>
-        <p>The same server can listen on TCP (<code>coap+tcp</code>) and WebSockets (<code>coap+ws</code>) instead of UDP. Add <code>kcoap-transport-ktor-websocket</code>, <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.1</code>; the WebSocket listener serves the path <code>/.well-known/coap</code> with the subprotocol <code>coap</code>.</p>
+        <p>The same server can listen on TCP (<code>coap+tcp</code>) and WebSockets (<code>coap+ws</code>) instead of UDP. Add <code>kcoap-transport-ktor-websocket</code>, <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.3</code>; the WebSocket listener serves the path <code>/.well-known/coap</code> with the subprotocol <code>coap</code>. It refuses web pages of other origins unless <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a> lists them.</p>
 <div class="code-block"><p class="code-block-label">src/main/kotlin/Reliable.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
 <span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.coap.server.<span class="tok-t">CoapServer</span>
@@ -326,7 +322,7 @@ on</code></pre></div>
         <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows an OSCORE server and client, then EDHOC with the combined request, two round trips in all. On a JVM server, three things matter more than elsewhere:</p>
         <ul>
           <li><strong>Sequence numbers must survive restarts.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>; kcoap ships none on purpose. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The JVM recipe</a> writes a temporary file, forces it to disk and moves it into place.</li>
-          <li><strong>Bound the contexts.</strong> In 0.1.0 <code>InMemoryContextRepository</code> never evicts, so a production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>. From 0.2.0 on it keeps at most 20&nbsp;000 contexts from EDHOC unless you set another bound.</li>
+          <li><strong>Know the bound on contexts.</strong> <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 contexts from EDHOC and drops the one not used for longest, but never one with an observation. Set another bound with <code>maxEstablishedContexts</code>.</li>
           <li><strong>Post-quantum EDHOC</strong> runs here. <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> adds ML-KEM and ML-DSA to the classical backend you pass, here the one of <code>kcoap-crypto-default</code>; configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
 
@@ -351,16 +347,16 @@ on</code></pre></div>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.1.0</code></dt>
+          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.2.0</code></dt>
           <dd>Check that <code>mavenCentral()</code> is in your repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>An error about inlining bytecode built with JVM target 17</dt>
           <dd>Your project compiles for an older JVM. Build it with a JDK 17 or newer, or set the Kotlin <code>jvmTarget</code> to 17 or newer.</dd>
-          <dt><code>Cannot resolve '…': configure an EndpointResolver</code></dt>
-          <dd>The default resolver turns IP addresses and <code>localhost</code> into <code>coap://</code> endpoints but knows no DNS. Use an IP address, or set <code>CoapClientConfig { resolver = EndpointResolver { … } }</code>. TCP and WebSocket connectors resolve host names themselves.</dd>
+          <dt><code>Cannot resolve '…': the default resolver takes IP literals and localhost only</code></dt>
+          <dd>The default resolver turns IP addresses and <code>localhost</code> into <code>coap://</code> endpoints but knows no DNS. Use an IP address, or set <code>CoapClientConfig { resolver = DnsEndpointResolver() }</code>, which <code>kcoap-transport-ktor</code> has. TCP and WebSocket connectors resolve host names themselves.</dd>
           <dt>The server cannot bind port 5683</dt>
           <dd>Another CoAP server, such as libcoap’s <code>coap-server</code>, has it. Pick another port, or pass <code>0</code> and read <code>transport.localEndpoint.port</code>.</dd>
           <dt>The WebSocket listener does not start</dt>
-          <dd>Add a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.1</code>. kcoap’s WebSocket server module brings none on purpose.</dd>
+          <dd>Add a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.3</code>. kcoap’s WebSocket server module brings none on purpose.</dd>
         </dl>
 
         <h2 id="next-steps">Next steps</h2>
@@ -385,7 +381,7 @@ on</code></pre></div>
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

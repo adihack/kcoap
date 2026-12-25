@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Getting started · kcoap</title>
-<meta name="description" content="Add kcoap 0.1.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta name="description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <link rel="canonical" href="https://kcoap.dev/start/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="Getting started · kcoap">
-<meta property="og:description" content="Add kcoap 0.1.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta property="og:description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <meta property="og:url" content="https://kcoap.dev/start/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Getting started · kcoap">
-<meta name="twitter:description" content="Add kcoap 0.1.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta name="twitter:description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -66,10 +66,10 @@
       </ol></nav>
       <p class="eyebrow">Get started</p>
       <h1>Get started with kcoap</h1>
-      <p class="lede">kcoap 0.1.0 is on Maven Central. It is there <a href="#install-status">to try out only</a>. Add the modules you need through the bill of materials, then follow the guide for your platform.</p>
+      <p class="lede">kcoap 0.2.0 is on Maven Central. Add the modules you need through the bill of materials, then follow the guide for your platform.</p>
       <ul class="fact-tiles" aria-label="Install status">
-        <li class="fact-tile"><span class="fact-tile-label">Version</span><span class="fact-tile-value"><code>0.1.0</code></span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">6 November 2026</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Version</span><span class="fact-tile-value"><code>0.2.0</code></span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">25 December 2026</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Group</span><span class="fact-tile-value"><code>dev.kcoap</code></span></li>
         <li class="fact-tile"><span class="fact-tile-label">Repository</span><span class="fact-tile-value">Maven Central</span></li>
       </ul>
@@ -135,7 +135,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)            <span class="tok-c">// client, server</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)  <span class="tok-c">// UDP, TCP</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)  <span class="tok-c">// cryptography</span>
@@ -146,7 +146,7 @@
             <div class="tab-panel" data-tab-label="Version catalog">
               <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -182,13 +182,9 @@ kcoap = [
           <p class="btn-row"><a class="btn btn-primary" href="/start/jvm/">Start with the JVM <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a> <a class="btn btn-secondary" href="#platform-matrix">Compare platforms</a></p>
         </li>
       </ol>
-      <div id="install-status" class="callout callout-warning mt-2">
-        <span class="callout-title">Do not use 0.1.0 in production</span>
-        <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-      </div>
       <div class="callout callout-status mt-2">
         <span class="callout-title">On Maven Central</span>
-        <p>The coordinates are <code>dev.kcoap:&lt;module&gt;:0.1.0</code> from <code>mavenCentral()</code>, under the verified <code>dev.kcoap</code> namespace, and the release key signs every artifact. Each release also goes to GitHub Packages, which needs a GitHub token to read. <a href="/releases/">Releases</a> lists the versions.</p>
+        <p>The coordinates are <code>dev.kcoap:&lt;module&gt;:0.2.0</code> from <code>mavenCentral()</code>, under the verified <code>dev.kcoap</code> namespace, and the release key signs every artifact. Each release also goes to GitHub Packages, which needs a GitHub token to read. <a href="/releases/">Releases</a> lists the versions.</p>
       </div>
     </div>
   </section>
@@ -206,7 +202,7 @@ kcoap = [
           <tbody>
             <tr><th scope="row"><code>kcoap-coap</code></th><td><code>CoapClient</code> and <code>CoapServer</code>; brings the message model, the transport interfaces and kotlinx.coroutines</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-crypto-default</code></th><td>The platform’s cryptography. No other module brings it: every app adds it, or a classical backend of its own</td><td data-label="Targets">all</td></tr>
-            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets on ktor-network; on the JVM and Android, also TLS (<code>coaps+tcp</code>), client and server</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
+            <tr><th scope="row"><code>kcoap-transport-ktor</code></th><td>UDP (<code>coap</code>) and TCP (<code>coap+tcp</code>) sockets, on ktor-network on the JVM and Android and on the system’s own calls on Apple and Linux; on the JVM and Android, also TLS (<code>coaps+tcp</code>), client and server</td><td data-label="Targets">JVM, Android, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket</code></th><td>The WebSocket client (<code>coap+ws</code>; <code>coaps+ws</code> on Apple platforms and the web, or on an HTTP client you pass whose engine checks host names, such as OkHttp, not CIO)</td><td data-label="Targets">all</td></tr>
             <tr><th scope="row"><code>kcoap-transport-ktor-websocket-server</code></th><td>The WebSocket server, with a ktor server engine you add, such as <code>io.ktor:ktor-server-cio</code></td><td data-label="Targets">JVM, Apple, Linux</td></tr>
             <tr><th scope="row"><code>kcoap-oscore</code></th><td>OSCORE with pre-shared keys; add <code>kcoap-coap</code> too to run it through the client and server</td><td data-label="Targets">all</td></tr>
@@ -237,7 +233,7 @@ kcoap = [
             <tr><th scope="row">TLS client</th><td><span class="badge badge-done">yes</span><small><code>coaps+tcp</code>; <code>coaps+ws</code> on an HTTP client you pass whose engine checks host names</small></td><td><span class="badge badge-done">yes</span><small><code>coaps+tcp</code>; <code>coaps+ws</code> as on the JVM, not run on Android</small></td><td><span class="badge badge-partial">partial</span><small><code>coaps+ws</code> on URLSession; no <code>coaps+tcp</code></small></td><td><span class="badge badge-todo">no</span><small>no TLS in ktor on native</small></td><td><span class="badge badge-done">yes</span><small><code>coaps+ws</code>, the browser’s <code>wss</code></small></td><td><span class="badge badge-done">yes</span><small><code>coaps+ws</code></small></td></tr>
             <tr><th scope="row">WebSocket server</th><td><span class="badge badge-done">yes</span></td><td><span class="badge badge-todo">no</span><small>not for apps</small></td><td><span class="badge badge-done">yes</span></td><td><span class="badge badge-done">yes</span></td><td><span class="badge badge-todo">no</span></td><td><span class="badge badge-todo">no</span></td></tr>
             <tr><th scope="row">Cryptography</th><td>JCA</td><td>JCA</td><td>CryptoKit, CommonCrypto</td><td>OpenSSL 3, linked in</td><td>WebCrypto</td><td>WebCrypto</td></tr>
-            <tr><th scope="row">EDHOC suites</th><td>0–6, 24<small>0, 2, 4, 24 cross-tested; −24 with <code>kcoap-crypto-bc</code></small></td><td>2, 3, 24<small>5 from Android 10 on; more on 16; in 0.2.0 all of the JVM’s with <code>kcoap-crypto-bc</code></small></td><td>in CI only<small>the macOS job’s capability report</small></td><td>0–6, 24<small>OpenSSL 3</small></td><td>0–3, 6, 24<small>where X25519 and Ed25519 exist, else 2, 3, 24; no ChaCha20-Poly1305</small></td><td>0–3, 6, 24<small>no ChaCha20-Poly1305</small></td></tr>
+            <tr><th scope="row">EDHOC suites</th><td>0–6, 24<small>0, 2, 4, 24 cross-tested; −24 with <code>kcoap-crypto-bc</code></small></td><td>2, 3, 24<small>5 from Android 10 on; more on 16; all of the JVM’s with <code>kcoap-crypto-bc</code></small></td><td>in CI only<small>the macOS job’s capability report</small></td><td>0–6, 24<small>OpenSSL 3</small></td><td>0–3, 6, 24<small>where X25519 and Ed25519 exist, else 2, 3, 24; no ChaCha20-Poly1305</small></td><td>0–3, 6, 24<small>no ChaCha20-Poly1305</small></td></tr>
             <tr><th scope="row">Post-quantum EDHOC</th><td><span class="badge badge-done">yes</span><small><code>kcoap-crypto-bc</code></small></td><td><span class="badge badge-done">yes</span><small><code>kcoap-crypto-bc</code></small></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td><td><span class="badge badge-todo">to do</span></td></tr>
             <tr><th scope="row">Tested in CI</th><td>common tests, real sockets, interop with libcoap, libedhoc, aiocoap and Californium</td><td>common tests, real sockets and a sample app on emulators, API levels 26, 29, 33 and 36; no physical device yet</td><td>common tests on macOS and the iOS simulator; a Swift smoke test; no iPhone run yet</td><td>common tests as native code; WebSocket loopback</td><td>common tests in headless Chrome and Firefox; the js WebSocket client in Chrome</td><td>common tests; the WebSocket client against an npm <code>ws</code> server</td></tr>
             <tr><th scope="row">Guide</th><td><a href="/start/jvm/">JVM</a></td><td><a href="/start/android/">Android</a></td><td><a href="/start/apple/">iOS and macOS</a></td><td><a href="/start/linux/">Linux</a></td><td><a href="/start/browser/">Browsers</a></td><td><a href="/start/node/">Node.js</a></td></tr>
@@ -255,7 +251,7 @@ kcoap = [
         <h2 id="trouble-title">If the build cannot find kcoap</h2>
       </div>
       <dl class="qa-list">
-        <dt>Could not find <code>dev.kcoap:…:0.1.0</code></dt>
+        <dt>Could not find <code>dev.kcoap:…:0.2.0</code></dt>
         <dd>Check that <code>mavenCentral()</code> is in your repositories. In a settings file with <code>dependencyResolutionManagement</code>, the repositories go there. <code>kcoap-dtls</code> is not published, so no build finds it.</dd>
         <dt>Some kcoap classes are missing at runtime</dt>
         <dd>Check that every kcoap module has the same version: import <code>kcoap-bom</code> and leave the version off the modules. <code>./gradlew dependencies</code> shows the version each one resolved to.</dd>
@@ -271,7 +267,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>
