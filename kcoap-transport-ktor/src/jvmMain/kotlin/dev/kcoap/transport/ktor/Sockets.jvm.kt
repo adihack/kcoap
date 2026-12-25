@@ -195,11 +195,11 @@ private class KtorTcpConnection(
     private fun discardUnread() {
         val channel = (socket as? Selectable)?.channel as? SocketChannel ?: return
         try {
-            val scratch = ByteBuffer.allocate(8192)
-            // Bounded, for a peer that never stops sending.
+            val scratch = ByteArray(8192)
+            // Bounded, for a peer that never stops sending. Wrapped each time, since the clear() that ByteBuffer has of
+            // its own since Java 9 is missing on Android 8.
             for (i in 1..1024) {
-                scratch.clear()
-                if (channel.read(scratch) <= 0) break
+                if (channel.read(ByteBuffer.wrap(scratch)) <= 0) break
             }
         } catch (e: IOException) {
             // The peer has reset the connection, or ktor has closed it.

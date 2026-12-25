@@ -21,6 +21,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | Page | What you find there |
 |---|---|
 | [Client and server guide](guide-client-server.md) | Serving and requesting resources over UDP, TCP and WebSockets, endpoint tuning, Q-Block, message security, tests without a network; every example compiles and runs in the tests |
+| [Running a server](operating.md) | For who operates one: the limits and what to set them to, which log lines and metrics to alert on, stopping and restarting, OSCORE keys across restarts, proxies and NAT, rotating keys, upgrades |
 | [Logging](logging.md) | Configuring kcoap's logging, sending records to sinks such as a ring buffer, and tracing one component alone |
 | [OSCORE](../kcoap-oscore/README.md) | Security contexts, OSCORE clients and servers, sequence numbers and freshness |
 | [Durable sequence-number stores](../kcoap-oscore/README.md#writing-a-durable-store) | Recipes per runtime (JVM and Android, Apple, Linux, browsers and Node.js) that keep pre-shared OSCORE keys safe across restarts |
@@ -58,6 +59,9 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0016](adr/0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them |
 | [ADR 0017](adr/0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads |
 | [ADR 0018](adr/0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor |
+| [ADR 0019](adr/0019-revocation.md) | An observation ends when its security context or its permission does |
+| [ADR 0020](adr/0020-response-cache.md) | An optional response cache in the client, of whole representations, off by default |
+| [ADR 0021](adr/0021-fresh-requests.md) | A resource asks for fresh requests, which the server and the client settle with an Echo value |
 
 ## Protocol compliance and interop
 

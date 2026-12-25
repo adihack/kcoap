@@ -12,7 +12,8 @@
 #   gh pr checkout <number> && git commit -s ... && git push
 #
 # Not covered: the yarn locks in kotlin-js-store, which the Kotlin plugin writes for npm packages it chooses, and the
-# commits of libcoap and libedhoc in interop/, which stay fixed until the cross-tests are moved to newer ones.
+# commits of libcoap and libedhoc in interop/, which stay fixed until the cross-tests are moved to newer ones, and
+# ktlint and actionlint (scripts/lint, .github/workflows/checks.yml).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -25,6 +26,21 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # The images that the interop peers are built in.
+  - package-ecosystem: docker
+    directories: ['/interop/*']
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      interop:
+        patterns: ['*']
+    # The digest of 24.04 moves on; another release of Ubuntu is a change of the peers, to be made with the cross-tests.
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
   # gradle/libs.versions.toml, which build-logic and the samples read too, and the Gradle wrapper.
   - package-ecosystem: gradle

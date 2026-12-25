@@ -258,7 +258,19 @@ check has a test that breaks what it looks for, since a gate that cannot fail wo
 | shellcheck | a shell script has a warning | |
 | actionlint | a workflow is wrong | |
 
-Three more workflows do not need one either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
+`.github/workflows/vulnerabilities.yml` runs `scripts/check-vulnerabilities` every day, and when a dependency changes:
+it fails when a library that ships with kcoap has a known vulnerability that is neither fixed nor in
+[`gradle/accepted-vulnerabilities.txt`](../gradle/accepted-vulnerabilities.txt) with a reason
+([SECURITY.md](../SECURITY.md)). `scripts/check-vulnerabilities-test` breaks each part of it. Gradle only lists the
+libraries, without building them.
+
+**CodeQL** (`.github/workflows/codeql.yml`) looks for security mistakes in kcoap's Kotlin, in the workflows, and in the
+JavaScript and Python of the website, the samples and the tools, on every push to `main`, every pull request and once a
+week. It compiles the JVM main source sets for that, since Kotlin is analysed while it compiles; code that only the
+native and web targets have is not seen. A new Kotlin version needs a CodeQL that knows it: the job says so when it does
+not. Findings are in the repository's Security tab and as comments on the pull request.
+
+Three more workflows do not need a build either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
 ([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
 
 ## Continuous integration

@@ -87,7 +87,8 @@ and WebCrypto in browsers and Node.js. Those are part of the platform and are no
 On `linuxX64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
 3.6.0 as a static library (`libcrypto.a`, Apache-2.0). It does not ship in kcoap's artifacts, but it is
 linked into every Linux executable that uses `kcoap-crypto-default`, so whoever distributes such an
-executable also distributes OpenSSL.
+executable also distributes OpenSSL. Nothing in kcoap's metadata says so; [SECURITY.md](../SECURITY.md) says how its
+vulnerabilities are followed.
 
 ## Test vectors
 
@@ -144,10 +145,10 @@ The images are built on the developer's machine and in CI, and are never pushed 
 
 | Item | Where | Source | License |
 |---|---|---|---|
-| libcoap v4.3.5b | built by `interop/libcoap/Dockerfile` | https://github.com/obgm/libcoap, tag `v4.3.5b`, unmodified | BSD-2-Clause, with some files under other permissive licenses that its `LICENSE` lists. Read from the `develop` branch; the tag's file is **unconfirmed** |
+| libcoap v4.3.5b | built by `interop/libcoap/Dockerfile` | https://github.com/obgm/libcoap, tag `v4.3.5b`, its commit checked, unmodified | BSD-2-Clause, with some files under other permissive licenses that its `LICENSE` lists. Read from the `develop` branch; the tag's file is **unconfirmed** |
 | libedhoc `0363bd3` | built by `interop/libedhoc/Dockerfile` | https://github.com/kamil-kielbasa/libedhoc, pinned commit | MIT. Read from the `main` branch; the pinned commit's file is **unconfirmed** |
 | libedhoc's vendored dependencies: Mbed TLS, liboqs, XKCP, zcbor, Compact25519 | git submodules of libedhoc, inside the image | their upstream projects | **unconfirmed** at the pinned versions |
-| Ubuntu 24.04 and its packages (OpenSSL, compilers, CMake) | base image of both Dockerfiles | Ubuntu archive | their own licenses |
+| Ubuntu 24.04 and its packages (OpenSSL, compilers, CMake) | base image of both Dockerfiles, pinned by digest; the packages are the newest at build time | Ubuntu archive | their own licenses |
 | `edhoc_peer` | `interop/libedhoc/peer/` | kcoap's own code (Apache-2.0); it uses libedhoc's public headers and two internal ones | Apache-2.0 |
 | `coap.sh` | `interop/libcoap/coap.sh` | kcoap's own script | Apache-2.0 |
 
@@ -166,8 +167,10 @@ None of these ship in kcoap's artifacts.
 | animal-sniffer 1.28 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
 | Android API 26 signature (`net.sf.androidscents.signature:android-api-level-26`) | downloaded at build time | **unconfirmed** (its POM declares none) |
 | Conscrypt 2.5.2 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
+| Micrometer 1.18.1 (`io.micrometer:micrometer-core`) | jvmTest of `kcoap-edhoc-oscore`, downloaded at build time | Apache-2.0 (POM) |
 | `ktor-client-okhttp`, with OkHttp and Okio | jvmTest of `kcoap-transport-ktor-websocket`, downloaded at build time | Apache-2.0 (POMs) |
 | Node.js, Yarn, mocha and other npm test tools | downloaded at build time; `kotlin-js-store/yarn.lock` pins the npm packages | their own licenses |
+| ktlint 2.0.0 (`scripts/lint`), actionlint 1.7.12 (`checks.yml`) | downloaded by the script, as an image in CI | MIT |
 | GitHub Actions in `.github/workflows/` | run by GitHub | their own licenses |
 
 The API reference that `release.yml` builds with Dokka and deploys to GitHub Pages contains the page

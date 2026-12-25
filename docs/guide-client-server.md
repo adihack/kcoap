@@ -283,7 +283,8 @@ branch in a `when` over them.
 
 Events say what happened, to count; `stats()` says what is held now, to graph. Both are cheap enough to leave
 on in production: the listener runs outside the endpoint's locks, and `stats()` reads counts each layer keeps
-current, without a lock.
+current, without a lock. [Running a server](operating.md#metrics) has an adapter for Micrometer, and says what to alert
+on.
 
 ```kotlin
 val monitoring = CoapEndpointConfig {
