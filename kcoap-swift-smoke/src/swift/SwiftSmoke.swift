@@ -51,6 +51,8 @@ struct SmokeMain {
         builder.echoRetry = false
         builder.securityReserve = 0
         builder.observeCancellation = ObserveCancellation.forget
+        // Write only in Kotlin (a getter deprecated with ERROR); this line stops compiling if that hides the setter.
+        builder.security = SmokeFixture.shared.plainSecurity
         SmokeFixture.shared.applyRequestTimeout(builder: builder, milliseconds: 300)
         let config = builder.build()
         check(config.preferredBlockSize?.intValue == 256, "the builder keeps preferredBlockSize 256")
@@ -58,6 +60,7 @@ struct SmokeMain {
         check(config.echoRetry == false, "the builder keeps echoRetry false")
         check(config.securityReserve == 0, "the builder keeps securityReserve 0")
         check(config.observeCancellation == ObserveCancellation.forget, "the builder keeps observeCancellation FORGET")
+        check(config.security != nil, "the builder keeps the message security")
         check(
             SmokeFixture.shared.requestTimeoutMilliseconds(config: config) == 300,
             "the builder keeps a request timeout of 300 ms"

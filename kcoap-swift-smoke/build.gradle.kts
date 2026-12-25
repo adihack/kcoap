@@ -40,6 +40,7 @@ kotlin {
             api(project(":kcoap-coap-message"))
             api(project(":kcoap-common"))
             implementation(project(":kcoap-testkit"))
+            implementation(project(":kcoap-transport"))
             implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
