@@ -87,7 +87,8 @@ and WebCrypto in browsers and Node.js. Those are part of the platform and are no
 On `linuxX64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
 3.6.0 as a static library (`libcrypto.a`, Apache-2.0). It does not ship in kcoap's artifacts, but it is
 linked into every Linux executable that uses `kcoap-crypto-default`, so whoever distributes such an
-executable also distributes OpenSSL.
+executable also distributes OpenSSL. Nothing in kcoap's metadata says so; [SECURITY.md](../SECURITY.md) says how its
+vulnerabilities are followed.
 
 ## Test vectors
 

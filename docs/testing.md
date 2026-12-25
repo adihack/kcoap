@@ -258,6 +258,12 @@ check has a test that breaks what it looks for, since a gate that cannot fail wo
 | shellcheck | a shell script has a warning | |
 | actionlint | a workflow is wrong | |
 
+`.github/workflows/vulnerabilities.yml` runs `scripts/check-vulnerabilities` every day, and when a dependency changes:
+it fails when a library that ships with kcoap has a known vulnerability that is neither fixed nor in
+[`gradle/accepted-vulnerabilities.txt`](../gradle/accepted-vulnerabilities.txt) with a reason
+([SECURITY.md](../SECURITY.md)). `scripts/check-vulnerabilities-test` breaks each part of it. Gradle only lists the
+libraries, without building them.
+
 Three more workflows do not need one either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
 ([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
 
