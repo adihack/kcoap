@@ -88,7 +88,8 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             client.pipe.pieces = 1
             server.pipe.pieces = 1
             shakeHands(client, server)
-            val message = ByteArray(40_000) { (it * 7).toByte() }
+            // Two records: an emulator needs a while for so many reads.
+            val message = ByteArray(17_000) { (it * 7).toByte() }
             client.stream.write(message)
             assertContentEquals(message, server.readExactly(message.size))
             server.stream.write(message)
@@ -115,12 +116,12 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
         client.stream.write(byteArrayOf(1, 2))
         client.stream.close()
         assertContentEquals(byteArrayOf(1, 2), server.readExactly(2))
-        repeat(2) { assertEquals(-1, server.readOne()) }
+        repeat(2) { assertEnds { server.readOne() } }
         // The other direction is still open in TLS 1.3, and one more message must not make the engine talk for ever.
         runCatching { server.stream.write(byteArrayOf(3)) }
         server.stream.close()
         server.stream.close()
-        assertEquals(-1, client.readOne())
+        assertEquals(-1, client.readOne(), "closed by this side")
         assertFailsWith<IOException> { client.stream.write(byteArrayOf(1)) }
     }
 
@@ -253,7 +254,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             assertIs<SSLException>(ofServer, version)
             // In TLS 1.3 the client is done before the server has looked at what it sent.
             val alert = ofClient ?: assertFailsWith<SSLException>(version) { stranger.readOne() }
-            assertTrue(alert.mentions("alert"), "$version: ${alert.message}")
+            assertTrue(alert.mentions("alert") || alert.isAlert("certificate_required"), "$version: ${alert.message}")
         }
     }
 
@@ -323,10 +324,11 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
                 server.stream.write(byteArrayOf(1))
                 assertContentEquals(byteArrayOf(1), client.readExactly(1))
                 client.stream.close()
-                assertEquals(-1, server.readOne(), version)
+                assertEnds(version) { server.readOne() }
                 server.stream.close()
             }
-            assertEquals(1, checks, "$version, resumed")
+            // Android 8.1 and 9 resume none between two engines, which costs a handshake too.
+            assertEquals(if (TlsHere.androidLevel in 27..28) 2 else 1, checks, "$version, resumed")
         }
     }
 

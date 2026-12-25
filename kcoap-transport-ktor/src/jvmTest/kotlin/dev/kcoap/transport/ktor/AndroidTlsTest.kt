@@ -70,7 +70,7 @@ class AndroidTlsTest {
                 accepted.write(byteArrayOf(9))
                 assertContentEquals(byteArrayOf(9), client.readExactly(1))
                 client.close()
-                assertEquals(-1, accepted.read(ByteArray(1), 0, 1), "$ofClient client, $ofServer server")
+                assertEnds(accepted, "$ofClient client, $ofServer server")
                 accepted.close()
             }
             connector.close()

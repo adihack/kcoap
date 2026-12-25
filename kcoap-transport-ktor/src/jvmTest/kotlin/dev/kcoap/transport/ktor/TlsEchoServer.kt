@@ -10,6 +10,7 @@ import java.util.Collections
 import javax.net.ssl.ExtendedSSLSession
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SNIHostName
+import javax.net.ssl.SNIServerName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -86,8 +87,9 @@ class TlsEchoServer(
                 // Here and not on the server socket, which on Android passes no protocols on.
                 if (TlsHere.hasAlpn) socket.sslParameters = socket.sslParameters.apply { applicationProtocols = this@TlsEchoServer.applicationProtocols.toTypedArray() }
                 socket.startHandshake()
-                val names = (socket.session as ExtendedSSLSession).requestedServerNames
-                serverNames += names.filterIsInstance<SNIHostName>().firstOrNull()?.asciiName
+                // Android 8.0 says null for none, whatever its own annotations say.
+                val names: List<SNIServerName>? = (socket.session as ExtendedSSLSession).requestedServerNames
+                serverNames += names.orEmpty().filterIsInstance<SNIHostName>().firstOrNull()?.asciiName
                 cipherSuites += socket.session.cipherSuite
                 versions += socket.session.protocol
                 // Conscrypt says null for none.

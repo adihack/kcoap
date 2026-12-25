@@ -8,6 +8,7 @@ import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.transport.PeerIdentity
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.KeyStore
@@ -102,6 +103,8 @@ class CoapOverTlsTest {
 
     @Test
     fun theGuidesExampleWorks() = withScope { scope ->
+        // The guide's server is on port 5684, which needs none (RFC 8323 §8.2); this one is where a port is free.
+        assumeAlpn()
         val password = "secret".toCharArray()
         fun client(name: String) =
             secureClient(scope, authority.certificate, TestCertificates.issue(authority, name, isClient = true).keyStore(password), password)
@@ -127,7 +130,11 @@ class CoapOverTlsTest {
             socket.outputStream.write(byteArrayOf(0x00, 0xE1.toByte()))
             var bytes = ByteArray(0)
             while (true) {
-                val next = socket.inputStream.read()
+                val next = try {
+                    socket.inputStream.read()
+                } catch (e: IOException) {
+                    if (TlsHere.sendsCloseNotify) throw e else -1
+                }
                 if (next < 0) break
                 bytes += next.toByte()
                 if (bytes.takeLast(4) == "last".encodeToByteArray().toList()) requested.complete(Unit)
@@ -166,7 +173,13 @@ class CoapOverTlsTest {
     @Test
     fun aServerWithoutTlsFailsTheRequest() = withScope { scope ->
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { plain ->
-            thread(isDaemon = true) { plain.accept().use { it.getOutputStream().write(byteArrayOf(0x00, 0xE1.toByte(), 0, 0, 0, 0)) } }
+            thread(isDaemon = true) {
+                plain.accept().use {
+                    // Closed with a ClientHello unread, the connection would be reset, and the answer perhaps lost.
+                    it.getInputStream().read(ByteArray(8192))
+                    it.getOutputStream().write(byteArrayOf(0x00, 0xE1.toByte(), 0, 0, 0, 0))
+                }
+            }
             val client = CoapClient(listOf(KtorTlsConnector(clientConfig(trust))), scope)
             val error = assertFailsWith<CoapException> { client.get("coaps+tcp://localhost:${plain.localPort}/") }
             assertTrue(generateSequence<Throwable>(error) { it.cause }.any { it is SSLException }, "$error")

@@ -112,7 +112,7 @@ class KtorTlsListenerTest {
             launch { accepted.write(message) }
             assertContentEquals(message, client.await().readExactly(message.size))
             client.await().close()
-            assertEquals(-1, accepted.read(ByteArray(1), 0, 1))
+            assertEnds(accepted)
             accepted.close()
         }
         connector.close()
@@ -263,6 +263,7 @@ class KtorTlsListenerTest {
     fun aPlatformWithoutAlpnServesOtherPortsOnlyWhenAllowed() = real {
         val none = Alpn(null, null)
         val log = dev.kcoap.log.LoggerFactory.Global
+        val config = TlsServerConfig(server.identity())
         val error = assertFailsWith<IllegalArgumentException> { KtorTlsListener.bind(config, "127.0.0.1", 0, null, log, none) }
         assertTrue("needs ALPN `coap`" in error.message.orEmpty(), error.message)
         val lenient = TlsServerConfig(server.identity(), allowsAnyPortWithoutAlpn = true)
@@ -391,7 +392,7 @@ class KtorTlsListenerTest {
                     val connection = listener.next()
                     launch {
                         connection.write(connection.readExactly(30_000))
-                        assertEquals(-1, connection.read(ByteArray(1), 0, 1))
+                        assertEnds(connection)
                         connection.close()
                     }
                 }
@@ -502,7 +503,7 @@ class KtorTlsListenerTest {
             accepted.write(byteArrayOf(2))
             assertContentEquals(byteArrayOf(2), client.readExactly(1))
             accepted.close()
-            assertEquals(-1, client.read(ByteArray(1), 0, 1))
+            assertEnds(client)
             client.close()
         }
         eventually { assertFailsWith<Exception> { connector.connect(Endpoint.Tcp("localhost", listener.localEndpoint.port, usesTls = true)) } }

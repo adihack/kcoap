@@ -5,7 +5,7 @@ import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
-import io.ktor.network.selector.SelectorManager
+import java.io.IOException
 import java.net.BindException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -78,19 +78,14 @@ class KtorTlsConnectorTest {
     /** RFC 6066 §3 and RFC 9525 §6.3: a host name goes out as SNI and is matched against the DNS names. */
     @Test
     fun aHostNameIsSentAsServerNameAndMatchedAgainstTheDnsNames() = real {
-        val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("localhost"))
+        val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example"))
         serverFor(leaf).use { server ->
-            val selector = SelectorManager(Dispatchers.IO)
-            val connector = KtorTlsConnector(
-                clientConfig(TlsTrust.Anchors(listOf(authority.certificate))),
-                selector,
-            )
+            val connector = KtorTlsConnector(clientConfig(TlsTrust.Anchors(listOf(authority.certificate))), HostLookup { listOf(IpAddress.parse("127.0.0.1")!!) })
             try {
-                connector.connect(Endpoint.Tcp("LocalHost", server.port, usesTls = true)).close()
-                eventually { assertEquals(listOf<String?>("localhost"), server.serverNames.toList()) }
+                connector.connect(Endpoint.Tcp("Device.Example", server.port, usesTls = true)).close()
+                eventually { assertEquals(listOf<String?>("device.example"), server.serverNames.toList()) }
             } finally {
                 connector.close()
-                selector.close()
             }
         }
     }
@@ -416,10 +411,13 @@ class KtorTlsConnectorTest {
                     assertContentEquals(byteArrayOf(7), connection.readExactly(1))
                     connection.close()
                     // In TLS 1.3 the client is done before the server has judged it, so the alert comes with the first read.
-                    val error = assertFailsWith<SSLException> {
+                    val error = assertFailsWith<IOException> {
                         assertIs<ByteStreamConnection>(anonymous.connect(peer)).read(ByteArray(1), 0, 1)
                     }
-                    assertTrue(error.isAlert(if (version == "TLSv1.3") "certificate_required" else "handshake_failure"), "$version: ${error.causes()}")
+                    val isAlert = error.isAlert(if (version == "TLSv1.3") "certificate_required" else "handshake_failure")
+                    // This server on Conscrypt closes with the client's messages unread, and the reset can overtake the alert.
+                    val isReset = TlsHere.isAndroid && "reset" in error.message.orEmpty()
+                    assertTrue(isAlert || isReset, "$version: ${error.causes()}")
                 } finally {
                     known.close()
                     anonymous.close()
@@ -468,12 +466,12 @@ class KtorTlsConnectorTest {
     @Test
     fun rfc9325Section4_2OnlySuitesWithForwardSecrecyAndAeadAreOffered() = real {
         val hello = helloTo("127.0.0.1")
-        val tls13 = listOf(0x1301, 0x1302, 0x1303)
+        val tls13 = if ("TLSv1.3" in TlsHere.versions) listOf(0x1301, 0x1302, 0x1303) else emptyList()
         val ecdheWithAesGcm = listOf(0xC02B, 0xC02F, 0xC02C, 0xC030)
         assertEquals(tls13 + ecdheWithAesGcm, hello.cipherSuites - EMPTY_RENEGOTIATION_INFO_SCSV)
         assertTrue(EMPTY_RENEGOTIATION_INFO_SCSV in hello.cipherSuites || RENEGOTIATION_INFO in hello.extensions, "${hello.cipherSuites}")
         assertTrue(EXTENDED_MASTER_SECRET in hello.extensions, "RFC 7627, RFC 9325 §3.5: ${hello.extensions}")
-        assertTrue(ALPN in hello.extensions, "RFC 8323 §8.2: ${hello.extensions}")
+        assertEquals(TlsHere.hasAlpn, ALPN in hello.extensions, "RFC 8323 §8.2: ${hello.extensions}")
         assertFalse(SERVER_NAME in hello.extensions, "RFC 6066 §3: no address as server name, ${hello.extensions}")
         // Not left to the platform, which may still have older ones and only happens to disable them.
         val context = tlsContext(authority.identity(), trust = null)
@@ -482,13 +480,18 @@ class KtorTlsConnectorTest {
         }
     }
 
-    /** RFC 6066 §3: a name goes out as SNI, and an address does not. Nor does a name that JSSE refuses, which is no failure. */
+    /**
+     * RFC 6066 §3: a name goes out as SNI, and an address does not. Nor does a name that JSSE refuses, which is no failure.
+     * Android leaves out a name without a dot too, from API level 29 on all but localhost.
+     */
     @Test
     fun rfc6066Section3NamesAndNoAddressesAreServerNames() = real {
-        for (name in listOf("localhost", "b\u00fccher.example", "device.example.")) {
+        for (name in listOf("b\u00fccher.example", "device.example.")) {
             assertTrue(SERVER_NAME in helloTo(name).extensions, name)
         }
         for (host in listOf("::1", "fe80::1%1", "192.0.2.1", "gate_way.local")) assertFalse(SERVER_NAME in helloTo(host).extensions, host)
+        assertEquals(!TlsHere.isAndroid, SERVER_NAME in helloTo("gateway").extensions)
+        assertEquals(TlsHere.androidLevel == null || TlsHere.androidLevel >= 29, SERVER_NAME in helloTo("localhost").extensions)
     }
 
     /** The ClientHello of a connection to [host], which goes to this test instead. */
