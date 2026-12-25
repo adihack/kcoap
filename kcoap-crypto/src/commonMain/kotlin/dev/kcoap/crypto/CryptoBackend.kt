@@ -196,10 +196,47 @@ public interface CryptoBackend {
     public suspend fun supports(algorithm: HashAlgorithm): Boolean = Probe.hash(this, algorithm)
 }
 
-/** Forward AES block permutation. CCM, CTR and CBC-MAC only ever need the encrypt direction. */
+/**
+ * Forward AES block permutation. CCM, CTR and CBC-MAC only ever need the encrypt direction.
+ *
+ * [encryptBlock] is all a cipher needs. A platform that computes the AES key schedule for each call spends most of its
+ * time on that, so a cipher does well to override the other two with one call for all the blocks.
+ */
 public fun interface AesBlockCipher {
     /** Encrypts exactly one 16-byte block and returns a new 16-byte array. */
     public suspend fun encryptBlock(block: ByteArray): ByteArray
+
+    /** Encrypts each 16-byte block of [blocks] by itself, as [encryptBlock] does, into a new array of the same size. */
+    public suspend fun encryptBlocks(blocks: ByteArray): ByteArray {
+        requireBlocks(blocks)
+        val output = ByteArray(blocks.size)
+        for (offset in blocks.indices step BLOCK_SIZE) {
+            encryptBlock(blocks.copyOfRange(offset, offset + BLOCK_SIZE)).copyInto(output, offset)
+        }
+        return output
+    }
+
+    /**
+     * Continues a CBC-MAC (RFC 3610 §2.2) from the 16 bytes of [state], all zero at the start, over
+     * the 16-byte blocks of [blocks]: each is XORed into the state, which is then encrypted. Returns the new state,
+     * which is also the last block that CBC mode gives with [state] as its IV.
+     */
+    public suspend fun cbcMac(state: ByteArray, blocks: ByteArray): ByteArray {
+        requireBlocks(blocks)
+        require(state.size == BLOCK_SIZE) { "A CBC-MAC state has $BLOCK_SIZE bytes, not ${state.size}" }
+        var mac = state.copyOf()
+        for (offset in blocks.indices step BLOCK_SIZE) {
+            val input = ByteArray(BLOCK_SIZE) { (mac[it].toInt() xor blocks[offset + it].toInt()).toByte() }
+            mac = encryptBlock(input)
+        }
+        return mac
+    }
+}
+
+private const val BLOCK_SIZE = 16
+
+private fun requireBlocks(blocks: ByteArray) {
+    require(blocks.size % BLOCK_SIZE == 0) { "${blocks.size} bytes are not whole AES blocks" }
 }
 
 /** AEAD with the COSE convention: ciphertext output is `ciphertext || tag`. */

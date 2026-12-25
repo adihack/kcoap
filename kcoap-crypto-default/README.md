@@ -67,7 +67,7 @@ asking the provider, never by checking the platform:
 
 | Need | Provider has it | Provider lacks it |
 |---|---|---|
-| AES block for CCM | AES-ECB on single blocks | AES-CTR: a zero block encrypted with the input as the counter is `AES_K(input)` (WebCrypto) |
+| AES blocks for CCM | AES-ECB, all blocks of a message in one call; its CBC-MAC with one call of AES-CBC | AES-CTR block by block: a zero block encrypted with the input as the counter is `AES_K(input)` (WebCrypto, whose AES-CBC does the CBC-MAC) |
 | ECDH or ECDSA from a compressed point | — | the contract asks for uncompressed points, which protocol code makes with `Sec1` (kcoap-crypto); this backend also takes compressed ones and expands them with `Sec1` before the provider sees them |
 | An AEAD, curve or key size | used | `UnsupportedAlgorithmException`: ChaCha20/Poly1305 on WebCrypto, 192-bit AES in Chromium, X25519 or Ed25519 in browsers that predate them |
 
@@ -94,7 +94,7 @@ values.
 | Test | What |
 |---|---|
 | `AesCcmTest` | all 24 RFC 3610 packets, the RFC 8613 Appendix C AEAD vectors, tampering |
-| `AesBlockTest` | FIPS 197 Appendix C through both AES-block constructions, ECB and CTR agree where ECB exists, RFC 3610 through CTR |
+| `AesBlockTest` | FIPS 197 Appendix C through both AES-block constructions, ECB and CTR agree where ECB exists, many blocks in one call against single ones and NIST SP 800-38A Appendix F, RFC 3610 through CTR |
 | `HkdfTest` | RFC 5869, RFC 8613 Appendix C key derivation |
 | `AsymmetricTest` | RFC 7748 (X25519), RFC 8032 (Ed25519), ECDH and ECDSA on fresh keys, compressed points, fresh platform keys of both parities through `Sec1` (whose vectors are in kcoap-crypto), unusable peer keys |
 | `PlatformAeadTest`, `CapabilitiesTest` | every AEAD round-trips or is reported unsupported; the mandatory algorithms are supported everywhere |
