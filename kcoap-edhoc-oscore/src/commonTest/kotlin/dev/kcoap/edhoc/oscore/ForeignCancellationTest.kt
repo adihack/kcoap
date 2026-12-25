@@ -44,7 +44,7 @@ class ForeignCancellationTest {
         EdhocClientHandshake(
             if (resolver == null) peers.initiatorConfig() else peers.initiatorConfig(credentialResolver = resolver),
             crypto, server,
-        ) { edhoc.handle(it.payload, peer).also(seen::add) }
+        ) { edhoc.handle(it.payload, peer, null).also(seen::add) }
 
     private fun assertServerError(response: CoapResponse) {
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, response.code)
@@ -61,7 +61,7 @@ class ForeignCancellationTest {
         assertServerError(responses.last())
 
         val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
-        val message2 = edhoc.handle(EdhocOverCoap.message1Request(server, initiator.createMessage1()).payload, peer).payload
+        val message2 = edhoc.handle(EdhocOverCoap.message1Request(server, initiator.createMessage1()).payload, peer, null).payload
         initiator.processMessage2(message2)
         val (message3, session) = initiator.createMessage3()
         val failure = assertFailsWith<EdhocException>("RFC 9668") {

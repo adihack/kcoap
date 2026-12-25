@@ -82,7 +82,7 @@ class CombinedRequestFuzzTest {
             val server = EdhocServer(peers.responderConfig(), crypto, contexts)
             val security = CombinedRequestServer(server, OscoreServer(contexts))
             val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-                server.handle(it.payload, peer)
+                server.handle(it.payload, peer, it.options.echo)
             }
             val genuine = assertNotNull(handshake.runCombined().security.protectRequest(request, peer)).message
             val forged = genuine.toBuilder().apply {
@@ -128,7 +128,7 @@ class CombinedRequestFuzzTest {
         val server = EdhocServer(peers.responderConfig(), crypto, contexts)
         val security = CombinedRequestServer(server, OscoreServer(contexts))
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-            server.handle(it.payload, peer)
+            server.handle(it.payload, peer, it.options.echo)
         }
         val genuine = assertNotNull(
             handshake.runCombined().security.protectRequest(CoapMessage.request(CoapCode.GET), peer),
@@ -158,7 +158,7 @@ class CombinedRequestFuzzTest {
         val server = EdhocServer(peers.responderConfig(), crypto, contexts)
         val security = CombinedRequestServer(server, OscoreServer(contexts))
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-            server.handle(it.payload, peer)
+            server.handle(it.payload, peer, it.options.echo)
         }
         val genuine = assertNotNull(
             handshake.runCombined().security.protectRequest(CoapMessage.request(CoapCode.GET), peer),

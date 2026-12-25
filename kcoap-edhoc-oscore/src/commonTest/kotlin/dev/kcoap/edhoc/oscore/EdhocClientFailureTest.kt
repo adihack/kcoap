@@ -48,7 +48,7 @@ class EdhocClientFailureTest {
         val peers = Peers.create(crypto)
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository())
         return EdhocClientHandshake(peers.initiatorConfig(), crypto, server, sequenceStore = sequenceStore) {
-            edhoc.handle(it.payload, peer)
+            edhoc.handle(it.payload, peer, null)
         }
     }
 

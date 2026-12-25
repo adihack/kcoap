@@ -171,7 +171,7 @@ class EdhocServerSessionsTest {
         val sameAsCi = ConnectionIdentifierProvider.fixed(ConnectionIdentifier(byteArrayOf(0x2b)))
         val server2 = EdhocServer(peers.responderConfig(), FixedShortIds(crypto, 0x2b), InMemoryContextRepository())
         val session2 = EdhocClientHandshake(peers.initiatorConfig(connectionIdentifiers = sameAsCi), crypto, serverUri) {
-            server2.handle(it.payload, alice)
+            server2.handle(it.payload, alice, null)
         }.run()
         assertEquals(2, session2.edhoc.responderConnectionIdentifier.size, "C_R never equals C_I")
     }
@@ -332,8 +332,8 @@ class EdhocServerSessionsTest {
         val events = mutableListOf<EdhocServerEvent>()
         val server = EdhocServer(
             peers.responderConfig(), counting, InMemoryContextRepository(),
-            maxPendingSessions = 3, maxPendingSessionsPerPeer = 2, timeSource = TestTimeSource(),
-            eventListener = { events += it },
+            maxPendingSessions = 3, maxPendingSessionsPerPeer = 2, addressVerificationThreshold = NEVER,
+            timeSource = TestTimeSource(), eventListener = { events += it },
         )
         suspend fun start(peer: Endpoint): CoapResponse = server.start(peer, initiator(peers))
 
@@ -377,8 +377,9 @@ class EdhocServerSessionsTest {
         val events = mutableListOf<EdhocServerEvent>()
         val server = EdhocServer(
             peers.responderConfig(ephemeralKeys = recording(ephemeralKeys)), crypto, InMemoryContextRepository(),
-            maxPendingSessions = 3, maxPendingSessionsPerPeer = 2, pendingSessionLifetime = 60.seconds,
-            pendingSessionGracePeriod = 5.seconds, timeSource = clock, eventListener = { events += it },
+            maxPendingSessions = 3, maxPendingSessionsPerPeer = 2, addressVerificationThreshold = NEVER,
+            pendingSessionLifetime = 60.seconds, pendingSessionGracePeriod = 5.seconds,
+            timeSource = clock, eventListener = { events += it },
         )
         val oldest = initiator(peers)
         oldest.processMessage2(server.start(alice, oldest).payload)
@@ -437,7 +438,7 @@ class EdhocServerSessionsTest {
         assertEquals(CoapCode.CHANGED, server.start(alice, initiator(peers)).code)
         // A malformed message_1 gives its place back too.
         val malformed = EdhocOverCoap.message1Request(resource, byteArrayOf(0)).payload
-        repeat(2) { assertEquals(CoapCode.BAD_REQUEST, server.handle(malformed, bob).code) }
+        repeat(2) { assertEquals(CoapCode.BAD_REQUEST, server.handle(malformed, bob, null).code) }
     }
 
     @Test
@@ -446,7 +447,7 @@ class EdhocServerSessionsTest {
         val clock = TestTimeSource()
         val server = EdhocServer(
             peers.responderConfig(), crypto, InMemoryContextRepository(), maxPendingSessions = 1,
-            pendingSessionLifetime = 1.seconds, timeSource = clock,
+            addressVerificationThreshold = NEVER, pendingSessionLifetime = 1.seconds, timeSource = clock,
             eventListener = { throw IllegalStateException("boom") },
         )
         val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
@@ -523,15 +524,15 @@ class EdhocServerSessionsTest {
         val initiator = initiator(peers)
         val message1 = EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload
         val tight = server(message1.size - 1)
-        assertTooLarge(message1.size - 1L, tight.handle(message1, alice))
+        assertTooLarge(message1.size - 1L, tight.handle(message1, alice, null))
         assertEquals(0, tight.pendingSessions())
         assertEquals(0, counting.operations, "no cryptography for it")
-        assertEquals(CoapCode.CHANGED, server(message1.size).handle(message1, alice).code)
+        assertEquals(CoapCode.CHANGED, server(message1.size).handle(message1, alice, null).code)
 
         // The default: 32 KiB, for certificate chains.
         val server = EdhocServer(peers.responderConfig(), counting, InMemoryContextRepository())
-        assertTooLarge(32 * 1024, server.handle(byteArrayOf(0xF5.toByte()) + ByteArray(32 * 1024), alice))
-        initiator.processMessage2(server.handle(message1, alice).payload)
+        assertTooLarge(32 * 1024, server.handle(byteArrayOf(0xF5.toByte()) + ByteArray(32 * 1024), alice, null))
+        initiator.processMessage2(server.handle(message1, alice, null).payload)
         val (message3, session) = initiator.createMessage3()
         val responderId = session.responderConnectionIdentifier
         assertTooLarge(32 * 1024, server.continueWith(alice, responderId, ByteArray(32 * 1024)))
@@ -814,7 +815,7 @@ class EdhocServerSessionsTest {
         val contexts = InMemoryContextRepository()
         val server = EdhocServer(peers.responderConfig(), crypto, contexts, sequenceStore = serverStore)
         val client = EdhocClientHandshake(peers.initiatorConfig(), crypto, serverUri, sequenceStore = clientStore) {
-            server.handle(it.payload, alice)
+            server.handle(it.payload, alice, null)
         }
 
         val sequential = client.run()
@@ -839,7 +840,7 @@ class EdhocServerSessionsTest {
 
     private fun handshake(peers: Peers, server: EdhocServer, peer: Endpoint) =
         EdhocClientHandshake(peers.initiatorConfig(connectionIdentifiers = clientIds), crypto, serverUri) {
-            server.handle(it.payload, peer)
+            server.handle(it.payload, peer, null)
         }
 
     private fun initiator(peers: Peers) =
@@ -873,13 +874,13 @@ class EdhocServerSessionsTest {
     }
 
     private suspend fun EdhocServer.start(peer: Endpoint, initiator: EdhocInitiator): CoapResponse =
-        handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer)
+        handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer, null)
 
     private suspend fun EdhocServer.continueWith(
         peer: Endpoint,
         responderId: ConnectionIdentifier,
         message: ByteArray,
-    ): CoapResponse = handle(EdhocOverCoap.continuationRequest(resource, responderId, message).payload, peer)
+    ): CoapResponse = handle(EdhocOverCoap.continuationRequest(resource, responderId, message).payload, peer, null)
 
     /** Runs a session from message_1 to message_3 for [peer]: the answer to message_3, and the session's C_R. */
     private suspend fun EdhocServer.completeWith(peers: Peers, peer: Endpoint): Pair<CoapResponse, ConnectionIdentifier> {

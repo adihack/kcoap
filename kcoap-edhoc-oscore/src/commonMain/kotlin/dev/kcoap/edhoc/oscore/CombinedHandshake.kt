@@ -7,11 +7,9 @@ package dev.kcoap.edhoc.oscore
  *
  * ```
  * val (session, security) = handshake.runCombined()
- * session.edhoc.destroy() // the OSCORE context has its own keys
  * ```
  *
- * @property session the EDHOC session and the OSCORE context derived from it. The caller owns the EDHOC session and
- *   destroys it, at once or when it needs no more keys from it ([EdhocOscoreSession.edhoc]).
+ * @property session the EDHOC session and the OSCORE context derived from it.
  * @property security protects requests with that context; the first one also completes the handshake on
  *   the server.
  */

@@ -47,7 +47,7 @@ class InitiatorErrorsTest {
 
         suspend fun exchange(request: CoapRequest): CoapResponse {
             requests += EdhocOverCoap.parseRequest(request.payload)
-            return answer(requests.size) { edhoc.handle(request.payload, peer) }
+            return answer(requests.size) { edhoc.handle(request.payload, peer, null) }
         }
 
         fun client(

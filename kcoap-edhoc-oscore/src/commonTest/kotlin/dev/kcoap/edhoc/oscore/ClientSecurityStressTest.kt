@@ -49,7 +49,7 @@ class ClientSecurityStressTest {
         val peers = Peers.create(crypto)
         val server = server(peers)
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-            server.edhoc.handle(it.payload, peer)
+            server.edhoc.handle(it.payload, peer, it.options.echo)
         }
         Stress.run(iterations = 12, parallelism = 1) {
             val sessions = Stress.race(*Array(4) { suspend { handshake.run() } }).map { it.getOrThrow() }
@@ -72,7 +72,7 @@ class ClientSecurityStressTest {
         val server = server(peers)
         Stress.run(iterations = 25, parallelism = 4) {
             val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-                server.edhoc.handle(it.payload, peer)
+                server.edhoc.handle(it.payload, peer, it.options.echo)
             }
             val security = handshake.runCombined().security
             val combined = Stress.race(
@@ -95,7 +95,7 @@ class ClientSecurityStressTest {
         val peers = Peers.create(crypto)
         val server = server(peers)
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-            server.edhoc.handle(it.payload, peer)
+            server.edhoc.handle(it.payload, peer, it.options.echo)
         }
         val oscore = OscoreClient(handshake.run().oscore)
         val security = PeerSecurity()

@@ -269,9 +269,8 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
     val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
     val server = CoapUri.parse("coap://127.0.0.1:5683")
     // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
-    val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
+    val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
     peers.install(client, server, protection)
-    session.edhoc.destroy() // the OSCORE context has its own keys
     println(client.get("coap://127.0.0.1:5683/lights").payloadAsText())
     client.close()
 }
@@ -285,8 +284,9 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)).
 - A production `EdhocServer` bounds its repository and its pending handshakes; the
   [kcoap-edhoc-oscore README](../kcoap-edhoc-oscore/README.md) says how, and what a handler learns about its peer.
-- `runCombined()` and `run()` return the EDHOC session too. It holds secrets from which the OSCORE keys can be derived
-  again (RFC 9528 §9.8), so destroy it once the protection is installed, unless you want more keys from its exporter.
+- `runCombined()` and `run()` return the EDHOC session too, for the peer's credential. Its secrets are wiped, since the
+  OSCORE keys can be derived again from them (RFC 9528 §9.8). For more keys from its exporter, pass
+  `keepsSessionKeys = true` to the handshake and destroy the session yourself.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
   not answer with EDHOC at all.
@@ -310,7 +310,6 @@ message_3 exceed a UDP datagram and travel block-wise. So message_3 never fits a
 ```kotlin
 val session = EdhocClientHandshake.over(client, server, config, postQuantum).run() // message_1 to message_3
 peers.install(client, server, OscoreClient(session.oscore))
-session.edhoc.destroy() // the OSCORE context has its own keys
 ```
 
 Suite -24 is cross-tested against libedhoc in both roles with EDHOC's own messages

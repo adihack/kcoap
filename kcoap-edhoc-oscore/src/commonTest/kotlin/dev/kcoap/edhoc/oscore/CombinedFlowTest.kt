@@ -352,7 +352,7 @@ class CombinedFlowTest {
         val config = stack.peers.initiatorConfig(eadHandler = LargeMessage3(2_400))
         val (_, protection) = EdhocClientHandshake(config, crypto, stack.base) {
             delay(20.seconds)
-            stack.edhoc.handle(it.payload, peer)
+            stack.edhoc.handle(it.payload, peer, null)
         }.runCombined()
         stack.security.install(stack.client, stack.base, protection)
 
@@ -725,7 +725,7 @@ class CombinedFlowTest {
         val edhoc = EdhocServer(peers.responderConfig(credentialResolver = resolver?.invoke(trusted) ?: trusted), crypto, contexts)
         val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
         val resource = CoapUri.parse("coap://192.0.2.1/.well-known/edhoc")
-        initiator.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer).payload)
+        initiator.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer, null).payload)
         val (message3, session) = initiator.createMessage3()
         val client = CombinedRequestSecurity(OscoreClient(session.oscoreContext(crypto)), message3)
         return Repeating(contexts, edhoc, CombinedRequestServer(edhoc, OscoreServer(contexts)), client)
@@ -773,7 +773,7 @@ class CombinedFlowTest {
         val repeated = async { setup.server.unprotectRequest(second.message, peer) }
         val alone = async {
             val (id, message) = kidOf(second) to CborReader(second.message.payload).readEncodedItem()
-            setup.edhoc.handle(ConnectionIdentifier(id).encode() + message, peer)
+            setup.edhoc.handle(ConnectionIdentifier(id).encode() + message, peer, null)
         }
         delay(1.seconds)
         assertFalse(repeated.isCompleted)

@@ -114,7 +114,6 @@ class OuterBlockInteropTest {
         assertContentEquals(body(700), stored.singleOrNull(), log)
         assertBlocks(log, atLeast = 13)
         assertNotNull(contexts.find(session.edhoc.peerConnectionIdentifier.bytes, null), "the server has the context")
-        session.edhoc.destroy()
     }
 
     /** RFC 8613 §8.4.1: libcoap's proxy cuts a protected response of 1134 bytes, and the client verifies the whole. */

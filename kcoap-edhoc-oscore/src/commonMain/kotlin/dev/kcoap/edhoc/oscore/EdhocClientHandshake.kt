@@ -42,11 +42,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * // Three messages, then OSCORE:
  * val session = handshake.run()
  * val security = OscoreClient(session.oscore)
- * session.edhoc.destroy() // the OSCORE context has its own keys
  *
  * // Or two round trips in total, message_3 riding on the first OSCORE request (RFC 9668):
  * val (session, security) = handshake.runCombined()
- * session.edhoc.destroy()
  * ```
  *
  * Cipher suite negotiation (RFC 9528 §6.3) is handled: when the server answers message_1 with error
@@ -62,8 +60,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * what they threw. Whatever [exchange] throws, such as kcoap-coap's `CoapException` for a request that got no
  * response, passes through as it is. A run that fails or
  * is cancelled at any step wipes what it holds (RFC 9528 §9.8): the Initiator's ephemeral key X while it waits
- * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out. A run that succeeds leaves
- * only the last two, in the [EdhocOscoreSession.edhoc] it returns, which the caller destroys.
+ * for message_2, PRK_4e3m and the session's PRK_out and PRK_exporter once message_3 is out. A run that succeeds wipes
+ * them too, the last two unless [keepsSessionKeys] is set.
  *
  * When this side is what fails after message_2 arrived, because message_2 or message_4 does not verify or the context
  * cannot be derived before message_3 is out, the server gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3), so it
@@ -96,6 +94,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   (RFC 9668 §4.1.1) and adds its own; share it between all handshakes of the client. Without it (null) the
  *   [EdhocInitiatorConfig.connectionIdentifiers] of [config] have to see to that; [over] takes that of the client's
  *   [PeerSecurity].
+ * @param keepsSessionKeys whether the [EdhocOscoreSession.edhoc] of a run that succeeds keeps PRK_out and PRK_exporter,
+ *   for keys from its exporter or [EdhocSession.keyUpdate]. The caller calls [EdhocSession.destroy] then when it needs no
+ *   more of them. By default the run does that before it returns, since the OSCORE keys could be derived again from them
+ *   (RFC 9528 §9.8).
  * @param exchange sends one request and returns its response.
  */
 public class EdhocClientHandshake(
@@ -106,6 +108,7 @@ public class EdhocClientHandshake(
     private val loggerFactory: LoggerFactory = LoggerFactory.Global,
     private val sequenceStore: SequenceNumberStore? = null,
     private val contexts: ClientContexts? = null,
+    private val keepsSessionKeys: Boolean = false,
     private val exchange: suspend (CoapRequest) -> CoapResponse,
 ) {
     private val log = loggerFactory.logger(LogTags.EDHOC).child("client")
@@ -130,7 +133,7 @@ public class EdhocClientHandshake(
             throw EdhocPeerErrorException(EdhocError.decode(response.payload))
         }
         initiator.complete()
-        EdhocOscoreSession(session, deriveContext(session, ownId, isMessage2Answered = true))
+        establish(session, deriveContext(session, ownId, isMessage2Answered = true))
     }
 
     /**
@@ -150,7 +153,13 @@ public class EdhocClientHandshake(
         val security = CombinedRequestSecurity(OscoreClient(context, loggerFactory), message3, loggerFactory, edhocPath) {
             exchange(EdhocOverCoap.continuationRequest(resource, session.peerConnectionIdentifier, it))
         }
-        CombinedHandshake(EdhocOscoreSession(session, context), security)
+        CombinedHandshake(establish(session, context), security)
+    }
+
+    /** RFC 9528 §9.8: [context] has its own keys, so those of [session] go unless the application asked for them. */
+    private fun establish(session: EdhocSession, context: SecurityContext): EdhocOscoreSession {
+        if (!keepsSessionKeys) session.destroy()
+        return EdhocOscoreSession(session, context)
     }
 
     /**
@@ -289,6 +298,7 @@ public class EdhocClientHandshake(
          *   a durable store must hold the contexts of this one server only.
          * @param contexts as for the constructor, by default those of the [PeerSecurity] that [client] was made with.
          *   When the application wrapped that one in another `ClientMessageSecurity`, pass [PeerSecurity.contexts].
+         * @param keepsSessionKeys as for the constructor.
          */
         public fun over(
             client: CoapClient,
@@ -299,7 +309,9 @@ public class EdhocClientHandshake(
             loggerFactory: LoggerFactory = LoggerFactory.Global,
             sequenceStore: SequenceNumberStore? = null,
             contexts: ClientContexts? = (client.config.security as? PeerSecurity)?.contexts,
-        ): EdhocClientHandshake =
-            EdhocClientHandshake(config, crypto, server, path, loggerFactory, sequenceStore, contexts, client::request)
+            keepsSessionKeys: Boolean = false,
+        ): EdhocClientHandshake = EdhocClientHandshake(
+            config, crypto, server, path, loggerFactory, sequenceStore, contexts, keepsSessionKeys, client::request,
+        )
     }
 }

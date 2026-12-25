@@ -58,17 +58,18 @@ internal class EdhocStack private constructor(
 
     fun uri(path: String): String = origin + path
 
-    fun handshake(config: EdhocInitiatorConfig = peers.initiatorConfig(), path: String = EdhocOverCoap.WELL_KNOWN_PATH) =
-        EdhocClientHandshake.over(client, base, config, crypto, path)
+    fun handshake(
+        config: EdhocInitiatorConfig = peers.initiatorConfig(),
+        path: String = EdhocOverCoap.WELL_KNOWN_PATH,
+        keepsSessionKeys: Boolean = false,
+    ) = EdhocClientHandshake.over(client, base, config, crypto, path, keepsSessionKeys = keepsSessionKeys)
 
     /**
-     * Runs message_1 and message_2 and installs the protection, whose first request brings message_3. As in the
-     * published examples, the EDHOC session is destroyed before that: nothing that follows needs its secrets.
+     * Runs message_1 and message_2 and installs the protection, whose first request brings message_3.
      */
     suspend fun startCombined(config: EdhocInitiatorConfig = peers.initiatorConfig()): CombinedRequestSecurity {
-        val (session, protection) = handshake(config).runCombined()
+        val (_, protection) = handshake(config).runCombined()
         security.install(client, base, protection)
-        session.edhoc.destroy()
         return protection
     }
 

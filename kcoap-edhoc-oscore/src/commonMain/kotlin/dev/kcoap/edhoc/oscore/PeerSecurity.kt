@@ -25,9 +25,8 @@ import kotlinx.coroutines.sync.withLock
  * val peers = PeerSecurity()
  * val client = CoapClient(transport, scope, CoapClientConfig { security = peers })
  * val server = CoapUri.parse("coap://192.0.2.1")
- * val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
+ * val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
  * peers.install(client, server, protection)
- * session.edhoc.destroy() // the OSCORE context has its own keys
  * client.get("coap://192.0.2.1/lights")
  * ```
  *

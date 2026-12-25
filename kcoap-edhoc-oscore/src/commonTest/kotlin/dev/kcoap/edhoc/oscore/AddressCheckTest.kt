@@ -178,9 +178,9 @@ class AddressCheckTest {
         for ((peer, echo) in echoes) assertEquals(CoapCode.CHANGED, server.handle(message1, peer, echo.await()).code, "$peer")
     }
 
-    /** Only an address that can be spoofed needs the check; and a resource that passes no Echo gets no challenge. */
+    /** Only an address that can be spoofed needs the check. */
     @Test
-    fun connectionsDtlsAndTheFormWithoutEchoAreNotAsked() = runTest {
+    fun connectionsAndDtlsAreNotAsked() = runTest {
         val peers = Peers.create(crypto)
         val server = server(peers, threshold = 0)
         val message1 = message1(peers)
@@ -191,7 +191,6 @@ class AddressCheckTest {
         )) {
             assertEquals(CoapCode.CHANGED, server.handle(message1, peer, null).code, "$peer")
         }
-        assertEquals(CoapCode.CHANGED, server.handle(message1, alice).code)
 
         val radio = Endpoint.Opaque("ble", "00:11")
         val echo = assertChallenge(server.handle(message1, radio, null))
