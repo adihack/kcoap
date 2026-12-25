@@ -26,11 +26,14 @@ import kotlinx.coroutines.test.runTest
 class ObservationContextTest {
     /** A security context, which is an identity of its own on the server. A [scope] of null is one that nobody tells. */
     private class Context(kid: Byte, val scope: CacheScope? = CacheScope(), isPassedOn: Boolean = true) {
-        val security = ClientSide(kid, protectsInSameContext = isPassedOn)
+        val security = ClientSide(kid, protectsInSameContext = isPassedOn).also { it.scope = scope }
     }
 
     /** Protects each request with the [context] of that moment, or not at all for null. */
     private class Changing(var context: Context?) : SimpleClientSecurity {
+        /** Runs before the next request is protected, after the client asked for its [cacheScope]. */
+        var beforeProtecting: () -> Unit = {}
+
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? =
             context.let { if (it == null) CacheScope.Unprotected else it.scope }
 
@@ -38,7 +41,10 @@ class ObservationContextTest {
             request: CoapMessage,
             peer: Endpoint,
             maxMessageSize: Int,
-        ): ProtectedRequest? = context?.security?.protectRequest(request, peer, maxMessageSize)
+        ): ProtectedRequest? {
+            beforeProtecting()
+            return context?.security?.protectRequest(request, peer, maxMessageSize)
+        }
     }
 
     /** Answers with its state and for whom it ran: "0 for kid 1", or "0 for null" without message security. */
@@ -88,6 +94,39 @@ class ObservationContextTest {
         assertEquals(listOf("1 for kid 2", "2 for kid 2"), new, "nothing of what the old context may see")
         assertEquals(listOf("2 for kid 2"), late)
         assertEquals(2, state.observerCount, "RFC 7641 §3.1: one registration for all collectors of a context")
+    }
+
+    /** As for the response cache: what went out counts, not what was looked up. */
+    @Test
+    fun adr0020NobodyJoinsARegistrationThatWentOutInAnotherContext() = runTest {
+        for (qBlock in listOf(null, QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true))) {
+            val fixture = StackFixture(this)
+            val state = State()
+            val server = fixture.server(config) { add(state) }
+            val uri = fixture.uri(server, "/state")
+            val context = Context(1)
+            val security = Changing(context)
+            val client = fixture.client(
+                CoapClientConfig {
+                    this.security = security
+                    if (qBlock != null) this.qBlock = qBlock
+                },
+            )
+            val received = List(3) { mutableListOf<String>() }
+
+            security.beforeProtecting = { security.context = Context(2) }
+            collect(client, uri, received[0])
+            security.beforeProtecting = {}
+            security.context = context
+            collect(client, uri, received[1])
+            collect(client, uri, received[2])
+            state.change()
+
+            assertEquals(listOf("0 for kid 2", "1 for kid 2"), received[0])
+            val own = listOf("0 for kid 1", "1 for kid 1")
+            assertEquals(listOf(own, own), received.drop(1), "with Q-Block: ${qBlock != null}")
+            assertEquals(2, state.observerCount)
+        }
     }
 
     @Test

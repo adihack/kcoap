@@ -821,7 +821,8 @@ public class CoapClient private constructor(
         if (last) observation.stop()
     }
 
-    internal suspend fun observationEnded(observation: ClientObservation) {
+    /** Later collectors do not join [observation]: it ended, or shows what another context than theirs may see. */
+    internal suspend fun stopSharing(observation: ClientObservation) {
         observationLock.withLock {
             if (observations[observation.key] === observation) observations.remove(observation.key)
         }

@@ -12,6 +12,7 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.ResponseMode
+import dev.kcoap.coap.stack.scope
 import dev.kcoap.common.asException
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
@@ -152,8 +153,9 @@ internal class ClientObservation(
             return isFresh
         }
 
-        override fun onRegistering(token: ByteArray, protection: ProtectedRequest?) {
+        override suspend fun onRegistering(token: ByteArray, protection: ProtectedRequest?) {
             registering = Registered(token, protection)
+            wentOutIn(protection.scope)
         }
 
         override fun onEstablished(token: ByteArray, protection: ProtectedRequest?, forgets: Boolean) {
@@ -186,7 +188,7 @@ internal class ClientObservation(
         } catch (thrown: Throwable) {
             terminate(Event.Failure(thrown.asException()))
         } finally {
-            withContext(NonCancellable) { client.observationEnded(this@ClientObservation) }
+            withContext(NonCancellable) { client.stopSharing(this@ClientObservation) }
         }
     }
 
@@ -361,6 +363,7 @@ internal class ClientObservation(
             val current =
                 client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = token, echo = echo)
             exchange = current
+            wentOutIn(current.protectedRequest.scope)
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
             val asked = client.echoToReturn(current, first, repeats)
             if (asked == null || phase.load() == Phase.ABANDONED) return current to first
@@ -368,6 +371,15 @@ internal class ClientObservation(
             echo = asked
             repeats++
         }
+    }
+
+    /**
+     * The registration went out in [scope], null when nobody tells. That is another one than the collectors looked up
+     * ([Key]) when the context changed in between, and then nobody else joins this observation, as the response cache
+     * keeps nothing of such a call ([ScopeWitness]).
+     */
+    private suspend fun wentOutIn(scope: CacheScope?) {
+        if (key.scope != null && scope != null && scope !== key.scope) client.stopSharing(this)
     }
 
     /**

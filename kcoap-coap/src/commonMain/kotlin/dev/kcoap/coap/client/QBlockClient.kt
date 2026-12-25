@@ -144,7 +144,7 @@ internal class QBlockClient(private val client: CoapClient) {
          * now on the server may have the client as an observer under it, answered or not (RFC 7641 §4.1). The last one
          * counts: a server that got all blocks of an upload in order registers the one that completed the body.
          */
-        fun onRegistering(token: ByteArray, protection: ProtectedRequest?)
+        suspend fun onRegistering(token: ByteArray, protection: ProtectedRequest?)
 
         /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641
