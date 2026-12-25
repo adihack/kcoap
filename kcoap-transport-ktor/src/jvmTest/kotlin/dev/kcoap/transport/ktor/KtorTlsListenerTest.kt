@@ -11,6 +11,7 @@ import io.ktor.network.sockets.openWriteChannel
 import io.ktor.network.tls.tls
 import io.ktor.utils.io.readByteArray
 import io.ktor.utils.io.writeFully
+import java.io.IOException
 import java.net.BindException
 import java.net.Socket
 import java.security.Principal
@@ -277,7 +278,8 @@ class KtorTlsListenerTest {
         // Port 5684 needs none, by RFC 8323 §8.2.
         val onDefaultPort = try {
             KtorTlsListener.bind(config, "127.0.0.1", 5684, null, log, none)
-        } catch (e: BindException) {
+        } catch (e: IOException) {
+            assertIs<BindException>(e.cause)
             return@real
         }
         jdkClient(onDefaultPort, protocols = emptyList()).use { client ->

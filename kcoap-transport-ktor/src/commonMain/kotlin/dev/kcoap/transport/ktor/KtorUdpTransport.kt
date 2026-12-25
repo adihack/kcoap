@@ -128,7 +128,7 @@ public class KtorUdpTransport private constructor(
             val address = SocketAddress(HostLookup().bindAddressOf(host), port)
             val owned = if (selector == null) openSelector() else null
             val socket = try {
-                bindUdpSocket(address, selector ?: owned!!, receiveBufferSize)
+                bindingTo(address) { bindUdpSocket(address, selector ?: owned!!, receiveBufferSize) }
             } catch (e: Throwable) {
                 owned?.close()
                 throw e

@@ -43,7 +43,9 @@ internal class IpAddress(val bytes: ByteArray, val scopeId: Int = 0) {
 }
 
 /** An IP address and a port. */
-internal class SocketAddress(val ip: IpAddress, val port: Int)
+internal class SocketAddress(val ip: IpAddress, val port: Int) {
+    override fun toString(): String = if (ip.isIpv6) "[$ip]:$port" else "$ip:$port"
+}
 
 /** The index of the network interface [name], 0 when there is none. */
 internal expect fun interfaceIndex(name: String): Int

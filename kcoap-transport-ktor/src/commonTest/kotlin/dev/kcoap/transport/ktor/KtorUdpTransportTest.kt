@@ -6,6 +6,7 @@ import dev.kcoap.transport.PeerIdentity
 import dev.kcoap.transport.SessionId
 import io.ktor.network.selector.SelectorManager
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -127,7 +128,9 @@ class KtorUdpTransportTest {
     fun bindingATakenPortFails() = real {
         val a = KtorUdpTransport.bind("127.0.0.1")
         try {
-            assertFailsWith<IOException> { KtorUdpTransport.bind("127.0.0.1", a.localEndpoint.port) }
+            val port = a.localEndpoint.port
+            val error = assertFailsWith<IOException> { KtorUdpTransport.bind("127.0.0.1", port) }
+            assertContains(error.message.orEmpty(), "127.0.0.1:$port")
         } finally {
             a.close()
         }

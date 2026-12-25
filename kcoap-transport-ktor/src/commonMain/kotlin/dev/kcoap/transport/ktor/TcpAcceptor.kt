@@ -70,7 +70,8 @@ internal class TcpAcceptor private constructor(private val server: TcpServerSock
             val address = SocketAddress(HostLookup().bindAddressOf(host), port)
             val own = if (selector == null) SharedSelector() else null
             try {
-                return TcpAcceptor(bindTcpServerSocket(address, selector ?: own!!.manager, log), own)
+                val socket = bindingTo(address) { bindTcpServerSocket(address, selector ?: own!!.manager, log) }
+                return TcpAcceptor(socket, own)
             } catch (e: Throwable) {
                 own?.close()
                 throw e

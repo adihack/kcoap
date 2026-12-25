@@ -8,6 +8,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.io.IOException
 
 // What the transports need of a platform's sockets: ktor-network's on the JVM, the operating system's on the
 // native targets (PosixSocket.kt says why). Both wait on a ktor selector.
@@ -57,6 +58,13 @@ internal expect fun openSelector(): SelectorManager
  * has threads beyond those 64.
  */
 internal fun selectorDispatcher(): CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "kcoap-selector")
+
+/** Runs [bind], whose failure then names [address]: the system says no more than that some address is in use. */
+internal inline fun <T> bindingTo(address: SocketAddress, bind: () -> T): T = try {
+    bind()
+} catch (e: IOException) {
+    throw IOException("Cannot bind a socket to $address: ${e.message}", e)
+}
 
 /** Binds a UDP socket to [address], after asking for [receiveBufferSize] bytes (SO_RCVBUF) unless it is null. */
 internal expect suspend fun bindUdpSocket(

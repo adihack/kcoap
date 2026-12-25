@@ -6,6 +6,7 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import io.ktor.network.selector.SelectorManager
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -80,7 +81,9 @@ class KtorTcpTransportTest {
             assertFailsWith<IllegalArgumentException> { KtorTcpListener.bind(port = 70000) }
             val taken = KtorTcpListener.bind("127.0.0.1")
             try {
-                assertFailsWith<IOException> { KtorTcpListener.bind("127.0.0.1", taken.localEndpoint.port) }
+                val port = taken.localEndpoint.port
+                val error = assertFailsWith<IOException> { KtorTcpListener.bind("127.0.0.1", port) }
+                assertContains(error.message.orEmpty(), "127.0.0.1:$port")
             } finally {
                 taken.close()
             }
