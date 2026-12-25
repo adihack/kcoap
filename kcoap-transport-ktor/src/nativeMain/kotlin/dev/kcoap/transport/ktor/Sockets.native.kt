@@ -24,8 +24,6 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,7 +77,7 @@ internal actual fun openSelector(): SelectorManager = memScoped {
     close(pipe[0])
     close(pipe[1])
     if (pipe[1] >= FD_SETSIZE) throw DescriptorLimitException(pipe[1])
-    SelectorManager(Dispatchers.IO)
+    SelectorManager(selectorDispatcher())
 }
 
 internal actual suspend fun bindUdpSocket(

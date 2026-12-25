@@ -30,7 +30,6 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -44,7 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 
-internal actual fun openSelector(): SelectorManager = SelectorManager(Dispatchers.IO)
+internal actual fun openSelector(): SelectorManager = SelectorManager(selectorDispatcher())
 
 internal actual suspend fun bindUdpSocket(
     address: SocketAddress,

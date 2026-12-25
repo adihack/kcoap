@@ -156,7 +156,7 @@ public class KtorTlsListener private constructor(
          * §8.2 uses 5684 by default). `0.0.0.0`, the default, and `::` serve IPv4 and IPv6 peers.
          *
          * @param selector the ktor selector to use, which must stay open as long as the listener and its connections;
-         *   when null, the listener creates one on `Dispatchers.IO` and closes it when it and they are closed.
+         *   when null, the listener creates one, on a thread of its own, and closes it when it and they are closed.
          * @throws IllegalArgumentException on Android before API level 29, whose TLS has no ALPN, for a port other than
          *   5684 unless [TlsServerConfig.allowsAnyPortWithoutAlpn] is set.
          * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
