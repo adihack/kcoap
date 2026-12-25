@@ -36,10 +36,12 @@ import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A CoAP server: routes requests on a [CoapEndpoint] to a tree of [CoapResource]s.
@@ -275,8 +277,10 @@ public class CoapServer private constructor(
      * was cancelled before it answered gets 5.03 Service Unavailable, since RFC 8323 §3.3 has every
      * request on a connection answered. Closes the endpoint too if the server created it. A server also
      * stops when its endpoint closes.
+     *
+     * Runs to the end even in a cancelled coroutine, such as that of a handler which closes its own server.
      */
-    public suspend fun close() {
+    public suspend fun close(): Unit = withContext(NonCancellable) {
         endpoint.requestHandler = null
         stop()
         if (ownsEndpoint) endpoint.close()
