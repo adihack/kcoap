@@ -105,7 +105,7 @@ object TestCertificates {
             if (names.isNotEmpty()) add(extension("2.5.29.17", critical = false, sequence(*names.toTypedArray())))
         }
         val tbs = sequence(
-            tlv(0xA0, integer(BigInteger.TWO)),
+            tlv(0xA0, integer(BigInteger.valueOf(2))),
             integer(BigInteger.valueOf(serials.getAndIncrement())),
             algorithm,
             name(issuer),

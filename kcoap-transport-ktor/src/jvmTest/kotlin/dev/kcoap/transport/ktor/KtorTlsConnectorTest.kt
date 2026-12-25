@@ -39,12 +39,12 @@ class KtorTlsConnectorTest {
     private val authority = TestCertificates.authority("kcoap test CA")
 
     private fun anchoredTo(vararg anchors: X509Certificate, pinner: CertificatePinner? = null) =
-        KtorTlsConnector(TlsClientConfig(TlsTrust.Anchors(anchors.toList()), pinner))
+        KtorTlsConnector(clientConfig(TlsTrust.Anchors(anchors.toList()), pinner))
 
     private fun serverFor(
         issued: TestCertificates.Issued,
         vararg intermediates: X509Certificate,
-        protocols: Array<String> = arrayOf("TLSv1.2", "TLSv1.3"),
+        protocols: Array<String> = TlsHere.versions.toTypedArray(),
     ) = TlsEchoServer(listOf(issued.certificate) + intermediates, issued.keys.private, protocols)
 
     private fun Throwable.causes(): List<Throwable> = generateSequence(this) { it.cause }.toList()
@@ -82,7 +82,7 @@ class KtorTlsConnectorTest {
         serverFor(leaf).use { server ->
             val selector = SelectorManager(Dispatchers.IO)
             val connector = KtorTlsConnector(
-                TlsClientConfig(TlsTrust.Anchors(listOf(authority.certificate))),
+                clientConfig(TlsTrust.Anchors(listOf(authority.certificate))),
                 selector,
             )
             try {
@@ -108,7 +108,7 @@ class KtorTlsConnectorTest {
             // The server is on 127.0.0.1 only, so ::1 refuses.
             val lookup = HostLookup { listOf("::1", "127.0.0.1").map { IpAddress.parse(it)!! } }
             val connector = KtorTlsConnector(
-                TlsClientConfig(TlsTrust.Anchors(listOf(authority.certificate))),
+                clientConfig(TlsTrust.Anchors(listOf(authority.certificate))),
                 lookup,
             )
             try {
@@ -193,7 +193,7 @@ class KtorTlsConnectorTest {
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
         serverFor(leaf).use { server ->
             val peer = Endpoint.Tcp("127.0.0.1", server.port, usesTls = true)
-            val platform = KtorTlsConnector()
+            val platform = KtorTlsConnector(clientConfig(TlsTrust.Platform))
             val other = anchoredTo(TestCertificates.authority("another CA").certificate)
             try {
                 assertFailsWith<SSLException> { platform.connect(peer) }
@@ -258,6 +258,7 @@ class KtorTlsConnectorTest {
     /** RFC 8323 §8.2: on a port other than 5684 a server that does not select `coap` is refused, unless that is allowed. */
     @Test
     fun rfc8323Section8_2AServerThatDoesNotSelectCoapIsRefusedUnlessAllowed() = real {
+        assumeAlpn()
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
         val trust = TlsTrust.Anchors(listOf(authority.certificate))
         TlsEchoServer(listOf(leaf.certificate), leaf.keys.private, applicationProtocols = emptyList()).use { server ->
@@ -282,8 +283,9 @@ class KtorTlsConnectorTest {
     /** RFC 7301 §3.2, RFC 8323 §8.2: a server that knows other protocols only says so, and the client closes. */
     @Test
     fun rfc7301Section3_2AServerForOtherProtocolsRefusesTheHandshake() = real {
+        assumeJdk("a server on Conscrypt goes on without a protocol where it should send the alert")
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
-        for (version in listOf("TLSv1.2", "TLSv1.3")) {
+        for (version in TlsHere.versions) {
             TlsEchoServer(listOf(leaf.certificate), leaf.keys.private, arrayOf(version), applicationProtocols = listOf("h2")).use { server ->
                 val connector = KtorTlsConnector(TlsClientConfig(TlsTrust.Anchors(listOf(authority.certificate)), allowsAnyPortWithoutAlpn = true))
                 try {
@@ -346,13 +348,13 @@ class KtorTlsConnectorTest {
         val leaves = listOf(TestCertificates.issue(authority, "server", ipAddresses = names), TestCertificates.issue(rsaAuthority, "server", ipAddresses = names, isRsa = true))
         val connector = anchoredTo(authority.certificate, rsaAuthority.certificate)
         try {
-            for (leaf in leaves) for (version in listOf("TLSv1.2", "TLSv1.3")) {
+            for (leaf in leaves) for (version in TlsHere.versions) {
                 serverFor(leaf, protocols = arrayOf(version)).use { server ->
                     val connection = assertIs<ByteStreamConnection>(connector.connect(Endpoint.Tcp("127.0.0.1", server.port, usesTls = true)))
                     connection.write(byteArrayOf(1, 2, 3))
                     assertContentEquals(byteArrayOf(1, 2, 3), connection.readExactly(3))
                     connection.close()
-                    assertEquals(listOf(version to "coap"), server.versions.zip(server.negotiated))
+                    assertEquals(listOf(version to if (TlsHere.hasAlpn) "coap" else ""), server.versions.zip(server.negotiated))
                 }
             }
         } finally {
@@ -384,7 +386,7 @@ class KtorTlsConnectorTest {
     @Test
     fun anExpiredCertificateIsRefused() = real {
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"), validDays = 0)
-        for (version in listOf("TLSv1.2", "TLSv1.3")) serverFor(leaf, protocols = arrayOf(version)).use { server ->
+        for (version in TlsHere.versions) serverFor(leaf, protocols = arrayOf(version)).use { server ->
             val connector = anchoredTo(authority.certificate)
             try {
                 val error = assertFailsWith<SSLHandshakeException> { connector.connect(Endpoint.Tcp("127.0.0.1", server.port, usesTls = true)) }
@@ -393,7 +395,7 @@ class KtorTlsConnectorTest {
                 connector.close()
             }
             // The server learns why, by a fatal alert (RFC 8446 §6.2).
-            eventually { assertTrue(server.failures.any { "certificate" in it.message.orEmpty() }, "$version: ${server.failures}") }
+            eventually { assertTrue(server.failures.any { it.isAlert("certificate") }, "$version: ${server.failures}") }
         }
     }
 
@@ -402,12 +404,12 @@ class KtorTlsConnectorTest {
     fun aClientCertificateIsShownToAServerThatAsksForOne() = real {
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
         val client = TestCertificates.issue(authority, "client", isClient = true)
-        for (version in listOf("TLSv1.2", "TLSv1.3")) {
+        for (version in TlsHere.versions) {
             TlsEchoServer(listOf(leaf.certificate), leaf.keys.private, arrayOf(version), clientAnchor = authority.certificate).use { server ->
                 val peer = Endpoint.Tcp("127.0.0.1", server.port, usesTls = true)
                 val trust = TlsTrust.Anchors(listOf(authority.certificate))
-                val known = KtorTlsConnector(TlsClientConfig(trust, identity = client.identity()))
-                val anonymous = KtorTlsConnector(TlsClientConfig(trust))
+                val known = KtorTlsConnector(clientConfig(trust, identity = client.identity()))
+                val anonymous = KtorTlsConnector(clientConfig(trust))
                 try {
                     val connection = assertIs<ByteStreamConnection>(known.connect(peer))
                     connection.write(byteArrayOf(7))
@@ -417,7 +419,7 @@ class KtorTlsConnectorTest {
                     val error = assertFailsWith<SSLException> {
                         assertIs<ByteStreamConnection>(anonymous.connect(peer)).read(ByteArray(1), 0, 1)
                     }
-                    assertTrue(error.mentions(if (version == "TLSv1.3") "certificate_required" else "handshake_failure"), "$version: ${error.causes()}")
+                    assertTrue(error.isAlert(if (version == "TLSv1.3") "certificate_required" else "handshake_failure"), "$version: ${error.causes()}")
                 } finally {
                     known.close()
                     anonymous.close()
@@ -476,7 +478,7 @@ class KtorTlsConnectorTest {
         // Not left to the platform, which may still have older ones and only happens to disable them.
         val context = tlsContext(authority.identity(), trust = null)
         for (engine in listOf(context.clientEngine("127.0.0.1", Alpn.Platform), context.serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform))) {
-            assertEquals(listOf("TLSv1.3", "TLSv1.2"), engine.enabledProtocols.toList())
+            assertEquals(TlsHere.versions.reversed(), engine.enabledProtocols.toList())
         }
     }
 

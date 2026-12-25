@@ -45,7 +45,7 @@ class CoapOverTlsTest {
     /** ADR 0008: `AccessPolicy.Authenticated` admits who TLS authenticated, and a handler sees who it is. */
     @Test
     fun aServerAuthorizesAndSeesAClientByItsCertificate() = withScope { scope ->
-        val listener = KtorTlsListener.bind(TlsServerConfig(server.identity(), TlsClientCertificates.Optional(trust)), "127.0.0.1")
+        val listener = KtorTlsListener.bind(serverConfig(server.identity(), TlsClientCertificates.Optional(trust)), "127.0.0.1")
         val coap = CoapServer(listOf(listener), scope) {
             resource("open") { get { CoapResponse.content("Hello") } }
             resource("me") {
@@ -60,8 +60,8 @@ class CoapOverTlsTest {
         }
         val uri = "coaps+tcp://localhost:${listener.localEndpoint.port}"
         val device = TestCertificates.issue(authority, "device 7", isClient = true)
-        val known = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(trust, identity = device.identity()))), scope)
-        val anonymous = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(trust))), scope)
+        val known = CoapClient(listOf(KtorTlsConnector(clientConfig(trust, identity = device.identity()))), scope)
+        val anonymous = CoapClient(listOf(KtorTlsConnector(clientConfig(trust))), scope)
         assertEquals("CN=device 7", known.get("$uri/me").payloadAsText())
         assertContentEquals(ByteArray(100_000) { (it * 31).toByte() }, known.get("$uri/large").payload, "in blocks")
         assertEquals("Hello", anonymous.get("$uri/open").payloadAsText())
@@ -134,7 +134,7 @@ class CoapOverTlsTest {
             }
             received.complete(bytes)
         }
-        val client = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(trust))), scope)
+        val client = CoapClient(listOf(KtorTlsConnector(clientConfig(trust))), scope)
         val request = scope.launch { runCatching { client.get("coaps+tcp://localhost:${peer.port}/last") } }
         requested.await()
         client.close()
@@ -151,12 +151,13 @@ class CoapOverTlsTest {
     /** RFC 8446 §6.2: what the server refuses the client for is in the reason of the request's failure. */
     @Test
     fun theAlertOfAServerThatRequiresACertificateReachesTheCaller() = withScope { scope ->
-        val listener = KtorTlsListener.bind(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust)), "127.0.0.1")
+        val listener = KtorTlsListener.bind(serverConfig(server.identity(), TlsClientCertificates.Required(trust)), "127.0.0.1")
         val coap = CoapServer(listOf(listener), scope) { }
-        val client = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(trust))), scope)
+        val client = CoapClient(listOf(KtorTlsConnector(clientConfig(trust))), scope)
         val error = assertFailsWith<CoapException> { client.get("coaps+tcp://localhost:${listener.localEndpoint.port}/") }
         assertEquals(CoapException.Reason.CONNECTION_CLOSED, error.reason)
-        assertTrue(generateSequence<Throwable>(error) { it.cause }.any { "certificate_required" in it.message.orEmpty() }, "$error")
+        // TLS 1.2 has no such alert (RFC 5246 §7.4.6).
+        assertTrue(error.isAlert(if ("TLSv1.3" in TlsHere.versions) "certificate_required" else "handshake_failure"), "$error")
         client.close()
         coap.close()
     }
@@ -166,7 +167,7 @@ class CoapOverTlsTest {
     fun aServerWithoutTlsFailsTheRequest() = withScope { scope ->
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { plain ->
             thread(isDaemon = true) { plain.accept().use { it.getOutputStream().write(byteArrayOf(0x00, 0xE1.toByte(), 0, 0, 0, 0)) } }
-            val client = CoapClient(listOf(KtorTlsConnector(TlsClientConfig(trust))), scope)
+            val client = CoapClient(listOf(KtorTlsConnector(clientConfig(trust))), scope)
             val error = assertFailsWith<CoapException> { client.get("coaps+tcp://localhost:${plain.localPort}/") }
             assertTrue(generateSequence<Throwable>(error) { it.cause }.any { it is SSLException }, "$error")
             client.close()

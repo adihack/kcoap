@@ -52,7 +52,7 @@ class StalledPeerCloseTest {
             assertTrue(start.elapsedNow() >= 4.seconds, "it had its time: ${start.elapsedNow()}")
         }
         // A reset, not the end of the stream: the socket is gone, and what the system had queued for it too.
-        assertFailsWith<SocketException> { peer.getInputStream().readAllBytes() }
+        assertFailsWith<SocketException> { peer.getInputStream().readBytes() }
     }
 
     @Test
@@ -67,7 +67,7 @@ class StalledPeerCloseTest {
             val received = ByteArray(data.size)
             for (start in received.indices step 300_000) {
                 delay(20.milliseconds)
-                assertEquals(300_000, input.readNBytes(received, start, 300_000))
+                input.readUpTo(300_000).copyInto(received, start)
             }
             assertContentEquals(data, received)
             assertEquals(-1, input.read())
@@ -84,7 +84,7 @@ class StalledPeerCloseTest {
             assertTrue(writing.isActive, "the peer does not read")
             val closing = launch { connection.close() }
             delay(0.1.seconds)
-            val received = peer.getInputStream().readAllBytes().size
+            val received = peer.getInputStream().readBytes().size
             writing.join()
             closing.join()
             assertEquals(written * 1_000_000, received, "what arrived is what was written")
@@ -113,7 +113,7 @@ class StalledPeerCloseTest {
             withTimeout(8.seconds) { connection.close() }
             writing.join()
         }
-        assertFailsWith<SocketException> { peer.getInputStream().readAllBytes() }
+        assertFailsWith<SocketException> { peer.getInputStream().readBytes() }
     }
 
     @Test

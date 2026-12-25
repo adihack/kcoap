@@ -49,8 +49,8 @@ class KtorTlsListenerTest {
     private val authority = TestCertificates.authority("kcoap test CA")
     private val server = TestCertificates.issue(authority, "server", dnsNames = listOf("localhost"), ipAddresses = listOf("127.0.0.1"))
     private val trust = TlsTrust.Anchors(listOf(authority.certificate))
-    private val config = TlsServerConfig(server.identity())
-    private val versions = listOf("TLSv1.2", "TLSv1.3")
+    private val config = serverConfig(server.identity())
+    private val versions = TlsHere.versions
 
     private fun listening(config: TlsServerConfig = this.config, block: suspend (KtorTlsListener) -> Unit) = real {
         val listener = KtorTlsListener.bind(config, "127.0.0.1")
@@ -66,7 +66,7 @@ class KtorTlsListenerTest {
     /** A client on the JDK's TLS sockets, whose handshake is still to be made. */
     private fun jdkClient(
         listener: KtorTlsListener,
-        version: String = "TLSv1.3",
+        version: String = TlsHere.versions.last(),
         certificate: TestCertificates.Issued? = null,
         protocols: List<String> = listOf("coap"),
         context: SSLContext = contextOf(certificate),
@@ -74,7 +74,7 @@ class KtorTlsListenerTest {
     ): SSLSocket = (context.socketFactory.createSocket(tcp, "localhost", listener.localEndpoint.port, true) as SSLSocket).apply {
         soTimeout = 10_000
         enabledProtocols = arrayOf(version)
-        sslParameters = sslParameters.apply { applicationProtocols = protocols.toTypedArray() }
+        if (TlsHere.hasAlpn) sslParameters = sslParameters.apply { applicationProtocols = protocols.toTypedArray() }
     }
 
     private fun contextOf(certificate: TestCertificates.Issued?, vararg more: X509Certificate) =
@@ -98,7 +98,7 @@ class KtorTlsListenerTest {
     fun bytesTravelBothWaysAndThePeersAreReachedOverTls() = listening { listener ->
         assertEquals(CoapScheme.COAPS_TCP, listener.scheme)
         assertTrue(listener.localEndpoint.usesTls)
-        val connector = KtorTlsConnector(TlsClientConfig(trust))
+        val connector = KtorTlsConnector(clientConfig(trust))
         val message = ByteArray(1 shl 20) { (it * 31).toByte() }
         coroutineScope {
             val client = async { assertIs<ByteStreamConnection>(connector.connect(Endpoint.Tcp("127.0.0.1", listener.localEndpoint.port, usesTls = true))) }
@@ -123,7 +123,7 @@ class KtorTlsListenerTest {
 
     /** RFC 8323 §9.1: a client's certificate is its identity, by the path to the authority that vouched for it. */
     @Test
-    fun aClientCertificateIsTheIdentityOfThePeer() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
+    fun aClientCertificateIsTheIdentityOfThePeer() = listening(serverConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
         val intermediate = TestCertificates.issue(authority, "devices", isAuthority = true)
         val device = TestCertificates.issue(intermediate, "device 7", isClient = true)
         // A client may add what it likes to its chain, here the certificate of somebody with more rights.
@@ -132,7 +132,7 @@ class KtorTlsListenerTest {
             val context = contextOf(device, intermediate.certificate, stranger.certificate)
             jdkClient(listener, version, context = context).use { client ->
                 client.startHandshake()
-                assertEquals("coap", client.applicationProtocol)
+                if (TlsHere.hasAlpn) assertEquals("coap", client.applicationProtocol)
                 val expected = listOf(device.certificate, intermediate.certificate, authority.certificate)
                 assertEquals(PeerIdentity.Certificate(expected.map { it.encoded }), listener.next().peerIdentity, version)
             }
@@ -144,7 +144,7 @@ class KtorTlsListenerTest {
      * the name and the key of the real one: an access policy that asks who issued a certificate would believe it.
      */
     @Test
-    fun aClientCannotInventTheAuthorityOverItself() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
+    fun aClientCannotInventTheAuthorityOverItself() = listening(serverConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
         val users = TestCertificates.issue(authority, "users", isAuthority = true)
         val mallory = TestCertificates.issue(users, "mallory", isClient = true)
         val operators = TestCertificates.authority("operators")
@@ -161,7 +161,7 @@ class KtorTlsListenerTest {
 
     /** A session that is resumed (RFC 5077, RFC 8446 §2.2) does not show the certificate again, and still has it. */
     @Test
-    fun aResumedSessionKeepsTheIdentityOfThePeer() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
+    fun aResumedSessionKeepsTheIdentityOfThePeer() = listening(serverConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
         for (version in versions) {
             val keys = ShowsAlways(TestCertificates.issue(authority, "device 7", isClient = true), emptyArray())
             val context = tlsContext(TlsIdentity(keys), trust.trustManager())
@@ -175,7 +175,8 @@ class KtorTlsListenerTest {
                     accepted.peerIdentity
                 }
             }
-            assertEquals(1, keys.timesShown, "$version, resumed")
+            // Conscrypt does not resume in TLS 1.3 here, and then the certificate is shown again.
+            if (!TlsHere.isAndroid || version == "TLSv1.2") assertEquals(1, keys.timesShown, "$version, resumed")
             assertIs<PeerIdentity.Certificate>(identities[0])
             assertEquals(identities[0], identities[1], version)
         }
@@ -183,7 +184,7 @@ class KtorTlsListenerTest {
 
     /** RFC 8446 §4.4.2.4: who has no certificate, or one of another authority or of a server, is refused with an alert. */
     @Test
-    fun aClientWithoutAValidCertificateIsRefused() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
+    fun aClientWithoutAValidCertificateIsRefused() = listening(serverConfig(server.identity(), TlsClientCertificates.Required(trust))) { listener ->
         val stranger = TestCertificates.issue(TestCertificates.authority("another CA"), "device 7", isClient = true)
         val expired = TestCertificates.issue(authority, "device 7", isClient = true, validDays = 0)
         for (version in versions) for (certificate in listOf(null, stranger, expired, server)) {
@@ -192,7 +193,7 @@ class KtorTlsListenerTest {
                     client.startHandshake()
                     client.inputStream.read()
                 }
-                assertTrue("alert" in error.message.orEmpty(), "$version $certificate: ${error.message}")
+                assertTrue(error.isAlert(""), "$version $certificate: ${error.message}")
             }
         }
         jdkClient(listener, certificate = TestCertificates.issue(authority, "device 8", isClient = true)).use { client ->
@@ -202,7 +203,7 @@ class KtorTlsListenerTest {
     }
 
     @Test
-    fun anOptionalCertificateMayBeMissingButNotWrong() = listening(TlsServerConfig(server.identity(), TlsClientCertificates.Optional(trust))) { listener ->
+    fun anOptionalCertificateMayBeMissingButNotWrong() = listening(serverConfig(server.identity(), TlsClientCertificates.Optional(trust))) { listener ->
         for (version in versions) {
             jdkClient(listener, version).use { client ->
                 client.startHandshake()
@@ -224,10 +225,17 @@ class KtorTlsListenerTest {
     /** RFC 8323 §8.2: a client offers `coap` on every port but 5684; RFC 7301 §3.2: other protocols only get an alert. */
     @Test
     fun rfc8323Section8_2AClientThatDoesNotOfferCoapIsRefused() = listening { listener ->
+        assumeAlpn()
         for (version in versions) {
             jdkClient(listener, version, protocols = listOf("h2")).use { client ->
-                val error = assertFailsWith<SSLException> { client.startHandshake() }
-                assertTrue("no_application_protocol" in error.message.orEmpty(), "$version: ${error.message}")
+                if (TlsHere.isAndroid) {
+                    // Conscrypt goes on without a protocol, as if the client had offered none.
+                    client.startHandshake()
+                    assertEquals(-1, client.inputStream.read(), "closed, with close_notify")
+                } else {
+                    val error = assertFailsWith<SSLException> { client.startHandshake() }
+                    assertTrue(error.isAlert("no_application_protocol"), "$version: ${error.message}")
+                }
             }
             jdkClient(listener, version, protocols = emptyList()).use { client ->
                 client.startHandshake()
@@ -261,7 +269,7 @@ class KtorTlsListenerTest {
         val listener = KtorTlsListener.bind(lenient, "127.0.0.1", 0, null, log, none)
         jdkClient(listener).use { client ->
             client.startHandshake()
-            assertEquals("", client.applicationProtocol)
+            if (TlsHere.hasAlpn) assertEquals("", client.applicationProtocol.orEmpty())
             listener.next()
         }
         listener.close()
@@ -345,7 +353,7 @@ class KtorTlsListenerTest {
             override fun getCertificateChain(alias: String?) = keys.getCertificateChain(alias)
             override fun getPrivateKey(alias: String?) = keys.getPrivateKey(alias)
         }
-        listening(TlsServerConfig(TlsIdentity(slow), maxPendingHandshakes = clients, handshakeTimeout = 1.seconds)) { listener ->
+        listening(serverConfig(TlsIdentity(slow), maxPendingHandshakes = clients, handshakeTimeout = 1.seconds)) { listener ->
             // They take every place for a second, in which the others connect and send.
             val silent = List(clients) { Socket("127.0.0.1", listener.localEndpoint.port) }
             delay(200.milliseconds)
@@ -360,7 +368,7 @@ class KtorTlsListenerTest {
 
     /** With every place taken by a client that stalls, the next one is served when their time is up. */
     @Test
-    fun aHandshakeThatStallsLosesItsPlace() = listening(TlsServerConfig(server.identity(), maxPendingHandshakes = 2, handshakeTimeout = 500.milliseconds)) { listener ->
+    fun aHandshakeThatStallsLosesItsPlace() = listening(serverConfig(server.identity(), maxPendingHandshakes = 2, handshakeTimeout = 500.milliseconds)) { listener ->
         val silent = List(2) { Socket("127.0.0.1", listener.localEndpoint.port).apply { soTimeout = 10_000 } }
         delay(100.milliseconds)
         val start = TimeSource.Monotonic.markNow()
@@ -370,12 +378,12 @@ class KtorTlsListenerTest {
             listener.next()
         }
         // The server has closed them, after an alert or without.
-        silent.forEach { it.getInputStream().readAllBytes() }
+        silent.forEach { it.getInputStream().readBytes() }
     }
 
     @Test
     fun fiftyConnectionsAtOnce() = listening { listener ->
-        val connector = KtorTlsConnector(TlsClientConfig(trust))
+        val connector = KtorTlsConnector(clientConfig(trust))
         val peer = Endpoint.Tcp("localhost", listener.localEndpoint.port, usesTls = true)
         coroutineScope {
             launch {
@@ -404,6 +412,7 @@ class KtorTlsListenerTest {
     /** RFC 9325 §3.5: JSSE as a client may ask for a renegotiation in TLS 1.2; the server ends the connection. */
     @Test
     fun rfc9325Section3_5ARenegotiationEndsTheConnection() = listening { listener ->
+        assumeJdk("a client on Conscrypt cannot ask for a renegotiation")
         jdkClient(listener, "TLSv1.2").use { client ->
             client.startHandshake()
             val connection = listener.next()
@@ -449,7 +458,7 @@ class KtorTlsListenerTest {
                 val received = ByteArray(message.size)
                 for (start in received.indices step 300_000) {
                     delay(20.milliseconds)
-                    assertEquals(300_000, client.inputStream.readNBytes(received, start, 300_000))
+                    client.inputStream.readUpTo(300_000).copyInto(received, start)
                 }
                 assertContentEquals(message, received)
                 // The JDK reports a stream that was cut as an exception, not as the end.
@@ -478,7 +487,7 @@ class KtorTlsListenerTest {
     /** `ConnectionListener.close` and `Connector.close`: connections already open stay open. */
     @Test
     fun connectionsOutliveTheListenerAndTheConnector() = listening { listener ->
-        val connector = KtorTlsConnector(TlsClientConfig(trust))
+        val connector = KtorTlsConnector(clientConfig(trust))
         coroutineScope {
             val opened = async { assertIs<ByteStreamConnection>(connector.connect(Endpoint.Tcp("localhost", listener.localEndpoint.port, usesTls = true))) }
             val accepted = listener.next()
@@ -508,7 +517,7 @@ class KtorTlsListenerTest {
         delay(200.milliseconds)
         listener.close()
         assertEquals(-1, waiting.inputStream.read())
-        silent.getInputStream().readAllBytes()
+        silent.getInputStream().readBytes()
         waiting.close()
         silent.close()
     }
@@ -536,11 +545,14 @@ class KtorTlsListenerTest {
         val password = "test".toCharArray()
         val withoutKeys = server.keyStore(password).apply { deleteEntry("key") }
         assertFailsWith<IllegalArgumentException> { TlsIdentity(withoutKeys, password) }
-        assertFailsWith<java.security.UnrecoverableKeyException> { TlsIdentity(server.keyStore(password), "wrong".toCharArray()) }
+        // Android's PKCS #12 has no passwords for keys, only the one of the file.
+        if (!TlsHere.isAndroid) {
+            assertFailsWith<java.security.UnrecoverableKeyException> { TlsIdentity(server.keyStore(password), "wrong".toCharArray()) }
+        }
         assertEquals("TlsIdentity", server.identity().toString())
         assertNotNull(server.identity().keyManager.getPrivateKey(server.identity().keyManager.getServerAliases("EC", null).single()))
         assertEquals(
-            "TlsServerConfig(clientCertificates=NotRequested, allowsAnyPortWithoutAlpn=false, maxPendingHandshakes=128, handshakeTimeout=10s)",
+            "TlsServerConfig(clientCertificates=NotRequested, allowsAnyPortWithoutAlpn=${!TlsHere.hasAlpn}, maxPendingHandshakes=128, handshakeTimeout=10s)",
             config.toString(),
         )
         assertEquals("Required(trust=Platform)", TlsClientCertificates.Required(TlsTrust.Platform).toString())
