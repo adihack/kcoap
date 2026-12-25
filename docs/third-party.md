@@ -108,7 +108,7 @@ values, so they are not typed in by hand ([testing](testing.md)).
 | COSE Working Group examples ([cose-wg/Examples](https://github.com/cose-wg/Examples), commit `53c9d634`): `aes-ccm-examples/aes-ccm-enc-02` to `-08` | key, nonce, `Enc_structure` and ciphertext of each, written into the suite with its source | `kcoap-crypto-testsuite/src/commonMain/.../KnownAnswers.kt` (published) |
 | FIPS 180-4, FIPS 197 Appendix C, FIPS 202, NIST SP 800-185 | single known answers written into tests | tests of `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-bc` |
 | SEC 2 §2.4.2 and §2.5.1 (curve base points) | domain parameters written into tests, with multiples of them computed independently | `kcoap-crypto/src/commonTest/.../EcPoints.kt`, `kcoap-dtls/src/commonTest/.../TestCredentials.kt`, `kcoap-cose` tests |
-| OpenSSL 3.5 (certificate chains, and its verdict on each) | generated with new keys by `tools/regen-x509-fixtures.sh` and `tools/gen_x509_fixtures.py`; output of the tool, no code or data of OpenSSL's | `kcoap-crypto/src/commonTest/.../x509/OpensslFixtures.kt` |
+| OpenSSL 3.5 (certificate chains, and its verdict on each) | generated with new keys by `tools/make-x509-fixtures.sh` and `tools/gen_x509_fixtures.py`; output of the tool, no code or data of OpenSSL's | `kcoap-crypto/src/commonTest/.../x509/OpensslFixtures.kt` |
 | RFC 9529 §2 and §3 (certificates and P-256 keys of the EDHOC traces) | copied from the generated trace vectors | `kcoap-crypto/src/commonTest/.../x509/Rfc9529Certificates.kt`, `EcPoints.kt`, `kcoap-cose` tests |
 
 **Terms.**

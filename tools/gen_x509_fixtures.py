@@ -189,7 +189,8 @@ case("an RSA signature", authority, [Certificate("/CN=device", Key("P-256"), DEV
 def constant(der: bytes, indent: str) -> str:
     text, width = der.hex(), 100
     lines = [text[i:i + width] for i in range(0, len(text), width)]
-    return " +\n".join(f'{indent}"{line}"' for line in lines)
+    # What continues an expression is indented once more, as scripts/lint wants it.
+    return " +\n".join(f'{indent if i == 0 else indent + "    "}"{line}"' for i, line in enumerate(lines))
 
 
 names, constants = {}, []
@@ -220,7 +221,7 @@ output.write_text(f"""package dev.kcoap.crypto.x509
 import dev.kcoap.crypto.CertificateRefusal
 
 /**
- * Certificate chains made with {version} by tools/regen-x509-fixtures.sh. Do not edit. The keys were thrown away.
+ * Certificate chains made with {version} by tools/make-x509-fixtures.sh. Do not edit. The keys were thrown away.
  *
  * [CASES] says of each chain what `openssl verify -x509_strict` answered at 2026-12-25T02:00:00Z and what kcoap has to.
  */

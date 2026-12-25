@@ -23,7 +23,8 @@ class ExpectedIdentityTest {
             issuer = TestCertificates.name("issuer"),
             subject = TestCertificates.name(commonName),
             subjectPublicKeyInfo = TestCertificates.subjectPublicKeyInfo(
-                algorithm(TestCertificates.EC_PUBLIC_KEY, TestCertificates.P_256), EcPoints.P256_G_UNCOMPRESSED.hexToBytes(),
+                algorithm(TestCertificates.EC_PUBLIC_KEY, TestCertificates.P_256),
+                EcPoints.P256_G_UNCOMPRESSED.hexToBytes(),
             ),
             extensions = if (names.isEmpty()) mutableListOf() else mutableListOf(alternativeNames(*names)),
         )
@@ -47,7 +48,7 @@ class ExpectedIdentityTest {
             ExpectedIdentity.ipAddress(byteArrayOf(10, 0, 0, 1)),
             ExpectedIdentity.commonName("device-7"),
             ExpectedIdentity.NotChecked,
-            ExpectedIdentity.anyOf(listOf(ExpectedIdentity.commonName("other"), ExpectedIdentity.commonName("device-7"))),
+            ExpectedIdentity.anyOf(listOf("other", "device-7").map(ExpectedIdentity::commonName)),
             ExpectedIdentity { it.subjectCommonName in setOf("device-7") },
         )) {
             assertTrue(match.matches(device), match.toString())
@@ -79,7 +80,8 @@ class ExpectedIdentityTest {
     @Test
     fun anIdentityThatNobodyCanHaveIsAMistake() {
         for (name in listOf(
-            "", ".", "a.", ".a", "a..b", "-a.example", "a-.example", "a_b", "gerät.example", "a b", "a:1", "a".repeat(64),
+            "", ".", "a.", ".a", "a..b", "-a.example", "a-.example", "a_b", "gerät.example", "a b", "a:1",
+            "a".repeat(64),
             List(64) { "abc" }.joinToString("."),
         )) {
             assertFailsWith<IllegalArgumentException>(name) { ExpectedIdentity.dnsName(name) }

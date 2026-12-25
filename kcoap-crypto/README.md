@@ -150,7 +150,7 @@ the application pinned it.
 | `X509CertificateTest`, `SubjectPublicKeyInfoTest` | the Ed25519 certificates of RFC 9529 §2, every recognized key algorithm, compressed keys, malformed and unsupported input, and 4 000 mutated certificates and keys each that parse or throw `CertificateFormatException` |
 | `CertificateFieldsTest`, `ExpectedIdentityTest` | every field and extension in the one encoding DER has for it, and dozens of others that are refused; which names match |
 | `X509PathValidatorTest` | chains signed in the test: each rule of RFC 5280 §6 and each refusal, path lengths, edges of the validity, anchors of the same name, how many signatures an untrusted chain costs; the certificates of RFC 9529 §2 under their root |
-| `OpensslFixturesTest` | 30 chains made by OpenSSL 3.5, with the verdict of `openssl verify -x509_strict` on each (`tools/regen-x509-fixtures.sh`), and 4 000 damaged ones that are all refused |
+| `OpensslFixturesTest` | 30 chains made by OpenSSL 3.5, with the verdict of `openssl verify -x509_strict` on each (`tools/make-x509-fixtures.sh`), and 4 000 damaged ones that are all refused |
 | `PkixDifferentialTest` (JVM) | the JDK's PKIX validation over chains with odd contents and correct signatures: none is trusted that the JDK refuses, and the fields are read alike; ML-DSA chains with Bouncy Castle |
 | `KeccakTest`, `BackendDefaultsTest`, `ProbeTest` | FIPS 202 and SP 800-185 known answers; a backend with only the symmetric primitives; the default `supports` probes; key handles and KEM results |
 | `PostQuantumKeyEncodingsTest` | the seed, expanded-key and `tr` lengths against FIPS 203 Tables 2 and 3 and FIPS 204 Tables 1 and 2, and none for the classical types |

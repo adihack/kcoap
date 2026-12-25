@@ -61,10 +61,7 @@ internal class TestIssuer private constructor(
 
     /** The end-entity certificate of [commonName], with [keys] and the usual extensions, after [change]. */
     suspend fun issue(commonName: String, keys: KeyPair, change: CertificateFields.() -> Unit = {}): ByteArray =
-        sign(
-            fieldsFor(commonName, keys, mutableListOf(keyUsage(if (canSign(keys.type)) DIGITAL_SIGNATURE else KEY_AGREEMENT)))
-                .apply(change),
-        )
+        sign(fieldsFor(commonName, keys, mutableListOf(keyUsage(usageOf(keys.type)))).apply(change))
 
     /** An authority below this one. */
     suspend fun authority(
@@ -139,7 +136,8 @@ internal class TestIssuer private constructor(
         /** A keyUsage with [bits], none of them above 7. */
         fun keyUsage(vararg bits: Int): ByteArray {
             val byte = bits.fold(0) { acc, bit -> acc or (0x80 ushr bit) }
-            return extension("551d0f", tlv(0x03, byteArrayOf((7 - bits.max()).toByte(), byte.toByte())), isCritical = true)
+            val content = byteArrayOf((7 - bits.max()).toByte(), byte.toByte())
+            return extension("551d0f", tlv(0x03, content), isCritical = true)
         }
 
         fun extendedKeyUsage(vararg oidsHex: String): ByteArray =
@@ -159,9 +157,11 @@ internal class TestIssuer private constructor(
         const val CLIENT_AUTH = "2b06010505070302"
         const val ANY_PURPOSE = "551d2500"
 
-        fun canSign(type: KeyType): Boolean = SignatureAlgorithm.entries.any { it.keyType == type }
+        private fun usageOf(type: KeyType): Int =
+            if (SignatureAlgorithm.entries.any { it.keyType == type }) DIGITAL_SIGNATURE else KEY_AGREEMENT
 
-        fun signatureAlgorithm(type: KeyType): SignatureAlgorithm = SignatureAlgorithm.entries.first { it.keyType == type }
+        fun signatureAlgorithm(type: KeyType): SignatureAlgorithm =
+            SignatureAlgorithm.entries.first { it.keyType == type }
 
         fun signatureAlgorithmIdentifier(type: KeyType): ByteArray = when (type) {
             KeyType.P256 -> algorithm("2a8648ce3d040302")

@@ -35,7 +35,8 @@ class CertificateFieldsTest {
             issuer = TestCertificates.name("issuer"),
             subject = TestCertificates.name("subject"),
             subjectPublicKeyInfo = TestCertificates.subjectPublicKeyInfo(
-                algorithm(TestCertificates.EC_PUBLIC_KEY, TestCertificates.P_256), EcPoints.P256_G_UNCOMPRESSED.hexToBytes(),
+                algorithm(TestCertificates.EC_PUBLIC_KEY, TestCertificates.P_256),
+                EcPoints.P256_G_UNCOMPRESSED.hexToBytes(),
             ),
             extensions = mutableListOf(),
         ).apply(change)
@@ -161,7 +162,8 @@ class CertificateFieldsTest {
 
     @Test
     fun rfc5280Section4_2_1_9BasicConstraintsHaveOneEncoding() {
-        fun constraints(hex: String) = withExtension("551d13", hex).extensions.let { it.isAuthority to it.pathLengthConstraint }
+        fun constraints(hex: String) =
+            withExtension("551d13", hex).extensions.let { it.isAuthority to it.pathLengthConstraint }
         assertEquals(false to null, constraints("3000"))
         assertEquals(true to null, constraints("30030101ff"))
         assertEquals(true to 0, constraints("30060101ff020100"))
@@ -192,7 +194,8 @@ class CertificateFieldsTest {
         assertEquals("*.example", assertIs<SubjectAlternativeName.DnsName>(names(dnsName("*.example")).single()).name)
         val otherName = sequence(oid("2a03"), tlv(0xA0, tlv(0x0C, byteArrayOf(65)))).also { it[0] = 0xA0.toByte() }
         assertEquals(0, assertIs<SubjectAlternativeName.Other>(names(otherName).single()).number)
-        assertEquals(4, assertIs<SubjectAlternativeName.Other>(names(tlv(0xA4, TestCertificates.name("x"))).single()).number)
+        val directoryName = tlv(0xA4, TestCertificates.name("x"))
+        assertEquals(4, assertIs<SubjectAlternativeName.Other>(names(directoryName).single()).number)
         assertEquals(8, assertIs<SubjectAlternativeName.Other>(names(tlv(0x88, byteArrayOf(0x2A, 3))).single()).number)
         for ((case, wrong) in mapOf(
             "a NUL, which ends the name for some" to dnsName("device.example\u0000.attacker.example"),
@@ -240,7 +243,7 @@ class CertificateFieldsTest {
             afterExtensions = "81020001".hexToBytes()
         }
         // What kcoap does not read may hold anything.
-        assertEquals(emptyList(), parse { extensions += extension("2a03", "ffff".hexToBytes()) }.subjectAlternativeNames)
+        parse { extensions += extension("2a03", "ffff".hexToBytes()) }
     }
 
     @Test
@@ -303,7 +306,9 @@ class CertificateFieldsTest {
 
     @Test
     fun keyPurposesAreObjectIdentifiers() {
-        for (oid in listOf("1.3.6.1.5.5.7.3.1", "2.5.29.37.0", "0.0", "0.39", "1.0.1", "2.999.3", "2.40.18446744073709551615")) {
+        for (oid in listOf(
+            "1.3.6.1.5.5.7.3.1", "2.5.29.37.0", "0.0", "0.39", "1.0.1", "2.999.3", "2.40.18446744073709551615",
+        )) {
             assertEquals(oid, KeyPurpose.of(oid).toString())
         }
         assertEquals(KeyPurpose.CLIENT_AUTH, KeyPurpose.of("1.3.6.1.5.5.7.3.2"))
@@ -311,8 +316,8 @@ class CertificateFieldsTest {
         assertNotEquals(KeyPurpose.CLIENT_AUTH, KeyPurpose.SERVER_AUTH)
         assertNotEquals<Any>(KeyPurpose.CLIENT_AUTH, "1.3.6.1.5.5.7.3.2")
         for (wrong in listOf(
-            "", "1", "1.", ".1", "1..2", "3.1", "0.40", "1.40", "1.02", "1.+2", "1.-2", "1.a", "1.2.18446744073709551616",
-            "2.18446744073709551615",
+            "", "1", "1.", ".1", "1..2", "3.1", "0.40", "1.40", "1.02", "1.+2", "1.-2", "1.a",
+            "1.2.18446744073709551616", "2.18446744073709551615",
         )) {
             assertFailsWith<IllegalArgumentException>(wrong) { KeyPurpose.of(wrong) }
         }

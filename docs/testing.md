@@ -40,7 +40,7 @@ and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHAKE256 and K
 
 Certificate chains are judged twice more: by the JDK's PKIX validation, over thousands of chains made in the test that are
 signed correctly and odd in some field (`PkixDifferentialTest`), and by OpenSSL, whose chains and verdicts are committed
-and checked on every platform (`OpensslFixturesTest`, made by `tools/regen-x509-fixtures.sh`). kcoap may refuse what they
+and checked on every platform (`OpensslFixturesTest`, made by `tools/make-x509-fixtures.sh`). kcoap may refuse what they
 trust, for the reasons the tests list, and never the other way round.
 
 ## 3. Fuzzing hostile input

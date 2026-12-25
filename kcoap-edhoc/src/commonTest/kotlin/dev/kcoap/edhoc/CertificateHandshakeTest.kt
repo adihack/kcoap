@@ -64,8 +64,10 @@ class CertificateHandshakeTest {
             change()
         }
         val chain = listOf(certificate, authority.certificate)
-        val identifier =
-            if (byReference) CredentialIdentifier.x509Thumbprint(backend, certificate) else CredentialIdentifier.X509Chain(chain)
+        val identifier = when {
+            byReference -> CredentialIdentifier.x509Thumbprint(backend, certificate)
+            else -> CredentialIdentifier.X509Chain(chain)
+        }
         return LocalCredential(AuthenticationCredential.x509(certificate), identifier, keys.privateKey, kind) to chain
     }
 
@@ -95,7 +97,8 @@ class CertificateHandshakeTest {
         var handshakes = 0
         for (method in EdhocMethod.entries) {
             val runnable = Fixtures.registeredSuitesRunBy(backend, method)
-            for (suite in listOf(CipherSuite.SUITE_0, CipherSuite.SUITE_2, CipherSuite.SUITE_24).filter { it in runnable }) {
+            for (suite in listOf(CipherSuite.SUITE_0, CipherSuite.SUITE_2, CipherSuite.SUITE_24)) {
+                if (suite !in runnable) continue
                 for (byReference in listOf(false, true)) {
                     val label = "$method, suite ${suite.value}, by reference: $byReference"
                     val (device, deviceChain) =
@@ -113,7 +116,8 @@ class CertificateHandshakeTest {
                     )
                     assertContentEquals(done.initiatorSession.prkOut(), done.responderSession.prkOut(), label)
                     assertEquals(gateway.credential, done.initiatorSession.peerCredential, label)
-                    assertEquals("device.example", done.responderSession.peerCredential.certificate?.subjectCommonName, label)
+                    val seen = done.responderSession.peerCredential.certificate
+                    assertEquals("device.example", seen?.subjectCommonName, label)
                     handshakes++
                 }
             }
@@ -141,28 +145,35 @@ class CertificateHandshakeTest {
         val cases = mapOf(
             CertificateRefusal.UNREADABLE to Case("Certificate 1 cannot be read", chain = { listOf(it[0], it[1] + 0) }),
             CertificateRefusal.UNSUPPORTED to
-                Case("critical extension", change = { extensions += extension("2a03", ByteArray(0), isCritical = true) }),
+                Case("critical extension", change = {
+                    extensions += extension("2a03", ByteArray(0), isCritical = true)
+                }),
             CertificateRefusal.CHAIN to Case("not the issuer", chain = { it + stranger.certificate }),
             CertificateRefusal.UNTRUSTED to Case("no trust anchor", chain = { it.take(1) }),
             CertificateRefusal.SIGNATURE to Case("does not verify", change = {
-                signature = { value -> value.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() } }
+                signature = { it.copyOf().also { value -> value.flip(value.size - 1) } }
             }),
             CertificateRefusal.VALIDITY to Case("expired", change = {
                 notAfter = TestCertificates.utcTime("261225015959Z")
             }),
-            CertificateRefusal.CONSTRAINTS to Case("own certificate", change = { extensions += basicConstraints(true) }),
-            CertificateRefusal.USAGE to Case("only for", change = { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH) }),
+            CertificateRefusal.CONSTRAINTS to
+                Case("own certificate", change = { extensions += basicConstraints(true) }),
+            CertificateRefusal.USAGE to
+                Case("only for", change = { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH) }),
             CertificateRefusal.IDENTITY to
                 Case("expected peer", change = { extensions[1] = alternativeNames(dnsName("other.example")) }),
         )
-        assertEquals(CertificateRefusal.entries.toSet() - CertificateRefusal.OTHER, cases.keys, "a case for every reason")
+        val reasons = CertificateRefusal.entries - CertificateRefusal.OTHER
+        assertEquals(reasons, cases.keys.sorted(), "a case for every reason")
         for ((reason, case) in cases) {
             for (isInitiator in listOf(true, false)) {
                 val label = "$reason, refused by the ${if (isInitiator) "Responder" else "Initiator"}"
                 val (good, _) = fleet.peer("good.example", AuthenticationKind.SIGNATURE, suite)
-                val (peer, chain) = fleet.peer("peer.example", AuthenticationKind.SIGNATURE, suite, change = case.change)
+                val (peer, chain) =
+                    fleet.peer("peer.example", AuthenticationKind.SIGNATURE, suite, change = case.change)
                 val sent = LocalCredential(
-                    peer.credential, CredentialIdentifier.X509Chain(case.chain(chain)), peer.privateKey, peer.authentication,
+                    peer.credential, CredentialIdentifier.X509Chain(case.chain(chain)), peer.privateKey,
+                    peer.authentication,
                 )
                 val goodTrust = trusting(fleet.validator("good.example"))
                 val peerTrust = trusting(fleet.validator("peer.example"))
@@ -182,8 +193,9 @@ class CertificateHandshakeTest {
                 } else {
                     assertFailsWith<EdhocException>(label) { initiator.processMessage2(message2) }
                 }
-                assertTrue(failure.message!!.startsWith("Certificate chain not trusted: "), "$label: ${failure.message}")
-                assertTrue(case.detail in failure.message!!, "$label: ${failure.message}")
+                val message = failure.message!!
+                assertTrue(message.startsWith("Certificate chain not trusted: "), "$label: $message")
+                assertTrue(case.detail in message, "$label: $message")
                 val answer = EdhocException.authenticationFailed("any other reason").error
                 assertEquals(answer, failure.error, label)
                 assertEquals(answer.encode().toHex(), failure.errorMessage!!.toHex(), label)
@@ -198,7 +210,8 @@ class CertificateHandshakeTest {
     fun aCertificateAuthenticatesOnlyAsItsKeyUsageAllows() = runTest {
         val fleet = fleet()
         val keys = backend.generateKeyPair(KeyType.P256)
-        val usages = mapOf(AuthenticationKind.SIGNATURE to DIGITAL_SIGNATURE, AuthenticationKind.STATIC_DH to KEY_AGREEMENT)
+        val usages =
+            mapOf(AuthenticationKind.SIGNATURE to DIGITAL_SIGNATURE, AuthenticationKind.STATIC_DH to KEY_AGREEMENT)
         for ((kind, usage) in usages) {
             val certificate = fleet.authority.issue("device.example", keys) { extensions[0] = keyUsage(usage) }
             val identifier = CredentialIdentifier.X509Chain(listOf(certificate, fleet.authority.certificate))
@@ -230,7 +243,8 @@ class CertificateHandshakeTest {
     @Test
     fun knownChainsAreValidatedAtEveryUse() = runTest {
         val fleet = fleet()
-        val (device, chain) = fleet.peer("device.example", AuthenticationKind.SIGNATURE, CipherSuite.SUITE_2, byReference = true)
+        val (device, chain) =
+            fleet.peer("device.example", AuthenticationKind.SIGNATURE, CipherSuite.SUITE_2, byReference = true)
         val expected = fleet.validator("device.example")
         assertEquals(
             listOf(device.credential), trusting(expected, listOf(chain)).resolve(device.identifier),
@@ -318,5 +332,9 @@ class CertificateHandshakeTest {
             serialNumber = byteArrayOf(2, 2, 0x4d, 2)
         }
         assertFailsWith<EdhocException> { trusting(devices).resolve(revoked.identifier) }
+    }
+
+    private fun ByteArray.flip(index: Int) {
+        this[index] = (this[index].toInt() xor 1).toByte()
     }
 }

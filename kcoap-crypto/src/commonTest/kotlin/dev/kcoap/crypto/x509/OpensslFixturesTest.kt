@@ -68,7 +68,8 @@ class OpensslFixturesTest {
             val damaged = chain.toMutableList()
             val index = random.nextInt(chain.size)
             // Half of the damage is a single bit, which leaves most certificates readable.
-            damaged[index] = if (round % 2 == 0) chain[index].withOtherBit(random) else ByteMutator.mutate(chain[index], random)
+            damaged[index] =
+                if (round % 2 == 0) chain[index].withOtherBit(random) else ByteMutator.mutate(chain[index], random)
             if (damaged[index].contentEquals(chain[index])) return@repeat
             val answer = assertIs<CertificateValidation.Refused>(validator.validate(damaged), "round $round")
             reasons[answer.reason] = (reasons[answer.reason] ?: 0) + 1

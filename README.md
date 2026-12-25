@@ -313,7 +313,7 @@ each suite covers, are in [testing](docs/testing.md).
 
 Test vectors are generated from the RFC texts, NIST's files and Project Wycheproof's by
 `tools/regen-vectors.sh`, `tools/regen-pq-vectors.sh`, `tools/regen-wycheproof-vectors.sh` and
-`tools/regen-x509-fixtures.sh`.
+`tools/make-x509-fixtures.sh`.
 
 ## Project status
 

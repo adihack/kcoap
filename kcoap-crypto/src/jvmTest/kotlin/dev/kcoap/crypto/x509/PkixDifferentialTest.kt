@@ -68,7 +68,10 @@ class PkixDifferentialTest {
         Oddity("not valid yet") { notBefore = utcTime("261225020001Z") },
         Oddity("an unknown critical extension") { extensions += extension("2a03", "0500".hexToBytes(), true) },
         Oddity("no extensions") { extensions.clear() },
-        Oddity("version 1", isStricter = true) { version = ByteArray(0); extensions.clear() },
+        Oddity("version 1", isStricter = true) {
+            version = ByteArray(0)
+            extensions.clear()
+        },
         Oddity("an authority that allows none below") {
             extensions.removeAll { it.containsOid("551d13") }
             extensions += basicConstraints(true, 0)
@@ -99,7 +102,9 @@ class PkixDifferentialTest {
             // permittedSubtrees with the empty directoryName, which allows every subject.
             extensions += extension("551d1e", sequence(tlv(0xA0, sequence(tlv(0xA4, sequence())))), true)
         },
-        Oddity("inhibitAnyPolicy", isStricter = true) { extensions += extension("551d36", "020100".hexToBytes(), true) },
+        Oddity("inhibitAnyPolicy", isStricter = true) {
+            extensions += extension("551d36", "020100".hexToBytes(), true)
+        },
     )
 
     private fun ByteArray.containsOid(hex: String): Boolean {
@@ -130,7 +135,11 @@ class PkixDifferentialTest {
             .validate(chain)
 
     /** A root with up to two authorities below it, and the changes to each certificate from the device up. */
-    private suspend fun chain(root: TestIssuer, device: KeyPair, changes: List<CertificateFields.() -> Unit>): List<ByteArray> {
+    private suspend fun chain(
+        root: TestIssuer,
+        device: KeyPair,
+        changes: List<CertificateFields.() -> Unit>,
+    ): List<ByteArray> {
         var issuer = root
         val authorities = changes.drop(1).reversed().mapIndexed { index, change ->
             issuer = issuer.authority("Authority $index", change = change)
@@ -154,7 +163,8 @@ class PkixDifferentialTest {
                         val isTrusted = answer is CertificateValidation.Trusted
                         val jdk = isTrustedByJdk(sent, root.certificate)
                         assertTrue(jdk || !isTrusted, "'${oddity.name}' at $place of $length: only kcoap trusts it")
-                        if (jdk && !isTrusted) stricter += "${oddity.name} at ${if (place == 0) "the device" else "an authority"}"
+                        val where = if (place == 0) "the device" else "an authority"
+                        if (jdk && !isTrusted) stricter += "${oddity.name} at $where"
                         val seen = isTrusted to jdk
                         counts[seen] = (counts[seen] ?: 0) + 1
                     }
@@ -163,10 +173,12 @@ class PkixDifferentialTest {
         }
         assertEquals(
             emptyList(),
-            stricter.filter { name -> oddities.none { it.isStricter && name.startsWith(it.name + " at ") } && name !in STRICTER_AT },
+            stricter.filter { name ->
+                oddities.none { it.isStricter && name.startsWith(it.name + " at ") } && name !in STRICTER_AT
+            },
             "kcoap is stricter than it says; all: $stricter",
         )
-        assertEquals(emptyList(), STRICTER_AT.filter { it !in stricter }, "the JDK refuses these as well; all: $stricter")
+        assertEquals(emptySet(), STRICTER_AT - stricter, "the JDK refuses these as well; all: $stricter")
         for (oddity in oddities.filter { it.isStricter }) {
             assertTrue(stricter.any { it.startsWith(oddity.name + " at ") }, "the JDK refuses '${oddity.name}' as well")
         }
@@ -218,7 +230,8 @@ class PkixDifferentialTest {
         val fields = root.fieldsFor(
             "device", device,
             mutableListOf(
-                keyUsage(0, 4), basicConstraints(false), extendedKeyUsage(TestIssuer.CLIENT_AUTH, TestIssuer.ANY_PURPOSE),
+                keyUsage(0, 4), basicConstraints(false),
+                extendedKeyUsage(TestIssuer.CLIENT_AUTH, TestIssuer.ANY_PURPOSE),
                 alternativeNames(dnsName("device.example")), extension("2a03", "0500".hexToBytes()),
             ),
         )
@@ -275,13 +288,15 @@ class PkixDifferentialTest {
         val names = certificate.subjectAlternativeNames
         try {
             val dnsNames = jdk.subjectAlternativeNames?.filter { it[0] == 2 }?.map { it[1] }.orEmpty()
-            fields += Triple("DNS names", names.filterIsInstance<SubjectAlternativeName.DnsName>().map { it.name }, dnsNames)
+            val own = names.filterIsInstance<SubjectAlternativeName.DnsName>().map { it.name }
+            fields += Triple("DNS names", own, dnsNames)
         } catch (e: CertificateParsingException) {
             // The JDK knows the schema of the kinds that kcoap passes on unread, and looks at the host in a URI.
             val isReadFurther = names.any { it is SubjectAlternativeName.Other || it is SubjectAlternativeName.Uri }
             fields += Triple("alternative names $names", isReadFurther, true)
         }
-        return fields.filter { (_, kcoap, other) -> kcoap != other }.map { (name, kcoap, other) -> "$name: $kcoap, not $other" }
+        return fields.filter { (_, kcoap, other) -> kcoap != other }
+            .map { (name, kcoap, other) -> "$name: $kcoap, not $other" }
     }
 
     /** ML-DSA (RFC 9881), which the JDK has only since version 24, with Bouncy Castle and what OpenSSL signed. */
@@ -291,7 +306,8 @@ class PkixDifferentialTest {
         val fixture = OpensslFixtures.CASES.single { it.name == "ML-DSA-44" }
         val chain = fixture.chain.map { it.hexToBytes() }
         val validator = X509PathValidator(
-            bouncyCastle, listOf(X509Certificate.parse(fixture.anchor.hexToBytes())), ExpectedIdentity.dnsName(fixture.host),
+            bouncyCastle, listOf(X509Certificate.parse(fixture.anchor.hexToBytes())),
+            ExpectedIdentity.dnsName(fixture.host),
             setOf(KeyPurpose.SERVER_AUTH), clock,
         )
         assertIs<CertificateValidation.Trusted>(validator.validate(chain))

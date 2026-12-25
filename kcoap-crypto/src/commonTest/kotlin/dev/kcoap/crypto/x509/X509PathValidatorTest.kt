@@ -64,7 +64,8 @@ class X509PathValidatorTest {
         authorityChange: CertificateFields.() -> Unit = {},
     ): Pki {
         val root = TestIssuer.root(backend, change = rootChange)
-        return Pki(root, root.authority("Test Authority", change = authorityChange), backend.generateKeyPair(KeyType.P256))
+        val authority = root.authority("Test Authority", change = authorityChange)
+        return Pki(root, authority, backend.generateKeyPair(KeyType.P256))
     }
 
     private fun validator(
@@ -77,6 +78,12 @@ class X509PathValidatorTest {
     ) = X509PathValidator(
         crypto, anchors.map { X509Certificate.parse(it.certificate) }, identity, purposes, clockAt(now), maxChainLength,
     )
+
+    /** A certificate of another version of X.509, without the extensions only v3 has. */
+    private fun CertificateFields.asVersion(encoded: String) {
+        version = encoded.hexToBytes()
+        extensions.clear()
+    }
 
     private fun clockAt(now: Instant) = object : Clock {
         override fun now(): Instant = now
@@ -110,7 +117,8 @@ class X509PathValidatorTest {
                 val root = TestIssuer.root(backend, type = rootType)
                 val authority = root.authority("Test Authority", authorityType)
                 for (deviceType in signing + KeyType.X25519) {
-                    val chain = listOf(authority.issue("device", backend.generateKeyPair(deviceType)), authority.certificate)
+                    val device = authority.issue("device", backend.generateKeyPair(deviceType))
+                    val chain = listOf(device, authority.certificate)
                     validator(root).accepts(chain, "$rootType, $authorityType, $deviceType")
                 }
             }
@@ -166,14 +174,16 @@ class X509PathValidatorTest {
             "the device twice" to (listOf(device, device, authority) to "twice"),
             "an authority that issued nothing here" to (listOf(device, other.certificate) to "not the issuer"),
             "one more authority behind the last" to (listOf(device, authority, other.certificate) to "not the issuer"),
-            "one more behind the anchor" to (listOf(device, authority, root, other.certificate) to "after the trust anchor"),
+            "one more behind the anchor" to
+                (listOf(device, authority, root, other.certificate) to "after the trust anchor"),
             "too many" to (listOf(device, authority, root, other.certificate, ByteArray(1)) to "5 certificates"),
             "a certificate of 16 kB" to (listOf(device, ByteArray(16_385)) to "16384 bytes"),
         )
         for ((case, input) in cases) validator.refuses(CertificateRefusal.CHAIN, input.first, input.second, case)
         // Without the authority nothing links the device to the anchor.
         validator.refuses(CertificateRefusal.UNTRUSTED, listOf(device), "no trust anchor")
-        validator.refuses(CertificateRefusal.UNREADABLE, listOf(device, "3000".hexToBytes()), "Certificate 1 cannot be read")
+        val unreadable = "3000".hexToBytes()
+        validator.refuses(CertificateRefusal.UNREADABLE, listOf(device, unreadable), "Certificate 1 cannot be read")
         validator.refuses(CertificateRefusal.UNREADABLE, listOf(device + 0, authority), "Certificate 0 cannot be read")
         // The peer's own certificate is not an authority's, even one the anchor issued.
         validator.refuses(CertificateRefusal.CONSTRAINTS, listOf(authority), "own certificate")
@@ -190,10 +200,10 @@ class X509PathValidatorTest {
         val unsupported = CertificateRefusal.UNSUPPORTED
         val unreadable = CertificateRefusal.UNREADABLE
         val cases = mapOf(
-            "v1" to Case(unsupported, "v1") { version = ByteArray(0); extensions.clear() },
-            "v2" to Case(unsupported, "v2") { version = "a003020101".hexToBytes(); extensions.clear() },
+            "v1" to Case(unsupported, "v1") { asVersion("") },
+            "v2" to Case(unsupported, "v2") { asVersion("a003020101") },
             "v4" to Case(unreadable, "version") { version = "a003020103".hexToBytes() },
-            "v1 written out" to Case(unreadable, "version") { version = "a003020100".hexToBytes(); extensions.clear() },
+            "v1 written out" to Case(unreadable, "version") { asVersion("a003020100") },
             "extensions in v1" to Case(unreadable, "v1") { version = ByteArray(0) },
             "extensions in v2" to Case(unreadable, "v2") { version = "a003020101".hexToBytes() },
             "serial number 0" to Case(unsupported, "serial") { serialNumber = "020100".hexToBytes() },
@@ -204,10 +214,15 @@ class X509PathValidatorTest {
             "another algorithm outside" to
                 Case(CertificateRefusal.SIGNATURE, "two signature algorithms") { outerAlgorithm = algorithm("2b6570") },
             "RSA, inside and outside" to
-                Case(unsupported, "does not verify") { signatureAlgorithm = "300d06092a864886f70d01010b0500".hexToBytes() },
-            "ECDSA with SHA-1" to Case(unsupported, "does not verify") { signatureAlgorithm = algorithm("2a8648ce3d0401") },
+                Case(unsupported, "does not verify") {
+                    signatureAlgorithm = "300d06092a864886f70d01010b0500".hexToBytes()
+                },
+            "ECDSA with SHA-1" to
+                Case(unsupported, "does not verify") { signatureAlgorithm = algorithm("2a8648ce3d0401") },
             "ECDSA with parameters" to
-                Case(unsupported, "does not verify") { signatureAlgorithm = "300c06082a8648ce3d0403020500".hexToBytes() },
+                Case(unsupported, "does not verify") {
+                    signatureAlgorithm = "300c06082a8648ce3d0403020500".hexToBytes()
+                },
             "an algorithm of another key" to
                 Case(CertificateRefusal.SIGNATURE, "no key for EDDSA") { signatureAlgorithm = algorithm("2b6570") },
             "the hash of another curve" to
@@ -230,9 +245,12 @@ class X509PathValidatorTest {
             },
             "critical revocation lists" to
                 Case(unsupported, "551d1f") { extensions += extension("551d1f", sequence(), true) },
-            "name constraints" to Case(unsupported, "name constraints") { extensions += extension("551d1e", sequence()) },
-            "policy constraints" to Case(unsupported, "policy constraints") { extensions += extension("551d24", sequence()) },
-            "inhibitAnyPolicy" to Case(unsupported, "inhibitAnyPolicy") { extensions += extension("551d36", tlv(2, byteArrayOf(0))) },
+            "name constraints" to
+                Case(unsupported, "name constraints") { extensions += extension("551d1e", sequence()) },
+            "policy constraints" to
+                Case(unsupported, "policy constraints") { extensions += extension("551d24", sequence()) },
+            "inhibitAnyPolicy" to
+                Case(unsupported, "inhibitAnyPolicy") { extensions += extension("551d36", tlv(2, byteArrayOf(0))) },
             "an extension twice" to Case(unreadable, "twice") { extensions += extensions[0] },
             "an unknown extension twice" to
                 Case(unreadable, "twice") { repeat(2) { extensions += extension("2a03", sequence()) } },
@@ -241,7 +259,8 @@ class X509PathValidatorTest {
             "purposes" to Case(CertificateRefusal.USAGE, "1.3.6.1.5.5.7.3.2") {
                 extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH)
             },
-            "an authority" to Case(CertificateRefusal.CONSTRAINTS, "own certificate") { extensions += basicConstraints(true) },
+            "an authority" to
+                Case(CertificateRefusal.CONSTRAINTS, "own certificate") { extensions += basicConstraints(true) },
             "more data after the extensions" to Case(unreadable, "Trailing") { afterExtensions = "0500".hexToBytes() },
         )
         for ((case, expected) in cases) {
@@ -275,16 +294,22 @@ class X509PathValidatorTest {
         val constraints = CertificateRefusal.CONSTRAINTS
         val cases = mapOf<String, Triple<CertificateRefusal, String, CertificateFields.() -> Unit>>(
             "no basicConstraints" to Triple(constraints, "not a certification authority") { extensions.removeAt(0) },
-            "no authority" to Triple(constraints, "not a certification authority") { extensions[0] = basicConstraints(false) },
+            "no authority" to
+                Triple(constraints, "not a certification authority") { extensions[0] = basicConstraints(false) },
             "no extensions" to Triple(constraints, "not a certification authority") { extensions.clear() },
-            "a key that signs no certificates" to Triple(constraints, "to sign certificates") { extensions[1] = keyUsage(0, 6) },
+            "a key that signs no certificates" to
+                Triple(constraints, "to sign certificates") { extensions[1] = keyUsage(0, 6) },
             "name constraints" to
-                Triple(CertificateRefusal.UNSUPPORTED, "name constraints") { extensions += extension("551d1e", sequence(), true) },
+                Triple(CertificateRefusal.UNSUPPORTED, "name constraints") {
+                    extensions += extension("551d1e", sequence(), true)
+                },
             "name constraints that are not critical" to
-                Triple(CertificateRefusal.UNSUPPORTED, "name constraints") { extensions += extension("551d1e", sequence()) },
+                Triple(CertificateRefusal.UNSUPPORTED, "name constraints") {
+                    extensions += extension("551d1e", sequence())
+                },
             "a purpose nobody asked for" to
                 Triple(CertificateRefusal.USAGE, "only for") { extensions += extendedKeyUsage(TestIssuer.SERVER_AUTH) },
-            "v1" to Triple(CertificateRefusal.UNSUPPORTED, "v1") { version = ByteArray(0); extensions.clear() },
+            "v1" to Triple(CertificateRefusal.UNSUPPORTED, "v1") { asVersion("") },
         )
         for ((case, expected) in cases) {
             val (reason, detail, change) = expected
@@ -304,7 +329,8 @@ class X509PathValidatorTest {
         validator(pki.root, identity = ExpectedIdentity.commonName("victim"))
             .refuses(constraints, forged, "Certificate 1 is not a certification authority")
         // An authority with a key that signs nothing, and one without a name.
-        val agreement = pki.root.issue("X", backend.generateKeyPair(KeyType.X25519)) { extensions[0] = basicConstraints(true) }
+        val agreementKeys = backend.generateKeyPair(KeyType.X25519)
+        val agreement = pki.root.issue("X", agreementKeys) { extensions[0] = basicConstraints(true) }
         assertFailsWith<IllegalArgumentException> {
             X509PathValidator(backend, listOf(X509Certificate.parse(agreement)), ExpectedIdentity.NotChecked)
         }
@@ -372,7 +398,9 @@ class X509PathValidatorTest {
         )
         for ((whose, world) in worlds) {
             val (root, chain) = world
-            for (now in listOf(first, first + 1.seconds, last)) validator(root, now = now).accepts(chain, "$whose at $now")
+            for (now in listOf(first, first + 1.seconds, last)) {
+                validator(root, now = now).accepts(chain, "$whose at $now")
+            }
             validator(root, now = first - 1.nanoseconds)
                 .refuses(CertificateRefusal.VALIDITY, chain, "not valid before 2026-03-01T12:00:00Z", whose)
             validator(root, now = last + 1.nanoseconds)
@@ -380,10 +408,14 @@ class X509PathValidatorTest {
         }
         // A device without a clock starts in 1970, and trusts nothing until it knows the time.
         val pki = pki()
-        validator(pki.root, now = Instant.fromEpochSeconds(0)).refuses(CertificateRefusal.VALIDITY, pki.chain(), "not valid before")
+        validator(pki.root, now = Instant.fromEpochSeconds(0))
+            .refuses(CertificateRefusal.VALIDITY, pki.chain(), "not valid before")
         val endless = pki.chain { notAfter = generalizedTime("99991231235959Z") }
         validator(pki.root).accepts(endless)
-        val never = pki.chain { notBefore = utcTime("300101000000Z"); notAfter = utcTime("200101000000Z") }
+        val never = pki.chain {
+            notBefore = utcTime("300101000000Z")
+            notAfter = utcTime("200101000000Z")
+        }
         validator(pki.root).refuses(CertificateRefusal.VALIDITY, never, "not valid before")
     }
 
@@ -396,7 +428,8 @@ class X509PathValidatorTest {
         validator.refuses(signature, pki.chain { this.signature = { it.flip(it.size - 1) } }, "of certificate 0")
         validator.refuses(signature, pki.chain { this.signature = { ByteArray(0) } }, "of certificate 0")
         // The right numbers in BER: r with a leading zero it does not need.
-        validator.refuses(signature, pki.chain { this.signature = { sequence(tlv(2, ByteArray(40)), tlv(2, byteArrayOf(1))) } }, "0")
+        val padded = sequence(tlv(2, ByteArray(40)), tlv(2, byteArrayOf(1)))
+        validator.refuses(signature, pki.chain { this.signature = { padded } }, "of certificate 0")
         // One bit of the name after signing.
         validator.refuses(signature, pki.chain { afterSigning = { it.flip(it.size - 120) } }.also { chain ->
             X509Certificate.parse(chain.first())
@@ -429,7 +462,7 @@ class X509PathValidatorTest {
         val pki = pki()
         val counting = CountingBackend(backend)
         val asked = mutableListOf<X509Certificate>()
-        val identity = ExpectedIdentity { asked += it; true }
+        val identity = ExpectedIdentity { asked.add(it) }
         val validator = validator(pki.root, identity = identity, crypto = counting)
         // No anchor of that name, or anything else wrong with the certificates: no signature is looked at.
         val stranger = TestIssuer.root(backend, "Another Root")
@@ -452,7 +485,10 @@ class X509PathValidatorTest {
         val root = TestIssuer.root(backend)
         var issuer = root
         val above = mutableListOf<ByteArray>()
-        repeat(4) { issuer = issuer.authority("Authority $it"); above.add(0, issuer.certificate) }
+        repeat(4) {
+            issuer = issuer.authority("Authority $it")
+            above.add(0, issuer.certificate)
+        }
         val chain = listOf(issuer.issue("device", root.keys)) + above
         validator(root).refuses(CertificateRefusal.CHAIN, chain, "5 certificates, more than 4")
         validator(root, maxChainLength = 5).accepts(chain)
@@ -472,7 +508,8 @@ class X509PathValidatorTest {
         validator(pki.root, identity = ExpectedIdentity.dnsName("DEVICE.example")).accepts(chain)
         validator(pki.root, identity = ExpectedIdentity.dnsName("other.example"))
             .refuses(CertificateRefusal.IDENTITY, chain, "expected peer: the DNS name other.example")
-        validator(pki.root, identity = ExpectedIdentity { false }).refuses(CertificateRefusal.IDENTITY, chain, "expected peer")
+        validator(pki.root, identity = ExpectedIdentity { false })
+            .refuses(CertificateRefusal.IDENTITY, chain, "expected peer")
         validator(pki.root, identity = ExpectedIdentity.NotChecked).accepts(chain)
         // The application's own check may fail, which is no answer.
         val broken = validator(pki.root, identity = ExpectedIdentity { throw IllegalStateException("no database") })
@@ -482,7 +519,9 @@ class X509PathValidatorTest {
     /** RFC 5280 §4.2.1.12, for the device and for the authorities above it. */
     @Test
     fun purposesHaveToFit() = runTest {
-        val pki = pki(authorityChange = { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH, TestIssuer.SERVER_AUTH) })
+        val pki = pki(
+            authorityChange = { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH, TestIssuer.SERVER_AUTH) },
+        )
         val client = pki.chain { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH) }
         validator(pki.root, purposes = setOf(KeyPurpose.CLIENT_AUTH)).accepts(client)
         validator(pki.root, purposes = setOf(KeyPurpose.CLIENT_AUTH)).accepts(pki.chain(), "one that names none")
@@ -540,7 +579,8 @@ class X509PathValidatorTest {
         // A platform that fails says nothing about the chain.
         for (failure in listOf(IllegalStateException("busy"), CancellationException("closed"))) {
             val validator = validator(pki.root, crypto = failing(failure))
-            assertEquals(failure.message, assertFailsWith<IllegalStateException> { validator.validate(pki.chain()) }.message)
+            val thrown = assertFailsWith<IllegalStateException> { validator.validate(pki.chain()) }
+            assertEquals(failure.message, thrown.message)
         }
         // The key of an issuer that is on no curve, which the anchor nevertheless signed for.
         val offCurve = pki(authorityChange = {
@@ -560,7 +600,9 @@ class X509PathValidatorTest {
         purposes.clear()
         assertEquals(listOf(root), validator.trustAnchors)
         assertEquals(setOf(KeyPurpose.CLIENT_AUTH), validator.purposes)
-        assertEquals("X509PathValidator(1 trust anchors, identity=the common name x, maxChainLength=4)", validator.toString())
+        assertEquals(
+            "X509PathValidator(1 trust anchors, identity=the common name x, maxChainLength=4)", validator.toString(),
+        )
         val answer = validator.validate(emptyList()) as? CertificateValidation.Refused ?: fail("refused")
         assertEquals("Refused(CHAIN: An empty chain)", answer.toString())
         assertEquals("Trusted($root)", CertificateValidation.Trusted(root).toString())

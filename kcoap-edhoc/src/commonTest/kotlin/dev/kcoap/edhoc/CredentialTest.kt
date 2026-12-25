@@ -58,15 +58,17 @@ class CredentialTest {
         val ed448 = TestCertificates.certificate(TestCertificates.algorithm("2b6571"), ByteArray(57), "ed448")
         assertFailsWith<CertificateFormatException> { AuthenticationCredential.x509(ed448) }
         val pinned = AuthenticationCredential.x509(Rfc9529Trace1.CRED_R.hex())
-        val validator =
-            X509PathValidator(backend, listOf(TestIssuer.root(backend).certificate.let(X509Certificate::parse)), ExpectedIdentity.NotChecked)
+        val root = X509Certificate.parse(TestIssuer.root(backend).certificate)
+        val validator = X509PathValidator(backend, listOf(root), ExpectedIdentity.NotChecked)
         for (chain in listOf(truncated, ed448)) {
             val identifier = CredentialIdentifier.X509Chain(listOf(chain))
-            assertEquals(emptyList(), TrustedCredentials(backend, listOf(pinned)).resolve(identifier), "not the pinned one")
+            val others = TrustedCredentials(backend, listOf(pinned)).resolve(identifier)
+            assertEquals(emptyList(), others, "not the pinned one")
             val refused = assertFailsWith<EdhocException> {
                 TrustedCredentials(backend, listOf(pinned), validator).resolve(identifier)
             }
-            assertTrue(refused.message!!.startsWith("Certificate chain not trusted: Certificate 0 cannot be read"), refused.message)
+            val message = refused.message!!
+            assertTrue(message.startsWith("Certificate chain not trusted: Certificate 0 cannot be read"), message)
         }
     }
 
