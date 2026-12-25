@@ -101,7 +101,7 @@ both in the configuration and when a Responder receives such a message_1.
 
 - Methods 0–3, both roles; message_4; EDHOC_Exporter; EDHOC_KeyUpdate (Appendix H).
 - Cipher suites 0–6 and 24 with the default backend; 25 is in the registry and reported as not
-  implemented (its EdDSA needs Ed448, which no backend provides). Suite -24 = libedhoc's
+  implemented (its EdDSA needs Ed448, which kcoap's crypto layer does not model). Suite -24 = libedhoc's
   `EDHOC_CIPHER_SUITE_PQC_1` (ML-KEM-512, ML-DSA-44, AES-CCM-16-128-128, SHAKE256) with a backend that
   provides ML-KEM and ML-DSA. Private suites can be declared with the `CipherSuite` constructor.
   Only the suites the backend runs are offered and accepted (see above): in browsers, WebCrypto has no

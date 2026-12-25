@@ -18,177 +18,20 @@ this file tracks every requirement, including platforms, tests, CI and documenta
 
 ## How it was produced
 
-Written on 2026-11-05 at commit `05aa66c` on `feat/protocol-core`. One agent audited each area against
-the sources, tests and RFC texts; a second agent re-checked every status, and where they disagreed the
-second agent's status stands. Some audits ran before the latest commits, so those rows were checked
-again against the tree and the git history:
+On 2026-11-05 every area was audited against the sources, the tests and the text of the RFCs, and every status was
+checked a second time. Since then each package of work has updated the rows it touched; `git log docs/checklist.md`
+shows when and why. [scripts/check-status](../scripts/check-status) compares the statuses with those of the other
+documents.
 
-- `3e28315` merged the `js` and `wasmJs` targets with capability-based crypto.
-- `1d95636` added [scripts/test](../scripts/test), a rewritten [ci.yml](../.github/workflows/ci.yml),
-  [release.yml](../.github/workflows/release.yml) and [releasing.md](releasing.md).
-- `a5f0123` fixed the Ed25519 vector tests for Apple's hedged CryptoKit signatures.
-- `f0dc39d` merged CoAP over TCP and WebSockets (RFC 8323) with 17 libcoap cross-tests.
-- `05aa66c` added documents only: [target-architecture.md](target-architecture.md), the ADRs,
-  [CHANGELOG.md](../CHANGELOG.md) and the release freeze. The code is the same as in `f0dc39d`.
+A count in a row, such as "`ObserveTest` (29)", is from the time the row was written; the tests have grown since.
 
-WP-A1 (OSCORE safe persistence) later updated the rows it changed: oscore-8, kmp-x3 and
-architecture-x6. kmp-x3 and architecture-x6 moved from To do to Partial; the summary counts include
-that, and the run figures below are still those of `f0dc39d`.
+Rows name the package that brought something:
 
-WP-C1 (build governance) later updated architecture-x1 (from To do to Done), kmp-2 and architecture-2;
-the summary counts include that too.
-
-WP-A2 (capability-aware EDHOC negotiation) later updated foundations-3, foundations-5, edhoc-5 and kmp-2;
-no status changed.
-
-WP-SEC2 (fail-closed message security, [ADR 0008](adr/0008-fail-closed-message-security.md)) later updated
-coap-core-16, oscore-10, oscore-x1 and edhoc-oscore-x1, moved oscore-x3 from To do to Deferred, and added
-oscore-x6 (Done); the summary counts include that.
-
-WP-A3 (the EDHOC-OSCORE glue on SPIs and the application model) later updated edhoc-oscore-2, edhoc-oscore-4,
-edhoc-oscore-5, edhoc-oscore-x5, kmp-6, kmp-x3, architecture-1 and architecture-4; no status changed.
-
-WP-B1 (one internal PeerLink seam, [ADR 0005](adr/0005-peer-link-seam.md)) later updated coap-core-20,
-coap-core-x4, oscore-10, oscore-11, architecture-2 and testing-cicd-3; no status changed.
-
-WP-B2 (kcoap-coap-message split out of kcoap-coap) later updated coap-core-1, kmp-2 and architecture-2, and
-the module lists of the CoAP and OSCORE sections; no status changed.
-
-WP-A4 (kcoap-crypto as the home of shared crypto blocks) later updated foundations-2, foundations-3,
-foundations-5, foundations-x4, kmp-2 and testing-cicd-2; no status changed.
-
-QB-FIX (acknowledge a Confirmable block only once it is queued, and recover Q-Block2 bodies promptly) later
-updated coap-core-2, coap-core-4, coap-core-11, coap-core-13 and testing-cicd-6; no status changed.
-
-WP-A5 (`DefaultCryptoBackend` as a final adapter) later updated foundations-3, foundations-5, kmp-2,
-architecture-1, architecture-2 and architecture-x1; no status changed.
-
-WP-B3 (kcoap-coap public API cleanup: one exception type for the CoAP facades, peer input through
-`parseOrNull`, the config and event renames, `coaps` refused without DTLS) later updated coap-core-5,
-coap-core-10, coap-core-21, kmp-5, architecture-2, architecture-4, architecture-x5, oscore-x6 and
-testing-cicd-2; no status changed.
-
-WP-C2 (the crypto conformance suite, kcoap-crypto-testsuite, and the post-quantum key metadata) later updated
-foundations-3, foundations-4, foundations-x6, kmp-2, kmp-8 and kmp-x2, and moved foundations-x6 from To do to
-Partial; the summary counts include that.
-
-The project documents (the Apache-2.0 license, the DCO, the community files, the documentation hub and
-the versioning policy) later updated architecture-5, architecture-x4, testing-cicd-7 and testing-cicd-8,
-and moved architecture-x4 from Partial to Done; the summary counts include that.
-
-WP-D1 (builders for `CoapEndpointConfig` and `CoapClientConfig`, and the `Endpoint` variants as final classes
-whose equality is the RFC matching rule) later updated coap-core-3, coap-core-20, coap-core-x9, kmp-5,
-architecture-1 and architecture-x1; no status changed.
-
-WP-I1 (the browser topology through libcoap's forward-proxy, [ADR 0009](adr/0009-browser-topology-interop.md))
-later updated coap-core-7, coap-core-x6, oscore-7, edhoc-oscore-7, edhoc-oscore-x2, kmp-7 and
-testing-cicd-x1, and the biggest gaps; it moved oscore-7 and testing-cicd-x1 from To do to Partial. The summary table was then recounted
-from the rows: it had drifted from them before (24 Done, 54 Partial, 40 To do and 7 Deferred against the rows'
-25, 59, 35 and 6), and now matches them.
-
-WP-D2 (`KcoapException` as the root of every protocol exception, `@Throws` on the public suspend entry points and
-`CoapUri.parse`, and the Swift smoke test of kcoap-swift-smoke in the macOS CI job; it took over PL-3) later
-updated kmp-5 and testing-cicd-6, and the biggest gaps; no status changed. The Swift part was written on Linux
-and is verified only by the macOS CI job.
-
-WP-T1 (TLS for stream transports: a `coaps+tcp` client on the JVM, `coaps+tcp` and `coaps+ws` only where a
-transport runs TLS, the server side in [ADR 0010](adr/0010-server-side-tls.md), and
-[platforms.md](platforms.md#tls-support-per-runtime)) later updated coap-core-20, coap-core-x9, kmp-7, kmp-9 and
-testing-cicd-3, and the biggest gaps; no status changed.
-
-The verification of the `dev.kcoap` namespace in the Central Portal (2026-11-06) later updated
-architecture-x4 and testing-cicd-7; no status changed.
-
-WP-C3 (assembly and documentation: kcoap-bom, [getting-started.md](getting-started.md), [platforms.md](platforms.md)
-completed, ADRs 0011 to 0016, a README for kcoap-common, and the full pass over architecture.md, roadmap.md and
-code-style.md) later updated kmp-4, kmp-5, kmp-6, kmp-x2, architecture-1, architecture-2, architecture-4,
-architecture-5 and testing-cicd-7, and the biggest gaps; no status changed. With C3 the release freeze list of
-[releasing.md](releasing.md#release-freeze) is complete.
-
-SRV-2 (server hardening: bounds in total and per peer on deduplication, Message IDs and exchanges against spoofed
-floods, 4.29 Too Many Requests with Max-Age and the client's `RetryAfter`, sequence tokens on TLS connections)
-later updated coap-core-3, coap-core-16, coap-core-18 and coap-core-x3, and the biggest gaps; it moved coap-core-18
-from Partial to Done and coap-core-x3 from To do to Done. The summary counts include that.
-
-Private vulnerability reporting and the Maven Central and signing secrets, set up by the owner, and the first
-passing run of the Swift smoke test (CI run 42189698730 at `b591d37`; all 2026-11-06) later updated
-architecture-x4, kmp-5 and testing-cicd-7, and the biggest gaps; no status changed.
-
-WP-P1 (the consumer samples: [samples/jvm-consumer](../samples/jvm-consumer/README.md) and
-[samples/js-consumer](../samples/js-consumer/README.md) on `kcoap-bom` with a CI job each, the browser bundle's size
-budget in [platforms.md](platforms.md#bundle-size), the Android sample moved onto the BOM, and the deprecated
-constructors of `CoapEndpointConfig` and `CoapClientConfig` removed before 0.1.0) later updated kmp-1, kmp-4, kmp-6,
-kmp-7, kmp-x6, testing-cicd-6, testing-cicd-7, architecture-5 and architecture-x1, and the biggest gaps; no status
-changed. The two new CI jobs were written here and have not run yet; the browser run is theirs alone.
-
-WP-B4 (CoAP errors and observability: bounded reasons for `MessageRejected` and `MalformedMessage`, the events
-`ResponseRejected`, `RequestCompleted` and `SecurityRejected`, a dropped verification failure as the cause of the
-`RESPONSE_TIMEOUT` that follows, `CoapEndpoint.stats()` and `CoapServer.stats()`, `EndpointEventListener.plus`,
-`CoapResponseException`, rejected input logged once at DEBUG, the WARN default) later updated coap-core-x3, oscore-x6,
-kmp-6, architecture-3 and architecture-x5; no status changed.
-
-The release of 0.1.0 on 2026-11-06 (pull request #1 merged into `main` as `3ccf4e4`, tagged `v0.1.0`; release run
-42298365400; the Central Portal deployment published by the owner), the rulesets on `main` and on `v*` tags, and
-`scripts/check-dco` reading the DCO baseline from the base commit only later updated kmp-1, kmp-2, kmp-4, kmp-7,
-kmp-9, architecture-5, architecture-x4, testing-cicd-6, testing-cicd-7 and testing-cicd-8. testing-cicd-7 changed
-from Partial to Done: the API reference deployed on the run's third attempt, once the `github-pages` environment
-allowed `v*` tags. The rows that called the apple, browser, Android and consumer jobs pending now say that they
-passed, on pull request #1 and for the release; kmp-2, whose only gap was the conformance suite on Apple targets,
-changed from Partial to Done. The summary counts include both changes.
-
-0.2.0's first four packages ([plan-0.2.0.md](plan-0.2.0.md); V2-A one failure boundary, V2-B real sockets on every
-target, V2-C strict CBOR and COSE, V2-D the gates of the build and CI) later updated foundations-1, foundations-2,
-coap-core-4, coap-core-5, coap-core-13, coap-core-20, oscore-x6, edhoc-oscore-6, kmp-9, architecture-3,
-testing-cicd-1, testing-cicd-3, testing-cicd-5 to testing-cicd-7, testing-cicd-x4 and testing-cicd-x7, and the
-biggest gaps; foundations-1, coap-core-4, testing-cicd-5 and testing-cicd-x7 moved from Partial to Done. The summary
-counts include that.
-
-Its next four (V2-F Block-wise and Observe, V2-G cryptography and URIs, V2-I EDHOC and OSCORE sessions, V2-J TLS from
-the platform) later updated foundations-3, foundations-4, foundations-x6, coap-core-4, coap-core-5, coap-core-10 to
-coap-core-12, coap-core-14, coap-core-15, coap-core-20, coap-core-x3, coap-core-x9, oscore-2, oscore-4, edhoc-6,
-edhoc-oscore-2, edhoc-oscore-4 to edhoc-oscore-6, edhoc-oscore-x2, edhoc-oscore-x4, kmp-6, kmp-9, testing-cicd-1,
-testing-cicd-3 and testing-cicd-x6, and the biggest gaps. oscore-4 and edhoc-oscore-6 moved from Partial to Done, and
-edhoc-oscore-x4 from To do to Partial. The summary counts include that.
-
-V2-E (connections against peers that stall, flood or vanish, and WebSocket limits) later updated coap-core-20,
-coap-core-x3 and kmp-9; no status changed. V2-O (what the reviews of the merged packages found) then updated
-foundations-3, coap-core-5, coap-core-20, oscore-1, edhoc-3, kmp-7, kmp-9 and architecture-3, and the biggest
-gaps; no status changed. V2-M (resources that ask for fresh requests) then updated coap-core-12, coap-core-16,
-oscore-10 and testing-cicd-x3, and the biggest gaps; no status changed. V2-L (the response cache and ETag
-validation) then updated coap-core-11, coap-core-14, coap-core-16, testing-cicd-3 and testing-cicd-x3, and the
-biggest gaps, and moved coap-core-6 and coap-core-x2 from To do to Done; the summary counts include that. V2-P
-(TLS on Android's provider, WebSocket limits per engine) then updated coap-core-20 and coap-core-x9; no status
-changed. V2-Q (links that end or stall at the wrong moment) then updated coap-core-11, coap-core-20 and
-coap-core-x3; no status changed. V2-R (EDHOC's combined request with a short request timeout) then updated
-coap-core-x3, edhoc-oscore-4 and edhoc-oscore-x4; no status changed. V2-K (revocation, bounded EDHOC contexts,
-what the log may say) then updated coap-core-11, coap-core-x2, oscore-10, oscore-x6, edhoc-oscore-6 and
-architecture-3, and the biggest gaps, and moved edhoc-oscore-x5 from To do to Partial; the summary counts include that.
-V2-N (fuzzing a running client and server) then updated coap-core-4, coap-core-11 to coap-core-14, coap-core-20,
-coap-core-x3, testing-cicd-2, testing-cicd-x4, edhoc-x2 and architecture-3; no status changed.
-
-No build or test ran for this document. The evidence is the source tree, the JUnit results under
-`*/build/test-results`, the Kover report `build/reports/kover/report.xml` (`scripts/coverage-summary`),
-and GitHub Actions run 41949553396 for `f0dc39d`, which passed every job:
-
-| CI job | Test task | Tests | Failed | Skipped |
-|---|---|---:|---:|---:|
-| Unit | `jvmTest` | 543 | 0 | 0 |
-| Unit | `linuxX64Test`, `jsNodeTest`, `wasmJsNodeTest` | 490 each | 0 | 0 |
-| Apple | `macosArm64Test`, `iosSimulatorArm64Test` | 490 each | 0 | 0 |
-| Interop | `jvmTest` against libcoap and libedhoc | 48 | 0 | 0 |
-
-The 48 interop tests are 16 against libcoap over UDP, 17 against libcoap over TCP and WebSockets, 4
-OSCORE tests against libcoap and 11 against libedhoc; each group runs kcoap in both roles. The API
-reference job (`dokkaGenerate`) passed too. The local JUnit results have the same counts, and the local
-Kover report (JVM unit tests) shows 98.4% line and 86.8% branch coverage.
-
-The re-check changed two of the 76 audited rows: oscore-11 from Partial to Done, and kmp-7 from To do to
-Partial. The rows are explained below.
-
-| Audited rows | Done | Partial | To do | Deferred |
-|---|---:|---:|---:|---:|
-| Before the re-check | 18 | 43 | 12 | 3 |
-| After the re-check | 19 | 43 | 11 | 3 |
+| Codes | Explained in |
+|---|---|
+| WP-…, SRV-…, QB-FIX, EO-…, E1 to E11 | [target-architecture.md](target-architecture.md) |
+| QB-0 to QB-7, PL-… | [plan-qblock-and-platforms.md](plan-qblock-and-platforms.md) |
+| V2-A to V2-R | [plan-0.2.0.md](plan-0.2.0.md) |
 
 ## Summary
 
@@ -403,13 +246,14 @@ Files: [testing.md](testing.md), [interop/README.md](../interop/README.md), [scr
   caching (testing-cicd-5), Swift, Java and JS facades (kmp-5, kmp-6, kmp-7), post-quantum on other
   targets (kmp-8), key storage (foundations-5), multicast per runtime (coap-core-8), Android checks
   (kmp-4), the remaining fuzz targets (testing-cicd-2) and DTLS cross-tests (testing-cicd-3).
-- Kover measures JVM tests only. All production code is common, with no expect/actual, except
-  kcoap-crypto-bc's jvmMain, so the same commonTest on every target stands in for per-target numbers;
-  [target-architecture.md](target-architecture.md) §3.10 records this as an accepted gap.
+- Kover measures JVM tests only. The protocols are common code, tested by the same commonTest on every target. The
+  transports have code of their own for each platform (sockets, name lookup, TLS, WebSocket clients): what runs on native
+  or in a browser has tests there, but no coverage figure. [target-architecture.md](target-architecture.md) §3.10 accepts
+  this gap.
 - Apple results come only from CI's macOS runner. CryptoKit signs Ed25519 hedged, so since `a5f0123` the
   RFC 8032 and RFC 9529 trace tests verify the signature there instead of comparing bytes.
-- Stale or conflicting docs: interop/README.md claims a replay-error case the test does not assert; CipherSuite.kt and
-  kcoap-edhoc/README.md say no backend has Ed448, though cryptography-kotlin 0.6.0 and Bouncy Castle do.
+- Stale: interop/README.md claims a replay-error case that `LibcoapOscoreInteropTest` does not assert; the KDoc of
+  `CipherSuite.isImplemented` says that no backend has Ed448, though cryptography-kotlin 0.6.0 and Bouncy Castle do.
 - [target-architecture.md](target-architecture.md) orders refactoring work packages (WP-A1, WP-T1, …)
   and roadmap features (E1–E11); rows name them where they match. Q-Block is planned in
   [plan-qblock-and-platforms.md](plan-qblock-and-platforms.md); multicast is in neither. [releasing.md](releasing.md) held the `v0.1.0` tag until the API-breaking packages had merged.
