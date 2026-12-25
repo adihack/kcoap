@@ -55,8 +55,11 @@ internal class DistinguishedName private constructor(
         /** The text of a string type whose bytes are UTF-8 as they are; null for the others. */
         private fun text(value: DerReader.Element): String? {
             if (value.tag !in TEXT_TAGS) return null
+            val content = value.content()
+            // Bytes beyond ASCII are no character of the other two, and each reader would make another one of them.
+            ensure(value.tag == DerReader.UTF8_STRING || content.all { it >= 0 }) { "The commonName is not ASCII" }
             return try {
-                value.content().decodeToString(throwOnInvalidSequence = true)
+                content.decodeToString(throwOnInvalidSequence = true)
             } catch (e: CharacterCodingException) {
                 throw CertificateFormatException("The commonName is not valid UTF-8", e)
             }

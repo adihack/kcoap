@@ -278,6 +278,13 @@ class CertificateFieldsTest {
         refused("an attribute with two") {
             issuer = sequence(tlv(0x31, sequence(oid("550403"), tlv(0x0C, ByteArray(1)), tlv(0x0C, ByteArray(1)))))
         }
+        for (tag in listOf(0x13, 0x16)) {
+            refused("a character that type $tag does not have") {
+                subject = sequence(tlv(0x31, attribute("550403", tag, "gerät".encodeToByteArray())))
+            }
+        }
+        val inUtf8 = attribute("550403", 0x0C, "gerät".encodeToByteArray())
+        assertEquals("gerät", subjectOf(tlv(0x31, inUtf8)).subjectCommonName)
         refused("no UTF-8") { subject = sequence(tlv(0x31, attribute("550403", 0x0C, byteArrayOf(-1)))) }
         // Names are the same when their encodings are, whatever they would look like.
         val printable = parse { subject = sequence(tlv(0x31, attribute("550403", 0x13, "issuer".encodeToByteArray()))) }
