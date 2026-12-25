@@ -144,14 +144,14 @@ class CancellationCleanupTest {
         val client = fixture.client(CoapClientConfig { preferredBlockSize = 16 })
         val upload = launch { runCatching { client.put("coap://127.0.0.1:9/x", ByteArray(100)) } }
         delay(1.seconds)
-        assertEquals(1, client.blockwise.tagsInUseCount())
+        assertEquals(1, client.endpoint.requestTags.untaggedCount())
 
-        client.blockwise.tagLock.lock()
+        client.endpoint.requestTags.lock.lock()
         upload.cancel()
         runCurrent()
-        client.blockwise.tagLock.unlock()
+        client.endpoint.requestTags.lock.unlock()
         upload.join()
-        assertEquals(0, client.blockwise.tagsInUseCount())
+        assertEquals(0, client.endpoint.requestTags.untaggedCount())
     }
 
     @Test

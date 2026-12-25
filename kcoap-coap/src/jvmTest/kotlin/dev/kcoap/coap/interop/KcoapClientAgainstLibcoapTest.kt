@@ -1,5 +1,6 @@
 package dev.kcoap.coap.interop
 
+import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
@@ -22,7 +23,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -36,7 +40,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 
 /**
- * The kcoap client against libcoap's `coap-server` (`-d 10` allows dynamic resources), over real UDP.
+ * The kcoap client against libcoap's `coap-server` (`-d 10` allows dynamic resources, and with `-e` a PUT is answered
+ * with its body), over real UDP.
  * Skipped when docker or the `kcoap/libcoap` image is missing.
  */
 @Tag("interop")
@@ -55,7 +60,7 @@ class KcoapClientAgainstLibcoapTest {
     @BeforeAll
     fun startServer() {
         assumeTrue(Libcoap.isAvailable, "docker or ${Libcoap.IMAGE} not available")
-        server = Libcoap.startServer("-d", "10", "-v", "4")
+        server = Libcoap.startServer("-d", "10", "-e", "-v", "4")
         // Wait until the server answers pings.
         runBlocking {
             val probe = CoapEndpoint(
@@ -151,6 +156,27 @@ class KcoapClientAgainstLibcoapTest {
         assertEquals(listOf(true, false, false), blocks)
         assertContentEquals(body, client.get("${server.uri}/kcoap-once").payload)
         assertEquals(CoapCode.DELETED, client.delete("${server.uri}/kcoap-once").code)
+    }
+
+    /** libcoap keeps a response in blocks under the resource, the query and the Request-Tag. */
+    @Test
+    fun rfc9175Section3_5_2RequestsAtOnceGetTheirOwnAnswersInBlocks() = withClient { client ->
+        val answers = coroutineScope {
+            "abcd".map { letter ->
+                async {
+                    client.put("${server.uri}/example_data", ByteArray(900) { letter.code.toByte() }) {
+                        options { block2(BlockOption(0, false, 2)) }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        assertEquals("abcd".map { 900 to setOf(it) }, answers.map { it.payloadSize to it.payloadAsText().toSet() })
+        val requests = wire.filter { it.first == "out" && it.second.isRequest }.map { it.second.options }
+        assertEquals(4, requests.map { options -> options.requestTags.map { it.toList() } }.toSet().size)
+        assertTrue(requests.all { it.block1 == null }, "each request fits one message")
+        val tagged = wire.filter { it.second.options.requestTags.isNotEmpty() }
+        assertTrue(tagged.none { it.first == "in" }, "RFC 9175 §3.4: never in a response")
     }
 
     @Test

@@ -15,6 +15,7 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.Pacing
+import dev.kcoap.coap.stack.RequestTags
 import dev.kcoap.coap.stack.ResponseMode
 import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
@@ -454,8 +455,28 @@ public class CoapClient private constructor(
 
     // ---------------------------------------------------------------- internals
 
-    /** Sends [message], past the cache, and returns its whole response. */
-    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
+    /**
+     * Sends [message], past the cache, and returns its whole response. While another request of this endpoint for the
+     * same thing is under way, it carries a Request-Tag from the first message to the last ([RequestTags]), also when
+     * that first message holds the whole request: the server keeps an answer in blocks under the options of the request
+     * it answers. A server that does not know the option ignores it (RFC 7252 §5.4.1).
+     *
+     * GETs do without. They ask for the same representation, which the server then keeps once for all of them.
+     */
+    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse {
+        if (message.code == CoapCode.GET) return transfer(peer, message, confirmable)
+        val key = OperationKey.ofUpload(peer, message)
+        val tag = endpoint.requestTags.acquire(key)
+        try {
+            val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
+            return transfer(peer, tagged, confirmable)
+        } finally {
+            // A cancelled request must still give the absent option back for the next one.
+            withContext(NonCancellable) { endpoint.requestTags.release(key, tag) }
+        }
+    }
+
+    private suspend fun transfer(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
         qBlock?.send(peer, message, confirmable) ?: blockwise.send(peer, message, confirmable)
 
     /**
