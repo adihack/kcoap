@@ -27,6 +27,9 @@ class BytesTest {
         assertTrue(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1, 2)))
         assertFalse(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1, 3)))
         assertFalse(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1)))
+        // A tag cut short, or none at all, never passes for the whole one, on either side.
+        assertFalse(constantTimeEquals(byteArrayOf(1), byteArrayOf(1, 2)))
+        assertFalse(constantTimeEquals(ByteArray(0), byteArrayOf(1)))
     }
 
     @Test

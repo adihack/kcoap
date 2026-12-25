@@ -42,6 +42,17 @@ class HkdfTest {
         backend.assertAllWiped()
     }
 
+    /** RFC 5869 §2.3: the counter is one byte, so block 256 would repeat the input of an earlier one. */
+    @Test
+    fun rfc5869Section2_3TheOutputHasAtMost255Blocks() = runTest {
+        val hkdf = Hkdf(RecordingBackend(), HashAlgorithm.SHA_256)
+        assertEquals(255 * 32, hkdf.expand(prk, info, 255 * 32).size)
+        assertEquals(0, hkdf.expand(prk, info, 0).size)
+        for (length in listOf(255 * 32 + 1, 256 * 32, Int.MAX_VALUE, -1)) {
+            assertFailsWith<IllegalArgumentException>("$length") { hkdf.expand(prk, info, length) }
+        }
+    }
+
     @Test
     fun aFailureLeavesNothingBehindEither() = runTest {
         val backend = RecordingBackend(failingCall = 3)

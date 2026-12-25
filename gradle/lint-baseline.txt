@@ -221,7 +221,7 @@
 6 max-line-length kcoap-crypto-default/src/commonMain/kotlin/dev/kcoap/crypto/backend/DefaultCryptoBackend.kt
 1 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AesBlockTest.kt
 1 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AesCcmTest.kt
-5 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AsymmetricTest.kt
+4 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AsymmetricTest.kt
 4 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/MatchingKeyPairTest.kt
 3 max-line-length kcoap-crypto-default/src/jvmTest/kotlin/dev/kcoap/crypto/MissingEngineTest.kt
 6 max-line-length kcoap-crypto-testsuite/src/commonMain/kotlin/dev/kcoap/crypto/testsuite/HostileInputConformanceTest.kt
