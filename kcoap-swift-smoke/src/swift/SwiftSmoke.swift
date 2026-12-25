@@ -169,7 +169,8 @@ struct SmokeMain {
                 port: port,
                 maxDatagramSize: KtorUdpTransport.Companion.shared.DEFAULT_MAX_DATAGRAM_SIZE,
                 selector: nil,
-                loggerFactory: LoggerFactory.Companion.shared.Global
+                loggerFactory: LoggerFactory.Companion.shared.Global,
+                receiveBufferSize: nil
             )
         }
         do {
