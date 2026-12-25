@@ -86,7 +86,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * closed is decided under the lock that registers the exchange, so no request waits for a response after it.
  *
  * The client is safe to use from any number of coroutines; it runs on the dispatcher of the endpoint's
- * scope, so on Android or iOS give it one such as `lifecycleScope + Dispatchers.Default`. Creating it
+ * scope, so on Android or iOS give it one of the application's on `Dispatchers.Default`. Creating it
  * does not start the endpoint receiving; its first request or ping does, so on an endpoint shared with
  * a [dev.kcoap.coap.server.CoapServer] the two may be created in either order.
  *

@@ -213,9 +213,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   too often with 4.29 and Max-Age; `CoapResponse.retryAfter` reads the wait of a 4.29 or 5.03, and the
   client's `RetryAfter` waits it out, up to a cap and cancellably, and asks again.
 - **Threads**: every public type is safe to use from any number of coroutines on any dispatcher; the
-  endpoint runs on the dispatcher of the scope it is given, so on Android or iOS give it one such as
-  `lifecycleScope + Dispatchers.Default`. Under `runTest`, give it `testScheduler.timeSource`: timers
-  wait on the dispatcher's clock and must read the same one (the endpoint warns when they disagree).
+  endpoint runs on the dispatcher of the scope it is given, so on Android or iOS give it one of the application's on
+  `Dispatchers.Default`, not an Activity's `lifecycleScope`, which would close the endpoint with the screen. Under
+  `runTest`, give it `testScheduler.timeSource`: timers wait on the dispatcher's clock and must read the same one (the
+  endpoint warns when they disagree).
 
 - **CoAP over reliable transports, RFC 8323** (`ReliableMessaging`, sans-IO, one per connection, and
   the connection management around it): CSM first from both sides, the peer's required first and

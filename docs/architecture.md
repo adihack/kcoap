@@ -219,7 +219,7 @@ sends anything new, and the terminal transition closes the link after it set tha
 goes out once the endpoint closed. Request handlers, message security and transports run without any lock;
 each inbound request gets its own coroutine, up to `maxConcurrentRequests`. The datagram link's receive
 loop and timer loop run in the scope the endpoint was given, on its dispatcher (on Android or iOS a scope
-such as `lifecycleScope + Dispatchers.Default`), and start once a server attaches or the first request or
+of the application's on `Dispatchers.Default`), and start once a server attaches or the first request or
 ping goes out, so a server's resources are in place before the first request, whichever of a server and a
 client sharing the endpoint is created first. Client-side
 response verification (OSCORE) runs on the receive loop, before the response is queued, so a forged
