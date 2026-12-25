@@ -656,7 +656,8 @@ Configuring it fails closed ([ADR 0008](adr/0008-fail-closed-message-security.md
   kcoap-edhoc-oscore's `PeerSecurity` one to a server without an installed protection, before anything is
   sent: the client throws `CoapException` with `Reason.SECURITY`, whose `cause` is the security layer's
   `MessageSecurityException`; `allowUnprotected = true` on either sends such
-  requests in plain CoAP on purpose. Discovering the EDHOC resource before the handshake therefore takes a
+  requests in plain CoAP on purpose. A call or an observation that began under protection never goes on without it: when
+  the protection is removed meanwhile, it fails with `Reason.SECURITY` at its next block. Discovering the EDHOC resource before the handshake therefore takes a
   plain client (or `/.well-known/core` in `PeerSecurity`'s `unprotectedPaths`); a Q-Block probe the security
   layer will not send yet is skipped for that request, so EDHOC works on a client with `QBlockMode.PROBE`.
   After the handshake, `PeerSecurity.install(client, serverUri, protection)` installs the protection for the

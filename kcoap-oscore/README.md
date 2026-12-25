@@ -89,7 +89,7 @@ Through kcoap-coap's client and server, both fail closed
 - `OscoreClient` fails a request its `ClientContextResolver` finds no context for with
   `MessageSecurityException`, which kcoap-coap's client reports as `CoapException.Reason.SECURITY` with it as
   cause, before anything is sent; `OscoreClient(resolver, allowUnprotected = true)` sends such requests in
-  plain CoAP instead. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
+  plain CoAP instead, except for the later blocks of a call that began under OSCORE, which fails. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
   `ResponseVerification.Unverified`, which acts on nothing in them: the request fails with
   `CoapException.Reason.UNVERIFIED_RESPONSE`. Any other unprotected response is dropped.
 - A client with a response cache (`CoapClientConfig.responseCache`) keeps the responses of every `SecurityContext` apart
