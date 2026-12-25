@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -67,8 +68,7 @@ class FileSequenceNumberStoreTest {
         assertEquals(128, reopened.load(parameters.name))
         reopened.store(parameters.name, 192)
         assertEquals(192, reopened.load(parameters.name))
-        val files = Files.list(directory).use { files -> files.map { it.name }.toList() }
-        assertEquals(listOf("${parameters.name}.seq"), files)
+        assertEquals(listOf("${parameters.name}.seq"), directory.listDirectoryEntries().map { it.name })
     }
 
     @Test
