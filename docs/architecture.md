@@ -545,8 +545,9 @@ The five operations of the message-security SPI, OSCORE's protection and verific
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
 `NSError` of domain `KotlinException` and finds the Kotlin exception in its `userInfo` under
 `"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
-host without a resolver, a malformed URI and a port that is taken this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
-which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
+host without a resolver, a malformed URI, a port that is taken and a sequence-number store that fails this way. On
+the JVM the same annotation adds a `throws` clause, which only Java callers see and which kcoap-edhoc-oscore's
+`ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
 sequence-number store's or crypto backend's through `SecurityContext.derive` and `EdhocSession.oscoreContext` as

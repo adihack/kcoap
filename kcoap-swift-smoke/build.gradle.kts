@@ -26,13 +26,14 @@ kotlin {
             baseName = "KcoapSmoke"
             binaryOption("bundleId", "dev.kcoap.swiftsmoke")
             // The API the script uses: CoapClient, its configuration and CoapException (kcoap-coap), CoapUri and
-            // CoapRequest (kcoap-coap-message), KcoapException and LoggerFactory (kcoap-common) and KtorUdpTransport
-            // (kcoap-transport-ktor). Types of other modules in their signatures come along without the rest of those
-            // modules.
+            // CoapRequest (kcoap-coap-message), KcoapException and LoggerFactory (kcoap-common), KtorUdpTransport
+            // (kcoap-transport-ktor) and SecurityContext and SequenceNumberStore (kcoap-oscore). Types of other modules
+            // in their signatures come along without the rest of those modules.
             export(project(":kcoap-coap"))
             export(project(":kcoap-coap-message"))
             export(project(":kcoap-common"))
             export(project(":kcoap-transport-ktor"))
+            export(project(":kcoap-oscore"))
         }
     }
 
@@ -42,6 +43,8 @@ kotlin {
             api(project(":kcoap-coap-message"))
             api(project(":kcoap-common"))
             api(project(":kcoap-transport-ktor"))
+            api(project(":kcoap-oscore"))
+            implementation(project(":kcoap-crypto-default"))
             implementation(project(":kcoap-testkit"))
             implementation(project(":kcoap-transport"))
             implementation(libs.kotlinx.coroutines.core)

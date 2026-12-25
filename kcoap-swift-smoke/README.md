@@ -2,9 +2,9 @@
 
 The Swift smoke test: kcoap called from Swift, as an iPhone or Mac app calls it. Not published, and built for
 the Apple targets only (macosArm64, iosArm64, iosSimulatorArm64), each with a framework named `KcoapSmoke`
-that exports kcoap-coap, kcoap-coap-message, kcoap-common and kcoap-transport-ktor.
+that exports kcoap-coap, kcoap-coap-message, kcoap-common, kcoap-transport-ktor and kcoap-oscore.
 
-[`src/swift/SwiftSmoke.swift`](src/swift/SwiftSmoke.swift) checks five things from Swift and exits with 1
+[`src/swift/SwiftSmoke.swift`](src/swift/SwiftSmoke.swift) checks six things from Swift and exits with 1
 when any of them fails:
 
 1. A `CoapClientConfig` built with explicit values through `CoapClientConfig.Builder`, since Swift does not see
@@ -19,6 +19,8 @@ when any of them fails:
    `UNRESOLVED_HOST`, and `ping` of a malformed string what `parse` throws.
 5. A socket that cannot be bound: `KtorUdpTransport.bind` throws an `IOException` for a port that is taken, and a
    `CoapException` with reason `UNRESOLVED_HOST` for text that is no host.
+6. A sequence-number store written in Swift that throws an error of its own, as on a device without space:
+   `SecurityContext.derive` throws an `OscoreException` with `CONTEXT_NOT_DERIVED` and that error as cause.
 
 A watchdog ends the script with 1 and a `FAIL` line after 60 seconds, and the CI step has a 15-minute limit, so a
 call whose result never reaches Swift fails the job quickly instead of holding the runner.
