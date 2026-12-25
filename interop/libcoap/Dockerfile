@@ -3,8 +3,9 @@
 #   docker build -t kcoap/libcoap interop/libcoap
 #   docker run --rm --network host kcoap/libcoap coap-server -v 7
 #
-# The examples land in /usr/local/bin: coap-client, coap-server, coap-rd, and oscore_testcases.sh's
-# companions. LIBCOAP_REF pins the version every interop run uses.
+# The examples land in /usr/local/bin: coap-client, coap-server, coap-rd and oscore-interop-server, the server of
+# the OSCORE interop test specification, whose contexts are in /usr/local/share/oscore-interop. LIBCOAP_REF pins the
+# version every interop run uses.
 
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
@@ -27,8 +28,12 @@ RUN ./autogen.sh \
         --disable-doxygen --disable-manpages --enable-tests=no \
     && make -j"$(nproc)" \
     && make install \
-    && ldconfig \
-    && cp examples/oscore_testcases.sh examples/*.conf /usr/local/share/ 2>/dev/null || true
+    && ldconfig
+
+# libcoap builds it for `make check` only.
+RUN make -C examples oscore-interop-server \
+    && ./libtool --mode=install install examples/oscore-interop-server /usr/local/bin/ \
+    && cp -r examples/interop /usr/local/share/oscore-interop
 
 WORKDIR /work
 CMD ["coap-server", "-v", "7"]

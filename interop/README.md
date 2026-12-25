@@ -326,6 +326,20 @@ server over real UDP (ktor-network):
     not defined as repeatable"). So the first request to a restarted server fails, and the next one works
     (`upstreamLibcoapClientCannotAnswerASecondChallenge`).
 
+`kcoap-oscore/src/jvmTest/.../OscoreTestSpecInteropTest.kt` runs the OSCORE interop test specification of the CoRE WG
+([test-spec5](https://core-wg.github.io/oscore/test-spec5.html)) as libcoap's `examples/oscore_testcases.sh` has it,
+cases 0 to 17 with the contexts A to G of `examples/interop`. The image has libcoap's `oscore-interop-server`, which
+kcoap's client talks to, and `coap-client` runs the script's requests against the same resources on a kcoap server:
+
+| Cases | What they show |
+|---|---|
+| 0, 1, 3, 4, 5, 8–11 | no OSCORE; GET; Uri-Query and ETag; Accept and Max-Age; Observe of a resource that is not observable; POST; PUT with If-Match and If-None-Match (4.12); DELETE |
+| 2 | an ID Context, sent as `kid context` |
+| 6, 7 | an observation that the server ends with 5.00, and one that the client cancels |
+| 12, 13, 15 | 4.01 "Security context not found", 4.00 "Decryption failed", 4.01 "Replay detected" (RFC 8613 §8.2), unprotected, which kcoap's client reports as unverified |
+| 14 | a response that does not verify is dropped (§8.4) |
+| 16, 17 | OSCORE to a server without it gets 4.02; a request without OSCORE to a resource that requires it gets 4.01 |
+
 `kcoap-oscore/src/jvmTest/.../ReliableOscoreInteropTest.kt` runs the same exchanges on connections (RFC
 8323), since OSCORE sits above the link the endpoint picks for the scheme (ADR 0005), both ways over
 `coap+tcp` and `coap+ws`:

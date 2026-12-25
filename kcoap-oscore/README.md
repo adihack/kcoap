@@ -266,6 +266,8 @@ Not yet: Appendix B.2
   above DEBUG (`OscoreLoggingTest`).
 - The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
   [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers.
+- The OSCORE interop test specification of the CoRE WG, cases 0 to 17 in both roles against libcoap
+  (`OscoreTestSpecInteropTest`): the exchanges, an ID Context, and the errors of §8.2 and §8.4.
 - Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2
   challenges both ways, and Q-Block under OSCORE: Inner Block1 and Block2 with the defaults; libcoap's single
   protected response per request, which breaks Q-Block2 bodies once `withMessageSecurity` is on, is pinned
