@@ -256,7 +256,7 @@ public class OscoreClient(
         }
 
         private fun window(): ReplayWindow =
-            responseWindow ?: ReplayWindow(binding.context.parameters.replayWindowSize).also { responseWindow = it }
+            responseWindow ?: ReplayWindow(binding.context.replayWindowSize).also { responseWindow = it }
 
         /**
          * §8.4.2 and §7.4.1: one notification without a Partial IV at most, the oldest (§4.1.3.5.2), then strictly

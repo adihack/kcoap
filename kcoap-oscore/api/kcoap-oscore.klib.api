@@ -20,6 +20,7 @@ final enum class dev.kcoap.oscore/FreshnessPolicy : kotlin/Enum<dev.kcoap.oscore
 
 final enum class dev.kcoap.oscore/OscoreError : kotlin/Enum<dev.kcoap.oscore/OscoreError> { // dev.kcoap.oscore/OscoreError|null[0]
     enum entry ALREADY_PROTECTED // dev.kcoap.oscore/OscoreError.ALREADY_PROTECTED|null[0]
+    enum entry CONTEXT_NOT_DERIVED // dev.kcoap.oscore/OscoreError.CONTEXT_NOT_DERIVED|null[0]
     enum entry CONTEXT_NOT_FOUND // dev.kcoap.oscore/OscoreError.CONTEXT_NOT_FOUND|null[0]
     enum entry DECODE_FAILED // dev.kcoap.oscore/OscoreError.DECODE_FAILED|null[0]
     enum entry DECRYPTION_FAILED // dev.kcoap.oscore/OscoreError.DECRYPTION_FAILED|null[0]
@@ -183,6 +184,7 @@ final class dev.kcoap.oscore/SecurityContextParameters { // dev.kcoap.oscore/Sec
     final val senderId // dev.kcoap.oscore/SecurityContextParameters.senderId|{}senderId[0]
         final fun <get-senderId>(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.senderId.<get-senderId>|<get-senderId>(){}[0]
 
+    final fun destroy() // dev.kcoap.oscore/SecurityContextParameters.destroy|destroy(){}[0]
     final fun masterSalt(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSalt|masterSalt(){}[0]
     final fun masterSecret(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSecret|masterSecret(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.oscore/SecurityContextParameters.toString|toString(){}[0]

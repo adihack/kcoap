@@ -182,9 +182,8 @@ class GettingStartedExamplesTest {
         val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
-        val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
+        val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
         peers.install(client, server, protection)
-        session.edhoc.destroy() // the OSCORE context has its own keys
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()
     }
@@ -253,7 +252,6 @@ class GettingStartedExamplesTest {
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         val session = EdhocClientHandshake.over(client, server, config, postQuantum).run()
         peers.install(client, server, OscoreClient(session.oscore))
-        session.edhoc.destroy() // the OSCORE context has its own keys
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()
     }

@@ -72,7 +72,7 @@ class ClientContextsTest {
         private suspend fun exchange(request: CoapRequest): CoapResponse {
             requests += request
             beforeAnswer(requests.size)
-            return edhoc.handle(request.payload, peer)
+            return edhoc.handle(request.payload, peer, null)
         }
 
         suspend fun find(id: Int): SecurityContext? =

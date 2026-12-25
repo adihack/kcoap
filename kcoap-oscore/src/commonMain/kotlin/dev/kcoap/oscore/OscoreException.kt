@@ -39,6 +39,12 @@ public enum class OscoreError(public val responseCode: CoapCode, public val diag
 
     /** §4.1.3.7: the message to protect has an OSCORE option already, so its processing stops. */
     ALREADY_PROTECTED(CoapCode.INTERNAL_SERVER_ERROR, "Message already has an OSCORE option"),
+
+    /**
+     * [SecurityContext.derive] made no context, since the application's [SequenceNumberStore] or crypto backend failed,
+     * the store returned a value that is no sequence number, or the backend lacks the AEAD. The cause says which.
+     */
+    CONTEXT_NOT_DERIVED(CoapCode.INTERNAL_SERVER_ERROR, "Security context not derived"),
 }
 
 /**

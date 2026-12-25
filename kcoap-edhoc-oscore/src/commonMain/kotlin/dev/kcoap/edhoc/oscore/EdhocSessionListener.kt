@@ -11,9 +11,10 @@ public fun interface EdhocSessionListener {
     /**
      * [session] completed, and [context], derived from it, now verifies its peer's requests.
      *
-     * The listener owns [session], which holds PRK_out and PRK_exporter, enough to derive the context's keys again:
-     * call [EdhocSession.destroy] once no further key is to come from it (RFC 9528 §9.8), here or later. The context
-     * keeps working. A server without a listener destroys the session itself.
+     * [session] holds PRK_out and PRK_exporter until this returns: take what you need from its exporter here. Then the
+     * server [destroys][EdhocSession.destroy] it, since the context's keys could be derived from them again (RFC 9528
+     * §9.8); its credentials, identifiers and cipher suite stay readable, and the context has its own keys. With
+     * [EdhocServer]'s `keepsSessionKeys` the listener owns the session instead and destroys it later.
      */
     public suspend fun onEstablished(session: EdhocSession, context: SecurityContext)
 }

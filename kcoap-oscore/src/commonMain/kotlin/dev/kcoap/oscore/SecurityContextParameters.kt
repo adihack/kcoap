@@ -1,12 +1,15 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.common.toHex
+import dev.kcoap.common.wipe
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.HashAlgorithm
+import kotlin.concurrent.Volatile
 
 /**
  * The input parameters of an OSCORE security context (RFC 8613 §3.2), as agreed out of band or derived
- * by EDHOC. [SecurityContext.derive] turns them into keys.
+ * by EDHOC. [SecurityContext.derive] turns them into keys, and the context does not need them afterwards: [destroy]
+ * them then, unless the application derives from them again.
  *
  * @param masterSecret the Master Secret; required.
  * @param senderId this endpoint's Sender ID; the empty string is legitimate.
@@ -46,14 +49,39 @@ public class SecurityContextParameters(
         require(!includeIdContext || context != null) { "includeIdContext needs an ID Context" }
     }
 
+    @Volatile
+    private var isDestroyed = false
+
     /**
      * A copy of the Master Secret, for provisioning and persistence code. A function, so every copy of the
      * secret shows at the call site; wipe the copy when done with it.
+     *
+     * @throws IllegalStateException after [destroy].
      */
-    public fun masterSecret(): ByteArray = secret.copyOf()
+    public fun masterSecret(): ByteArray = copyOf(secret)
 
-    /** A copy of the Master Salt; secret-derived when EDHOC exported it (RFC 9528 Appendix A.1). */
-    public fun masterSalt(): ByteArray = salt.copyOf()
+    /**
+     * A copy of the Master Salt; secret-derived when EDHOC exported it (RFC 9528 Appendix A.1).
+     *
+     * @throws IllegalStateException after [destroy].
+     */
+    public fun masterSalt(): ByteArray = copyOf(salt)
+
+    /**
+     * Overwrites the Master Secret and Salt held here; no context can be derived from these parameters any more, while
+     * those derived before go on. The arrays the constructor was given are the caller's to wipe. Call it only when no
+     * [SecurityContext.derive] is running on them. Calling it again does nothing.
+     */
+    public fun destroy() {
+        isDestroyed = true
+        secret.wipe()
+        salt.wipe()
+    }
+
+    internal fun checkNotDestroyed(): Unit = check(!isDestroyed) { "The parameters $name are destroyed" }
+
+    /** Asks after copying, so that a [destroy] at the same time never lets out zeros as a secret. */
+    private fun copyOf(value: ByteArray): ByteArray = value.copyOf().also { checkNotDestroyed() }
 
     public val senderId: ByteArray get() = sender.copyOf()
     public val recipientId: ByteArray get() = recipient.copyOf()

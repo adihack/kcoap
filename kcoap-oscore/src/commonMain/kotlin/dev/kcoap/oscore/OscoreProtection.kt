@@ -60,7 +60,7 @@ internal object OscoreProtection {
         val optionValue = OscoreOptionValue(
             partialIv = piv,
             kid = senderId,
-            kidContext = if (context.parameters.includeIdContext) context.idContext else null,
+            kidContext = if (context.includeIdContext) context.idContext else null,
         )
         val isObserve = request.options.observe != null
         val protected = request.toBuilder().apply {
@@ -176,7 +176,7 @@ internal object OscoreProtection {
         val out = ByteArrayBuilder(16 + payload.size).append(code.value)
         OptionCodec.write(inner, payload, out)
         val plaintext = out.toByteArray()
-        val algorithm = context.parameters.aeadAlgorithm
+        val algorithm = context.aeadAlgorithm
         if (plaintext.size > algorithm.maxPlaintextLength) {
             val detail = "$algorithm takes ${algorithm.maxPlaintextLength} bytes, not the ${plaintext.size} of this message"
             throw OscoreException(OscoreError.MESSAGE_TOO_LARGE, detail)
@@ -220,7 +220,7 @@ internal object OscoreProtection {
         val aadArray = CborWriter()
             .writeArrayHeader(5)
             .writeInt(OSCORE_VERSION)
-            .writeArrayHeader(1).writeInt(context.parameters.aeadAlgorithm.coseId)
+            .writeArrayHeader(1).writeInt(context.aeadAlgorithm.coseId)
             .writeBytes(requestKid)
             .writeBytes(requestPiv)
             .writeBytes(ByteArray(0))

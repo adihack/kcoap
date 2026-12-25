@@ -51,6 +51,7 @@ public final class dev/kcoap/oscore/OscoreClient : dev/kcoap/coap/security/Clien
 
 public final class dev/kcoap/oscore/OscoreError : java/lang/Enum {
 	public static final field ALREADY_PROTECTED Ldev/kcoap/oscore/OscoreError;
+	public static final field CONTEXT_NOT_DERIVED Ldev/kcoap/oscore/OscoreError;
 	public static final field CONTEXT_NOT_FOUND Ldev/kcoap/oscore/OscoreError;
 	public static final field DECODE_FAILED Ldev/kcoap/oscore/OscoreError;
 	public static final field DECRYPTION_FAILED Ldev/kcoap/oscore/OscoreError;
@@ -125,6 +126,7 @@ public final class dev/kcoap/oscore/SecurityContext$Companion {
 public final class dev/kcoap/oscore/SecurityContextParameters {
 	public fun <init> ([B[B[B[B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/HashAlgorithm;ZI)V
 	public synthetic fun <init> ([B[B[B[B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/HashAlgorithm;ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun destroy ()V
 	public final fun getAeadAlgorithm ()Ldev/kcoap/crypto/AeadAlgorithm;
 	public final fun getHkdfAlgorithm ()Ldev/kcoap/crypto/HashAlgorithm;
 	public final fun getIdContext ()[B

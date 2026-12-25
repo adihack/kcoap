@@ -45,12 +45,12 @@ class EdhocServerStressTest {
     private fun client(number: Int) = Endpoint.Udp("192.0.2.1", 10_000 + number)
 
     private suspend fun EdhocServer.start(peer: Endpoint, initiator: EdhocInitiator): CoapResponse =
-        handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer)
+        handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer, null)
 
     private suspend fun EdhocServer.continueWith(
         peer: Endpoint, responderId: ConnectionIdentifier, message: ByteArray,
     ): CoapResponse =
-        handle(EdhocOverCoap.continuationRequest(resource, responderId, message).payload, peer)
+        handle(EdhocOverCoap.continuationRequest(resource, responderId, message).payload, peer, null)
 
     /** One request under [context] and its answer: client and server have the same keys, each the other's. */
     private suspend fun assertServes(server: ServerMessageSecurity, context: SecurityContext, peer: Endpoint) {
@@ -106,7 +106,7 @@ class EdhocServerStressTest {
         Stress.run(iterations = 40, parallelism = 8) {
             val peer = client(iteration)
             val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
-                server.handle(it.payload, peer)
+                server.handle(it.payload, peer, it.options.echo)
             }
             val (_, protection) = handshake.runCombined()
             val request = CoapMessage.request(CoapCode.GET) { options { uriPath("lights") } }
@@ -141,7 +141,8 @@ class EdhocServerStressTest {
         val contexts = InMemoryContextRepository()
         val server = EdhocServer(
             peers.responderConfig(), crypto, contexts,
-            maxPendingSessions = PLACES, maxPendingSessionsPerPeer = 1, pendingSessionGracePeriod = Duration.ZERO,
+            maxPendingSessions = PLACES, maxPendingSessionsPerPeer = 1, addressVerificationThreshold = NEVER,
+            pendingSessionGracePeriod = Duration.ZERO,
         )
         val oscore = OscoreServer(contexts)
         Stress.run(iterations = 120, parallelism = 2 * PLACES) {

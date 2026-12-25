@@ -96,7 +96,7 @@ an HMAC per message beyond that; the other 32 places stay free for clients that 
 client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never
 asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it; the Echo passes
 through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
-of your own does the same, since the form without `echo` cannot ask. A message_1 sent block-wise, which a large
+of your own does the same, or its clients cannot get in while the server is busy. A message_1 sent block-wise, which a large
 EAD_1 or a small block size needs, is asked for once the server has all of it; kcoap's client then sends all its blocks
 again with the value. A client that repeats only the last one gets a 4.08.
 
@@ -124,9 +124,8 @@ val peers = PeerSecurity()
 val client = CoapClient(transport, scope, CoapClientConfig { security = peers })
 val server = CoapUri.parse("coap://192.0.2.1")
 // Two round trips in total (RFC 9668): message_1 and message_2 here, message_3 with the first request.
-val (session, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
+val (_, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
 peers.install(client, server, protection)
-session.edhoc.destroy() // wipes PRK_out and PRK_exporter; the OSCORE context has its own keys
 client.get("coap://192.0.2.1/lights")
 ```
 
@@ -183,6 +182,7 @@ handshake as `contexts`, and removes the contexts it no longer uses from its `re
 **New keys without a handshake.** `EdhocSession.keyUpdate(context)` (RFC 9528 Appendix H) replaces the keys of a session
 that both sides kept, and `oscoreContext` derives the next OSCORE context from them, with the same identifiers. Both need
 the same `context`, which kcoap leaves to the application: here the client chooses it and sends it under the old keys.
+Make the `EdhocServer` and the handshake with `keepsSessionKeys = true` for this, or the sessions have no keys to update.
 
 ```kotlin
 // Server: the handler of a resource "rekey", with the session its EdhocSessionListener kept for this client.
@@ -202,13 +202,14 @@ the stronger guarantee: whoever has a session's PRK_out has all keys that later 
 
 `EdhocClientHandshake` takes a `suspend (CoapRequest) -> CoapResponse` function, the shape of
 `CoapClient.request`, which `over` passes; any other carrier, or a test double such as
-`{ edhocServer.handle(it.payload, peer) }`, fits as well. `runCombined()` returns a `CombinedHandshake`,
+`{ edhocServer.handle(it.payload, peer, it.options.echo) }`, fits as well. `runCombined()` returns a `CombinedHandshake`,
 which destructures into the session and the protection. A handshake fails with an `EdhocException`:
 `EdhocPeerErrorException` when the server sent an EDHOC error, `EdhocTransferException` (with the
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
-run fails with an `EdhocException` (error code 1) with that failure as cause, as `EdhocServer` does on its side; so
-it does when a `withTimeout` of the credential resolver expires, while the caller's own cancellation passes.
+run fails with an `EdhocException` (error code 1), as `EdhocServer` does on its side: its cause is the
+`OscoreException` of `SecurityContext.derive`, whose own cause is that failure. It also fails so when a `withTimeout`
+of the credential resolver expires, while the caller's own cancellation passes.
 When this side fails after message_2 arrived (message_2 or message_4 does not verify, a C_R equal to C_I), the server
 gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3) and frees the session at once; the run waits at most 5 s for
 that and fails with its own exception in any case.
@@ -220,11 +221,11 @@ in `@Throws`, so Swift catches them as an `NSError`. A run that fails or is canc
 wipes what it holds (RFC 9528 §9.8): the ephemeral key X while it waits for message_2, PRK_4e3m and the
 session's PRK_out and PRK_exporter after message_3.
 
-After a success PRK_4e3m is wiped too, and PRK_out and PRK_exporter stay in the `EdhocSession`, whose owner calls
-`destroy()` once no more keys are to come from it; the OSCORE context has its own and keeps working, also while
-message_3 is still pending. On the client the owner is the caller of `run` or `runCombined`, as `session.edhoc` in the
-example above, on the server the `EdhocSessionListener`; a server without a listener
-destroys the session itself.
+After a success all of them are wiped too: on the client before `run` or `runCombined` returns, on the server once the
+`EdhocSessionListener` has returned, which may take keys from the session's exporter until then. The OSCORE context has its
+own keys and keeps working, also while message_3 is still pending, and the session's credentials, identifiers and cipher
+suite stay readable. With `keepsSessionKeys = true`, on `EdhocClientHandshake` and on `EdhocServer`, PRK_out and
+PRK_exporter stay in the `EdhocSession`; whoever got it calls `destroy()` once no more keys are to come from it.
 
 `PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go
 to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. After a new handshake,

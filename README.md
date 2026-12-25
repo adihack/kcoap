@@ -171,10 +171,9 @@ request carries EDHOC message_3 (RFC 9668), two round trips in all:
 val peers = PeerSecurity()
 val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
 val server = CoapUri.parse("coap://192.0.2.1")
-val (session, protection) =
+val (_, protection) =
     EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
 peers.install(client, server, protection)
-session.edhoc.destroy() // the OSCORE context has its own keys
 client.get("coap://192.0.2.1/lights")
 ```
 

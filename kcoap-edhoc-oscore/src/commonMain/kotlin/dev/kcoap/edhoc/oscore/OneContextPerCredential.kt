@@ -25,8 +25,7 @@ import kotlinx.coroutines.sync.withLock
  * its observations again. [PeerSecurity.install] does the same on the client's side.
  *
  * @param contexts the repository that the [EdhocServer] with this listener puts its contexts in.
- * @param next gets every session after that and owns it then, as [EdhocSessionListener.onEstablished] says. Without it
- *   the session is destroyed: the context has its own keys (RFC 9528 §9.8).
+ * @param next gets every session after that, as [EdhocSessionListener.onEstablished] says.
  */
 public class OneContextPerCredential(
     private val contexts: MutableSecurityContextRepository,
@@ -48,7 +47,7 @@ public class OneContextPerCredential(
             if (latest.size >= limit) forgetDropped()
             latest[credential] = context
         }
-        if (next == null) session.destroy() else next.onEstablished(session, context)
+        next?.onEstablished(session, context)
     }
 
     /** Lets go of the contexts, and so the keys, that the repository evicted or the application removed. */

@@ -78,7 +78,7 @@ class EdhocOscoreTest {
 
     /** A handshake whose requests [edhoc] answers, as the EDHOC resource of [server] would. */
     private fun handshake(peers: Peers, edhoc: EdhocServer, suites: List<CipherSuite> = listOf(CipherSuite.SUITE_0)) =
-        EdhocClientHandshake(peers.initiatorConfig(suites), crypto, server) { edhoc.handle(it.payload, peer) }
+        EdhocClientHandshake(peers.initiatorConfig(suites), crypto, server) { edhoc.handle(it.payload, peer, null) }
 
     /** RFC 9528 Appendix A.1, Table 14: each side's Recipient ID is its own connection identifier. */
     @Test
@@ -206,7 +206,7 @@ class EdhocOscoreTest {
         val requests = mutableListOf<CoapRequest>()
         val handshake = EdhocClientHandshake(peers.initiatorConfig(listOf(CipherSuite.SUITE_0, CipherSuite.SUITE_1)), crypto, server) {
             requests += it
-            edhoc.handle(it.payload, peer)
+            edhoc.handle(it.payload, peer, null)
         }
         val session = handshake.run()
         assertEquals(CipherSuite.SUITE_1, session.edhoc.cipherSuite)
@@ -225,7 +225,7 @@ class EdhocOscoreTest {
         val serverCrypto = CountingSupports(crypto)
         val clientCrypto = CountingSupports(crypto)
         val edhoc = EdhocServer(peers.responderConfig(), serverCrypto, InMemoryContextRepository())
-        val handshake = EdhocClientHandshake(peers.initiatorConfig(), clientCrypto, server) { edhoc.handle(it.payload, peer) }
+        val handshake = EdhocClientHandshake(peers.initiatorConfig(), clientCrypto, server) { edhoc.handle(it.payload, peer, null) }
 
         handshake.run()
         val (serverAsked, clientAsked) = serverCrypto.questions.size to clientCrypto.questions.size
@@ -247,7 +247,7 @@ class EdhocOscoreTest {
         var edhocRequests = 0
         val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, server) {
             edhocRequests++
-            edhoc.handle(it.payload, peer)
+            edhoc.handle(it.payload, peer, null)
         }.runCombined()
         val (session, security) = handshake
         assertSame(handshake.session, session)
@@ -413,13 +413,13 @@ class EdhocOscoreTest {
         val peers = Peers.create(crypto)
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository())
         for (payload in listOf(ByteArray(0), byteArrayOf(0xF5.toByte()), "1800".hexToBytes(), "f6".hexToBytes(), "41".hexToBytes(), "0a".hexToBytes())) {
-            val response = edhoc.handle(payload, peer)
+            val response = edhoc.handle(payload, peer, null)
             assertEquals(CoapCode.BAD_REQUEST, response.code, payload.toHex())
             assertEquals(ContentFormat.EDHOC_CBOR_SEQ, response.contentFormat)
             assertEquals(EdhocError.unspecified("Malformed EDHOC request"), EdhocError.decode(response.payload), payload.toHex())
         }
         // A broken message_1 is an EDHOC error too.
-        assertEquals(CoapCode.BAD_REQUEST, edhoc.handle(EdhocOverCoap.message1Request(resource, "0001".hexToBytes()).payload, peer).code)
+        assertEquals(CoapCode.BAD_REQUEST, edhoc.handle(EdhocOverCoap.message1Request(resource, "0001".hexToBytes()).payload, peer, null).code)
     }
 
     /** API-03: what the peer sent is an EDHOC failure, with the detail kept for this side's logs. */
@@ -479,7 +479,7 @@ class EdhocOscoreTest {
         val forged = CborWriter().writeText("\nERROR edhoc forged").toByteArray() + byteArrayOf(0)
         val dumped = CborWriter().writeArrayHeader(1).writeBytes("c0ffee".hexToBytes()).toByteArray() + byteArrayOf(0)
         for (payload in listOf(forged, dumped)) {
-            assertEquals(CoapCode.BAD_REQUEST, edhoc.handle(payload, peer).code)
+            assertEquals(CoapCode.BAD_REQUEST, edhoc.handle(payload, peer, null).code)
             val rejected = logs.snapshot().last()
             assertEquals(LogLevel.DEBUG, rejected.level)
             assertTrue("${payload.size} bytes" in rejected.message, rejected.message)
@@ -503,10 +503,10 @@ class EdhocOscoreTest {
         val answers = mutableSetOf<CoapCode>()
 
         for (garbage in listOf("", "f5", "ff", "f500", "00", "f503004101", "4100", "a0a0a0")) {
-            answers += edhoc.handle(garbage.hexToBytes(), peer).code
+            answers += edhoc.handle(garbage.hexToBytes(), peer, null).code
         }
         val message1 = EdhocOverCoap.message1Request(resource, EdhocInitiator(peers.initiatorConfig(), crypto).createMessage1()).payload
-        for (index in message1.indices) answers += edhoc.handle(message1.forgedAt(index), peer).code
+        for (index in message1.indices) answers += edhoc.handle(message1.forgedAt(index), peer, null).code
 
         // Each message_3 from an address of its own: the forged message_1 above have used up the first one's places.
         val attacker = Endpoint.Udp("192.0.2.66", 5683)
@@ -514,11 +514,11 @@ class EdhocOscoreTest {
         do {
             val client = Endpoint.Udp("192.0.2.8", 6000 + index)
             val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
-            initiator.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, client).payload)
+            initiator.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, client, null).payload)
             val (message3, session) = initiator.createMessage3()
             val continuation = EdhocOverCoap.continuationRequest(resource, session.responderConnectionIdentifier, message3).payload
-            answers += edhoc.handle(continuation, attacker).code
-            answers += edhoc.handle(continuation.forgedAt(continuation.lastIndex - index), client).code
+            answers += edhoc.handle(continuation, attacker, null).code
+            answers += edhoc.handle(continuation.forgedAt(continuation.lastIndex - index), client, null).code
             index += 9
         } while (index < continuation.size)
 
@@ -533,32 +533,35 @@ class EdhocOscoreTest {
     @Test
     fun clientAbortAndUnknownSessions() = runTest {
         val peers = Peers.create(crypto)
-        val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository(), maxPendingSessions = 1)
+        val edhoc = EdhocServer(
+            peers.responderConfig(), crypto, InMemoryContextRepository(),
+            maxPendingSessions = 1, addressVerificationThreshold = NEVER,
+        )
         val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
-        val message2 = edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer).payload
+        val message2 = edhoc.handle(EdhocOverCoap.message1Request(resource, initiator.createMessage1()).payload, peer, null).payload
         initiator.processMessage2(message2)
         val responderId = initiator.createMessage3().session.responderConnectionIdentifier // not sent
         assertEquals(1, edhoc.pendingSessions())
 
         // The client sends an error instead of message_3: the session ends without a reply error.
         val bye = EdhocError.unspecified("bye").encode()
-        val abort = edhoc.handle(EdhocOverCoap.continuationRequest(resource, responderId, bye).payload, peer)
+        val abort = edhoc.handle(EdhocOverCoap.continuationRequest(resource, responderId, bye).payload, peer, null)
         assertEquals(CoapResponse.changed(), abort)
         assertEquals(0, edhoc.pendingSessions())
-        val unknown = edhoc.handle(EdhocOverCoap.continuationRequest(resource, responderId, byteArrayOf(0x40)).payload, peer)
+        val unknown = edhoc.handle(EdhocOverCoap.continuationRequest(resource, responderId, byteArrayOf(0x40)).payload, peer, null)
         assertEquals(CoapCode.BAD_REQUEST, unknown.code)
 
         // Beyond maxPendingSessions a new message_1 is refused; the pending session is kept.
         val first = EdhocInitiator(peers.initiatorConfig(), crypto)
-        first.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, first.createMessage1()).payload, peer).payload)
+        first.processMessage2(edhoc.handle(EdhocOverCoap.message1Request(resource, first.createMessage1()).payload, peer, null).payload)
         val second = EdhocInitiator(peers.initiatorConfig(), crypto)
-        val refused = edhoc.handle(EdhocOverCoap.message1Request(resource, second.createMessage1()).payload, peer)
+        val refused = edhoc.handle(EdhocOverCoap.message1Request(resource, second.createMessage1()).payload, peer, null)
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, refused.code, "RFC 9528 Appendix A.2.3: a server error")
         assertEquals(ContentFormat.EDHOC_CBOR_SEQ, refused.contentFormat)
         assertEquals("Too many pending EDHOC sessions", EdhocError.decode(refused.payload).diagnostic)
         assertEquals(1, edhoc.pendingSessions())
         val (firstMessage3, firstSession) = first.createMessage3()
-        val kept = edhoc.handle(EdhocOverCoap.continuationRequest(resource, firstSession.responderConnectionIdentifier, firstMessage3).payload, peer)
+        val kept = edhoc.handle(EdhocOverCoap.continuationRequest(resource, firstSession.responderConnectionIdentifier, firstMessage3).payload, peer, null)
         assertEquals(CoapCode.CHANGED, kept.code)
         assertFailsWith<IllegalArgumentException> { EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository(), maxPendingSessions = 0) }
     }
@@ -579,7 +582,7 @@ class EdhocOscoreTest {
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository())
         var calls = 0
         val failing = EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { request ->
-            if (++calls == 2) EdhocOverCoap.errorResponse(EdhocError.unspecified("no").encode()) else edhoc.handle(request.payload, peer)
+            if (++calls == 2) EdhocOverCoap.errorResponse(EdhocError.unspecified("no").encode()) else edhoc.handle(request.payload, peer, null)
         }
         assertFailsWith<EdhocPeerErrorException> { failing.run() }
 
@@ -593,7 +596,7 @@ class EdhocOscoreTest {
         // A message_3 answered with neither a 2.04 nor an EDHOC error is a transfer failure, message_4 or not.
         val notEdhoc = EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { request ->
             if (EdhocOverCoap.parseRequest(request.payload) is EdhocOverCoap.ServerRequest.NewSession) {
-                edhoc.handle(request.payload, peer)
+                edhoc.handle(request.payload, peer, null)
             } else {
                 CoapResponse.content("not EDHOC")
             }
@@ -667,7 +670,7 @@ class EdhocOscoreTest {
                 sessions += initiators.last().session!!
                 EdhocOverCoap.errorResponse(EdhocError.unspecified("no").encode())
             } else {
-                edhoc.handle(request.payload, peer)
+                edhoc.handle(request.payload, peer, null)
             }
         }
         assertFailsWith<EdhocPeerErrorException> { rejected.run() }
@@ -680,50 +683,67 @@ class EdhocOscoreTest {
 
             override suspend fun store(contextName: String, limit: Long) = Unit
         }
-        val storeFailed = assertFailsWith<EdhocException> { handshake(failingStore) { edhoc.handle(it.payload, peer) }.runCombined() }
-        assertIs<IllegalStateException>(storeFailed.cause, "the store's exception is the cause")
+        val storeFailed = assertFailsWith<EdhocException> { handshake(failingStore) { edhoc.handle(it.payload, peer, null) }.runCombined() }
+        assertIs<IllegalStateException>(storeFailed.cause?.cause, "the store's exception")
         assertWiped("the store failed")
         assertEquals(2, sessions.size)
         for (session in sessions) {
             assertFailsWith<IllegalStateException>("PRK_out and PRK_exporter are wiped") { session.oscoreMasterSecret() }
         }
 
-        // A run that succeeds hands its session over intact.
-        val session = handshake { edhoc.handle(it.payload, peer) }.run()
-        assertEquals(EdhocPhase.COMPLETED, initiators.last().phase)
-        assertEquals(16, session.edhoc.oscoreMasterSecret().size)
+        handshake { edhoc.handle(it.payload, peer, null) }.run()
+        assertEquals(EdhocPhase.COMPLETED, initiators.last().phase, "a run that succeeds")
     }
 
     /**
-     * RFC 9528 §9.8 after a success: PRK_4e3m is wiped on both sides, and nobody but the listener or the caller holds the
-     * session, whose keys would give the OSCORE keys again. The contexts go on working without it.
+     * RFC 9528 §9.8 after a success: PRK_4e3m is wiped on both sides, and so are the session's keys, which would give the
+     * OSCORE keys again, unless the application asked for them. A listener has them until it returns. The contexts go on
+     * working without them.
      */
     @Test
-    fun aCompletedHandshakeLeavesTheSessionToItsOwnerOnly() = runTest {
-        for (sendMessage4 in listOf(false, true)) {
-            val peers = Peers.create(crypto)
-            var kept: EdhocSession? = null
-            val handedOut = mutableListOf<EdhocSession>()
-            for (listener in listOf(null, EdhocSessionListener { session, _ -> kept = session })) {
+    fun aCompletedHandshakeWipesTheSessionsKeysUnlessToldToKeepThem() = runTest {
+        for (keep in listOf(false, true)) {
+            for (sendMessage4 in listOf(false, true)) {
+                val peers = Peers.create(crypto)
                 val contexts = InMemoryContextRepository()
-                val edhoc = if (listener == null) {
-                    EdhocServer(peers.responderConfig(), crypto, contexts, sendMessage4)
-                } else {
-                    EdhocServer(peers.responderConfig(), crypto, contexts, sendMessage4, listener = listener)
-                }
-                edhoc.onSession = { handedOut += it }
+                lateinit var ofServer: EdhocSession
+                val edhoc = EdhocServer(
+                    peers.responderConfig(), crypto, contexts, sendMessage4, keepsSessionKeys = keep,
+                    listener = { session, _ ->
+                        assertEquals(32, session.prkOut().size, "the listener may export keys")
+                        ofServer = session
+                    },
+                )
                 lateinit var initiator: EdhocInitiator
-                val client = EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer) }
+                val client = EdhocClientHandshake(peers.initiatorConfig(), crypto, server, keepsSessionKeys = keep) {
+                    edhoc.handle(it.payload, peer, null)
+                }
                 client.onInitiator = { initiator = it }
                 val session = client.run(expectMessage4 = sendMessage4)
                 assertFailsWith<IllegalStateException>("PRK_4e3m is gone") { initiator.processMessage4(ByteArray(9)) }
 
-                session.edhoc.destroy()
+                assertKeys(keep, session.edhoc, ofServer)
+                assertEquals(peers.server.credential, session.edhoc.peerCredential, "stays readable")
+                assertEquals(CipherSuite.SUITE_0, session.edhoc.cipherSuite)
                 val request = OscoreClient(session.oscore).protectRequest(request("x"), peer)!!
                 assertEquals(listOf("x"), OscoreServer(contexts).unprotectRequest(request.message, peer)!!.message.options.uriPath)
             }
-            assertFailsWith<IllegalStateException>("without a listener the server destroys it") { handedOut.first().prkOut() }
-            assertEquals(32, kept!!.prkOut().size, "a listener keeps it")
+            val peers = Peers.create(crypto)
+            val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository(), keepsSessionKeys = keep)
+            val client = EdhocClientHandshake(peers.initiatorConfig(), crypto, server, keepsSessionKeys = keep) {
+                edhoc.handle(it.payload, peer, null)
+            }
+            assertKeys(keep, client.runCombined().session.edhoc)
+        }
+    }
+
+    private fun assertKeys(kept: Boolean, vararg sessions: EdhocSession) {
+        for (session in sessions) {
+            if (kept) {
+                assertEquals(32, session.prkOut().size, "${session.role}")
+            } else {
+                assertFailsWith<IllegalStateException>("${session.role}") { session.prkOut() }
+            }
         }
     }
 
@@ -766,7 +786,7 @@ class EdhocOscoreTest {
         val elsewhere = CoapUri.parse("coap+tcp://[2001:db8::1]:5684/ignored/path?q=1")
         EdhocClientHandshake(peers.initiatorConfig(), crypto, elsewhere, path = "/auth/edhoc/") {
             targets += it.uri
-            edhoc.handle(it.payload, peer)
+            edhoc.handle(it.payload, peer, null)
         }.run()
         assertEquals(List(2) { CoapUri.parse("coap+tcp://[2001:db8::1]:5684/auth/edhoc") }, targets)
     }

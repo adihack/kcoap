@@ -64,10 +64,7 @@ class RenewedContextTest {
     fun aNewHandshakeReplacesTheContextOnBothSides() = runTest {
         val established = mutableListOf<SecurityContext>()
         val stack = edhocStack(crypto, edhoc = { peers, contexts ->
-            val listener = OneContextPerCredential(contexts) { session, context ->
-                established += context
-                session.destroy()
-            }
+            val listener = OneContextPerCredential(contexts) { _, context -> established += context }
             EdhocServer(peers.responderConfig(), crypto, contexts, listener = listener)
         })
         var state = 0
@@ -107,14 +104,12 @@ class RenewedContextTest {
         val contexts = InMemoryContextRepository()
         val listener = OneContextPerCredential(contexts)
         val peers = Peers.create(crypto)
-        val again = session(peers, ownId = 3)
 
         val old = listener.establish(session(peers, ownId = 1), contexts)
         val other = listener.establish(session(Peers.create(crypto), ownId = 2), contexts)
-        val new = listener.establish(again, contexts)
+        val new = listener.establish(session(peers, ownId = 3), contexts)
 
         assertEquals(listOf(false, true, true), listOf(old, other, new).map { contexts.has(it) })
-        assertFailsWith<IllegalStateException>("destroyed without a next listener") { again.oscoreMasterSecret() }
         assertEquals(2, listener.size())
     }
 
@@ -163,10 +158,13 @@ class RenewedContextTest {
         lateinit var sessionOfServer: EdhocSession
         lateinit var contextOfServer: SecurityContext
         val stack = edhocStack(crypto, edhoc = { peers, contexts ->
-            EdhocServer(peers.responderConfig(), crypto, contexts, listener = { session, context ->
-                sessionOfServer = session
-                contextOfServer = context
-            })
+            EdhocServer(
+                peers.responderConfig(), crypto, contexts, keepsSessionKeys = true,
+                listener = { session, context ->
+                    sessionOfServer = session
+                    contextOfServer = context
+                },
+            )
         })
         stack.server.add(object : CoapResource("rekey") {
             override suspend fun handlePost(context: RequestContext): CoapResponse {
@@ -178,7 +176,7 @@ class RenewedContextTest {
                 return CoapResponse.changed() // Still under the old context, as the request was.
             }
         })
-        val (session, protection) = stack.handshake().runCombined()
+        val (session, protection) = stack.handshake(keepsSessionKeys = true).runCombined()
         stack.security.install(stack.client, stack.base, protection)
 
         val oldSecret = session.edhoc.oscoreMasterSecret()

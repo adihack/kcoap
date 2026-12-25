@@ -9,14 +9,20 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * RFC 8613 Appendix B.1.1: every Sender Sequence Number is durable in the [SequenceNumberStore] before
@@ -220,7 +226,7 @@ class SequenceNumberPersistenceTest {
     fun aFailingLoadReachesTheCallerBeforeAnyKeyExists() = runTest {
         val store = FlakyStore().apply { failLoad = true }
         val counting = CountingCrypto(crypto)
-        assertFailsWith<StorageFullException> { SecurityContext.derive(parameters, counting, store) }
+        assertIs<StorageFullException>(assertNotDerived { SecurityContext.derive(parameters, counting, store) })
         assertEquals(0, counting.hmacCalls, "no key was derived")
         assertTrue(store.writes.isEmpty(), "nothing was recorded")
     }
@@ -229,7 +235,7 @@ class SequenceNumberPersistenceTest {
     fun aFirstWriteFailingBeforeItIsDurableLeavesTheContextNew() = runTest {
         val store = FlakyStore().apply { failNext = FlakyStore.Failure.BEFORE_WRITE }
         val counting = CountingCrypto(crypto)
-        assertFailsWith<StorageFullException> { SecurityContext.derive(parameters, counting, store) }
+        assertIs<StorageFullException>(assertNotDerived { SecurityContext.derive(parameters, counting, store) })
         assertEquals(0, counting.hmacCalls, "no key was derived")
 
         val context = SecurityContext.derive(parameters, crypto, store)
@@ -240,7 +246,7 @@ class SequenceNumberPersistenceTest {
     @Test
     fun aFirstWriteFailingAfterItIsDurableMakesTheNextDerivationARestore() = runTest {
         val store = FlakyStore().apply { failNext = FlakyStore.Failure.AFTER_WRITE }
-        assertFailsWith<StorageFullException> { SecurityContext.derive(parameters, crypto, store) }
+        assertIs<StorageFullException>(assertNotDerived { SecurityContext.derive(parameters, crypto, store) })
         assertEquals(0, store.durable[parameters.name])
 
         val context = SecurityContext.derive(parameters, crypto, store)
@@ -248,11 +254,40 @@ class SequenceNumberPersistenceTest {
         assertEquals(0, context.peekSequenceNumber())
     }
 
+    /** A store that gives up by itself has failed; a `CancellationException` would end the caller without a word. */
+    @Test
+    fun aStoreThatTimesOutOnItsOwnFailsTheDerivation() = runTest {
+        val slow = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = withTimeout(1.milliseconds) { awaitCancellation() }
+
+            override suspend fun store(contextName: String, limit: Long) = Unit
+        }
+        assertIs<TimeoutCancellationException>(assertNotDerived { SecurityContext.derive(parameters, crypto, slow) })
+    }
+
+    @Test
+    fun theCallersCancellationDuringADerivationPasses() = runTest {
+        val store = StuckStore().apply { stuck = CompletableDeferred() }
+        var thrown: Throwable? = null
+        val deriving = launch {
+            try {
+                SecurityContext.derive(parameters, crypto, store)
+            } catch (e: Throwable) {
+                thrown = e
+                throw e
+            }
+        }
+        store.entered.await()
+        deriving.cancelAndJoin()
+        assertIs<CancellationException>(thrown)
+    }
+
     @Test
     fun derivationRejectsValuesOutsideThePartialIvRange() = runTest {
         for (value in listOf(-1L, SecurityContext.MAX_SEQUENCE_NUMBER + 2)) {
             val store = EphemeralSequenceNumberStore().apply { store(parameters.name, value) }
-            assertFailsWith<IllegalArgumentException>("$value") { SecurityContext.derive(parameters, crypto, store) }
+            val cause = assertNotDerived { SecurityContext.derive(parameters, crypto, store) }
+            assertIs<IllegalStateException>(cause, "$value")
         }
         // 2^40 itself is a valid limit: the context is restored exhausted (§7.2.1).
         val exhausted = EphemeralSequenceNumberStore().apply { store(parameters.name, SecurityContext.MAX_SEQUENCE_NUMBER + 1) }

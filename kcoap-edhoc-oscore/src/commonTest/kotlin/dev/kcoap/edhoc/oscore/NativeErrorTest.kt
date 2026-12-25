@@ -41,7 +41,7 @@ class NativeErrorTest {
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository(), sequenceStore = failing)
         val responses = mutableListOf<CoapResponse>()
         assertFailsWith<EdhocPeerErrorException> {
-            EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer).also(responses::add) }.run()
+            EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer, null).also(responses::add) }.run()
         }
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, responses.last().code)
         assertEquals(0, edhoc.pendingSessions())
@@ -52,9 +52,10 @@ class NativeErrorTest {
         val peers = Peers.create(crypto)
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository())
         val failure = assertFailsWith<EdhocException> {
-            EdhocClientHandshake(peers.initiatorConfig(), crypto, server, sequenceStore = failing) { edhoc.handle(it.payload, peer) }.run()
+            EdhocClientHandshake(peers.initiatorConfig(), crypto, server, sequenceStore = failing) { edhoc.handle(it.payload, peer, null) }.run()
         }
-        assertIs<NativeError>(assertNotNull(failure.cause).cause)
+        // The EDHOC exception, OSCORE's, and the exception that stands for the Throwable.
+        assertIs<NativeError>(assertNotNull(assertNotNull(failure.cause).cause).cause)
     }
 
     @Test
@@ -63,13 +64,13 @@ class NativeErrorTest {
         var events = 0
         val edhoc = EdhocServer(
             peers.responderConfig(), crypto, InMemoryContextRepository(), maxPendingSessions = 1,
-            eventListener = { events++; throw NativeError() },
+            addressVerificationThreshold = NEVER, eventListener = { events++; throw NativeError() },
         )
-        EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer) }.run()
+        EdhocClientHandshake(peers.initiatorConfig(), crypto, server) { edhoc.handle(it.payload, peer, null) }.run()
         val abandoned = EdhocInitiator(peers.initiatorConfig(), crypto)
-        edhoc.handle(EdhocOverCoap.message1Request(server, abandoned.createMessage1()).payload, peer)
+        edhoc.handle(EdhocOverCoap.message1Request(server, abandoned.createMessage1()).payload, peer, null)
         val refused = EdhocInitiator(peers.initiatorConfig(), crypto)
-        edhoc.handle(EdhocOverCoap.message1Request(server, refused.createMessage1()).payload, peer)
+        edhoc.handle(EdhocOverCoap.message1Request(server, refused.createMessage1()).payload, peer, null)
         assertEquals(1, edhoc.pendingSessions())
         assertEquals(true, events > 0, "the listener ran")
     }

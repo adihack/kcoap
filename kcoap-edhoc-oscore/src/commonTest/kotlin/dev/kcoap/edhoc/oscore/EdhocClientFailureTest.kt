@@ -5,6 +5,8 @@ import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.EdhocError
 import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.oscore.InMemoryContextRepository
+import dev.kcoap.oscore.OscoreError
+import dev.kcoap.oscore.OscoreException
 import dev.kcoap.oscore.SequenceNumberStore
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.CancellationException
@@ -46,12 +48,14 @@ class EdhocClientFailureTest {
         val peers = Peers.create(crypto)
         val edhoc = EdhocServer(peers.responderConfig(), crypto, InMemoryContextRepository())
         return EdhocClientHandshake(peers.initiatorConfig(), crypto, server, sequenceStore = sequenceStore) {
-            edhoc.handle(it.payload, peer)
+            edhoc.handle(it.payload, peer, null)
         }
     }
 
     private fun assertClientFailure(cause: Throwable, error: EdhocException) {
-        assertSame(cause, error.cause)
+        val notDerived = assertIs<OscoreException>(error.cause)
+        assertEquals(OscoreError.CONTEXT_NOT_DERIVED, notDerived.error)
+        assertSame(cause, notDerived.cause)
         assertEquals(EdhocError.UNSPECIFIED_ERROR, error.errorCode)
         assertTrue(cause.message.orEmpty() in error.message.orEmpty(), error.message)
     }
@@ -84,7 +88,7 @@ class EdhocClientFailureTest {
             override suspend fun store(contextName: String, limit: Long) = Unit
         }
         val error = assertFailsWith<EdhocException> { handshake(slow).run() }
-        assertIs<TimeoutCancellationException>(error.cause)
+        assertIs<TimeoutCancellationException>(error.cause?.cause)
     }
 
     /** The caller's own cancellation while the context is derived stays a cancellation. */

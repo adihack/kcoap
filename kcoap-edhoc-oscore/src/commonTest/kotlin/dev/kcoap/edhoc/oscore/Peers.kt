@@ -21,6 +21,9 @@ import dev.kcoap.edhoc.EphemeralKeySource
 import dev.kcoap.edhoc.LocalCredential
 import dev.kcoap.edhoc.TrustedCredentials
 
+/** An `addressVerificationThreshold` that no server of a test reaches: it never asks for a verified address. */
+internal const val NEVER: Int = Int.MAX_VALUE
+
 /**
  * A client and a server that trust each other's CCS credentials: Ed25519 for EDHOC method 0 ([create]), or
  * X25519 for method 3 ([staticDiffieHellman]).

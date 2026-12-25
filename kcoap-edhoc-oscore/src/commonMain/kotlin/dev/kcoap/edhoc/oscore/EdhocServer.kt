@@ -86,8 +86,7 @@ import kotlin.time.TimeSource
  *   with an Echo option instead of message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4), before any EDHOC processing and
  *   without taking a place. A client that sends its message_1 again with that Echo value, as kcoap's does by itself,
  *   has shown that it receives at its address and goes on: under load the handshake takes one round trip more. Over a
- *   connection or DTLS nothing is asked. That needs the request's Echo option, so it applies to
- *   `handle(payload, peer, echo)`, which [EdhocResource] calls.
+ *   connection or DTLS nothing is asked.
  *
  * So a flood of message_1 from spoofed addresses costs the cryptography of [addressVerificationThreshold] handshakes per
  * [pendingSessionLifetime] and one HMAC for each message beyond them, and the places above the threshold stay free for
@@ -113,8 +112,11 @@ import kotlin.time.TimeSource
  *   [oscoreParameters] describes. A name is unique only among the contexts in [contexts], so do not share
  *   a durable store with contexts kept anywhere else.
  * @param timeSource the clock of [pendingSessionLifetime] and [pendingSessionGracePeriod].
- * @param listener told of every session that completes, with its context. It owns the session from then on and calls
- *   [EdhocSession.destroy] when it needs no more keys from it; without a listener the server does that itself.
+ * @param listener told of every session that completes, with its context.
+ * @param keepsSessionKeys whether PRK_out and PRK_exporter stay in the session after [listener] returned, for keys from
+ *   its exporter or [EdhocSession.keyUpdate] later on. The listener owns the session then and calls
+ *   [EdhocSession.destroy] when it needs no more keys from it. By default the server does that as soon as the listener
+ *   has returned, since the OSCORE keys could be derived again from them (RFC 9528 §9.8).
  * @param eventListener receives the [EdhocServerEvent]s.
  * @param maxRequestBodySize the longest request body [handle] reads, and the longest message_3 of a combined
  *   request: by default 32 KiB, which has room for a message_3 with a chain of three ML-DSA-87 certificates, the
@@ -136,39 +138,17 @@ public class EdhocServer(
     private val sendMessage4: Boolean = false,
     private val maxPendingSessions: Int = 64,
     private val maxPendingSessionsPerPeer: Int = 8,
+    private val addressVerificationThreshold: Int = (maxPendingSessions + 1) / 2,
     private val pendingSessionLifetime: Duration = TransmissionParameters.Default.maxTransmitWait,
     private val pendingSessionGracePeriod: Duration = 10.seconds,
+    private val maxRequestBodySize: Int = DEFAULT_MAX_REQUEST_BODY_SIZE,
     private val sequenceStore: SequenceNumberStore? = null,
     timeSource: TimeSource = TimeSource.Monotonic,
-    private val listener: EdhocSessionListener = NobodyListens,
+    private val listener: EdhocSessionListener = EdhocSessionListener { _, _ -> },
+    private val keepsSessionKeys: Boolean = false,
     eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
-    // Neither of these two last: on the JVM a last Int would clash with the default mask of the 0.1.0 constructor below.
-    private val maxRequestBodySize: Int = DEFAULT_MAX_REQUEST_BODY_SIZE,
-    private val addressVerificationThreshold: Int = (maxPendingSessions + 1) / 2,
     private val loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) {
-    /** The constructor of 0.1.0, for code compiled against it. */
-    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public constructor(
-        config: EdhocResponderConfig,
-        crypto: CryptoBackend,
-        contexts: MutableSecurityContextRepository,
-        sendMessage4: Boolean = false,
-        maxPendingSessions: Int = 64,
-        maxPendingSessionsPerPeer: Int = 8,
-        pendingSessionLifetime: Duration = TransmissionParameters.Default.maxTransmitWait,
-        pendingSessionGracePeriod: Duration = 10.seconds,
-        sequenceStore: SequenceNumberStore? = null,
-        timeSource: TimeSource = TimeSource.Monotonic,
-        listener: EdhocSessionListener = NobodyListens,
-        eventListener: EdhocServerEventListener = EdhocServerEventListener.None,
-        loggerFactory: LoggerFactory = LoggerFactory.Global,
-    ) : this(
-        config, crypto, contexts, sendMessage4, maxPendingSessions, maxPendingSessionsPerPeer, pendingSessionLifetime,
-        pendingSessionGracePeriod, sequenceStore, timeSource, listener, eventListener, DEFAULT_MAX_REQUEST_BODY_SIZE,
-        (maxPendingSessions + 1) / 2, loggerFactory,
-    )
-
     init {
         require(maxPendingSessions > 0) { "maxPendingSessions must be positive" }
         require(maxPendingSessionsPerPeer > 0) { "maxPendingSessionsPerPeer must be positive" }
@@ -198,7 +178,8 @@ public class EdhocServer(
     public suspend fun pendingSessions(): Int = pending.waitingCount()
 
     /**
-     * Answers a POST from [peer] to the EDHOC resource whose body is [payload] (RFC 9528 Appendix A.2.1):
+     * Answers a POST from [peer] to the EDHOC resource whose body is [payload] and whose Echo option is [echo], null when
+     * it has none ([dev.kcoap.coap.OptionSet.echo]) (RFC 9528 Appendix A.2.1):
      * a 2.04 with message_2 for `true, message_1`, a 2.04 with message_4 or without payload for
      * `C_R, message_3`, and a 2.04 for `C_R, error message`, which ends the session.
      *
@@ -209,21 +190,12 @@ public class EdhocServer(
      * [maxRequestBodySize] bytes is not read: it gets a plain 4.13 with Size1 (RFC 7959 §2.9.3), and a session
      * it may have been meant for keeps waiting. Only cancellation passes through.
      *
-     * This form never asks for a verified address, as the client's answer to that is in the Echo option of the request:
-     * a resource of your own passes it to the form with an `echo`.
-     */
-    public suspend fun handle(payload: ByteArray, peer: Endpoint): CoapResponse = handle(payload, peer) { false }
-
-    /**
-     * [handle] with the Echo option of the request, or null when it has none ([dev.kcoap.coap.OptionSet.echo]). Once
-     * [addressVerificationThreshold] sessions are in progress, a message_1 from an address that may be spoofed is
+     * Once [addressVerificationThreshold] sessions are in progress, a message_1 from an address that may be spoofed is
      * answered with a 4.01 with an Echo option, until [echo] is a value this server sent to that address in the last
-     * 93 s (RFC 9175 §2.4).
+     * 93 s (RFC 9175 §2.4). So a resource of your own that passes null for a request with an Echo option locks such
+     * clients out while the server is busy.
      */
-    public suspend fun handle(payload: ByteArray, peer: Endpoint, echo: ByteArray?): CoapResponse =
-        handle(payload, peer) { AddressCheck.isSpoofable(peer) && (echo == null || !addressCheck.isVerified(peer, echo)) }
-
-    private suspend inline fun handle(payload: ByteArray, peer: Endpoint, isUnverified: () -> Boolean): CoapResponse {
+    public suspend fun handle(payload: ByteArray, peer: Endpoint, echo: ByteArray?): CoapResponse {
         if (payload.size > maxRequestBodySize) {
             log.debug { "Rejected a request of ${payload.size} bytes from $peer: the limit is $maxRequestBodySize" }
             return CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE)
@@ -236,7 +208,10 @@ public class EdhocServer(
             return errorResponse(e)
         }
         return when (parsed) {
-            is EdhocOverCoap.ServerRequest.NewSession -> startSession(parsed.message1, peer, isUnverified())
+            is EdhocOverCoap.ServerRequest.NewSession -> {
+                val isUnverified = AddressCheck.isSpoofable(peer) && (echo == null || !addressCheck.isVerified(peer, echo))
+                startSession(parsed.message1, peer, isUnverified)
+            }
             is EdhocOverCoap.ServerRequest.Continuation -> continueSession(parsed.responderId, parsed.message, peer)
         }
     }
@@ -385,7 +360,7 @@ public class EdhocServer(
      * the listener is left to fail. On any failure or cancellation the context is removed again if it may have
      * been added, [responder] is aborted (wiping PRK_4e3m), [session] is destroyed (PRK_out, PRK_exporter), and
      * a failure that is not EDHOC's becomes an [EdhocServerFailure], answered with a 5.00. On success PRK_4e3m is wiped
-     * as well, and the session's keys unless [listener] took the session (RFC 9528 §9.8).
+     * as well, and the session's keys unless [keepsSessionKeys] is set (RFC 9528 §9.8).
      */
     private suspend fun establish(responder: EdhocResponder, session: EdhocSession): Pair<SecurityContext, ByteArray?> {
         // The context that may be in the repository: set before addIfAbsent, which may throw or be cancelled
@@ -406,8 +381,8 @@ public class EdhocServer(
             responder.complete()
             onSession(session)
             listener.onEstablished(session, context)
-            // RFC 9528 §9.8: nobody else has the session, and the context has its own keys.
-            if (listener === NobodyListens) session.destroy()
+            // RFC 9528 §9.8: the context has its own keys.
+            if (!keepsSessionKeys) session.destroy()
             return context to message4
         } catch (e: Throwable) {
             mayBeAdded?.let { withContext(NonCancellable) { removeAfterFailure(it) } }
@@ -468,9 +443,6 @@ public class EdhocServer(
         const val MESSAGE_4_REQUIRED = "This EDHOC profile requires message_4"
         const val IDENTIFIER_IN_USE = "Connection identifier in use"
         const val NOT_ESTABLISHED = "The OSCORE context was not established"
-
-        /** The default listener: a named one, so that the server knows that no one keeps the session. */
-        val NobodyListens = EdhocSessionListener { _, _ -> }
 
         /** Also the answer to a continuation from a peer other than the session's (RFC 9528 §9.7). */
         val UNKNOWN_SESSION = EdhocError.unspecified("No EDHOC session for C_R")

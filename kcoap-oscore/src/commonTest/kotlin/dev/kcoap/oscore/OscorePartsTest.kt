@@ -22,6 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -307,6 +308,43 @@ class OscorePartsTest {
         assertContentEquals(salt, parameters.masterSalt())
     }
 
+    /** The context works without the Master Secret, so its owner can wipe it as soon as the keys are there. */
+    @Test
+    fun aContextOutlivesItsDestroyedParameters() = runTest {
+        val crypto = DefaultCryptoBackend()
+        val salt = byteArrayOf(9)
+        val id = byteArrayOf(3)
+        val ofClient =
+            SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), salt, idContext = id, includeIdContext = true)
+        val ofServer = SecurityContextParameters(secret, byteArrayOf(2), byteArrayOf(1), salt, idContext = id)
+        val client = ephemeralContext(ofClient, crypto)
+        val server = ephemeralContext(ofServer, crypto)
+        ofClient.destroy()
+        ofServer.destroy()
+        ofServer.destroy() // does nothing
+
+        val request = CoapMessage.request(CoapCode.GET) { options { uriPath("temp") } }
+        val (protected, _) = OscoreProtection.protectRequest(client, request)
+        val verified = OscoreProtection.unprotectRequest(protected) { kid, kidContext ->
+            assertContentEquals(byteArrayOf(1), kid)
+            assertContentEquals(byteArrayOf(3), kidContext)
+            server
+        }
+        assertEquals(request.options, verified.message.options)
+
+        val store = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = error("asked")
+
+            override suspend fun store(contextName: String, limit: Long) = error("written")
+        }
+        assertFailsWith<IllegalStateException> { ofClient.masterSecret() }
+        assertFailsWith<IllegalStateException> { ofClient.masterSalt() }
+        val error = assertFailsWith<IllegalStateException>("a mistake of the caller") {
+            SecurityContext.derive(ofClient, crypto, store)
+        }
+        assertEquals("The parameters sid=01,rid=02,idc=03 are destroyed", error.message, "the store was not asked")
+    }
+
     /**
      * A platform may miss an AEAD only when a message is sealed, as Android 8 does ChaCha20-Poly1305, so derivation
      * asks: a context that fails at each message must not be there. Nothing is derived or recorded for it.
@@ -332,7 +370,8 @@ class OscorePartsTest {
         }
         val parameters =
             SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), aeadAlgorithm = AeadAlgorithm.CHACHA20_POLY1305)
-        val refused = assertFailsWith<UnsupportedAlgorithmException> { SecurityContext.derive(parameters, lacking, store) }
+        val cause = assertNotDerived { SecurityContext.derive(parameters, lacking, store) }
+        val refused = assertIs<UnsupportedAlgorithmException>(cause)
         assertEquals("CHACHA20_POLY1305", refused.algorithm)
         assertFalse(isUsed, "no key derived, nothing stored")
 
@@ -354,7 +393,7 @@ class OscorePartsTest {
             }
         }
         val parameters = SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2))
-        assertFailsWith<UnsupportedAlgorithmException> { ephemeralContext(parameters, failing) }
+        assertIs<UnsupportedAlgorithmException>(assertNotDerived { ephemeralContext(parameters, failing) })
 
         val expected = SecurityContext.deriveKeys(parameters, default)
         assertEquals(listOf(expected.senderKey.size, expected.recipientKey.size), keys.map { it.size })
@@ -362,7 +401,7 @@ class OscorePartsTest {
         assertTrue(keys.all { key -> key.all { it == 0.toByte() } }, "Sender and Recipient Key wiped")
     }
 
-    /** A backend failing during HKDF-Expand (§3.2.1) fails the derivation with its own exception. */
+    /** A backend failing during HKDF-Expand (§3.2.1) fails the derivation, with its exception as the cause. */
     @Test
     fun aFailingKeyExpansionReachesTheCaller() = runTest {
         val default = DefaultCryptoBackend()
@@ -382,7 +421,7 @@ class OscorePartsTest {
                     return default.aead(algorithm, key)
                 }
             }
-            val error = assertFailsWith<IllegalStateException> { ephemeralContext(parameters, failing) }
+            val error = assertIs<IllegalStateException>(assertNotDerived { ephemeralContext(parameters, failing) })
             assertEquals("HMAC $failingCall failed", error.message)
             assertEquals(0, aeads, "no AEAD was built after a failed expansion")
         }
