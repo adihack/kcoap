@@ -82,30 +82,14 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
         } catch (e: CancellationException) {
             throw e
         } catch (e: SSLException) {
-            refuse()
+            sendAlert()
             throw e
         } catch (e: RuntimeException) {
             // A key or provider that cannot do what the handshake needs.
-            refuse()
+            sendAlert()
             throw SSLHandshakeException("The TLS handshake failed: ${e.message}").apply { initCause(e) }
         }
         isEstablished = true
-    }
-
-    /**
-     * Ends the handshake with an alert, and gives the peer a moment to close first. It may be sending still, and a
-     * socket that is closed meanwhile answers that with a reset, which can keep the peer from reading the alert.
-     */
-    private suspend fun refuse() {
-        if (!sendAlert()) return
-        try {
-            withTimeoutOrNull(NOTIFY_TIMEOUT) {
-                // Bounded, for a peer that never stops.
-                for (i in 1..16) if (raw.read(received, 0, received.size) < 0) break
-            }
-        } catch (e: IOException) {
-            // It has gone.
-        }
     }
 
     private suspend fun shakeHands() {
@@ -290,26 +274,24 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
     private class Sent(val isEmpty: Boolean, val isLast: Boolean)
 
     /**
-     * Sends the alert that the engine has ready for the peer when it has failed; false when there is none. What it failed
-     * of matters more than whether the alert arrives.
+     * Sends the alert that the engine has ready for the peer when it has failed, if it has one. What it failed of matters
+     * more than whether the alert arrives. The close of [raw] that follows gives the peer a moment to read it.
      */
-    private suspend fun sendAlert(): Boolean {
+    private suspend fun sendAlert() {
         // Twice at most: Android 8.0's engine first throws once more what it failed of, and has the alert after that.
         for (i in 1..2) {
             try {
-                return withTimeoutOrNull(NOTIFY_TIMEOUT) {
-                    writeLock.withLock { !send(NOTHING, isDue = true).isEmpty }
-                } ?: false
+                withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { send(NOTHING, isDue = true) } }
+                return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SSLException) {
                 // The engine's, and not the connection's.
             } catch (e: Exception) {
                 // The connection is gone too, or what broke the engine breaks it again.
-                return false
+                return
             }
         }
-        return false
     }
 
     /** The engine names the size it needs, but not always for the record at hand. */
