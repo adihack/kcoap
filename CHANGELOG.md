@@ -46,8 +46,10 @@ CoAP servers (kcoap-coap):
   own](#changed-breaking) now.
 - **Clients that registered an observation and disconnected at once could keep others from observing**, over TCP, TLS
   and WebSockets: their observers stayed until the resource next changed and used up the limits.
-- **One client, or a flood of first blocks from forged addresses, could end the block-wise transfers of everybody
-  else.** A client that has many now loses its own first.
+- **One client, or a flood of blocks from forged addresses, could end the block-wise transfers of everybody else.** A
+  client that has many now loses its own first. On a server with message security, clients that nothing verified, such
+  as those of the EDHOC resource, have places of their own. *Migration:* the bodies of such a server can take twice the
+  memory; lower `CoapServerConfig.maxConcurrentTransfers` or `maxRequestBodySize` where that is too much.
 - **A UDP server whose clients use OSCORE stopped answering for minutes** when they sent more than about 150 requests a
   second. It remembered each for 247 seconds and dropped what came once it had no room; now each makes room after 45.
   *Migration:* a `ServerMessageSecurity` of your own must refuse a request that it verified before.
@@ -68,6 +70,11 @@ CoAP clients (kcoap-coap):
   since the name meant the option itself. `access` in a resource and `payloadDumps` in `LogConfig` had the same trap.
   The mistake no longer compiles. *Migration:* write `security = this@YourClass.security`, or give the value another
   name. (also kcoap-common)
+- **The rest of a protected call could go out in plain CoAP**, and anybody could then answer it. That took a
+  `PeerSecurity` or `OscoreClient` with `allowUnprotected = true`, and an application that removed the protection or
+  the context while the blocks of an upload, a download or a large notification were under way. The path of an
+  observation that ended later went out in clear, too. What began protected now fails with
+  `CoapException.Reason.SECURITY`. (also kcoap-oscore and kcoap-edhoc-oscore)
 - **After a new EDHOC handshake, `observe` could deliver what only the old security context may see**, such as an
   administrator's view to a guest, or nothing at all: it joined an observation of the old context that was still
   running. And the end of that observation went out in the new context, where the server ignores it, so over TCP and
@@ -302,7 +309,8 @@ Security:
   §4.1.1). `EdhocClientHandshake.over` sees to that with the client's `PeerSecurity`; without one, give all handshakes
   the same `ClientContexts`.
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
-  observations, when the client runs EDHOC again. Only where each device has a credential of its own.
+  observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
+  its own.
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central
