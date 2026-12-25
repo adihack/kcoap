@@ -73,6 +73,25 @@ cites.
 Order: A to D, then E to H, then I to K, then L to N. V2-O to V2-R were opened when the merged second wave had been
 reviewed. Two packages in one wave never own the same files, and each is reviewed by someone who did not write it.
 
+## To production level
+
+Added on 2026-12-25, when the packages above were merged. Nobody uses 0.1.0 yet, so this part may change the public API
+without regard to it. The aim is evidence rather than features: what the library promises is shown on real platforms,
+under load and against peers that somebody else wrote.
+
+| Package | Content | Checklist rows |
+|---|---|---|
+| **Review** | The packages V2-K to V2-R read together, by server path, client path, attacker, API and RFC sentence; what is confirmed gets fixed | all |
+| **P1** Real platforms | The library's behaviour on Android emulators from API level 26 to 36, TLS on Conscrypt above all; the browser modules in a real browser; both in CI | kmp-1, 4, 9, x4 |
+| **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | kmp-6 |
+| **P3** Independent peers | EDHOC over CoAP and the combined request against an implementation other than kcoap's; libcoap on a bad network | edhoc-oscore-7, testing-cicd-x1, x2 |
+| **P4** Open CoAP requirements | Content-Format on FETCH and PATCH, Echo kept per security association, No-Response, URIs, deregistration | coap-core-5, 11, 14, 15, 16, 20 |
+| **P5** Open OSCORE and EDHOC requirements | Outer Block-wise, also ahead of a combined request; connection identifiers, algorithms of keys, replaced contexts | oscore-2, 7, edhoc-6, edhoc-oscore-1, 4, 5, x2, x5, foundations-2 |
+| **P6** X.509 path validation | A validator in common code for the profile of RFC 7925 §4.4, so that certificates are safe without code of one's own | foundations-x4, edhoc-3 |
+| **P7** CI and operations | Static analysis, supply chain, an operator's guide | architecture-x2, x7, testing-cicd-x4, x6, kmp-x6 |
+| **P8** Deeper tests | Stress on real threads, fuzzing of what is not fuzzed, properties, mutants that must not survive | architecture-x6, testing-cicd-2, edhoc-x2, foundations-4, x6 |
+| **API** | What the review of the public API asks for, before it stays stable up to 1.0 | architecture-4, x3 |
+
 ## Not in 0.2.0
 
 - **Outer Block-wise for OSCORE** (SEC-10, oscore-2) and protected signaling (oscore-6, which RFC 8613 §4.3 makes
