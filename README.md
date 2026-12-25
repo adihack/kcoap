@@ -80,16 +80,26 @@ platform, with Kotlin Multiplatform and Maven builds.
 
 ## Quick start
 
-A server with one resource, and a client that reads it. The `scope` is a `CoroutineScope` of yours, and both live as
-long as it does:
+A server with one resource, and a client that reads it, as a whole program:
 
 ```kotlin
-val server = CoapServer(KtorUdpTransport.bind("127.0.0.1", 5683), scope) {
-    resource("hello") { get { CoapResponse.content("Hello") } }
-}
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.transport.ktor.KtorUdpTransport
+import kotlinx.coroutines.runBlocking
 
-val client = CoapClient(KtorUdpTransport.bind(), scope)
-println(client.get("coap://127.0.0.1/hello").payloadAsText())
+fun main() = runBlocking {
+    val server = CoapServer(KtorUdpTransport.bind("127.0.0.1", 5683), scope = this) {
+        resource("hello") { get { CoapResponse.content("Hello") } }
+    }
+
+    val client = CoapClient(KtorUdpTransport.bind(), scope = this)
+    println(client.get("coap://127.0.0.1/hello").payloadAsText())
+
+    client.close() // both live as long as their scope, so without this `main` would never end
+    server.close()
+}
 ```
 
 That is not protected. With OSCORE, both sides have a security context, made from a key that they share

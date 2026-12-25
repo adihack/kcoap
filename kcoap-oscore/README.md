@@ -188,6 +188,9 @@ class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore
 }
 ```
 
+Create the directory once, when you set the application up. The store does not do it, and `SecurityContext.derive` fails
+without it: a directory that is missing later may be on a volume that is not mounted, and an empty store starts at zero.
+
 On Android, put the directory under `Context.noBackupFilesDir`, which Auto Backup skips. `java.nio.file`
 needs API 26, kcoap's minSdk; the value is read as bytes because `Files.readString` came only with API 33.
 [samples/android-consumer](../samples/android-consumer/README.md) compiles this store at API 26.

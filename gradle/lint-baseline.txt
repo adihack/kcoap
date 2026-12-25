@@ -251,7 +251,7 @@
 1 max-line-length kcoap-edhoc-oscore/src/commonMain/kotlin/dev/kcoap/edhoc/oscore/PeerSecurity.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonMain/kotlin/dev/kcoap/edhoc/oscore/PendingSessions.kt
 11 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/AddressCheckTest.kt
-13 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
+12 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/CombinedFlowTest.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocClientFailureTest.kt
 55 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocOscoreTest.kt
 9 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/EdhocOverLinksTest.kt

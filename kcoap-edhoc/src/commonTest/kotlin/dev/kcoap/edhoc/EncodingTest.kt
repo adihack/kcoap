@@ -201,7 +201,7 @@ class EncodingTest {
         assertEquals(EdhocError(3, CborBool(true)), EdhocError.unknownCredentialReferenced())
         assertEquals(EdhocError(3, CborBool(true)).hashCode(), EdhocError.unknownCredentialReferenced().hashCode())
         assertNotEquals<Any>(EdhocError(3, CborBool(true)), "error")
-        assertEquals("EdhocError(3, true)", EdhocError.unknownCredentialReferenced().toString())
+        assertEquals("EdhocError(3, unknown credential referenced)", "${EdhocError.unknownCredentialReferenced()}")
         for (malformed in listOf("", "f5f5", "02", "0202" + "00", "1a0000000100")) {
             assertFailsWith<EdhocException>(malformed) { EdhocError.decode(malformed.hex()) }
         }
@@ -209,13 +209,14 @@ class EncodingTest {
         val exception = EdhocException(unspecified)
         assertEquals(1, exception.errorCode)
         assertEquals("Method not supported", exception.message)
-        assertEquals("EdhocError(2, 2)", EdhocException(EdhocError.wrongSelectedCipherSuite(listOf(2))).message)
+        val wrongSuite = EdhocException(EdhocError.wrongSelectedCipherSuite(listOf(2)))
+        assertEquals("EdhocError(2, wrong selected cipher suite, supported: [2])", wrongSuite.message)
         assertContentEquals(unspecified.encode(), exception.errorMessage)
         val peer = EdhocPeerErrorException(unspecified)
         assertNull(peer.errorMessage)
         assertTrue(peer.message!!.startsWith("The peer sent"))
         assertEquals(
-            "The peer sent EdhocError(3, true): it does not know this side's credential",
+            "The peer sent EdhocError(3, unknown credential referenced): it does not know this side's credential",
             EdhocPeerErrorException(EdhocError.unknownCredentialReferenced()).message,
         )
     }

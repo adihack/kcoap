@@ -134,7 +134,8 @@ suspend fun helloClient(scope: CoroutineScope) {
 - The `scope` is yours: the endpoint's coroutines run in it, and cancelling it closes the endpoint. Give it the
   endpoint's lifetime: on Android an `Application`-level scope (or `ProcessLifecycleOwner`'s) for endpoints and
   contexts that outlive a screen, not an Activity's `lifecycleScope`; on a server the application's
-  ([mobile lifecycle](platforms.md#mobile-lifecycle)).
+  ([mobile lifecycle](platforms.md#mobile-lifecycle)). A scope waits for what runs in it: `main` with `runBlocking { }`
+  as the scope does not end before every client and server is closed.
 - Error codes come back as responses (`response.isSuccess`). What fails at runtime throws a `CoapException`, with a
   `reason` such as `RESPONSE_TIMEOUT`, `RESET` or `TRANSPORT_UNAVAILABLE`; every protocol's exception extends
   `KcoapException`, so one `catch` covers what their calls report at runtime. The platform's sockets are apart: `bind`
@@ -143,6 +144,11 @@ suspend fun helloClient(scope: CoroutineScope) {
 - `CoapClientConfig { ... }` and `CoapEndpointConfig { ... }` are builders: set what you need, the rest keeps its
   default. In the block an option's name means the option, so a value from a property of your class with the same name
   is `this@YourClass.security` ([guide](guide-client-server.md#tuning-the-endpoint)).
+
+The examples on this page leave out the imports. Messages, URIs and responses are in `dev.kcoap.coap`, with clients in
+`.client`, servers in `.server` and `CoapException` and `CoapEndpointConfig` in `.stack`. The sockets are in
+`dev.kcoap.transport.ktor`, WebSockets in `.websocket` below it, `DefaultCryptoBackend` in `dev.kcoap.crypto.backend`,
+and the rest in the package with the name of its module, such as `dev.kcoap.oscore` or `dev.kcoap.edhoc.oscore`.
 
 The [client and server guide](guide-client-server.md) goes on from here: Observe, block-wise bodies, discovery,
 TCP and WebSockets, Q-Block, endpoint tuning and tests on virtual time.
@@ -219,12 +225,11 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
 ## EDHOC, then OSCORE
 
 EDHOC (RFC 9528) authenticates both sides with their credentials and gives them a fresh OSCORE context; with the
-combined request of RFC 9668 the whole handshake takes two round trips. Each side has a credential, here a CWT
-Claims Set with an Ed25519 key, and trusts the other's:
+combined request of RFC 9668 the whole handshake takes two round trips. Each side has a credential and trusts the
+other's. Here it is a raw public key: a CWT Claims Set (CCS) with an Ed25519 key and a name for it:
 
 ```kotlin
-suspend fun credential(subject: String, kid: Byte): LocalCredential {
-    val keys = crypto.generateKeyPair(KeyType.ED25519)
+fun credential(subject: String, kid: Byte, keys: KeyPair): LocalCredential {
     val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
     return LocalCredential(
         AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
@@ -248,6 +253,26 @@ fun responderConfig(server: LocalCredential, client: LocalCredential) = EdhocRes
     credentialResolver = TrustedCredentials(crypto, listOf(client.credential)),
 )
 ```
+
+`keys` comes from `crypto.generateKeyPair(KeyType.ED25519)`. A real client and server make their keys once and keep
+them, on the JVM for example so:
+
+```kotlin
+/** The key pair in [file], made when there is none. Whoever reads the file can pretend to be this side. */
+suspend fun storedKeys(file: Path): KeyPair {
+    if (!Files.exists(file)) {
+        val made = crypto.generateKeyPair(KeyType.ED25519)
+        val both = (made.privateKey as SoftwarePrivateKey).encoded() + made.publicKey // 32 bytes each
+        val ownerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+        Files.write(Files.createFile(file, ownerOnly), both)
+    }
+    val stored = Files.readAllBytes(file)
+    return crypto.importKeyPair(KeyType.ED25519, stored.copyOfRange(0, 32), stored.copyOfRange(32, 64))
+}
+```
+
+The other side never sees that file. Give it the bytes of `credential("client", 0x0c, keys).credential.encoded`, which
+hold only the public key, and let it read them with `AuthenticationCredential.ccs(bytes)` for its `TrustedCredentials`.
 
 The server mounts the EDHOC resource and verifies OSCORE, the combined request included, against the contexts
 EDHOC adds; the client runs the handshake and installs the protection it returns:
@@ -288,7 +313,8 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)).
 - A production `EdhocServer` bounds its repository and its pending handshakes; the
   [kcoap-edhoc-oscore README](../kcoap-edhoc-oscore/README.md) says how, and what a handler learns about its peer.
-- `runCombined()` and `run()` return the EDHOC session too, for the peer's credential. Its secrets are wiped, since the
+- `runCombined()` and `run()` return the EDHOC session too, for the peer's credential
+  (`session.edhoc.peerCredential`). Its secrets are wiped, since the
   OSCORE keys can be derived again from them (RFC 9528 §9.8). For more keys from its exporter, pass
   `keepsSessionKeys = true` to the handshake and destroy the session yourself.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server

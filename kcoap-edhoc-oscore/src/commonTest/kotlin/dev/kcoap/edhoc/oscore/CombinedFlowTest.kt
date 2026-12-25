@@ -535,7 +535,9 @@ class CombinedFlowTest {
         for ((error, staysPending) in answers) {
             val request = security.protectRequest(request(), peer)!!
             assertTrue(request.message.options.edhoc)
-            assertIs<ResponseVerification.Unverified>(request.unprotectResponse(edhocError(request, error)), "the stack repeats nothing")
+            val unverified = request.unprotectResponse(edhocError(request, error))
+            assertIs<ResponseVerification.Unverified>(unverified, "the stack repeats nothing")
+            assertTrue("EDHOC error" in unverified.reason && "No session" !in unverified.reason, unverified.reason)
             request.onExchangeEnded()
             assertEquals(staysPending, security.isMessage3Pending(), "$error")
         }

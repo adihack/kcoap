@@ -119,9 +119,9 @@ class CoapMetrics(private val registry: MeterRegistry) : EndpointEventListener {
         when (event) {
             is EndpointEvent.RequestCompleted -> registry.timer(
                 "coap.server.requests",
-                "method", "${event.method}",
+                "method", event.method.toString().substringAfter(' '), // GET of "0.01 GET"
                 "resource", event.resourcePath ?: "none",
-                "code", event.responseCode?.toString() ?: "none",
+                "code", event.responseCode?.toString()?.substringBefore(' ') ?: "none", // 5.00
             ).record(event.duration.toJavaDuration())
             is EndpointEvent.LimitReached -> count("coap.limits", "limit", event.limit)
             is EndpointEvent.SecurityRejected -> count("coap.security.rejected", "reason", event.reason)
@@ -158,12 +158,19 @@ metrics.bind(server)
 
 **Use as a label only what is bounded**: the enums, the method, the response code and `resourcePath`, which is the path
 of a resource you defined, never the one a client asked for. A peer's address, a `detail` and a `securityIdentity` are
-for a log. `EndpointEvent` has more events than the ones above
-([monitoring](guide-client-server.md#monitoring)), and `EdhocServer(eventListener = …)` reports those of the handshakes.
+for a log. `EndpointEvent` has more events than the ones above ([monitoring](guide-client-server.md#monitoring)).
+
+**Each block of an upload is a request of its own**, answered with 2.31 until the last one: a body of 80 KB counts 80
+times. Leave the code 2.31 out of rates and durations.
+
+**EDHOC handshakes that are refused** count in `coap.server.requests` as 4.00 of the resource
+`/.well-known/edhoc`, or, when the client sent message_3 with its first request (`runCombined()`), in
+`coap.security.rejected`. Who was refused and why is in the log at DEBUG. `EdhocServer(eventListener = …)` reports
+something else: the limits of the server, and sessions that expired or gave way to others.
 
 | Alert on | It means |
 |---|---|
-| `coap.server.requests` with code 5.00 | A handler or a callback fails; the log says which |
+| `coap.server.requests` with `code` 5.00 | A handler or a callback fails; the log says which |
 | `coap.limits` with `CONCURRENT_REQUESTS` | Handlers are too slow or too few. Look at the duration in `coap.server.requests` first: something they call may hang |
 | `coap.limits` with `DEDUPLICATION_ENTRIES`, `DEDUPLICATION_ENTRIES_PER_PEER`, `MESSAGE_IDS` | Requests or answers are dropped: more traffic than the [limits](#size-the-limits) are made for, or a flood |
 | `coap.limits` with `OBSERVERS`, `OBSERVERS_PER_RESOURCE`, `OBSERVERS_PER_PEER` | Clients believe that they observe, and get nothing |

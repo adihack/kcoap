@@ -37,7 +37,15 @@ public class EdhocError(
 
     override fun hashCode(): Int = 31 * code + info.hashCode()
 
-    override fun toString(): String = "EdhocError($code, $info)"
+    override fun toString(): String {
+        val meaning = when {
+            code == WRONG_SELECTED_CIPHER_SUITE && cipherSuites != null ->
+                "wrong selected cipher suite, supported: $cipherSuites"
+            code == UNKNOWN_CREDENTIAL_REFERENCED -> "unknown credential referenced"
+            else -> "$info"
+        }
+        return "EdhocError($code, $meaning)"
+    }
 
     public companion object {
         /** Reserved for success; internal use only (RFC 9528 §6.1). */

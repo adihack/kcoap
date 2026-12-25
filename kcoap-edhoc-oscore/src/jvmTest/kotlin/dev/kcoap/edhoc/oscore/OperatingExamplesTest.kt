@@ -57,9 +57,9 @@ class OperatingExamplesTest {
             when (event) {
                 is EndpointEvent.RequestCompleted -> registry.timer(
                     "coap.server.requests",
-                    "method", "${event.method}",
+                    "method", event.method.toString().substringAfter(' '), // GET of "0.01 GET"
                     "resource", event.resourcePath ?: "none",
-                    "code", event.responseCode?.toString() ?: "none",
+                    "code", event.responseCode?.toString()?.substringBefore(' ') ?: "none", // 5.00
                 ).record(event.duration.toJavaDuration())
                 is EndpointEvent.LimitReached -> count("coap.limits", "limit", event.limit)
                 is EndpointEvent.SecurityRejected -> count("coap.security.rejected", "reason", event.reason)
@@ -167,10 +167,11 @@ class OperatingExamplesTest {
         finish.complete(Unit)
         slow.await()
 
-        fun requests(resource: String, code: CoapCode) =
-            registry.get("coap.server.requests").tags("resource", resource, "code", "$code").timer().count()
-        assertEquals(1, requests("/lights", CoapCode.CONTENT))
-        assertEquals(1, requests("none", CoapCode.NOT_FOUND), "the client's path is no label")
+        fun requests(resource: String, code: String) =
+            registry.get("coap.server.requests").tags("method", "GET", "resource", resource, "code", code)
+                .timer().count()
+        assertEquals(1, requests("/lights", "2.05"))
+        assertEquals(1, requests("none", "4.04"), "the client's path is no label")
         assertEquals(1.0, registry.get("coap.security.rejected").tag("reason", "VERIFICATION_FAILED").counter().count())
         assertEquals(1.0, registry.get("coap.limits").tag("limit", "CONCURRENT_REQUESTS").counter().count())
         assertTrue(registry.get("coap.deduplication.entries").gauge().value() >= 4.0)

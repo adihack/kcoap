@@ -117,7 +117,8 @@ import kotlin.time.TimeSource
  *   its exporter or [EdhocSession.keyUpdate] later on. The listener owns the session then and calls
  *   [EdhocSession.destroy] when it needs no more keys from it. By default the server does that as soon as the listener
  *   has returned, since the OSCORE keys could be derived again from them (RFC 9528 §9.8).
- * @param eventListener receives the [EdhocServerEvent]s.
+ * @param eventListener receives the [EdhocServerEvent]s: limits, and sessions that ended without their message_3. A
+ *   handshake that is refused is none of them; the CoAP server's events and the log have it.
  * @param maxRequestBodySize the longest request body [handle] reads, and the longest message_3 of a combined
  *   request: by default 32 KiB, which has room for a message_3 with a chain of three ML-DSA-87 certificates, the
  *   largest kcoap knows. Where credentials go by reference (`kid`, `x5t`), without post-quantum algorithms and

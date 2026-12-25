@@ -271,7 +271,10 @@ public class CombinedRequestSecurity internal constructor(
             when (verification) {
                 is ResponseVerification.Verified -> settle(attempt)
                 // Not authenticated, so the stack repeats nothing (ADR 0008); the next request goes without message_3.
-                is ResponseVerification.Unverified -> if (attempt.isRepeat && isNoSession(verification.message)) settle(attempt)
+                is ResponseVerification.Unverified -> {
+                    if (attempt.isRepeat && isNoSession(verification.message)) settle(attempt)
+                    edhocErrorOf(verification.message)?.let { return ResponseVerification.Unverified(verification.message, refusal(it)) }
+                }
             }
             return verification
         }
@@ -317,14 +320,25 @@ public class CombinedRequestSecurity internal constructor(
             is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> UdpMessageCodec
         }.encode(message).size
 
-        fun isNoSession(response: CoapMessage): Boolean {
+        fun isNoSession(response: CoapMessage): Boolean = edhocErrorOf(response)?.code == EdhocError.UNSPECIFIED_ERROR
+
+        /** The EDHOC error that [response] carries, which nothing has authenticated, or null. */
+        fun edhocErrorOf(response: CoapMessage): EdhocError? {
             val answer = CoapResponse.from(response)
-            if (!isEdhocError(answer)) return false
+            if (!isEdhocError(answer)) return null
             return try {
-                EdhocError.decode(answer.payload).code == EdhocError.UNSPECIFIED_ERROR
+                EdhocError.decode(answer.payload)
             } catch (_: EdhocException) {
-                false
+                null
             }
         }
+
+        /** What [error] says about the handshake, for a reader who only sees the request fail. Its own text stays out. */
+        fun refusal(error: EdhocError): String = "an EDHOC error without OSCORE: " +
+            if (error.code == EdhocError.UNKNOWN_CREDENTIAL_REFERENCED) {
+                "the server does not know this side's credential (RFC 9528 §6.4)"
+            } else {
+                "the server refused message_3 with error code ${error.code} (RFC 9528 §6)"
+            }
     }
 }
