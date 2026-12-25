@@ -91,7 +91,9 @@ Findings SEC-3 and SEC-4 of the architecture review (WP-SEC2 in
   `ClientContextResolver` returns null, and `PeerSecurity` when no protection is installed for the peer,
   before anything is sent. `allowUnprotected = true` on either restores plaintext for such requests;
   `PeerSecurity.unprotectedPaths` (the EDHOC resource) stays. There is no setting in the core:
-  `ClientMessageSecurity.protectRequest` returning null is an explicit choice of the security layer.
+  `ClientMessageSecurity.protectRequest` returning null is an explicit choice of the security layer. It counts for a
+  whole call: one that began protected fails with `SECURITY` when the layer returns null for a later block, since the
+  application may remove a protection while a body is under way (2026-12-25).
 - **The Q-Block probe follows the same rule.** A client in `QBlockMode.PROBE` with `withMessageSecurity` probes
   before a request to a server it knows nothing about, the EDHOC request included. A probe the security layer
   refuses to send (`MessageSecurityException`, as `PeerSecurity` before `install`) finds nothing and keeps

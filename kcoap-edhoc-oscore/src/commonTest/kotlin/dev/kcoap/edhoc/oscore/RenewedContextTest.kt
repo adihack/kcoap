@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.ConnectionIdentifierProvider
@@ -16,13 +17,20 @@ import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.testkit.InMemoryLink
+import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.testkit.LinkConditions
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -96,6 +104,25 @@ class RenewedContextTest {
         assertEquals(0, counter.observerCount)
         stack.security.install(stack.client, stack.base, OscoreClient(old.oscore))
         assertFailsWith<Exception> { stack.client.get(stack.uri("/lights")) }
+        stack.close()
+    }
+
+    /** Also where the client may send unprotected requests: the body was given to a protected call. */
+    @Test
+    fun anUploadDoesNotGoOnInPlaintextOnceTheProtectionIsRemoved() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        network.conditions = LinkConditions(latency = 20.milliseconds)
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), allowUnprotected = true)
+        val peer = stack.security.install(stack.client, stack.base, stack.handshake().runCombined().security)
+        assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+
+        val upload = async { runCatching { stack.client.put(stack.uri("/firmware"), ByteArray(5000)) } }
+        delay(50.milliseconds)
+        stack.security.remove(peer)
+        val failure = upload.await().exceptionOrNull()
+
+        assertEquals(emptyList(), stack.requests().filter { it.options.path == "/firmware" })
+        assertEquals(CoapException.Reason.SECURITY, assertIs<CoapException>(failure).reason)
         stack.close()
     }
 

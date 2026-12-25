@@ -170,7 +170,7 @@ internal class ClientObservation(
     }
 
     fun start() {
-        val launched = client.endpoint.scope.launch { run() }
+        val launched = client.endpoint.scope.launch(ProtectedCall()) { run() }
         job = launched
         // A coroutine launched into a closed endpoint never runs, and one the closing endpoint cancels
         // stops midway; either way the collectors get the endpoint's failure instead of waiting forever.
@@ -487,7 +487,10 @@ internal class ClientObservation(
         }
     }
 
-    /** Protects a request in the context of [first] if its layer can, or else as [current] does any request. */
+    /**
+     * Protects a request in the context of [first] if its layer can, or else as [current] does any request. One that
+     * [current] would let out unprotected is not sent: it names what [first] kept secret.
+     */
     private class InSameContext(
         private val first: ProtectedRequest,
         private val current: ClientMessageSecurity,
@@ -497,7 +500,9 @@ internal class ClientObservation(
             peer: Endpoint,
             maxMessageSize: Int,
         ): ProtectedRequest? =
-            first.protectInSameContext(request, maxMessageSize) ?: current.protectRequest(request, peer, maxMessageSize)
+            first.protectInSameContext(request, maxMessageSize)
+                ?: current.protectRequest(request, peer, maxMessageSize)
+                ?: throw ProtectedCall.protectionIsGone(peer)
     }
 
     private companion object {

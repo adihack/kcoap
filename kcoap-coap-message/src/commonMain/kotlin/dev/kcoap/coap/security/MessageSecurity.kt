@@ -50,6 +50,8 @@ public interface ClientMessageSecurity {
      * explicitly, such as the EDHOC resource or an opt-in like kcoap-oscore's `allowUnprotected`. One that is
      * meant to protect [peer] and cannot, because no context or protection is installed for it, throws
      * [MessageSecurityException] instead, which fails the request before anything is sent (ADR 0008).
+     * kcoap-coap's client takes null only for a call that sent nothing protected yet: it fails one whose earlier
+     * blocks were.
      *
      * kcoap-coap's client reports any exception from here, this one or another, as a `CoapException` with
      * reason `SECURITY` and the exception as cause, so an implementation may let the failures of what it calls,

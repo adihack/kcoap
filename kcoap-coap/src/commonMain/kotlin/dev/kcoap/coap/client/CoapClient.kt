@@ -529,13 +529,13 @@ public class CoapClient private constructor(
         withTag(peer, message) { blockwise.sendOrNull(peer, it, confirmable) }
 
     private suspend fun <R : CoapResponse?> withTag(peer: Endpoint, message: CoapMessage, send: suspend (CoapMessage) -> R): R {
-        if (message.code == CoapCode.GET) return send(message)
+        if (message.code == CoapCode.GET) return asOneCall { send(message) }
         val key = OperationKey.ofUpload(peer, message)
         val tag = endpoint.requestTags.acquire(key, endpoint.now())
         var isConcluded = false
         try {
             val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
-            return send(tagged).also { isConcluded = it != null }
+            return asOneCall { send(tagged) }.also { isConcluded = it != null }
         } catch (e: CoapException) {
             isConcluded = e.reason in AFTER_EVERY_ANSWER
             throw e
@@ -547,6 +547,10 @@ public class CoapClient private constructor(
             }
         }
     }
+
+    /** Runs [send], whose requests all go out under message security once one of them did ([ProtectedCall]). */
+    private suspend fun <R> asOneCall(send: suspend () -> R): R =
+        if (config.security == null) send() else withContext(ProtectedCall()) { send() }
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
@@ -735,9 +739,11 @@ public class CoapClient private constructor(
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
         val isForSecurity = currentCoroutineContext()[SendLimit] != null
+        val call = currentCoroutineContext()[ProtectedCall]
+        val protection = security?.let { call?.under(it) ?: it }
         val open = suspend {
             opened = endpoint.openExchange(
-                peer, request, confirmable, security, mode, token, pacing, recognizedOptions, isForSecurity,
+                peer, request, confirmable, protection, mode, token, pacing, recognizedOptions, isForSecurity,
                 echo,
             )
         }
