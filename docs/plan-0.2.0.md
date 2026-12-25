@@ -46,6 +46,8 @@ under load and against peers that somebody else wrote.
 | **P8** Deeper tests | Stress on real threads, fuzzing of what was not fuzzed, published vectors, changes to the code that a test must notice | merged |
 | **API** | What a review of the public API asks for | merged |
 | **Review** | The packages V2-K to V2-R read together, and what that found fixed | merged |
+| **Unstable tests** | Why some tests failed once in a while: five faults of the library in connections that end | merged |
+| **ktor 3.6.3** | The update from 3.6.1, and what the documents say about ktor checked again | merged |
 
 ## Before the release
 
