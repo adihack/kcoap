@@ -44,7 +44,9 @@ import kotlin.time.Duration.Companion.seconds
  *   registration beyond this bound, beyond [maxObserversPerPeer] or beyond [maxObserversPerResource], is
  *   served as a plain GET or FETCH without Observe, as RFC 7641 §4.1 allows a server unwilling to add an
  *   observer, and reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached]. Re-registrations of an
- *   observer (same client endpoint and token) do not count again.
+ *   observer (same client endpoint and token) do not count again. With [security], observers that neither it
+ *   nor their session verified, of resources open to all, count apart, up to as many again in each of the
+ *   three bounds: registrations from made-up addresses then keep no verified client from observing.
  * @property maxObserversPerPeer the most observers one client endpoint (address and port, or DTLS session)
  *   may have across all resources. One source, over UDP possibly a spoofed one, registering with ever new
  *   tokens would otherwise take all of [maxObservers], and every other client would then be served

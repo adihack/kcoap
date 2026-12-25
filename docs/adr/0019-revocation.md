@@ -20,7 +20,8 @@ what it was already subscribed to. In the other direction, `InMemoryContextRepos
   the request carried and by the context's own IDs, since a repository may know only one of the two. The result must be
   the same instance: a context derived again under the same IDs replaces the old one, whose sequence numbers must not
   go on.
-- **`OscoreServer` enforces it as well.** It protects no further response to a registration once the context is gone.
+- **`OscoreServer` enforces it as well.** Once the context is gone it protects no response to a request after the first:
+  no notification, and no later set of a Q-Block2 body, which would go out by itself (RFC 9177 §4.4).
   So a decorator of `UnprotectedRequest` that does not forward the question fails closed.
 - **A context that is gone ends the observation without a message.** RFC 7641 §4.2 says the server SHOULD send a last
   notification with an error. That one would have to be protected (RFC 8613 §8.3), with a new sequence number of the very

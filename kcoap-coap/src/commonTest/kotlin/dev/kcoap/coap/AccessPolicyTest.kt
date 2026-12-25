@@ -261,12 +261,12 @@ class AccessPolicyTest {
         }
         val answers = f.peer.drain()
         assertEquals(List(10) { CoapCode.UNAUTHORIZED }, answers.map { it.code }, "every block refused")
-        assertEquals(0, f.server.qBlock.state().partialBodies, "nothing of the upload is kept")
+        assertEquals(0, f.server.openQBlock.state().partialBodies, "nothing of the upload is kept")
         assertEquals(0, stored)
 
         f.peer.send(request(f.peer, "big", type = CoapMessageType.NON) { qBlock2(BlockOption(0, true, 2)) })
         assertEquals(listOf(CoapCode.UNAUTHORIZED), f.peer.drain().map { it.code }, "no burst, one refusal")
-        assertTrue(f.server.qBlock.state().isEmpty)
+        assertTrue(f.server.openQBlock.state().isEmpty)
     }
 
     @Test

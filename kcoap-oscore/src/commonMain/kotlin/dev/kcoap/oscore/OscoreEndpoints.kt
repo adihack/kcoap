@@ -390,14 +390,14 @@ public class OscoreServer(
          * (RFC 9177 §4.3, §4.4: the blocks of a set, 4.08s on the timer), and so does a freshness challenge,
          * whose request may be a replay (Appendix B.1.2).
          *
-         * An observation goes on for as long as it likes, so what follows its first response needs the context to be
-         * in force still ([isCurrent]). The stack asks as well, but a decorator may not pass that question on, and the
-         * context may go while the notification is prepared.
+         * An observation goes on for as long as it likes, and a Q-Block body for minutes, so what follows the first
+         * response needs the context to be in force still ([isCurrent]). The stack asks as well, but a decorator may
+         * not pass that question on, and the context may go while the message is prepared.
          */
         override suspend fun protectResponse(response: CoapMessage): CoapMessage {
             val first = lock.withLock { responses++ == 0 }
-            if (!first && binding.isObserveRegistration && !isCurrent()) {
-                throw MessageSecurityException("The security context of the registration is gone")
+            if (!first && !isCurrent()) {
+                throw MessageSecurityException("The security context of the request is gone")
             }
             return try {
                 OscoreProtection.protectResponse(binding, response, newPartialIv = !first || challenge != null)
