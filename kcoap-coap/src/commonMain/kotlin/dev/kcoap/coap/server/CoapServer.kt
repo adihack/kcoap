@@ -160,9 +160,13 @@ public class CoapServer private constructor(
         endpoint.report(EndpointEvent.LimitReached(peer, EndpointEvent.LimitReached.Limit.BLOCKWISE_TRANSFERS))
     }
 
+    /** Whether nothing verified the client on [link], whose request message security verified as [unprotected]. */
+    private fun isStranger(unprotected: UnprotectedRequest?, link: PeerLink): Boolean =
+        unprotected == null && link.peerIdentity == PeerIdentity.None
+
     /** Where the transfers of a client on [link] are, whose request message security verified as [unprotected]. */
     private fun transfersOf(unprotected: UnprotectedRequest?, link: PeerLink): BlockwiseServer =
-        if (unprotected == null && link.peerIdentity == PeerIdentity.None) openTransfers else verifiedTransfers
+        if (isStranger(unprotected, link)) openTransfers else verifiedTransfers
 
     /** Protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2). */
     private val outerBlocks = OuterBlocks(
@@ -179,6 +183,14 @@ public class CoapServer private constructor(
 
     /** Q-Block bodies (RFC 9177), when [CoapServerConfig.qBlock] is on. */
     internal val qBlock = QBlockServer(this, endpoint, config, handlers)
+
+    /** Those of clients that nothing verified, apart for the reason of [openTransfers]. */
+    internal val openQBlock = if (config.security == null) qBlock else QBlockServer(this, endpoint, config, handlers)
+    private val allQBlock = setOf(qBlock, openQBlock)
+
+    /** Where the Q-Block bodies of a client on [link] are, whose request message security verified as [unprotected]. */
+    internal fun qBlockOf(unprotected: UnprotectedRequest?, link: PeerLink): QBlockServer =
+        if (isStranger(unprotected, link)) openQBlock else qBlock
 
     /** The root of the resource tree; requests to "/" go to its handlers. */
     public val root: CoapResource get() = rootResource
@@ -201,7 +213,7 @@ public class CoapServer private constructor(
                 observations.sessionEnded(peer)
                 allTransfers.forEach { it.forget(peer) }
                 outerBlocks.forget(peer)
-                qBlock.forget(peer)
+                allQBlock.forEach { it.forget(peer) }
             }
 
             override suspend fun onEndpointClosed() {
@@ -235,8 +247,8 @@ public class CoapServer private constructor(
         observers = observations.size,
         block1Transfers = allTransfers.sumOf { it.uploadCount } + outerBlocks.uploadCount,
         block2Transfers = allTransfers.sumOf { it.representationCount } + outerBlocks.responseCount,
-        qBlock1Bodies = qBlock.partialBodyCount,
-        qBlock2Bodies = qBlock.servedBodyCount,
+        qBlock1Bodies = allQBlock.sumOf { it.partialBodyCount },
+        qBlock2Bodies = allQBlock.sumOf { it.servedBodyCount },
     )
 
     /**
@@ -275,7 +287,7 @@ public class CoapServer private constructor(
     private suspend fun stop() {
         handlers.cancel()
         observations.close()
-        qBlock.close()
+        allQBlock.forEach { it.close() }
     }
 
     /**
@@ -529,7 +541,9 @@ public class CoapServer private constructor(
         if (checksAddress && echo != null && addressVerification.verify(peer, echo, now)) {
             // RFC 9175 §2.4 item 3: the repeat of a request whose response was held back, which must not run twice.
             addressVerification.takeWithheld(peer, request, now)?.let { withheld ->
-                return if (isQBlock) qBlock.serve(QBlockRequest(inbound, request, unprotected), withheld, key, limits) else Reply.Single(withheld)
+                if (!isQBlock) return Reply.Single(withheld)
+                return qBlockOf(unprotected, inbound.link)
+                    .serve(QBlockRequest(inbound, request, unprotected), withheld, key, limits)
             }
         }
         if (isQBlock) {
@@ -540,7 +554,8 @@ public class CoapServer private constructor(
             val registers = options.observe == OBSERVE_REGISTER && (request.code == CoapCode.GET || request.code == CoapCode.FETCH) &&
                 (resource as? ObservableResource)?.isObservable == true
             if (registers && checksAddress && !addressVerification.verify(peer, echo, now)) return challenge(peer, now)
-            return qBlock.answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
+            return qBlockOf(unprotected, inbound.link)
+                .answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
         }
 
         val blockwise = transfersOf(unprotected, inbound.link)
@@ -942,7 +957,7 @@ public class CoapServer private constructor(
                 Answer.NONE
             }
             is Reply.Body -> {
-                val sent = qBlock.send(QBlockRequest(inbound, request, unprotected), reply)
+                val sent = qBlockOf(unprotected, inbound.link).send(QBlockRequest(inbound, request, unprotected), reply)
                 val challenge = sent.challenge
                 if (challenge != null) {
                     send(inbound, request, unprotected, challenge)
@@ -1135,7 +1150,8 @@ public class CoapServer private constructor(
         if (!observation.isActive) return null
         val limits = observation.link.limits
         if (observation.qBlockSize != null && response.isSuccess) {
-            response = qBlock.notify(observation, type, response, limits) ?: return null
+            response = qBlockOf(observation.unprotected, observation.link)
+                .notify(observation, type, response, limits) ?: return null
         } else {
             val requested = observation.blockSize?.let { Blockwise.block(0, false, it) }
             response = transfersOf(observation.unprotected, observation.link)

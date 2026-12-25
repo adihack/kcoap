@@ -144,7 +144,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         previous?.let {
             it.deactivate()
             it.announce { onObservationRemoved() }
-            server.qBlock.stop(it)
+            server.qBlockOf(it.unprotected, it.link).stop(it)
         }
         server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.path))
         // Only now that [removed] finds the observation: CoapResource.remove detaches the resource first and then looks
@@ -205,7 +205,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         if (removed) observation.announce { onObservationRemoved() }
         // RFC 9177 §4.5: the rest of a Q-Block2 notification body would only be answered with Resets. After
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
-        server.qBlock.stop(observation)
+        server.qBlockOf(observation.unprotected, observation.link).stop(observation)
         if (removed) server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
         return removed
     }

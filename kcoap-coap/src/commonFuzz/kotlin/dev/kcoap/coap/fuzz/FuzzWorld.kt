@@ -162,11 +162,12 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
         }
         bound("observers", held.observers, config.maxObservers)
         // With message security, clients that nothing verified and protected messages in blocks have places apart.
+        val shares = if (config.security == null) 1 else 2
         val mostTransfers = config.maxConcurrentTransfers * if (config.security == null) 1 else 3
         bound("Block1 transfers", held.block1Transfers, mostTransfers)
         bound("Block2 transfers", held.block2Transfers, mostTransfers)
-        bound("Q-Block1 bodies", held.qBlock1Bodies, config.qBlock.maxPartialBodies)
-        bound("Q-Block2 bodies", held.qBlock2Bodies, 2 * config.qBlock.maxCachedBodies)
+        bound("Q-Block1 bodies", held.qBlock1Bodies, shares * config.qBlock.maxPartialBodies)
+        bound("Q-Block2 bodies", held.qBlock2Bodies, shares * 2 * config.qBlock.maxCachedBodies)
         checkBounds(server.endpoint)
     }
 

@@ -17,9 +17,10 @@ package dev.kcoap.coap.server
  * @property block2Transfers the response bodies kept for their later Block2 blocks (RFC 7959 §2.4), bounded and
  *   expiring like [block1Transfers].
  * @property qBlock1Bodies the Q-Block1 request bodies being assembled (RFC 9177 §4.3), at most
- *   `QBlockServerConfig.maxPartialBodies`.
+ *   `QBlockServerConfig.maxPartialBodies`, with message security as many of clients that nothing verified.
  * @property qBlock2Bodies the Q-Block2 response bodies kept for Continues and requests of missing blocks, or still
- *   sending their sets (RFC 9177 §4.4), at most twice `QBlockServerConfig.maxCachedBodies`.
+ *   sending their sets (RFC 9177 §4.4), at most twice `QBlockServerConfig.maxCachedBodies`, and with message
+ *   security as many of clients that nothing verified.
  */
 public class ServerStats internal constructor(
     public val observers: Int,
