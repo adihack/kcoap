@@ -3,12 +3,15 @@ package dev.kcoap.edhoc.oscore
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocException
+import dev.kcoap.oscore.OscoreOptionValue
 import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.testkit.ByteMutator
 import dev.kcoap.transport.Endpoint
@@ -17,6 +20,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -111,6 +115,63 @@ class CombinedRequestFuzzTest {
             assertEquals(0, server.pendingSessions() * contexts.added, "a session that has its context waits no longer")
         }
         assertEquals(4, outcomes.size, "every outcome is covered: $outcomes")
+    }
+
+    /**
+     * RFC 9668 §3.3.1 step 1: a payload that does not start with EDHOC_MSG_3 is malformed. That is found before the
+     * session is touched, which has one try only, so somebody who merely saw C_R cannot end it this way.
+     */
+    @Test
+    fun rfc9668Section3_3_1APayloadWithoutMessage3LeavesTheSessionWaiting() = runTest {
+        val contexts = CountingContexts()
+        val peers = Peers.staticDiffieHellman(crypto)
+        val server = EdhocServer(peers.responderConfig(), crypto, contexts)
+        val security = CombinedRequestServer(server, OscoreServer(contexts))
+        val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
+            server.handle(it.payload, peer)
+        }
+        val genuine = assertNotNull(
+            handshake.runCombined().security.protectRequest(CoapMessage.request(CoapCode.GET), peer),
+        ).message
+        // An integer, a text string, an array, null, a byte string without its content, and nothing after message_3.
+        val starts = listOf("05", "6161", "8101", "f6", "58ff", "4101").map { it.hexToBytes() }
+        for (start in starts) {
+            val rest = if (start.size == 2 && start[0] == 0x41.toByte()) ByteArray(0) else genuine.payload
+            val forged = genuine.toBuilder().apply { payload = start + rest }.build()
+            val refused = assertFailsWith<MessageSecurityException>(start.toHex()) {
+                security.unprotectRequest(forged, peer)
+            }
+            assertEquals(CoapCode.BAD_REQUEST, refused.responseCode, start.toHex())
+            assertEquals(1, server.pendingSessions(), start.toHex())
+        }
+        assertNotNull(security.unprotectRequest(genuine, peer))
+    }
+
+    /**
+     * RFC 9668 §3.3.1 step 3: a repeated request is taken for the one that completed the session by its whole name,
+     * 'kid' and 'kid context'. One that names another context gets the answer of EDHOC, not that of OSCORE.
+     */
+    @Test
+    fun rfc9668Section3_3_1ARepeatedRequestNamesTheContextOfItsSession() = runTest {
+        val contexts = CountingContexts()
+        val peers = Peers.staticDiffieHellman(crypto)
+        val server = EdhocServer(peers.responderConfig(), crypto, contexts)
+        val security = CombinedRequestServer(server, OscoreServer(contexts))
+        val handshake = EdhocClientHandshake(peers.initiatorConfig(), crypto, resource) {
+            server.handle(it.payload, peer)
+        }
+        val genuine = assertNotNull(
+            handshake.runCombined().security.protectRequest(CoapMessage.request(CoapCode.GET), peer),
+        ).message
+        assertNotNull(security.unprotectRequest(genuine, peer))
+
+        val option = OscoreOptionValue.decode(assertNotNull(genuine.options.oscore))
+        for ((kidContext, isEdhocError) in listOf(null to false, byteArrayOf(1) to true)) {
+            val value = OscoreOptionValue(option.partialIv, option.kid, kidContext).encode()
+            val repeated = genuine.toBuilder().apply { options { oscore(value) } }.build()
+            val refused = assertFailsWith<MessageSecurityException> { security.unprotectRequest(repeated, peer) }
+            assertEquals(isEdhocError, refused.contentFormat == ContentFormat.EDHOC_CBOR_SEQ, "${kidContext?.toHex()}")
+        }
     }
 
     private suspend fun unprotect(
