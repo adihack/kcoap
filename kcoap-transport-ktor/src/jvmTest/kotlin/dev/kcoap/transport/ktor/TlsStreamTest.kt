@@ -13,6 +13,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -210,10 +211,10 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
     fun aCloseDoesNotWaitForAWriterThatIsStuck() = connected { _, client, _ ->
         client.pipe.isStuck = true
         coroutineScope {
-            val writing = launch { client.stream.write(byteArrayOf(1)) }
-            yield()
-            val closing = async { client.stream.close() }
-            closing.await()
+            // As far as the pipe, where it is stuck.
+            val writing = launch(start = CoroutineStart.UNDISPATCHED) { client.stream.write(byteArrayOf(1)) }
+            assertTrue(writing.isActive)
+            client.stream.close()
             writing.cancel()
         }
     }

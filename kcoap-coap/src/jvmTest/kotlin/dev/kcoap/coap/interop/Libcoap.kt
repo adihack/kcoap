@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
  * `interop/libcoap/Dockerfile`), on the host network so they reach kcoap on 127.0.0.1.
  */
 object Libcoap {
+    /** A name for 127.0.0.1 in the container of [client], for certificates. */
+    const val LOOPBACK_NAME = "kcoap.test"
+
     /** The image to run; `KCOAP_LIBCOAP_IMAGE` selects another libcoap build. */
     val IMAGE: String = System.getenv("KCOAP_LIBCOAP_IMAGE") ?: "kcoap/libcoap:v4.3.5b"
 
@@ -202,11 +205,14 @@ object Libcoap {
      * Runs `coap-client` with [arguments]; [mount] is visible as /data in the container. libcoap 4.3.5 reads
      * `-L` only before `-P` and `-f`, so the block mode goes first. A client still running after [timeoutSeconds] is
      * stopped with its container, so it sends nothing into the tests after it, and [Result.exitCode] is -1.
+     *
+     * [LOOPBACK_NAME] is 127.0.0.1 there. `localhost` can be ::1 as well, and libcoap tries the first address only.
      */
     fun client(vararg arguments: String, mount: File? = null, timeoutSeconds: Long = 60): Result {
         val volume = mount?.let { listOf("-v", "${it.absolutePath}:/data") } ?: emptyList()
         val name = "kcoap-interop-${UUID.randomUUID()}"
-        val docker = listOf("docker", "run", "--rm", "--name", name, "--network", "host") + volume + IMAGE
+        val network = listOf("--network", "host", "--add-host", "$LOOPBACK_NAME:127.0.0.1")
+        val docker = listOf("docker", "run", "--rm", "--name", name) + network + volume + IMAGE
         return run(docker + "coap-client" + arguments, timeoutSeconds, container = name)
     }
 

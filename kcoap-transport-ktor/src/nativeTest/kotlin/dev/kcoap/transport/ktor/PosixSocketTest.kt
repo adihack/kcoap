@@ -34,6 +34,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import platform.posix.FD_SETSIZE
@@ -50,15 +51,30 @@ class PosixSocketTest {
     /** The descriptor the next socket of the process gets. Nothing else may open one at the same time. */
     private fun nextDescriptor(): Int = open("/dev/null", O_RDONLY).also { close(it) }
 
-    /** Runs [block] while every descriptor below [FD_SETSIZE] but [free] ones is taken. */
-    private suspend fun withDescriptorsTaken(free: Int, block: suspend () -> Unit) {
+    /**
+     * Runs [block] while every descriptor below [FD_SETSIZE] but [free] ones is taken. Tests before this one may close
+     * theirs late: [block] can take those that came free meanwhile with the function it gets.
+     */
+    private suspend fun withDescriptorsTaken(free: Int, block: suspend (takeFreed: () -> Unit) -> Unit) {
         allowDescriptors(2048)
         val null0 = open("/dev/null", O_RDONLY)
         val taken = mutableListOf(null0)
+        fun takeFreed() {
+            while (true) {
+                val next = dup(null0)
+                check(next >= 0) { "dup failed" }
+                taken += next
+                if (next >= FD_SETSIZE) break
+            }
+        }
         try {
-            while (taken.last() < FD_SETSIZE - 1) taken += dup(null0).also { check(it >= 0) { "dup failed" } }
-            repeat(free) { close(taken.removeLast()) }
-            block()
+            takeFreed()
+            delay(50.milliseconds)
+            takeFreed()
+            val low = taken.filter { it < FD_SETSIZE }.takeLast(free)
+            taken -= low.toSet()
+            low.forEach { close(it) }
+            block(::takeFreed)
         } finally {
             taken.forEach { close(it) }
         }
@@ -80,7 +96,7 @@ class PosixSocketTest {
         val uri = "coap+tcp://127.0.0.1:${listener.localEndpoint.port}/hello"
         assertEquals("Hello", client.get(uri).payloadAsText())
         try {
-            withDescriptorsTaken(free = 0) {
+            withDescriptorsTaken(free = 0) { takeFreed ->
                 // The raw clients have descriptors above the limit too, which matters to blocking sockets no more
                 // than the accepted ones' to the peer: it sees an end of stream at once.
                 repeat(3) {
@@ -90,6 +106,7 @@ class PosixSocketTest {
                 }
                 assertEquals("Hello", client.get(uri).payloadAsText(), "a connection there was goes on")
 
+                takeFreed()
                 val failure = assertFailsWith<IOException> { connector.connect(listener.localEndpoint) }
                 assertTrue("ktor's selector serves only those below $FD_SETSIZE" in failure.message.orEmpty(), failure.message)
             }

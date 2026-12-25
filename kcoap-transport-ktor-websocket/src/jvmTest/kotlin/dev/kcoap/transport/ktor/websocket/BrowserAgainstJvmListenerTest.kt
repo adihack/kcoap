@@ -108,8 +108,9 @@ class BrowserAgainstJvmListenerTest {
                     for (name in SUBPROTOCOL_TESTS) {
                         assertTrue(passed.any { it.endsWith("JsWebSocketSubprotocolTest $name") }, "$name in $passed")
                     }
-                    // The listener only routes handshakes that ask for coap: the raw session and the connector's.
-                    assertEquals(2, accepted.get(), "WebSockets the JVM listener accepted")
+                    // The listener only routes handshakes that ask for coap: the raw session, the connector's, and that
+                    // of the client with the documented limits.
+                    assertEquals(3, accepted.get(), "WebSockets the JVM listener accepted")
                     withTimeout(5.seconds) { while (plainOffers.isEmpty()) delay(20) }
                     assertEquals(listOf("coap"), plainOffers.toList(), "the browser asked the plain server for coap")
                 } finally {

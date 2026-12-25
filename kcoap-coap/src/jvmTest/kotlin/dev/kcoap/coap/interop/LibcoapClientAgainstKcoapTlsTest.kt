@@ -50,7 +50,7 @@ class LibcoapClientAgainstKcoapTlsTest {
     @BeforeAll
     fun startServers() {
         assumeTrue(Libcoap.isAvailable, "docker or ${Libcoap.IMAGE} not available")
-        Libcoap.certificates(directory, "DNS:localhost")
+        Libcoap.certificates(directory, "DNS:${Libcoap.LOOPBACK_NAME}")
         File(directory, "large").writeBytes(large)
         val authority = TlsTrust.Anchors(listOf(certificateOf(file("ca.pem"))))
         open = start(TlsClientCertificates.NotRequested)
@@ -72,7 +72,7 @@ class LibcoapClientAgainstKcoapTlsTest {
                 }
             }
         }
-        "coaps+tcp://localhost:${listener.localEndpoint.port}"
+        "coaps+tcp://${Libcoap.LOOPBACK_NAME}:${listener.localEndpoint.port}"
     }
 
     private fun nameOf(identity: PeerIdentity): String = when (identity) {
