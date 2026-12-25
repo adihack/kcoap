@@ -511,9 +511,10 @@ runtime failures of any kcoap call, and the subtype says which protocol failed
 
 The signals of the SPIs between the layers stay outside the root, since each layer translates them at its
 boundary: `MessageSecurityException` (the table above, and the server's error response), `CoapFormatException`,
-`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`),
+`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`) and
 `UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, a configuration mistake at
-setup) and `CertificateValidationException` (to `EdhocException`).
+setup). A `CertificateValidator` that does not trust a chain says so in its answer
+(`CertificateValidation.Refused`), which EDHOC turns into an `EdhocException`.
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and

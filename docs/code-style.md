@@ -141,8 +141,8 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
   carrying what the protocol needs to answer: a reason, an error code, a CoAP response code. It extends
   `KcoapException` (kcoap-common). An enum of reasons that may grow says so in its KDoc, and callers keep an `else`.
 - The signals of the SPIs between the layers (`MessageSecurityException`, `CoapFormatException`,
-  `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-  `CertificateValidationException`) do not extend it, and each layer translates them at its boundary
+  `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`)
+  do not extend it, and each layer translates them at its boundary
   ([architecture.md](architecture.md#the-coap-endpoint-as-built), "Errors"). A layer that catches broadly lets a
   cancellation of its caller pass unchanged and reports any other exception of what it calls as its own. It
   catches `Throwable`, since a `DOMException` is no `Exception`, and starts with `failureOf(thrown)` in kcoap-coap,

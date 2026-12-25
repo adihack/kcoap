@@ -6,7 +6,6 @@ import dev.kcoap.coap.codec.CoapFormatException
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.common.KcoapException
 import dev.kcoap.crypto.AeadAuthenticationException
-import dev.kcoap.crypto.CertificateValidationException
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.edhoc.CipherSuite
@@ -55,7 +54,6 @@ class ErrorModelTest {
         ),
         "AeadAuthenticationException" to AeadAuthenticationException(),
         "UnsupportedAlgorithmException" to UnsupportedAlgorithmException("ChaCha20/Poly1305"),
-        "CertificateValidationException" to CertificateValidationException("Untrusted root"),
     )
 
     @Test

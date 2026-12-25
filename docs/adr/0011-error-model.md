@@ -28,8 +28,8 @@ lambdas).
   `IllegalStateException`. Peer input never produces them: peer URIs and link-format documents are read with
   `parseOrNull`, peer DER with parsers that throw only `CertificateFormatException`.
 - **The signals of the SPIs between the layers stay outside the root** (`MessageSecurityException`,
-  `CoapFormatException`, `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-  `CertificateValidationException`), and each layer translates them at its boundary: a client-side protection
+  `CoapFormatException`, `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`),
+  and each layer translates them at its boundary: a client-side protection
   failure becomes `CoapException(SECURITY)`, an ended session `SESSION_ENDED`, an unverified answer
   `UNVERIFIED_RESPONSE`, an AEAD failure an `OscoreException` or `EdhocException`, a missing algorithm during a
   handshake a local `EdhocException` and at setup an `IllegalArgumentException`. docs/architecture.md has the table.

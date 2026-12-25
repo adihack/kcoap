@@ -112,6 +112,5 @@ class BackendDefaultsTest {
         assertNull(AeadAlgorithm.fromCoseId(-1))
         assertEquals(32, KemAlgorithm.ML_KEM_1024.sharedSecretLength)
         assertEquals(KeyType.P256, EcdhCurve.P_256.keyType)
-        assertEquals("bad chain", CertificateValidationException("bad chain").message)
     }
 }

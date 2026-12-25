@@ -5,13 +5,17 @@ import dev.kcoap.cose.CoseCurve
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
-import dev.kcoap.crypto.CertificateValidationException
+import dev.kcoap.crypto.CertificateRefusal
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.x509.CertificateFormatException
+import dev.kcoap.crypto.x509.ExpectedIdentity
+import dev.kcoap.crypto.x509.TestIssuer
 import dev.kcoap.crypto.x509.X509Certificate
+import dev.kcoap.crypto.x509.X509PathValidator
 import dev.kcoap.edhoc.vectors.Rfc9529Trace1
 import dev.kcoap.edhoc.vectors.Rfc9529Trace2
 import kotlinx.coroutines.test.runTest
@@ -19,7 +23,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -54,11 +57,16 @@ class CredentialTest {
         assertFailsWith<CertificateFormatException> { AuthenticationCredential.x509(truncated) }
         val ed448 = TestCertificates.certificate(TestCertificates.algorithm("2b6571"), ByteArray(57), "ed448")
         assertFailsWith<CertificateFormatException> { AuthenticationCredential.x509(ed448) }
-        val resolver = TrustedCredentials(backend, listOf(AuthenticationCredential.x509(Rfc9529Trace1.CRED_R.hex())))
+        val pinned = AuthenticationCredential.x509(Rfc9529Trace1.CRED_R.hex())
+        val validator =
+            X509PathValidator(backend, listOf(TestIssuer.root(backend).certificate.let(X509Certificate::parse)), ExpectedIdentity.NotChecked)
         for (chain in listOf(truncated, ed448)) {
-            val refused = assertFailsWith<EdhocException> { resolver.resolve(CredentialIdentifier.X509Chain(listOf(chain))) }
-            assertEquals("Peer certificate not supported", refused.message)
-            assertIs<CertificateFormatException>(refused.cause)
+            val identifier = CredentialIdentifier.X509Chain(listOf(chain))
+            assertEquals(emptyList(), TrustedCredentials(backend, listOf(pinned)).resolve(identifier), "not the pinned one")
+            val refused = assertFailsWith<EdhocException> {
+                TrustedCredentials(backend, listOf(pinned), validator).resolve(identifier)
+            }
+            assertTrue(refused.message!!.startsWith("Certificate chain not trusted: Certificate 0 cannot be read"), refused.message)
         }
     }
 
@@ -196,7 +204,11 @@ class CredentialTest {
         val validating = TrustedCredentials(
             backend, emptyList(),
             CertificateValidator { chain ->
-                if (!chain.last().contentEquals(root)) throw CertificateValidationException("untrusted root")
+                if (chain.last().contentEquals(root)) {
+                    CertificateValidation.Trusted(X509Certificate.parse(chain.first()))
+                } else {
+                    CertificateValidation.Refused(CertificateRefusal.UNTRUSTED, "untrusted root")
+                }
             },
         )
         val accepted = validating.resolve(CredentialIdentifier.X509Chain(listOf(Rfc9529Trace1.CRED_I.hex(), root)))
@@ -204,8 +216,7 @@ class CredentialTest {
         val rejected = assertFailsWith<EdhocException> {
             validating.resolve(CredentialIdentifier.X509Chain(listOf(Rfc9529Trace1.CRED_I.hex(), "3001".hex())))
         }
-        assertEquals("Certificate chain not trusted", rejected.message)
+        assertEquals("Certificate chain not trusted: untrusted root", rejected.message, "for the log of this side")
         assertEquals("Authentication failed", rejected.error.diagnostic, "the peer is not told why")
-        assertTrue(rejected.cause is CertificateValidationException)
     }
 }

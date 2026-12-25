@@ -1,9 +1,8 @@
 package dev.kcoap.edhoc
 
-import dev.kcoap.crypto.CertificateValidationException
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
-import dev.kcoap.crypto.x509.CertificateFormatException
 
 /**
  * Turns a received ID_CRED_x into the peer's authentication credential (RFC 9528 §5.3.3 step 5, §5.4.3
@@ -43,45 +42,64 @@ public fun interface CredentialResolver {
 }
 
 /**
- * A [CredentialResolver] over a fixed set of trusted credentials:
+ * A [CredentialResolver] over credentials that are trusted themselves and, with a [certificateValidator], over
+ * certificates that a trusted authority issued:
  *
  * - `kid` matches credentials whose [AuthenticationCredential.kid] equals it;
- * - `x5t` matches X.509 credentials whose thumbprint equals it;
+ * - `x5t` matches X.509 credentials whose thumbprint equals it, or else the end-entity certificate of one of the
+ *   [certificateChains], when [certificateValidator] accepts that chain;
  * - `kccs` is accepted when an identical CCS is trusted (raw public keys are their own trust anchors,
  *   RFC 9528 Appendix D.3);
  * - `x5chain` is accepted when its end-entity certificate is trusted, or else when [certificateValidator]
  *   accepts the chain.
  *
+ * To accept certificates from an authority, pass a validator with the authority's certificate and the peer it expects:
+ *
+ * ```
+ * val validator = X509PathValidator(
+ *     crypto = crypto,
+ *     trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
+ *     identity = ExpectedIdentity.dnsName("gateway.example.com"),
+ * )
+ * val resolver = TrustedCredentials(crypto, credentials = emptyList(), certificateValidator = validator)
+ * ```
+ *
  * What is trusted with and without a [certificateValidator]:
  * - Without one, only the pinned credentials are trusted. A chain whose end-entity certificate is not
  *   pinned fails closed.
- * - With one, every chain the validator accepts authenticates, whoever its end entity is: the validator
- *   says the chain leads to a trust anchor, not that this peer may connect. Authorize afterwards, on
- *   [EdhocSession.peerCredential] (its [AuthenticationCredential.certificate]) and
- *   [EdhocSession.peerCredentialIdentifier], or in a resolver that wraps this one:
+ * - With one, every chain it accepts authenticates. [X509PathValidator][dev.kcoap.crypto.x509.X509PathValidator] asks
+ *   for the identity it expects; with `ExpectedIdentity.NotChecked`, or another validator, the application authorizes
+ *   afterwards, on [EdhocSession.peerCredential] (its [AuthenticationCredential.certificate]).
+ * - A pinned certificate is trusted because it is configured here: its validity period, its issuer and its extensions
+ *   are not checked. Only its keyUsage is, against the method of the session.
  *
- * ```
- * val resolver = CredentialResolver { id ->
- *     trusted.resolve(id).filter { it.certificate?.subjectCommonName in allowedNames }
- * }
- * ```
- *
- * No [CertificateValidator] implementation ships with kcoap yet. A validator that accepts every chain,
- * such as an empty test stub, makes any certificate authenticate, self-signed ones included.
+ * @param credentials what is trusted as it is.
+ * @param certificateValidator decides on the certificates that are not in [credentials].
+ * @param certificateChains certificates the peers refer to by `x5t` instead of sending them, each as DER with the end
+ *   entity first. Being in this list makes a chain known, not trusted: [certificateValidator] decides on it, at each
+ *   use, as if the peer had sent it.
+ * @throws IllegalArgumentException when there are [certificateChains] but no [certificateValidator], or an empty one.
  */
 public class TrustedCredentials(
     private val crypto: CryptoBackend,
     credentials: List<AuthenticationCredential>,
     private val certificateValidator: CertificateValidator? = null,
+    certificateChains: List<List<ByteArray>> = emptyList(),
 ) : CredentialResolver {
     private val trusted = credentials.toList()
+    private val knownChains = certificateChains.map { chain -> chain.map { it.copyOf() } }
+
+    init {
+        require(knownChains.isEmpty() || certificateValidator != null) {
+            "Certificate chains are not trusted without a CertificateValidator"
+        }
+        require(knownChains.none { it.isEmpty() }) { "A certificate chain needs an end-entity certificate" }
+    }
 
     override suspend fun resolve(identifier: CredentialIdentifier): List<AuthenticationCredential> =
         when (identifier) {
             is CredentialIdentifier.KeyId -> trusted.filter { it.hasKid(identifier.kid) }
-            is CredentialIdentifier.X509Thumbprint -> trusted.filter { credential ->
-                credential.certificate?.let { identifier.matches(crypto, it.encoded) } == true
-            }
+            is CredentialIdentifier.X509Thumbprint -> resolveThumbprint(identifier)
             is CredentialIdentifier.Kccs -> {
                 // The bytes decide, so a key kcoap cannot use is one that nobody trusts, and needs no reading.
                 val offered = identifier.claimsSet.encoded
@@ -91,19 +109,45 @@ public class TrustedCredentials(
             is CredentialIdentifier.Other -> emptyList()
         }
 
-    private suspend fun resolveChain(chain: CredentialIdentifier.X509Chain): List<AuthenticationCredential> {
-        val endEntity = try {
-            chain.endEntityCredential()
-        } catch (e: CertificateFormatException) {
-            throw EdhocException.authenticationFailed("Peer certificate not supported", e)
+    private suspend fun resolveThumbprint(
+        identifier: CredentialIdentifier.X509Thumbprint,
+    ): List<AuthenticationCredential> {
+        val pinned = trusted.filter { credential ->
+            credential.certificate?.let { identifier.matches(crypto, it.encoded) } == true
         }
-        val pinned = trusted.filter { it.certificate != null && it.encoded.contentEquals(endEntity.encoded) }
         if (pinned.isNotEmpty() || certificateValidator == null) return pinned
-        try {
-            certificateValidator.validate(chain.certificates)
-        } catch (e: CertificateValidationException) {
-            throw EdhocException.authenticationFailed("Certificate chain not trusted", e)
+        // A thumbprint may be cut to 64 bits, so more than one chain can match, and EDHOC tries what is returned in turn.
+        var failure: EdhocException? = null
+        val validated = knownChains.filter { identifier.matches(crypto, it.first()) }.mapNotNull { chain ->
+            try {
+                validated(certificateValidator, chain)
+            } catch (e: EdhocException) {
+                failure = e
+                null
+            }
         }
-        return listOf(endEntity)
+        if (validated.isEmpty()) failure?.let { throw it }
+        return validated
+    }
+
+    private suspend fun resolveChain(chain: CredentialIdentifier.X509Chain): List<AuthenticationCredential> {
+        val certificates = chain.certificates
+        val pinned = trusted.filter { it.certificate?.encoded.contentEquals(certificates.first()) }
+        if (pinned.isNotEmpty() || certificateValidator == null) return pinned
+        return listOf(validated(certificateValidator, certificates))
+    }
+
+    /** The end entity of [chain] as [validator] returned it, so that what authenticates is what was validated. */
+    private suspend fun validated(validator: CertificateValidator, chain: List<ByteArray>): AuthenticationCredential {
+        val certificate = when (val answer = validator.validate(chain)) {
+            is CertificateValidation.Trusted -> answer.certificate
+            // The detail goes into the message, which is what kcoap logs; the peer gets the same error as always.
+            is CertificateValidation.Refused ->
+                throw EdhocException.authenticationFailed("Certificate chain not trusted: ${answer.detail}")
+        }
+        if (!certificate.encoded.contentEquals(chain.first())) {
+            throw EdhocException.authenticationFailed("The certificate validator answered for another certificate")
+        }
+        return AuthenticationCredential.x509(certificate.encoded)
     }
 }
