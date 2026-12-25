@@ -145,8 +145,11 @@ verifies (`CombinedRequestSecurity.isMessage3Pending()` tells):
   request: its blocks do not wait for each other, so the later ones could reach a server without a context, and a
   Non-confirmable body holds the peer's one NSTART slot, which message_3 needs. Before the body takes that slot,
   `prepareBody` sends message_3 alone or waits for the request under way with it. A Confirmable request of one message
-  still carries message_3, and so does the probe of `QBlockMode.PROBE`. When a new handshake's protection is installed
-  while a body is under way, the server may refuse the rest of it, mostly as `UNVERIFIED_RESPONSE`; send it again.
+  still carries message_3, and so does the probe of `QBlockMode.PROBE`.
+- **A body under way when the protection of a new handshake is installed**, with Q-Block or without, ends in the context
+  it began in. When the server no longer has that one, as with `OneContextPerCredential`, the client begins the body
+  again in the new one, once, where nothing can take effect twice by that: always for GET, FETCH, PUT and iPATCH, for
+  POST and PATCH until the last block was sent. Otherwise, and with Q-Block, the call fails with `UNVERIFIED_RESPONSE`.
 - **A first request that got no verified response** (lost, timed out, cancelled) leaves open whether the server has
   message_3. The next request sends it alone first. When the server answers that there is no session for it (EDHOC
   error code 1), the client drops message_3 and goes on in plain OSCORE. The application's own request is never
@@ -166,7 +169,8 @@ message_3: it has one of its own.
 A `ClientMessageSecurity` around `CombinedRequestSecurity` passes `protectRequest(request, peer, maxMessageSize)`,
 `prepareBody(request, peer, mayWait)` and `ProtectedRequest.onExchangeEnded()` on, which Kotlin's `by` does. Without
 `prepareBody`, a Q-Block body as the first request is refused; without `onExchangeEnded`, a failed first request holds
-the others for up to 93 s. `ProtectedRequest.protectInSameContext` ends an observation made under an earlier session.
+the others for up to 93 s. `ProtectedRequest.protectInSameContext` ends a body or an observation that began under an
+earlier session.
 It passes both `cacheScope` members on as well; without them nothing is cached, and a new collector joins an observation
 made under an earlier session. Every session has a scope of its own, so what the client kept or observes under one is
 not served under the next.

@@ -21,11 +21,13 @@ The security layer only verifies and reports, so a caller that skips one of thes
 2. Treat null from `unprotectRequest` as an unauthenticated request, refused unless the resource is public
    ([ADR 0008](../docs/adr/0008-fail-closed-message-security.md)).
 3. Act only on `ResponseVerification.Verified`; never repeat a request, continue a body or end an
-   observation on `Unverified`.
+   observation on `Unverified`. A body begun again in a new context after the server dropped the old one is the one
+   exception kcoap-coap makes (ADR 0008).
 4. Assign the token and the Message ID before `protectRequest`, and keep them.
 5. Use one `UnprotectedRequest` for every response to its request, notifications and Q-Block blocks
-   included, and one `ProtectedRequest` for every response it verifies. Protect the end of an observation with
-   `ProtectedRequest.protectInSameContext` of its registration: the server takes it from no other context.
+   included, and one `ProtectedRequest` for every response it verifies. Protect the later blocks of a body with
+   `ProtectedRequest.protectInSameContext` of its first request, and the end of an observation with that of its
+   registration: the server takes them from no other context.
 6. Give `protectRequest` the largest message the link carries, call `ProtectedRequest.onExchangeEnded()` once no
    further response can come, whatever ended the exchange, and `prepareBody` before a Q-Block body (RFC 9177) takes the
    peer's NSTART slot or sends several blocks, and again without `mayWait` once it has the slot (EDHOC + OSCORE needs all

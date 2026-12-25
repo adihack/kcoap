@@ -549,7 +549,7 @@ public class CoapClient private constructor(
         }
     }
 
-    /** Runs [send], whose requests all go out under message security once one of them did ([ProtectedCall]). */
+    /** Runs [send], whose requests all go out under message security, in one context, once one did ([ProtectedCall]). */
     private suspend fun <R> asOneCall(send: suspend () -> R): R =
         if (config.security == null) send() else withContext(ProtectedCall()) { send() }
 
@@ -680,8 +680,8 @@ public class CoapClient private constructor(
      * What protects the requests that belong to the one [protection] protected, whatever the context is by now
      * ([SameContextSecurity]): nothing when that one went out without.
      */
-    internal fun securityOf(protection: ProtectedRequest?, allowsAnother: Boolean = false): ClientMessageSecurity? =
-        config.security?.let { current -> protection?.let { SameContextSecurity(it, current, allowsAnother) } }
+    internal fun securityOf(protection: ProtectedRequest?, isLast: Boolean = false): ClientMessageSecurity? =
+        config.security?.let { current -> protection?.let { SameContextSecurity(it, current, isLast) } }
 
     /** A value that the server at [peer] sent before asking for one, for the next request to it ([EchoMemory]). */
     internal fun keptEcho(peer: Endpoint): BoundEcho? = if (config.echoRetry) echoes.take(peer) else null

@@ -14,6 +14,7 @@ import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.common.ByteArrayBuilder
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * The client side of RFC 7959: uploads large request bodies in Block1 blocks and downloads large
@@ -114,6 +115,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         var offset = 0
         var restarted = false
         var isSentAgain = false
+        var isBegunAgain = false
         while (true) {
             Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
             val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
@@ -135,7 +137,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val response = try {
                 client.exchangeOrNull(peer, block, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
-                if (!leavesNoRoom(e, echo, echoRoom)) throw e
+                // Without its last block the server processed nothing, and with it a request that may run twice.
+                val isSafe = more || e.isContextGone || request.code in REPEATABLE
+                val beginsAgain = isSafe && !isBegunAgain && beginsAgainAfter(e)
+                if (!beginsAgain && !leavesNoRoom(e, echo, echoRoom)) throw e
+                if (beginsAgain) {
+                    isBegunAgain = true
+                    // The value was for the old context, and the server asks for another one.
+                    isSentAgain = false
+                }
                 sizing = sizingWithEcho()
                 offset = 0
                 continue
@@ -174,6 +184,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
             offset = end
         }
     }
+
+    /** Whether the call this runs in begins again in a new security context after [failure] ([ProtectedCall]). */
+    private suspend fun beginsAgainAfter(failure: CoapException): Boolean =
+        currentCoroutineContext()[ProtectedCall]?.beginsAgainAfter(failure) == true
 
     /** The response to [request] that starts with [first]; nobody waits for the rest of one that was not wanted. */
     private suspend fun answer(
@@ -247,7 +261,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             // Without the blocks before it, a later one would pass for the whole body.
             if (block.number != 0L) throw failed("The body starts with block ${block.number}")
             if (!block.more) return Body.Whole(withoutBlockOptions(head, head.payload))
-            val body = download(peer, asked, head, block, confirmable, security)
+            val body = download(peer, asked, head, block, confirmable, security, canRestart)
             if (body is Body.Whole || !canRestart || restarts++ >= MAX_RESTARTS) return body
             // A FETCH that needs a tag has one (CoapClient.send).
             if (request.code == CoapCode.GET) {
@@ -271,6 +285,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         first: BlockOption,
         confirmable: Boolean,
         security: ClientMessageSecurity?,
+        canRestart: Boolean,
     ): Body {
         checkBlock(first, head)
         val announced = head.options.size2
@@ -283,7 +298,12 @@ internal class BlockwiseClient(private val client: CoapClient) {
             // At least one byte more follows.
             Blockwise.checkNumbered(body.size + 1L, last.size)
             val next = BlockOption(body.size.toLong() / last.size, false, last.sizeExponent)
-            val response = client.exchange(peer, followUp(request, next), confirmable, security = security)
+            val response = try {
+                client.exchange(peer, followUp(request, next), confirmable, security = security)
+            } catch (e: CoapException) {
+                if (!canRestart || !beginsAgainAfter(e)) throw e
+                return Body.Gone("The security context was replaced during a Block2 transfer")
+            }
             // An error too large for one message comes in blocks as well, each with its code.
             if (!response.code.isSuccess && response.code != head.code) return refused(request, response)
             // The request names an ETag, and the resource is back at that representation: block 0 will say so too.
@@ -352,6 +372,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
 
     private companion object {
         const val MAX_RESTARTS = 2
+
+        /** Methods with a body that a handler may get twice (RFC 7252 §5.1, RFC 8132 §2, §3). */
+        val REPEATABLE = setOf(CoapCode.PUT, CoapCode.FETCH, CoapCode.IPATCH)
 
         /** How servers refuse a block beyond the end of a body, or of a body they no longer have. */
         val ABOUT_THE_BLOCK = setOf(CoapCode.BAD_REQUEST, CoapCode.BAD_OPTION, CoapCode.REQUEST_ENTITY_INCOMPLETE)

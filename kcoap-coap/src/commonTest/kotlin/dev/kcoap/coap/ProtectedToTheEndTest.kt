@@ -16,7 +16,6 @@ import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,12 +27,9 @@ import kotlinx.coroutines.test.runTest
  * protection for the server is removed while the blocks of the call are under way.
  */
 class ProtectedToTheEndTest {
-    /**
-     * Protects the first [left] requests, and lets the later ones go out unprotected, as after a removal. Whether what
-     * belongs to a protected one may still go out in its context, [keepsContext] says.
-     */
-    private class Removed(var left: Int, keepsContext: Boolean = true) : SimpleClientSecurity {
-        private val context = ClientSide(protectsInSameContext = keepsContext)
+    /** Protects the first [left] requests, and lets the later ones go out unprotected, as after a removal. */
+    private class Removed(var left: Int) : SimpleClientSecurity {
+        private val context = ClientSide()
 
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? =
             if (left > 0) context.scope else CacheScope.Unprotected
@@ -102,17 +98,10 @@ class ProtectedToTheEndTest {
     }
 
     @Test
-    fun theBodyOfAProtectedNotificationIsNotAskedForInPlaintext() = runTest { notifiedAfterTheRemoval(false) }
-
-    @Test
-    fun theBodyOfAProtectedNotificationIsAskedForInTheContextOfTheRegistration() = runTest {
-        notifiedAfterTheRemoval(true)
-    }
-
-    private suspend fun TestScope.notifiedAfterTheRemoval(keepsContext: Boolean) {
+    fun theBodyOfAProtectedNotificationIsNotAskedForInPlaintext() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.secureServer()
-        val security = Removed(left = Int.MAX_VALUE, keepsContext)
+        val security = Removed(left = Int.MAX_VALUE)
         val client = fixture.client(CoapClientConfig { this.security = security })
         val received = mutableListOf<String>()
         var failure: Throwable? = null
@@ -132,12 +121,7 @@ class ProtectedToTheEndTest {
         delay(1.seconds)
 
         assertEquals(emptyList(), fixture.inPlaintext(client))
-        if (keepsContext) {
-            assertEquals(listOf("a".repeat(SIZE), "b".repeat(SIZE)), received)
-            assertNull(failure)
-        } else {
-            assertEquals(CoapException.Reason.SECURITY, assertIs<CoapException>(failure).reason)
-        }
+        assertEquals(CoapException.Reason.SECURITY, assertIs<CoapException>(failure).reason)
     }
 
     /** A new call may go out unprotected, as the layer says. */

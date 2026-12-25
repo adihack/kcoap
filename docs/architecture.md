@@ -154,9 +154,11 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
   all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
   compiler asks a decorator for each.
-- **An observation stays in the context that registered it.** The server ends one only for the identity that made it
-  (ADR 0008), so the client protects the deregistration with `ProtectedRequest.protectInSameContext` of the registration,
-  also when new requests go out in another context by then, and a new collector gets a registration of its own.
+- **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
+  that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
+  the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
+  when new requests go out in another context by then (`ProtectedCall`, `SameContextSecurity`). A new collector gets a
+  registration of its own, and a call whose old context is gone begins again in the new one where that is safe.
 
 ## The CoAP endpoint as built
 

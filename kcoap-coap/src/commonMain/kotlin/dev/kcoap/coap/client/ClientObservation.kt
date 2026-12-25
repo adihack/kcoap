@@ -484,7 +484,7 @@ internal class ClientObservation(
      */
     private suspend fun deregister(registered: Registered) {
         val whole = registration.toBuilder().options { observe(1) }.build()
-        val security = client.securityOf(registered.protection, allowsAnother = true)
+        val security = client.securityOf(registered.protection, isLast = true)
         suspend fun open(request: CoapMessage) = client.openExchange(
             peer, request, confirmable, ResponseMode.Single, token = registered.token, security = security,
         )

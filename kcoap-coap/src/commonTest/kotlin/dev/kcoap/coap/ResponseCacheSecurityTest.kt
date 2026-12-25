@@ -295,19 +295,33 @@ class ResponseCacheSecurityTest {
         setup.assertAsks("3 for nobody", null)
     }
 
+    /** A body whose later blocks would go out in another context is fetched again, whole, in one. */
     @Test
-    fun aSwitchBetweenTwoBlocksStoresNothing() = runTest {
-        val setup = setup(size = 3000) { it.withOptions { etag(byteArrayOf(1)) } }
+    fun aSwitchBetweenTwoBlocksStoresTheBodyOfOneContext() = runTest {
         // Of three blocks: to another context at the end, and there and back.
-        for (contexts in listOf(listOf(admin, admin, guest), listOf(admin, guest, admin))) {
+        for (contexts in listOf(listOf(admin, admin, guest), listOf(admin, guest))) {
+            val setup = setup(size = 3000) { it.withOptions { etag(byteArrayOf(1)) } }
             setup.layer.next += contexts
-            setup.getAs(admin).let { assertEquals(true, it.second) }
+            setup.assertAsks("2 for a".padEnd(3000), admin)
             assertEquals(0, setup.layer.next.size, "each block was an exchange")
+
+            setup.assertServes("2 for a".padEnd(3000), admin)
+            setup.assertAsks("3 for g".padEnd(3000), guest)
         }
+    }
+
+    /** The context changes at every second block, so that the body is not whole in one however often it begins again. */
+    @Test
+    fun aSwitchBetweenTwoBlocksOfEveryAttemptStoresNothing() = runTest {
+        val setup = setup(size = 3000) { it.withOptions { etag(byteArrayOf(1)) } }
+        // It begins again twice, as after a change of the representation.
+        repeat(3) { setup.layer.next += listOf(admin, guest) }
+        assertFailsWith<CoapException> { setup.getAs(admin) }
+        assertEquals(0, setup.layer.next.size, "each block was an exchange")
         assertEquals(0, checkNotNull(setup.client.caching).store.sizes().entries)
 
-        setup.assertAsks("3 for a".padEnd(3000), admin)
-        setup.assertServes("3 for a".padEnd(3000), admin)
+        setup.assertAsks("4 for a".padEnd(3000), admin)
+        setup.assertServes("4 for a".padEnd(3000), admin)
     }
 
     @Test
