@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor
 
 import dev.kcoap.transport.ByteStreamConnection
+import dev.kcoap.transport.Connection
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -10,7 +11,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -83,6 +86,31 @@ class ListenerCloseTest {
                 client.close()
                 server.close()
             }
+        } finally {
+            listener.close()
+            connector.close()
+        }
+    }
+
+    /** Whoever has cancelled the call drops its result, so nobody else would close the connection. */
+    @Test
+    fun anAcceptCancelledAsItGetsAConnectionDoesNotLoseIt() = real {
+        val listener = KtorTcpListener.bind("127.0.0.1")
+        val connector = KtorTcpConnector()
+        try {
+            val client = assertIs<ByteStreamConnection>(connector.connect(listener.localEndpoint))
+            var returned: Connection? = null
+            coroutineScope {
+                launch {
+                    currentCoroutineContext().cancel()
+                    returned = listener.accept()
+                }
+            }
+            assertNull(returned)
+            // It is closed, or still waits in the socket's queue, as on the native targets, and comes with the next call.
+            withTimeoutOrNull(100.milliseconds) { listener.accept() }?.close()
+            assertEquals(-1, client.read(ByteArray(1), 0, 1))
+            client.close()
         } finally {
             listener.close()
             connector.close()

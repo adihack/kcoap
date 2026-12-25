@@ -6,6 +6,11 @@ import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /** A TCP server socket with the selector that it and its connections wait on: what every listener is built on. */
 internal class TcpAcceptor private constructor(private val server: TcpServerSocket, private val own: SharedSelector?) {
@@ -27,13 +32,19 @@ internal class TcpAcceptor private constructor(private val server: TcpServerSock
             if (isClosed) return null
             throw e
         }
-        try {
-            return server.accept(peer) { use?.complete() }
+        val connection = try {
+            server.accept(peer) { use?.complete() }
         } catch (e: Throwable) {
             use?.complete()
             if (e is Exception && e !is CancellationException && isClosed) return null
             throw e
         }
+        if (!currentCoroutineContext().isActive) {
+            // Cancelled as the connection came: the result is dropped, and nobody else would close it.
+            withContext(NonCancellable) { connection.close() }
+            currentCoroutineContext().ensureActive()
+        }
+        return connection
     }
 
     /** Stops accepting and frees the port; the connections stay open. Returns false when it was closed already. */
