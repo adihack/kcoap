@@ -177,7 +177,7 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
             // A writer has sent meanwhile what the JDK's engine had to say. Or it is Android 8.1 to 10, whose engine says
             // no more than this about a record it refuses, and keeps the alert for the peer.
             if (writeLock.withLock { send(NOTHING, isDue = true) }.isEmpty) return true
-            throw SSLException("The peer sent a TLS record that is refused")
+            throw SSLException(REFUSED)
         }
         // Only TLS 1.3 has handshake messages here that are none of a new handshake: tickets and new keys (RFC 8446 §4.6).
         if (engine.session.protocol != TLS_1_3) throw SSLException("The peer asked for a TLS renegotiation, which is refused (RFC 9325 §3.5)")
@@ -197,13 +197,24 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
             plainStart = 0
             plainEnd = result.bytesProduced()
             when (result.status!!) {
-                SSLEngineResult.Status.OK -> return result
+                SSLEngineResult.Status.OK -> {
+                    if (!result.isStuck()) return result
+                    if (isEstablished) throw SSLException(REFUSED)
+                    receive()
+                }
                 SSLEngineResult.Status.CLOSED -> return null
                 SSLEngineResult.Status.BUFFER_UNDERFLOW -> receive()
                 SSLEngineResult.Status.BUFFER_OVERFLOW -> plain = ByteArray(largerThan(plain.size, engine.session.applicationBufferSize))
             }
         }
     }
+
+    /**
+     * Whether the engine took nothing, gave nothing and wants nothing, and so would say the same for ever: Android 8.0's
+     * does about a record of 65535 bytes, more than RFC 8446 §5.2 allows, which anybody on the path can send.
+     */
+    private fun SSLEngineResult.isStuck(): Boolean = bytesConsumed() == 0 && bytesProduced() == 0 &&
+        (handshakeStatus == HandshakeStatus.NOT_HANDSHAKING || handshakeStatus == HandshakeStatus.NEED_UNWRAP)
 
     private suspend fun receive() {
         if (receivedCount == received.size) received = received.copyOf(largerThan(received.size, engine.session.packetBufferSize))
@@ -275,13 +286,21 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
      * Sends the alert that the engine has ready for the peer when it has failed; false when there is none. What it failed
      * of matters more than whether the alert arrives.
      */
-    private suspend fun sendAlert(): Boolean = try {
-        withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { !send(NOTHING, isDue = true).isEmpty } } ?: false
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // The connection is gone too, or what broke the engine breaks it again.
-        false
+    private suspend fun sendAlert(): Boolean {
+        // Twice at most: Android 8.0's engine first throws once more what it failed of, and has the alert after that.
+        for (i in 1..2) {
+            try {
+                return withTimeoutOrNull(NOTIFY_TIMEOUT) { writeLock.withLock { !send(NOTHING, isDue = true).isEmpty } } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SSLException) {
+                // The engine's, and not the connection's.
+            } catch (e: Exception) {
+                // The connection is gone too, or what broke the engine breaks it again.
+                return false
+            }
+        }
+        return false
     }
 
     /** The engine names the size it needs, but not always for the record at hand. */
@@ -301,6 +320,7 @@ internal class TlsStream(private val raw: ByteStreamConnection, private val engi
 
     private companion object {
         const val TLS_1_3 = "TLSv1.3"
+        const val REFUSED = "The peer sent a TLS record that is refused"
         const val ENDED_IN_HANDSHAKE = "The peer ended the connection during the TLS handshake"
 
         /** Far above RFC 8446 §5.2's 16 640 bytes, and those of peers that send more than they may. */
