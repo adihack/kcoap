@@ -3,6 +3,7 @@ package dev.kcoap.transport.ktor
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -17,6 +18,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 
 /** What a datagram peer, or the application at an awkward moment, can do to a UDP transport. */
 class AwkwardUdpPeersTest {
@@ -118,12 +120,20 @@ class AwkwardUdpPeersTest {
     fun thePortIsFreeWhenCloseReturns() = real {
         val selector = SelectorManager(Dispatchers.IO)
         try {
-            val port = KtorUdpTransport.bind("127.0.0.1").run { close().let { localEndpoint.port } }
+            // Below the ports that the system gives to other tests, which would take this one while it is free.
+            val port = generateSequence { Random.nextInt(20_000, 32_000) }.first { isFree(it) }
             // With the application's selector, closing the transport's own cannot free the port.
             repeat(300) { KtorUdpTransport.bind("127.0.0.1", port, selector = selector.takeIf { _ -> it % 2 == 0 }).close() }
         } finally {
             selector.close()
         }
+    }
+
+    private suspend fun isFree(port: Int): Boolean = try {
+        KtorUdpTransport.bind("127.0.0.1", port).close()
+        true
+    } catch (_: IOException) {
+        false
     }
 
     /** A socket on :: serves both families, and names an IPv4 peer by its IPv4 address. */

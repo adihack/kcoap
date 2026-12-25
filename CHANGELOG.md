@@ -467,6 +467,8 @@ Sockets:
 - **A TCP connection that the peer reset is a failure on the JVM and Android**, not an orderly end.
 - **On Linux native and Apple a `KtorTcpListener` can bind its port again right after a restart**, and small messages
   are sent at once.
+- **On the JVM and Android the port is free when `close()` returns**, of a `KtorUdpTransport` or a `KtorTcpListener`. A
+  server that started again at once could find it taken.
 - **More than 64 transports, connectors or listeners no longer stop the whole process.** Each held a thread of
   `Dispatchers.IO`. Where there are many, still give them one `SelectorManager`.
 - **Swift can catch a malformed URI given to a request, a port that is taken, and a sequence number store that fails.**

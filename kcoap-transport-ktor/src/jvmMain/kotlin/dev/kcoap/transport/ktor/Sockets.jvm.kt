@@ -54,7 +54,7 @@ internal actual suspend fun bindUdpSocket(
     val socket = aSocket(selector).udp().bind(address.toKtor()) {
         receiveBufferSize?.let { this.receiveBufferSize = it }
     }
-    return KtorUdpSocket(socket)
+    return KtorUdpSocket(socket, selector)
 }
 
 internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket =
@@ -89,7 +89,10 @@ private fun SocketAddress.toKtor() = InetSocketAddress(if (ip.scopeId == 0) ip.l
 private fun socketAddressOf(address: io.ktor.network.sockets.SocketAddress): SocketAddress =
     (address.toJavaAddress() as java.net.InetSocketAddress).let { SocketAddress(ipAddressOf(it.address), it.port) }
 
-private class KtorUdpSocket(private val socket: BoundDatagramSocket) : UdpSocket {
+private class KtorUdpSocket(
+    private val socket: BoundDatagramSocket,
+    private val selector: SelectorManager,
+) : UdpSocket {
     override val local: SocketAddress = socketAddressOf(socket.localAddress)
 
     override suspend fun send(datagram: ByteArray, to: SocketAddress) {
@@ -103,7 +106,7 @@ private class KtorUdpSocket(private val socket: BoundDatagramSocket) : UdpSocket
 
     override suspend fun close() {
         socket.close()
-        awaitReleaseOf(socket)
+        awaitReleaseOf(socket, selector)
     }
 }
 
@@ -125,20 +128,28 @@ private class KtorTcpServerSocket(private val socket: ServerSocket, private val 
 
     override suspend fun close() {
         socket.close()
-        awaitReleaseOf(socket)
+        awaitReleaseOf(socket, selector)
     }
 }
 
 /**
- * Waits until the descriptor of [socket], which is closed, is free, and so its port. The JDK keeps it until the channel is
- * out of ktor's selector, which drops it between two of its waits. Only a selector that no longer runs takes longer than a second.
+ * Waits until the descriptor of [socket], which ktor was told to close, is free, and so its port. ktor may still be closing
+ * it on another thread. And the JDK keeps the descriptor until the channel is out of [selector], which closes it right
+ * after it has dropped the channel; nothing tells when it has but its next round. Only a selector that no longer runs takes
+ * longer than a second, and never more than two.
  * It waits in a cancelled coroutine too, where `finally` blocks run: the transport closes its own selector afterwards.
  */
-private suspend fun awaitReleaseOf(socket: Any): Unit = withContext(NonCancellable) {
+private suspend fun awaitReleaseOf(socket: Any, selector: SelectorManager): Unit = withContext(NonCancellable) {
     val channel = (socket as? Selectable)?.channel ?: return@withContext
+    try {
+        channel.close() // returns when another thread that closes it has done so
+    } catch (e: IOException) {
+        // The descriptor is gone all the same.
+    }
+    if (dropClosedChannels(selector)) return@withContext
+    // The selector is closed, or there was no pipe to ask it with. Then this has to do.
     withTimeoutOrNull(1.seconds) {
-        while (channel.isOpen || channel.isRegistered) delay(1.milliseconds)
-        // The selector closes the descriptor right after it has dropped the channel, and nothing tells when it has.
+        while (channel.isRegistered) delay(1.milliseconds)
         delay(2.milliseconds)
     }
 }
@@ -263,8 +274,7 @@ private class KtorTcpConnection(
         socket.socketContext.cancel()
         socket.socketContext.join()
         // Until then the system still sends, should the peer read again.
-        dropClosedChannels(selector)
-        awaitReleaseOf(socket)
+        awaitReleaseOf(socket, selector)
     }
 
     override fun toString(): String = "KtorTcpConnection($remote)"
@@ -277,21 +287,22 @@ private class KtorTcpConnection(
 /**
  * Makes [selector] drop the channels that were closed. ktor's does so when it next waits, and it does not wait while no
  * socket of its own has anything to wait for: that of a client whose last connection was reset, for one. So it gets a
- * channel to wait for that is ready at once, one end of a pipe.
+ * channel to wait for that is ready at once, one end of a pipe. Once it has found that ready, it has closed the
+ * descriptors of the others, too. Returns whether it has.
  */
-private suspend fun dropClosedChannels(selector: SelectorManager) {
+private suspend fun dropClosedChannels(selector: SelectorManager): Boolean {
     val pipe = try {
         Pipe.open()
     } catch (e: IOException) {
         // No descriptor is left for it, which is when connections that hold one are reset. The channels go with the
         // selector's next wait.
-        return
+        return false
     }
     val writable = WritableEnd(pipe.sink().apply { configureBlocking(false) })
-    try {
-        withTimeoutOrNull(1.seconds) { selector.select(writable, SelectInterest.WRITE) }
+    return try {
+        withTimeoutOrNull(1.seconds) { selector.select(writable, SelectInterest.WRITE) } != null
     } catch (e: Exception) {
-        // The selector is closed, and has dropped them all.
+        false // The selector is closed, and drops them all.
     } finally {
         pipe.source().close()
         writable.close()
