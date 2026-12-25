@@ -709,6 +709,53 @@ class QBlockClientTest {
         setup.assertNothingLeft()
     }
 
+    /** A 4.01 to a copy sent before the Echo value was known that comes after the first blocks does not fail the body. */
+    @Test
+    fun rfc9175Section2_3ALateChallengeAmongTheBlocksOfADownloadIsIgnored() = runTest {
+        val setup = setup(qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.resources["/big"] = body(1500)
+        val echo = byteArrayOf(1, 2, 3, 4)
+        val copies = mutableListOf<CoapMessage>()
+        setup.server.script = { from, request ->
+            when {
+                request.options.path != "/big" -> false
+                request.options.echo == null -> {
+                    copies += request
+                    if (copies.size == 2) send(from, nonResponse(copies[0], CoapCode.UNAUTHORIZED) { echo(echo) })
+                    true
+                }
+                // The first Continue: ten blocks are there.
+                request.options.qBlock2List.singleOrNull()?.number == 10L -> {
+                    send(from, nonResponse(copies[1], CoapCode.UNAUTHORIZED) { echo(echo) })
+                    false
+                }
+                else -> false
+            }
+        }
+
+        val response = setup.client.get(setup.server.uri("/big")) { nonConfirmable() }
+
+        assertContentEquals(body(1500), response.payload)
+        assertEquals(2, setup.responses().count { it.code == CoapCode.UNAUTHORIZED })
+        setup.assertNothingLeft()
+    }
+
+    /** RFC 9175 §2.3: the request that returned the Echo value is answered with 4.01 again, and that is the response. */
+    @Test
+    fun rfc9175Section2_3AChallengeToTheRepeatOfADownloadIsTheResponse() = runTest {
+        val setup = setup(qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.script = { from, request ->
+            send(from, nonResponse(request, CoapCode.UNAUTHORIZED) { echo(byteArrayOf(9)) })
+            true
+        }
+
+        val response = setup.client.get(setup.server.uri("/big")) { nonConfirmable() }
+
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertEquals(2, setup.requests().size, "one repeat")
+        setup.assertNothingLeft()
+    }
+
     @Test
     fun rfc9175Section2_3AContinueChallengedWithEchoIsRepeatedWithItOnce() = runTest {
         val setup = setup()

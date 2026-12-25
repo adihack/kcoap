@@ -250,13 +250,15 @@ internal class QBlockClient(private val client: CoapClient) {
 
     /**
      * A request of a body: its exchange, the upload's sequence number for a block, the generation of the
-     * upload, and for a Continue or a request for missing blocks its Q-Block2 options ([blocks]) and whether
-     * it repeats one that a 4.01 with Echo answered ([isEchoRetry]).
+     * upload, whether a 4.01 had asked for Echo before it was sent ([knewEcho]), and for a Continue or a request for
+     * missing blocks its Q-Block2 options ([blocks]) and whether it repeats one that a 4.01 with Echo answered
+     * ([isEchoRetry]).
      */
     private class Sent(
         val exchange: ClientExchange,
         val sequence: Int?,
         val generation: Int,
+        val knewEcho: Boolean,
         val blocks: List<BlockOption>? = null,
         val isEchoRetry: Boolean = false,
     ) {
@@ -558,6 +560,10 @@ internal class QBlockClient(private val client: CoapClient) {
             if (block != null) return onBlock(message, isFollowUp = origin.blocks != null)
             val echoValue = message.options.echo
             val isChallenge = message.code == CoapCode.UNAUTHORIZED && echoValue != null && client.config.echoRetry
+            if (isChallenge && echo != null && !origin.knewEcho && origin.blocks == null) {
+                // To a copy sent before the first challenge arrived. Only what answers the repeat with Echo counts.
+                return logger.debug { "Dropped a 4.01 with Echo to a request sent before the Echo value was known" }
+            }
             if (hasBlock) {
                 // A request for blocks was answered with something else than a block.
                 if (message.code.isSuccess) return logger.debug { "Dropped a ${message.code} without Q-Block2" }
@@ -832,7 +838,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 recognizedOptions = RECOGNIZED_OPTIONS,
                 echo = echo,
             )
-            sent[exchange.key.token] = Sent(exchange, sequence, generation, blocks, isEchoRetry)
+            sent[exchange.key.token] = Sent(exchange, sequence, generation, knewEcho = echo != null, blocks, isEchoRetry)
             if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
             lastActivity = endpoint.now()
             return exchange

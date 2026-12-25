@@ -18,9 +18,11 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -52,7 +54,10 @@ class QBlockEndToEndTest {
         val fixture = StackFixture(this, seed)
         val stored = mutableListOf<ByteArray>()
         val server = fixture.server(CoapServerConfig(amplification = amplification, qBlock = QBlockServerConfig(isEnabled = true))) {
-            resource("big") { get { CoapResponse.content(big, ContentFormat.OCTET_STREAM) } }
+            resource("big") {
+                observable()
+                get { CoapResponse.content(big, ContentFormat.OCTET_STREAM) }
+            }
             resource("store") {
                 put {
                     stored += payload
@@ -155,6 +160,50 @@ class QBlockEndToEndTest {
         assertTrue(setup.messages.any { it.isRequest && it.options.echo != null }, "the client returned the Echo value")
         assertOnlyQBlock(setup)
         assertNothingLeft(setup)
+    }
+
+    /**
+     * With 5 s there and back, the client has sent a Non-confirmable request twice, after NON_RECEIVE_TIMEOUT (4 s,
+     * RFC 9177 §7.2), before the first 4.01 with Echo arrives. The 4.01 to the second copy says nothing about the
+     * request that returned the Echo value (RFC 9175 §2.3), so it is not the response, to a body of many blocks or
+     * of one.
+     */
+    @Test
+    fun rfc9175Section2_3AnotherChallengeToACopySentBeforeTheEchoIsNotTheResponse() = runTest {
+        val sizes = listOf(3000 to AmplificationPolicy.Q_BLOCK_BURSTS, 64 to AmplificationPolicy.ALL_RESPONSES)
+        for (mode in listOf(QBlockMode.ASSUME_SUPPORTED, QBlockMode.PROBE)) {
+            for ((size, amplification) in sizes) {
+                val run = "$mode, $size bytes"
+                val big = body(size, 5)
+                val setup = setup(big, mode = mode, amplification = amplification)
+                setup.fixture.network.conditions = LinkConditions(latency = 2500.milliseconds)
+
+                val get = setup.client.get(setup.uri("/big")) { nonConfirmable() }
+
+                assertEquals(CoapCode.CONTENT, get.code, run)
+                assertContentEquals(big, get.payload, run)
+                val challenges = setup.messages.count { it.code == CoapCode.UNAUTHORIZED }
+                assertEquals(2, challenges, "$run: one 4.01 for each copy without Echo")
+                delay(10.seconds)
+                assertNothingLeft(setup, run)
+            }
+        }
+    }
+
+    /** The same for a registration, which a 4.01 taken for its answer would end (RFC 7641 §3.2). */
+    @Test
+    fun rfc9175Section2_3AnotherChallengeToACopyOfARegistrationDoesNotEndTheObservation() = runTest {
+        val big = body(3000, 6)
+        val setup = setup(big, mode = QBlockMode.ASSUME_SUPPORTED, amplification = AmplificationPolicy.Q_BLOCK_BURSTS)
+        setup.fixture.network.conditions = LinkConditions(latency = 2500.milliseconds)
+        val uri = CoapUri.parse(setup.uri("/big"))
+        val request = CoapRequest.Builder(CoapCode.GET, uri).nonConfirmable().build()
+
+        val first = setup.client.observe(request).first()
+
+        assertEquals(CoapCode.CONTENT, first.code)
+        assertContentEquals(big, first.payload)
+        assertEquals(2, setup.messages.count { it.code == CoapCode.UNAUTHORIZED }, "one 4.01 per copy without Echo")
     }
 
     private enum class Direction { UPLOAD, DOWNLOAD }
