@@ -106,7 +106,7 @@ session. Pass a durable store to resume a context after a restart (`oscoreParame
 store keys its limits by context name, the Sender and Recipient ID pair, which is unique only among the
 contexts of one repository: a client gives each server it talks to its own durable store (or one that puts a
 name of the server in front of the context names, used again for the restore), and a server does not
-share its store with contexts outside its repository.
+share its store with contexts outside its repository. Of two contexts with one name in one store, one fails.
 
 A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it,
 until their collectors stop. A new collector observes under the new context. kcoap does not replace the old one by

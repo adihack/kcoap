@@ -208,7 +208,9 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
   not two that are derived at the same moment ([kcoap-oscore](../kcoap-oscore/README.md#sequence-numbers-and-freshness)).
   On the server, the one `OscoreServer` holds the context for every request.
 - **One store per server that a client talks to.** The store tells contexts apart by their IDs, not by their keys. A
-  client that is `0x00` to two servers, both `0x01`, gives each context a store of its own, such as a directory.
+  client that is `0x00` to two servers, both `0x01`, gives each context a store of its own, such as a directory. Do so
+  from the start: in an empty store the numbers begin at zero again, which takes
+  [new keys](../kcoap-oscore/README.md#sequence-numbers-and-freshness).
 - **It fails closed** ([ADR 0008](adr/0008-fail-closed-message-security.md)). With `security` set, every resource
   takes OSCORE requests only, unless its `AccessPolicy` says otherwise; a plain request gets 4.01 before any handler
   runs. A client without a context for a server sends nothing and fails with `CoapException(SECURITY)`, and it acts

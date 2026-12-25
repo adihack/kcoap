@@ -44,8 +44,8 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
   ([versioning](docs/versioning.md)).
 - **There is no DTLS, so no `coaps://`.** Over UDP, OSCORE protects the messages.
 - **OSCORE with pre-shared keys needs a store for its sequence numbers that you bring**
-  ([recipes](kcoap-oscore/README.md#writing-a-durable-store)). A client or server that starts from zero again with the
-  same keys breaks the encryption. EDHOC makes new keys each time and needs no store.
+  ([recipes](kcoap-oscore/README.md#writing-a-durable-store)), and a client needs one for each server. Whoever starts
+  from zero again with the same keys breaks the encryption. EDHOC makes new keys each time and needs no store.
 - **TLS depends on the platform.** `coaps+tcp` has a client and a server on the JVM and Android, with certificates only,
   and neither on Apple and Linux native. `coaps+ws` has a client, on Apple and the web by default and elsewhere with an
   `HttpClient` of yours that checks the server's name; a server needs something in front that ends TLS
