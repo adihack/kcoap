@@ -285,7 +285,7 @@ private class PosixTcpConnection(
             val scratch = ByteArray(8192)
             scratch.usePinned { pinned ->
                 // Bounded, for a peer that never stops sending.
-                for (i in 1..64) if (recv(descriptor, pinned.addressOf(0), scratch.size.convert(), 0) <= 0) break
+                for (i in 1..1024) if (recv(descriptor, pinned.addressOf(0), scratch.size.convert(), 0) <= 0) break
             }
         }
         onReleased()

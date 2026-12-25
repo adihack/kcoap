@@ -15,12 +15,14 @@ import io.ktor.network.sockets.ServerSocket
 import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
-import io.ktor.network.sockets.openWriteChannel
 import io.ktor.network.sockets.toJavaAddress
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.join
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
 import java.io.IOException
 import java.net.StandardSocketOptions
+import java.nio.ByteBuffer
 import java.nio.channels.ClosedSelectorException
 import java.nio.channels.Pipe
 import java.nio.channels.SocketChannel
@@ -128,7 +130,8 @@ private class KtorTcpConnection(
     private val onReleased: () -> Unit,
 ) : ByteStreamConnection {
     private val input = socket.openReadChannel()
-    private val output = socket.openWriteChannel(autoFlush = false)
+    private val output = ByteChannel()
+    private val writer = socket.attachForWriting(output)
     private val writeLock = Mutex()
 
     @Volatile
@@ -178,9 +181,29 @@ private class KtorTcpConnection(
         } catch (e: Exception) {
             // The peer may have gone already; the socket closes anyway.
         }
+        // ktor's coroutine goes on writing when the calls above have returned, and ends the stream after it.
+        writer.join()
+        discardUnread()
         socket.close()
-        // ktor's coroutine goes on writing when the calls above have returned.
         socket.socketContext.join()
+    }
+
+    /**
+     * Reads what arrived and ktor has not read: closing a socket with unread data resets the connection, which could
+     * cost the peer the last message.
+     */
+    private fun discardUnread() {
+        val channel = (socket as? Selectable)?.channel as? SocketChannel ?: return
+        try {
+            val scratch = ByteBuffer.allocate(8192)
+            // Bounded, for a peer that never stops sending.
+            for (i in 1..1024) {
+                scratch.clear()
+                if (channel.read(scratch) <= 0) break
+            }
+        } catch (e: IOException) {
+            // The peer has reset the connection, or ktor has closed it.
+        }
     }
 
     /** Closes the socket whatever is left to write, and has the system drop that too. */

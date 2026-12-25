@@ -132,16 +132,22 @@ class AwkwardTcpPeersTest {
         }
     }
 
-    /** close() may come while a message is still in the system's buffer, and with bytes from the peer unread. */
+    /**
+     * close() may come while a message is still in the system's buffer, and with bytes from the peer unread: a system
+     * resets a connection that is closed with some, and drops the rest of the message. Whether ktor has read them by
+     * then is a matter of luck, about one time in ten it has not, hence the many rounds.
+     */
     @Test
     fun whatWasWrittenBeforeCloseArrives() = listening { listener ->
-        repeat(20) {
+        val message = ByteArray(200_000) { it.toByte() }
+        repeat(100) {
             val peer = connectRaw(listener.localEndpoint)
             val connection = listener.acceptStream()
             peer.send(ByteArray(100))
-            connection.write(ByteArray(200_000) { it.toByte() })
+            connection.write(message)
+            peer.send(ByteArray(100))
             connection.close()
-            assertContentEquals(ByteArray(200_000) { it.toByte() }, peer.receive(200_001))
+            assertContentEquals(message, peer.receive(200_001))
             peer.close()
         }
     }
