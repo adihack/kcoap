@@ -183,7 +183,7 @@
             <li><span class="visually-hidden">Done: </span>ML-KEM and ML-DSA checked against a subset of NIST’s ACVP vectors, at a pinned ACVP-Server commit.</li>
             <li><span class="visually-hidden">Done: </span>Live against libedhoc’s liboqs build, in both roles, with CCS and ML-DSA-44 X.509 credentials.</li>
             <li><span class="visually-hidden">Done: </span>Method 0 only: methods 1 to 3 need static Diffie-Hellman keys, which a KEM suite has not, so they are refused.</li>
-            <li class="is-open"><span class="visually-hidden">Open: </span>On the JVM only, through <code>kcoap-crypto-bc</code>, which wraps the classical backend you pass. An Android app builds and shrinks with it, but has not run it on a device. Other platforms are still to do. Over CoAP, suite −24 runs between kcoap’s own client and server, its large messages block-wise; over UDP, message_3 does not fit into the first request and goes ahead of it. It has not run against another CoAP implementation.</li>
+            <li class="is-open"><span class="visually-hidden">Open: </span>On the JVM only, through <code>kcoap-crypto-bc</code>, which wraps the classical backend you pass. It runs on Android emulators too. Other platforms are still to do. Over CoAP, suite −24 runs between kcoap’s own client and server, its large messages block-wise; over UDP, message_3 does not fit into the first request and goes ahead of it. It has not run against another CoAP implementation.</li>
           </ul>
         </div>
         <div class="card">
@@ -331,10 +331,10 @@
         <h2 id="platforms">One code base, every target</h2>
         <p class="lede">All protocol code is common Kotlin, with no <code>expect</code>/<code>actual</code>; the build fails a core module that grows code anywhere else.</p>
         <ul class="checks">
-          <li><span class="visually-hidden">Done: </span>The same common tests run in CI on the JVM, Linux, macOS, the iOS simulator, and JS and Wasm on Node.js.</li>
-          <li><span class="visually-hidden">Done: </span>Android uses the JVM artifacts from API level 26; CI checks the API level and builds a sample app with R8.</li>
+          <li><span class="visually-hidden">Done: </span>The same common tests run in CI on the JVM, Linux, macOS, the iOS simulator, Android emulators, and JS and Wasm on Node.js, in Chrome and in Firefox.</li>
+          <li><span class="visually-hidden">Done: </span>Android uses the JVM artifacts from API level 26; CI checks the API level and runs a sample app shrunk by R8.</li>
           <li><span class="visually-hidden">Done: </span>Tests choose algorithms by what the backend supports, never by the platform they run on.</li>
-          <li class="is-open"><span class="visually-hidden">Open: </span>Not yet run on an Android device or an iPhone. No <code>linuxArm64</code>, no Intel Apple targets.</li>
+          <li class="is-open"><span class="visually-hidden">Open: </span>Not yet run on a physical phone. No <code>linuxArm64</code>, no Intel Apple targets.</li>
         </ul>
         <p class="btn-row"><a class="btn btn-primary" href="/start/">Setup by platform <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
       </div>
@@ -446,7 +446,7 @@
             <tr><th scope="row">DTLS 1.2</th><td data-label="RFC">6347, 7925, 9146</td><td class="state-col"><span class="badge badge-deferred">deferred</span></td><td>Interfaces only; the engine comes last. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#coap-core-and-companions">coap-core-21</a></td></tr>
             <tr><th scope="row">OSCORE</th><td data-label="RFC">8613</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Works through an OSCORE-unaware forward proxy, cross-tested through libcoap’s. Protected signaling over TCP, a proxy of kcoap’s own, OSCORE over HTTP and Appendix B.2 to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#oscore">oscore-1 to 11, x1 to x6</a></td></tr>
             <tr><th scope="row">EDHOC: methods 0–3, suites 0–6 and 24</th><td data-label="RFC">9528</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Suite 25, CWT and C509 credentials to do; no independent peer for suites 5 and 6. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#edhoc">edhoc-1 to 9</a></td></tr>
-            <tr><th scope="row">Post-quantum EDHOC, suite −24</th><td data-label="RFC">draft-ietf-lake-pqsuites</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Done on the JVM; an Android app builds with it but has not run it on a device; other platforms to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#kotlin-multiplatform">edhoc-2, kmp-8</a></td></tr>
+            <tr><th scope="row">Post-quantum EDHOC, suite −24</th><td data-label="RFC">draft-ietf-lake-pqsuites</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Done on the JVM and Android; other platforms to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#kotlin-multiplatform">edhoc-2, kmp-8</a></td></tr>
             <tr><th scope="row">EDHOC over CoAP, into OSCORE, combined request</th><td data-label="RFC">9528 App. A, 9668</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>The forward flow and the combined request work end to end, also through a proxy that cuts them into blocks. The reverse flow is to do. Cross-tested with Californium and aiocoap. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#edhoc-with-coap-and-oscore">edhoc-oscore-1 to 7</a></td></tr>
             <tr><th scope="row">CBOR, COSE, CWT Claims Sets</th><td data-label="RFC">8949, 9052, 8392</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>What OSCORE and EDHOC need is done, with X.509 path validation, but no revocation and no RSA. Full COSE messages and CWT validation to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#cbor-cose-crypto">foundations-1 to 5, x1 to x6</a></td></tr>
           </tbody>
@@ -532,7 +532,7 @@
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="2.5" width="7" height="5" rx="1.4"/><path d="M12 7.5v4M4.5 11.5h15M4.5 11.5v4M12 11.5v4M19.5 11.5v4"/><rect x="2" y="15.5" width="5" height="5" rx="1.3"/><rect x="9.5" y="15.5" width="5" height="5" rx="1.3"/><rect x="17" y="15.5" width="5" height="5" rx="1.3"/></svg></div>
           <h3>Same tests everywhere</h3>
-          <p>The common tests run in CI on the JVM, Linux, macOS, the iOS simulator, and JS and Wasm on Node.js. Kover measures coverage on the JVM.</p>
+          <p>The common tests run in CI on the JVM, Linux, macOS, the iOS simulator, Android emulators, Node.js, Chrome and Firefox. Kover measures coverage on the JVM.</p>
         </article>
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3.5v4M15 3.5v4M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0zM12 16v4.5"/></svg></div>
@@ -549,8 +549,9 @@
             <tr><th scope="row">Unit tests and build checks</th><td data-label="Runner">Linux</td><td data-label="Runs">Every unit test on the JVM, Linux native, JS and Wasm; the ABI, common-only, server-engine and Android API checks; the coverage floors</td></tr>
             <tr><th scope="row">Interop</th><td data-label="Runner">Linux, Docker</td><td data-label="Runs">The cross-tests with libcoap, libedhoc, aiocoap and Californium, TLS and libcoap’s forward-proxy included</td></tr>
             <tr><th scope="row">Native tests</th><td data-label="Runner">macOS</td><td data-label="Runs">The common tests on macOS and the iOS simulator, a Swift smoke test against a framework of <code>kcoap-coap</code>, and the ABI check with the Apple klibs</td></tr>
-            <tr><th scope="row">Browser</th><td data-label="Runner">Linux</td><td data-label="Runs">The WebSocket client in headless Chrome against a JVM listener</td></tr>
+            <tr><th scope="row">Browser</th><td data-label="Runner">Linux</td><td data-label="Runs">The JS and Wasm tests in headless Chrome and Firefox, and the JS WebSocket client in Chrome against a JVM listener</td></tr>
             <tr><th scope="row">Android consumer</th><td data-label="Runner">Linux</td><td data-label="Runs">The sample app at minSdk 26: R8 on both release variants, lint, unit tests</td></tr>
+            <tr><th scope="row">Android emulators</th><td data-label="Runner">Linux, KVM</td><td data-label="Runs">The JVM and common tests and the sample app at API levels 26, 29, 33 and 36</td></tr>
             <tr><th scope="row">API reference</th><td data-label="Runner">Linux</td><td data-label="Runs">The API reference built with Dokka</td></tr>
             <tr><th scope="row">Website</th><td data-label="Runner">Linux</td><td data-label="Runs">The checks of this website, in a workflow of its own that runs when the site changes</td></tr>
           </tbody>

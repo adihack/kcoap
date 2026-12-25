@@ -67,7 +67,7 @@
       </ol></nav>
       <p class="eyebrow">Get started · Android</p>
       <h1>Android apps</h1>
-      <p class="lede">Android apps use kcoap’s JVM artifacts; there is no separate Android target. CI builds a sample app at API level 26 with R8 and lint, in a classical and a post-quantum flavor. It has not run on an emulator or a device yet.</p>
+      <p class="lede">Android apps use kcoap’s JVM artifacts; there is no separate Android target. CI runs kcoap’s tests and a sample app on emulators of Android 8.0, 10, 13 and 16. They have not run on a physical phone yet.</p>
       <ul class="fact-tiles" aria-label="Android at a glance">
         <li class="fact-tile"><span class="fact-tile-label">Artifacts</span><span class="fact-tile-value">The <code>jvm</code> ones</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">API level 26 (Android 8.0)</span></li>
@@ -94,8 +94,8 @@
           <p>0.2.0, which is not out yet, closes more than 30 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
         </div>
         <div class="callout callout-status">
-          <span class="callout-title">Not run on a device yet</span>
-          <p>kcoap 0.1.0 is on Maven Central. API level 26 is held by checks of every jar against the API 26 signature and by the sample’s R8 build in CI, not yet by a run on an emulator or a phone. Whether the X25519 and Ed25519 probes answer on API levels 26 to 32 is still open.</p>
+          <span class="callout-title">On emulators, not on a phone</span>
+          <p>kcoap 0.1.0 is on Maven Central. The tests of the next version run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -246,7 +246,8 @@ kcoap = [
           <li><strong>One set of OSCORE contexts per process.</strong> Derive each context once, in the <code>Application</code> or a singleton, never per Activity. Android can run two Activities of an app at once, and two live contexts under one name hand out the same sequence numbers, which reuses nonces.</li>
           <li><strong>Sequence numbers outside Auto Backup.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>. The sample’s <code>FileSequenceNumberStore</code> follows <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM and Android recipe</a> with API 26 calls only, and keeps its files in <code>noBackupFilesDir</code>: a sequence number restored from a backup reuses nonces.</li>
           <li><strong>EDHOC needs no durable store.</strong> Its keys are new for each session. Cipher suite 2 (P-256) is the one every platform runs.</li>
-          <li><strong>Post-quantum EDHOC</strong> comes from <code>kcoap-crypto-bc</code>, as <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code>. The sample’s <code>postQuantum</code> flavor builds and shrinks with it, but it has not run on a device.</li>
+          <li><strong>EDHOC suites.</strong> Every Android version from 8.0 on has 2, 3 and 24, and Android 10 and newer also 5. For peers with X25519 or Ed25519 keys, take <code>kcoap-crypto-bc</code>, which supplies both from 0.2.0 on (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">by API level</a>).</li>
+          <li><strong>Post-quantum EDHOC</strong> comes from <code>kcoap-crypto-bc</code>, as <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code>. The sample’s <code>postQuantum</code> flavor has it, and kcoap’s post-quantum handshakes are tested on emulators.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
@@ -259,12 +260,12 @@ kcoap = [
     }
 }</code></pre></div>
         <h3>TLS</h3>
-        <p><code>KtorTlsConnector</code>, the <code>coaps+tcp</code> client of the JVM guide, is in the same jar. On Android it checks the server’s chain with the host through the platform, so your network security configuration applies per domain. It has not run on Android yet.</p>
+        <p><code>KtorTlsConnector</code>, the <code>coaps+tcp</code> client of the JVM guide, is in the same jar. On Android it checks the server’s chain with the host through the platform, so your network security configuration applies per domain. Below Android 10 there is no ALPN, so it reaches port 5684 only, unless you set <code>TlsClientConfig.allowsAnyPortWithoutAlpn</code>. In 0.1.0, <code>coap+tcp</code> and <code>coaps+tcp</code> connections cannot be opened from the main thread; 0.2.0 mends that.</p>
         <h3>What holds API level 26</h3>
         <p><code>checkAndroidApi</code> checks every kcoap jvm jar against the API 26 signature, and <code>checkAndroidApiDependencies</code> checks the libraries behind them against a triaged baseline. No core library desugaring is needed at minSdk 26. <a href="https://github.com/adihack/kcoap/blob/main/samples/android-consumer/README.md#api-level-findings">The findings, library by library</a>.</p>
         <h3>Not done yet on Android</h3>
         <ul>
-          <li>No run on an emulator or a device, and no report of which algorithms each API level offers.</li>
+          <li>No run on a physical phone.</li>
           <li>No Android Keystore backend; keys are opaque handles, so one can hold them later.</li>
           <li>No lifecycle handling beyond what your scope does, and no Android guide.</li>
         </ul>

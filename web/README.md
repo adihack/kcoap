@@ -314,6 +314,6 @@ Some pages state the project's state on a given day. Update them when it changes
   on `/releases/` and the date beside them: the record of what 0.1.0 waited for, all 13 merged by
   6 November 2026 (TEMPLATE.md, section 7).
 - The state of the work packages that the pages describe: TLS, the browser topology through libcoap's proxy,
-  the Swift smoke test (passing in CI since its first run on 6 November 2026), post-quantum EDHOC on Android
-  (not run on a device).
+  the Swift smoke test (passing in CI since its first run on 6 November 2026), the runs on Android
+  (emulators, no physical phone).
 - The `lastmod` dates in `sitemap.xml`: 7 November 2026 for every page.

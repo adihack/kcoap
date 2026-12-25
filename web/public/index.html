@@ -177,7 +177,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h14M5 12h14M7 18h14M3 6l4 12M10 6l4 12M17 6l4 12"/><circle cx="10" cy="6" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/><circle cx="14" cy="18" r="1.6" fill="currentColor"/></svg></div>
           <h3><a href="/features/#post-quantum">Post-quantum EDHOC</a></h3>
-          <p>The KEM-based key exchange of draft-ietf-lake-pqsuites as suite −24: ML-KEM-512 and ML-DSA-44, checked against a subset of NIST’s ACVP vectors and live against libedhoc’s liboqs build. Runs on the JVM; an Android app builds with it, but has not run it on a device.</p>
+          <p>The KEM-based key exchange of draft-ietf-lake-pqsuites as suite −24: ML-KEM-512 and ML-DSA-44, checked against a subset of NIST’s ACVP vectors and live against libedhoc’s liboqs build. Runs on the JVM and on Android.</p>
         </article>
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 9.5h3M1.5 12h3.5M2 14.5h3"/><rect x="7.5" y="9" width="5" height="6" rx="1.3"/><rect x="13" y="9" width="5" height="6" rx="1.3"/><rect x="18.5" y="9" width="4" height="6" rx="1.3"/></svg></div>
@@ -197,7 +197,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="2.5" width="7" height="5" rx="1.4"/><path d="M12 7.5v4M4.5 11.5h15M4.5 11.5v4M12 11.5v4M19.5 11.5v4"/><rect x="2" y="15.5" width="5" height="5" rx="1.3"/><rect x="9.5" y="15.5" width="5" height="5" rx="1.3"/><rect x="17" y="15.5" width="5" height="5" rx="1.3"/></svg></div>
           <h3><a href="/features/#platforms">One code base, every target</a></h3>
-          <p>All protocol code is common Kotlin, with no <code>expect</code>/<code>actual</code>. The same common tests run on the JVM, Linux, macOS, the iOS simulator, and JS and Wasm on Node.js.</p>
+          <p>All protocol code is common Kotlin, with no <code>expect</code>/<code>actual</code>. The same common tests run on the JVM, Linux, macOS, the iOS simulator, Android emulators, Node.js and browsers.</p>
         </article>
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="12" r="4"/><path d="M11.5 12h10M17.5 12v3M20.5 12v2.25"/></svg></div>
@@ -284,8 +284,8 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
           <h2 id="platforms-title">One code base, seven Kotlin targets</h2>
           <p class="lede">All protocol code is common Kotlin. The platforms differ only in what their cryptography offers, which the backend reports, so EDHOC offers only the cipher suites that run there.</p>
           <ul class="point-list">
-            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="2.5" width="7" height="5" rx="1.4"/><path d="M12 7.5v4M4.5 11.5h15M4.5 11.5v4M12 11.5v4M19.5 11.5v4"/><rect x="2" y="15.5" width="5" height="5" rx="1.3"/><rect x="9.5" y="15.5" width="5" height="5" rx="1.3"/><rect x="17" y="15.5" width="5" height="5" rx="1.3"/></svg><div><strong>Same tests everywhere</strong>The common tests run in CI on the JVM, Linux, macOS, the iOS simulator, and JS and Wasm on Node.js.</div></li>
-            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.25h3"/></svg><div><strong>Android from API level 26</strong>Android apps use the JVM artifacts. CI checks the API level and builds a sample app with R8 and lint; it has not run on a device yet.</div></li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="2.5" width="7" height="5" rx="1.4"/><path d="M12 7.5v4M4.5 11.5h15M4.5 11.5v4M12 11.5v4M19.5 11.5v4"/><rect x="2" y="15.5" width="5" height="5" rx="1.3"/><rect x="9.5" y="15.5" width="5" height="5" rx="1.3"/><rect x="17" y="15.5" width="5" height="5" rx="1.3"/></svg><div><strong>Same tests everywhere</strong>The common tests run in CI on the JVM, Linux, macOS, the iOS simulator, Android emulators, Node.js, Chrome and Firefox.</div></li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.25h3"/></svg><div><strong>Android from API level 26</strong>Android apps use the JVM artifacts. CI runs the tests on emulators of Android 8.0, 10, 13 and 16. No physical phone yet.</div></li>
             <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M2.5 8.5h19M5.5 6.25h.01M8 6.25h.01"/></svg><div><strong>Browsers over WebSockets</strong>Browsers have no UDP. They reach devices through a CoAP proxy such as libcoap’s, with OSCORE and EDHOC end to end. CI runs that path with a WebSocket-only kcoap client on the JVM; not yet from a browser.</div></li>
           </ul>
         </div>
