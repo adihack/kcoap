@@ -11,7 +11,7 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 | # | Milestone | Modules | Verified by | State |
 |---|---|---|---|---|
 | 1 | Foundations: logging, hex, coverage rule, `KcoapException` | `kcoap-common`, build | unit tests | done |
-| 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; no X.509 path validator (13) |
+| 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing and path validation; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; the platform's certificate validators open (13) |
 | 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 8613 C.4, RFC 9529 | done for what OSCORE and EDHOC need, with strict decoding ([ADR 0017](adr/0017-own-cbor.md)); a key's `alg` at its use open (checklist foundations-2) |
 | 4 | Post-quantum backend: ML-KEM, ML-DSA | `kcoap-crypto-bc` | FIPS 203/204 vectors (NIST ACVP) through the conformance suite | done (JVM, Android) |
 | 5 | CoAP messages and codecs (UDP and RFC 8323 framing), options, URIs, link format | `kcoap-coap-message` | RFC 7252, 8323, RFC 8613 C, RFC 6690 §5; fuzzing | done |
@@ -40,7 +40,7 @@ In order, as far as the order is known:
 
    | # | Item | Modules | Verified by | State |
    |---|---|---|---|---|
-   | 13 | X.509 path validation (E2): a common-code `CertificateValidator` for the RFC 7925 §4.4.2 profile (explicit trust anchors, ECDSA P-256/P-384, Ed25519 and ML-DSA signatures, validity on an injected clock, basicConstraints and keyUsage, no RSA, no revocation), then optional platform adapters (JVM `CertPathValidator`, Apple `SecTrust`) | `kcoap-crypto`, next to the `x509` parser, shared by EDHOC `x5chain` and DTLS | an x509-limbo subset, the RFC 9529 trace 1 chain | todo; until then only pinned certificates are trusted unless the application supplies a validator |
+   | 13 | Certificate validators on the platform's own trust store (JVM `CertPathValidator`, Android, Apple `SecTrust`), behind `CertificateValidator` | `kcoap-crypto` | the same fixtures | todo. `X509PathValidator` in common code is done (E2): it takes explicit trust anchors, and has no revocation and no RSA |
 
    Then post-quantum on every target (E3, kcoap-crypto-pq: pure-Kotlin ML-KEM and ML-DSA, ML-DSA verification
    first), key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
