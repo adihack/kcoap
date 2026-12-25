@@ -146,8 +146,9 @@ internal class BlockwiseServer(
                     upload.body.append(payload)
                     upload.repeated = null
                 }
-                // A block sent again after its response was lost: already have it.
-                offset < received && offset + payload.size <= received && block.more -> Unit
+                // A block sent again after its response was lost: already have it. With other bytes it is of another body, sent
+                // without the Request-Tag it needs (RFC 9175 §3.5.1), and so may be the block that was taken in its place.
+                offset < received && block.more && upload.body.hasAt(offset.toInt(), payload) -> Unit
                 else -> {
                     uploads.remove(key)
                     return@locked reject(CoapCode.REQUEST_ENTITY_INCOMPLETE, "Block ${block.number} is out of sequence")

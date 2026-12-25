@@ -98,6 +98,14 @@ Findings SEC-3 and SEC-4 of the architecture review (WP-SEC2 in
   nothing: that request goes with RFC 7959 under its own protection, so the EDHOC request goes in the clear
   and any other fails closed, and the first request after `install` probes. Discovery before the handshake
   (`/.well-known/core`) is not in `unprotectedPaths`, so it takes a plain client or an extended set.
+- **A Reset proves nothing either.** OSCORE does not protect message types and Message IDs, so whoever sees a
+  datagram can send the Reset to it. The request it answers ends with `Reason.RESET`, as ever, and the
+  application decides. Q-Block is the one place where the stack itself acted on a Reset: "a server without
+  Q-Block did not process this" (ADR 0006) sent the request again with RFC 7959, under a new Partial IV, so a
+  forged Reset made the handler of a POST run twice. A protected POST or PATCH now ends with `Reason.RESET`
+  there too; GET, FETCH, PUT, DELETE and iPATCH still go again, since they may run twice (RFC 7252 §5.1, RFC
+  8132). A Reset teaches the client nothing for long: like a probe without a verified answer it leaves the
+  server's support unknown, for a minute at most.
 
 ## Alternatives considered
 

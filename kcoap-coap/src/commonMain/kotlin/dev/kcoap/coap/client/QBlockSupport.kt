@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  *   [Capability.SUPPORTED].
  * - Any other answer means [Capability.UNSUPPORTED]: 4.02 (Bad Option, §4.1), even one that repeats the
  *   Q-Block2 option it rejects, as libcoap's does; a Reset; a Block2 answer; or anything else.
- * - No answer, or under message security only an answer that could not be verified, leaves it
+ * - No answer, or under message security only an answer that could not be verified or a Reset, leaves it
  *   [Capability.UNKNOWN]: requests use RFC 7959, and the probe is repeated after
  *   min(1 minute, [QBlockClientConfig.capabilityLifetime]).
  * - A probe the security layer refuses to send ([CoapException.Reason.SECURITY], from a `protectRequest` that
@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
  * response at all, and ([rejected]) when the server answers a Q-Block body with 4.02 before anything else, or
  * a Q-Block1 block with a Reset. In [QBlockMode.ASSUME_SUPPORTED] nothing is probed and every server counts
  * as supported, except that such a rejection marks the server as not supporting it for the lifetime, since
- * that mode has no probe to ask again.
+ * that mode has no probe to ask again; a Reset under message security does so for a minute at most.
  *
  * Safe to use from any coroutine.
  */
@@ -118,11 +118,13 @@ internal class QBlockSupport(
     /**
      * [peer] answered a Q-Block message with 4.02 or a Reset ([reason]): in [QBlockMode.PROBE] the probe's
      * answer is forgotten, so the next request asks again; in [QBlockMode.ASSUME_SUPPORTED] the peer counts as
-     * not supporting Q-Block for the capability lifetime.
+     * not supporting Q-Block for the capability lifetime. Not [isVerified], as a Reset under message security, it may not
+     * come from the peer, so there it leaves [Capability.UNKNOWN], like a probe without a verified answer (ADR 0008).
      */
-    suspend fun rejected(peer: Endpoint, isProtected: Boolean, reason: String) {
+    suspend fun rejected(peer: Endpoint, isProtected: Boolean, reason: String, isVerified: Boolean) {
         if (config.mode == QBlockMode.ASSUME_SUPPORTED) {
-            record(Key(peer, isProtected), Capability.UNSUPPORTED, reason)
+            val capability = if (isVerified) Capability.UNSUPPORTED else Capability.UNKNOWN
+            record(Key(peer, isProtected), capability, reason)
         } else {
             invalidate(peer)
             endpoint.report(EndpointEvent.QBlockFallback(peer, reason))
@@ -157,7 +159,11 @@ internal class QBlockSupport(
                     log.debug { "No Q-Block probe of $peer: ${e.message}" }
                     null
                 }
-                CoapException.Reason.RESET -> Capability.UNSUPPORTED to "The Q-Block probe was answered with a Reset"
+                // ADR 0008: nor does a Reset under message security, which it does not protect.
+                CoapException.Reason.RESET -> {
+                    val capability = if (client.config.security == null) Capability.UNSUPPORTED else Capability.UNKNOWN
+                    capability to "The Q-Block probe was answered with a Reset"
+                }
                 CoapException.Reason.BAD_RESPONSE -> Capability.UNSUPPORTED to "The Q-Block probe's answer was rejected: ${e.message}"
                 CoapException.Reason.TRANSMISSION_TIMEOUT, CoapException.Reason.RESPONSE_TIMEOUT ->
                     Capability.UNKNOWN to "The Q-Block probe got no answer"

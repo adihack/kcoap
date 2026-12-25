@@ -11,13 +11,8 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.common.ByteArrayBuilder
-import dev.kcoap.common.minimalUnsignedBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * The client side of RFC 7959: uploads large request bodies in Block1 blocks and downloads large
@@ -26,11 +21,6 @@ import kotlinx.coroutines.withContext
  */
 internal class BlockwiseClient(private val client: CoapClient) {
     private val config = client.config
-    /** Guards [tagsInUse]; internal for tests. */
-    internal val tagLock = Mutex()
-
-    /** Request-Tags (hex, "" for the absent option) of the Block1 operations in progress, per operation. */
-    private val tagsInUse = HashMap<OperationKey, MutableSet<String>>()
 
     /** Sends [request] (code, options, payload) and returns the whole response. */
     suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse {
@@ -87,81 +77,74 @@ internal class BlockwiseClient(private val client: CoapClient) {
         limits: MessageLimits,
         echo: CarriedEcho,
     ): CoapResponse {
+        if (client.config.security != null && !client.endpoint.capabilities(peer).isOrdered) {
+            client.endpoint.requestTags.sendsReplayableBlocks(OperationKey.ofUpload(peer, request))
+        }
         val body = request.payload
-        val key = OperationKey.ofUpload(peer, request)
-        val tag = acquireTag(key)
-        try {
-            val base = request.toBuilder().apply {
-                payload = ByteArray(0)
-                options { tag?.let { requestTag(it) } }
+        val base = request.toBuilder().apply { payload = ByteArray(0) }.build()
+        val reserve = client.securityReserve
+        var echoRoom = 0
+        fun sizingWithEcho(): BlockSizing {
+            echoRoom = echo.size
+            val header = Blockwise.withLongestToken(base).toBuilder().options {
+                block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
+                size1(body.size.toLong())
+                echo.value?.let { echo(it) }
             }.build()
-            val reserve = client.securityReserve
-            var echoRoom = 0
-            fun sizingWithEcho(): BlockSizing {
-                echoRoom = echo.size
-                val header = Blockwise.withLongestToken(base).toBuilder().options {
-                    block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
-                    size1(body.size.toLong())
-                    echo.value?.let { echo(it) }
-                }.build()
-                val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
-                return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
-                    ?.let(BlockSizing::of)
-                    ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
-            }
-            var sizing = sizingWithEcho()
-            // §2.10: If-None-Match MUST NOT be used with a later block. The server applies the first block's to the body.
-            val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
-            // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
-            val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
-            var offset = 0
-            var restarted = false
-            while (true) {
-                Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
-                val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
-                val more = end < body.size
-                val option = sizing.option(offset.toLong(), more)
-                val block = (if (offset == 0) base else later).toBuilder().apply {
-                    payload = body.copyOfRange(offset, end)
-                    options {
-                        block1(option)
-                        if (offset == 0) size1(body.size.toLong())
-                        if (more && silencesContinue) remove(CoapOptions.NO_RESPONSE.number)
-                        val preferred = config.preferredBlockSize
-                        if (!more && preferred != null && CoapOptions.BLOCK2.number !in request.options) {
-                            block2(Blockwise.block(0, false, preferred))
-                        }
+            val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
+            return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
+                ?.let(BlockSizing::of)
+                ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)
+        }
+        var sizing = sizingWithEcho()
+        // §2.10: If-None-Match MUST NOT be used with a later block. The server applies the first block's to the body.
+        val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
+        // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
+        val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
+        var offset = 0
+        var restarted = false
+        while (true) {
+            Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
+            val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
+            val more = end < body.size
+            val option = sizing.option(offset.toLong(), more)
+            val block = (if (offset == 0) base else later).toBuilder().apply {
+                payload = body.copyOfRange(offset, end)
+                options {
+                    block1(option)
+                    if (offset == 0) size1(body.size.toLong())
+                    if (more && silencesContinue) remove(CoapOptions.NO_RESPONSE.number)
+                    val preferred = config.preferredBlockSize
+                    if (!more && preferred != null && CoapOptions.BLOCK2.number !in request.options) {
+                        block2(Blockwise.block(0, false, preferred))
                     }
-                }.build()
-                val response = try {
-                    client.exchange(peer, block, confirmable, carried = echo)
-                } catch (e: CoapException) {
-                    if (!leavesNoRoom(e, echo, echoRoom)) throw e
-                    sizing = sizingWithEcho()
-                    offset = 0
-                    continue
                 }
-                val control = response.options.block1
-                if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && control != null && !control.isBert &&
-                    control.size < sizing.chunk && !restarted
-                ) {
-                    // §2.9.3: 4.13 with a smaller SZX is a hint to start over with that size.
-                    sizing = BlockSizing.of(control.size)
-                    offset = 0
-                    restarted = true
-                    continue
-                }
-                if (!more) return complete(peer, later, response, confirmable)
-                val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
-                if (!continues) return CoapResponse.from(response)
-                // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
-                // SZX in answer to BERT blocks asks for plain blocks (RFC 8323 §6).
-                if (control != null && !control.isBert && control.size < sizing.chunk) sizing = BlockSizing.of(control.size)
-                offset = end
+            }.build()
+            val response = try {
+                client.exchange(peer, block, confirmable, carried = echo)
+            } catch (e: CoapException) {
+                if (!leavesNoRoom(e, echo, echoRoom)) throw e
+                sizing = sizingWithEcho()
+                offset = 0
+                continue
             }
-        } finally {
-            // A cancelled upload must still free its Request-Tag for the next one.
-            withContext(NonCancellable) { releaseTag(key, tag) }
+            val control = response.options.block1
+            if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && control != null && !control.isBert &&
+                control.size < sizing.chunk && !restarted
+            ) {
+                // §2.9.3: 4.13 with a smaller SZX is a hint to start over with that size.
+                sizing = BlockSizing.of(control.size)
+                offset = 0
+                restarted = true
+                continue
+            }
+            if (!more) return complete(peer, later, response, confirmable)
+            val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
+            if (!continues) return CoapResponse.from(response)
+            // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
+            // SZX in answer to BERT blocks asks for plain blocks (RFC 8323 §6).
+            if (control != null && !control.isBert && control.size < sizing.chunk) sizing = BlockSizing.of(control.size)
+            offset = end
         }
     }
 
@@ -184,6 +167,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * other error to a later block of theirs is what the resource answers now, and so the response. Not a FETCH whose body was uploaded in blocks:
      * without it, it would ask for something else (RFC 8132 §2).
      *
+     * A GET starts over with a Request-Tag of its own. GETs at the same time share the representation the server keeps for
+     * them, so when the resource changes with every read, each of them ends the downloads of the others. From then on this
+     * one has a representation to itself (RFC 7959 §2.4, RFC 9175 §3.5.2).
+     *
      * A [request] whose own Block2 option names a later block wants that one alone (§2.4): it gets the response as it
      * came, with the Block2 and Size2 that say which part of the body it is.
      *
@@ -201,6 +188,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
     suspend fun fetch(peer: Endpoint, request: CoapMessage, first: CoapMessage, confirmable: Boolean): Body {
         if (asksForLaterBlock(request)) return Body.Whole(CoapResponse.from(first))
         val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
+        var asked = request
         var restarts = 0
         var head = first
         while (true) {
@@ -208,9 +196,14 @@ internal class BlockwiseClient(private val client: CoapClient) {
             // Without the blocks before it, a later one would pass for the whole body.
             if (block.number != 0L) throw failed("The body starts with block ${block.number}")
             if (!block.more) return Body.Whole(withoutBlockOptions(head, head.payload))
-            val body = download(peer, request, head, block, confirmable)
+            val body = download(peer, asked, head, block, confirmable)
             if (body is Body.Whole || !canRestart || restarts++ >= MAX_RESTARTS) return body
-            head = client.exchange(peer, followUp(request, BlockOption(0, false, block.sizeExponent)), confirmable)
+            // A FETCH that needs a tag has one (CoapClient.send).
+            if (request.code == CoapCode.GET) {
+                val tag = client.endpoint.requestTags.fresh()
+                asked = request.toBuilder().options { requestTag(tag) }.build()
+            }
+            head = client.exchange(peer, followUp(asked, BlockOption(0, false, block.sizeExponent)), confirmable)
         }
     }
 
@@ -302,33 +295,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
     /** The failure of a transfer, for the reason [message] gives. */
     fun failed(message: String) = CoapException(message, CoapException.Reason.BLOCKWISE_FAILED)
 
-    /**
-     * RFC 9175 §3.5.2: a Block1 operation matchable to one in progress gets a Request-Tag not used by it;
-     * the absent option is the first choice, as the RFC encourages compact messages (§3.4).
-     */
-    private suspend fun acquireTag(key: OperationKey): ByteArray? = tagLock.withLock {
-        val used = tagsInUse.getOrPut(key) { mutableSetOf() }
-        // Candidate 0 is the absent option; others are short values, never the empty one, which differs from absence.
-        val candidate = generateSequence(0L) { it + 1 }.first { used.add(tagKey(it)) }
-        if (candidate == 0L) null else minimalUnsignedBytes(candidate)
-    }
-
-    private fun tagKey(candidate: Long): String = if (candidate == 0L) ABSENT else minimalUnsignedBytes(candidate).toHex()
-
-    private suspend fun releaseTag(key: OperationKey, tag: ByteArray?) {
-        tagLock.withLock {
-            val used = tagsInUse[key] ?: return@withLock
-            used.remove(tag?.toHex() ?: ABSENT)
-            if (used.isEmpty()) tagsInUse.remove(key)
-        }
-    }
-
-    /** Operations with Request-Tags in use, for tests. */
-    internal suspend fun tagsInUseCount(): Int = tagLock.withLock { tagsInUse.size }
-
     private companion object {
         const val MAX_RESTARTS = 2
-        const val ABSENT = "absent"
 
         /** How servers refuse a block beyond the end of a body, or of a body they no longer have. */
         val ABOUT_THE_BLOCK = setOf(CoapCode.BAD_REQUEST, CoapCode.BAD_OPTION, CoapCode.REQUEST_ENTITY_INCOMPLETE)

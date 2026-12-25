@@ -163,6 +163,9 @@ public class CoapEndpoint private constructor(
      */
     internal val qBlockCapabilities = QBlockCapabilities()
 
+    /** What tells the requests of this endpoint's clients for one thing apart at the server (RFC 9175 §3.5.2). */
+    internal val requestTags = RequestTags()
+
     /** What the clients learned about [peer] goes with its session or connection. */
     private suspend fun forgetPeer(peer: Endpoint) {
         if (qBlockCapabilities.invalidate(peer)) log.debug { "Forgot whether $peer supports Q-Block" }

@@ -110,8 +110,12 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   under a random key of the server where the handler sets none), also
   for notifications (§2.6), both shared fairly between clients; If-None-Match on the first block only (§2.10);
   block sizes from the link's limits: the transport's `maxDatagramSize` over datagrams, the peer's
-  Max-Message-Size on a connection. RFC 9175 Request-Tags for concurrent Block1 operations, and server state
-  keyed by them.
+  Max-Message-Size on a connection.
+- **RFC 9175 Request-Tag**: requests other than GET that ask one resource for something at the same time, from any client
+  of the endpoint, carry a tag each but for the first, so neither their bodies nor their answers mix (§3.5.2). A request
+  that runs alone carries none, unless the one before it did not conclude: a block that arrives late stays out of the
+  next body, under message security for as long as the endpoint lives (§3.5.1). The server keeps bodies and answers apart
+  by it, and refuses an upload in which one block comes twice with different bytes.
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
   value it just had, under message security only after a verified one; the blocks of an upload go on with it. The security
   layer can answer with a challenge instead of the resource (RFC 8613 Appendix B.1.2).
