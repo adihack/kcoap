@@ -57,7 +57,8 @@ lambdas).
   handshake as an `EdhocException`.
 - `ErrorModelTest` (kcoap-edhoc-oscore) asserts that every facade's type is a `KcoapException` and no SPI signal
   is; `ThrowsDeclarationsTest` reads every `@Throws` list back from the JVM class files; kcoap-swift-smoke catches a
-  timeout, a host without a resolver, a malformed URI and a port that is taken from Swift in the macOS CI job.
+  timeout, a host without a resolver, a malformed URI, a port that is taken and a store that fails from Swift in the
+  macOS CI job.
 
 ## Amendment (WP-B4)
 

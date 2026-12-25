@@ -10,7 +10,9 @@
 //   4. a call to a host name that the client has no resolver for fails with an NSError, a CoapException with reason
 //      UNRESOLVED_HOST, and one whose URI is a malformed string as CoapUri.parse does;
 //   5. KtorUdpTransport.bind throws an NSError for a port that is taken, a kotlinx.io.IOException, and for text that is
-//      no host, a CoapException with reason UNRESOLVED_HOST.
+//      no host, a CoapException with reason UNRESOLVED_HOST;
+//   6. SecurityContext.derive throws an NSError when the application's SequenceNumberStore, here one written in Swift,
+//      throws an error of its own: an OscoreException with CONTEXT_NOT_DERIVED that has the store's error as cause.
 //
 // Every check prints one line; the process exits with 1 when any of them failed, and 0 otherwise. A watchdog ends
 // it with 1 after 60 s, so a completion handler that never reaches Swift fails the CI step with a message rather than
@@ -36,6 +38,15 @@ let noHost = "127.1"
 
 /// How long the whole script may take; check 2 waits for a 300 ms timeout, everything else is immediate.
 let watchdogSeconds = 60.0
+
+/// The store of check 6 as an app writes one, on a device without space: it knows no context and cannot record one.
+final class FullStore: SequenceNumberStore {
+    func load(contextName: String) async throws -> KotlinLong? { nil }
+
+    func store(contextName: String, limit: Int64) async throws {
+        throw CocoaError(.fileWriteOutOfSpace)
+    }
+}
 
 @main
 struct SmokeMain {
@@ -158,7 +169,8 @@ struct SmokeMain {
                 port: port,
                 maxDatagramSize: KtorUdpTransport.Companion.shared.DEFAULT_MAX_DATAGRAM_SIZE,
                 selector: nil,
-                loggerFactory: LoggerFactory.Companion.shared.Global
+                loggerFactory: LoggerFactory.Companion.shared.Global,
+                receiveBufferSize: nil
             )
         }
         do {
@@ -173,6 +185,23 @@ struct SmokeMain {
         }
         let unbound = await kotlinException(of: "binding to no host") { try await bind(host: noHost, port: 0) }
         checkUnresolvedHost(unbound, "binding to no host")
+
+        // 6. A security context whose store fails.
+        let notDerived = await kotlinException(of: "deriving a context with a full store") {
+            try await SecurityContext.Companion.shared.derive(
+                parameters: SmokeFixture.shared.securityParameters(),
+                crypto: SmokeFixture.shared.crypto,
+                sequenceStore: FullStore(),
+                persistInterval: 64,
+                freshness: FreshnessPolicy.requireProof,
+                identity: nil
+            )
+        }
+        let oscoreException = notDerived as? OscoreException
+        let oscoreError = oscoreException?.error.name ?? SmokeFixture.shared.kotlinClassName(value: notDerived)
+        check(oscoreError == "CONTEXT_NOT_DERIVED", "a full store is an OscoreException with CONTEXT_NOT_DERIVED (\(oscoreError))")
+        let cause = SmokeFixture.shared.kotlinClassName(value: oscoreException?.cause)
+        check(oscoreException?.cause != nil, "the store's own error is its cause (\(cause))")
 
         print(failures == 0 ? "Swift smoke test passed" : "Swift smoke test: \(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)

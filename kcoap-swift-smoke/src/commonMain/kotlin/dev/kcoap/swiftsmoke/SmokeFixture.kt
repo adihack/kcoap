@@ -7,6 +7,9 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.transport.Endpoint
 import kotlin.time.Duration.Companion.milliseconds
@@ -17,9 +20,10 @@ import kotlinx.coroutines.SupervisorJob
 /**
  * What the Swift smoke test (`src/swift/SwiftSmoke.swift`) needs beyond kcoap's own API, because Swift cannot
  * write it: a `CoroutineScope` and a transport for a client, a `kotlin.time.Duration` and a `CoapCode`, which are
- * value classes and reach Objective-C without a type of their own, and Kotlin's view of an exception's class.
- * Everything the test checks it calls on kcoap directly: the configuration builder, `CoapUri.parse` and
- * `CoapClient.request`.
+ * value classes and reach Objective-C without a type of their own, and Kotlin's view of an exception's class. The
+ * inputs of a security context are here for brevity, since Swift would have to name every parameter.
+ * Everything the test checks it calls on kcoap directly: the configuration builder, `CoapUri.parse`,
+ * `CoapClient.request`, `KtorUdpTransport.bind` and `SecurityContext.derive`.
  */
 public object SmokeFixture {
     /** Sets [CoapClientConfig.Builder.requestTimeout] to [milliseconds]. */
@@ -49,6 +53,16 @@ public object SmokeFixture {
         val transport = InMemoryNetwork().attach()
         return CoapClient(transport, CoroutineScope(SupervisorJob() + Dispatchers.Default), config)
     }
+
+    /** The platform's cryptography, for `SecurityContext.derive`. */
+    public val crypto: CryptoBackend = DefaultCryptoBackend()
+
+    /** The parameters of a security context, with a Master Secret that protects nothing. */
+    public fun securityParameters(): SecurityContextParameters = SecurityContextParameters(
+        masterSecret = ByteArray(16) { it.toByte() },
+        senderId = byteArrayOf(1),
+        recipientId = byteArrayOf(2),
+    )
 
     /**
      * Whether [throwable], the Kotlin exception of an `NSError`'s `userInfo`, is an [IllegalArgumentException]. Swift
