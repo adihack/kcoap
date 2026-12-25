@@ -83,7 +83,8 @@ import kotlinx.coroutines.withContext
  * the answer, since a server that rejects Q-Block had said so to the first.
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
- * has that request sent again once with the Echo value, which every later message of the body carries too.
+ * has that request sent again once with the Echo value, which every later message of the body carries too. An upload
+ * whose resource asks itself starts over with the value once ([QBlock1Sender]).
  *
  * **Unverified answers.** Under message security, everything above happens for verified responses only. An
  * error that came without message security ([ExchangeEvent.Unverified], RFC 8613 §8.2) steers nothing: a body
@@ -143,7 +144,7 @@ internal class QBlockClient(private val client: CoapClient) {
          * now on the server may have the client as an observer under it, answered or not (RFC 7641 §4.1). The last one
          * counts: a server that got all blocks of an upload in order registers the one that completed the body.
          */
-        fun onRegistering(token: ByteArray, protection: ProtectedRequest?)
+        suspend fun onRegistering(token: ByteArray, protection: ProtectedRequest?)
 
         /**
          * The registration was answered with a notification on [token], which the observation keeps (RFC 7641
@@ -250,15 +251,14 @@ internal class QBlockClient(private val client: CoapClient) {
 
     /**
      * A request of a body: its exchange, the upload's sequence number for a block, the generation of the
-     * upload, whether a 4.01 had asked for Echo before it was sent ([knewEcho]), and for a Continue or a request for
-     * missing blocks its Q-Block2 options ([blocks]) and whether it repeats one that a 4.01 with Echo answered
-     * ([isEchoRetry]).
+     * upload, the Echo value the server had asked for by then ([echo]), and for a Continue or a request for missing
+     * blocks its Q-Block2 options ([blocks]) and whether it repeats one that a 4.01 with Echo answered ([isEchoRetry]).
      */
     private class Sent(
         val exchange: ClientExchange,
         val sequence: Int?,
         val generation: Int,
-        val knewEcho: Boolean,
+        val echo: BoundEcho?,
         val blocks: List<BlockOption>? = null,
         val isEchoRetry: Boolean = false,
     ) {
@@ -322,6 +322,10 @@ internal class QBlockClient(private val client: CoapClient) {
         }.build()
         private var sender: QBlock1Sender? = null
         private var generation = 0
+
+        /** Whether the upload may still start over in smaller blocks, and with an Echo value: once each. */
+        private var mayShrink = true
+        private var maySendAgain = true
         private var requestTag = ByteArray(0)
 
         /** Whether follow-ups say all the request does: not when its body was uploaded with Q-Block1 (§4.7). */
@@ -334,9 +338,13 @@ internal class QBlockClient(private val client: CoapClient) {
         private var sizeExponent = 6
         private var hasBlock = false
 
-        /** For a download alone: the request itself, how often it was sent again, and when it was last sent. */
+        /**
+         * For a download alone: the request itself, how often it was sent again, for want of an answer and with an
+         * Echo value, and when it was last sent.
+         */
         private var original: CoapMessage? = null
         private var originalResends = 0
+        private var originalEchoes = 0
         private var originalSentAt = Duration.ZERO
 
         private var outcome: Outcome? = null
@@ -349,6 +357,9 @@ internal class QBlockClient(private val client: CoapClient) {
         /** Whether the registration was answered with a notification: from then on every body is one. */
         private var isObserving = false
 
+        /** What protects the requests: that of the registration once the observation is established ([establish]). */
+        private var security = client.config.security
+
         /** The notification body being assembled. */
         private var notification: Notification? = null
 
@@ -360,7 +371,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 val upload = uploadBlockSize()
                 val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
                 if (mode == BodyMode.NON || upload != null) prepare(request, leased.takeIf { mode == BodyMode.NON })
-                if (upload != null) startUpload(upload, mayRestart = true) else startDownload()
+                if (upload != null) startUpload(upload) else startDownload()
                 while (true) {
                     outcome?.let { return it }
                     val deadline = nextDeadline()
@@ -423,7 +434,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 ?: throw CoapException("Request options leave no room for a Q-Block1 block", CoapException.Reason.MESSAGE_TOO_LARGE)
         }
 
-        private suspend fun startUpload(blockSize: Int, mayRestart: Boolean) {
+        private suspend fun startUpload(blockSize: Int) {
             Blockwise.checkNumbered(body.size.toLong(), blockSize)
             generation++
             requestTag = nextRequestTag()
@@ -435,8 +446,9 @@ internal class QBlockClient(private val client: CoapClient) {
                 timing = timing,
                 nonTimeoutRandom = nonTimeoutRandom(),
                 resendsLastBlock = method in REPEATABLE_WITH_BODY,
-                mayRestart = mayRestart,
+                mayRestart = mayShrink,
                 allowsBert = limits.allowsBert,
+                maySendAgain = maySendAgain,
             )
             this.sender = sender
             logger.debug { "Q-Block1 ${method} of ${body.size} bytes in ${sender.count} blocks of $blockSize, $mode" }
@@ -452,8 +464,9 @@ internal class QBlockClient(private val client: CoapClient) {
                     is QBlockAction.Deliver -> onUploadResponse(checkNotNull(action.ref), action.message)
                     is QBlockAction.Fail -> fail(action.reason, action.diagnostic)
                     is QBlockAction.Restart -> {
-                        logger.debug { "4.13: the upload starts again with blocks of ${action.blockSize} bytes" }
-                        startUpload(action.blockSize, mayRestart = false)
+                        logger.debug { "The upload starts again with blocks of ${action.blockSize} bytes" }
+                        if (action.blockSize < sender.blockSize) mayShrink = false else maySendAgain = false
+                        startUpload(action.blockSize)
                     }
                     is QBlockAction.Drop -> logger.debug { "Dropped a response: ${action.reason}" }
                     else -> Unit
@@ -560,8 +573,8 @@ internal class QBlockClient(private val client: CoapClient) {
             if (block != null) return onBlock(message, isFollowUp = origin.blocks != null)
             val echoValue = message.options.echo
             val isChallenge = message.code == CoapCode.UNAUTHORIZED && echoValue != null && client.config.echoRetry
-            if (isChallenge && echo != null && !origin.knewEcho && origin.blocks == null) {
-                // To a copy sent before the first challenge arrived. Only what answers the repeat with Echo counts.
+            if (isChallenge && origin.echo !== echo && origin.blocks == null) {
+                // To a copy sent before the last challenge arrived. Only what answers the repeat with its value counts.
                 return logger.debug { "Dropped a 4.01 with Echo to a request sent before the Echo value was known" }
             }
             if (hasBlock) {
@@ -578,9 +591,11 @@ internal class QBlockClient(private val client: CoapClient) {
                 fail(CoapException.Reason.BLOCKWISE_FAILED, "A request for blocks was answered with ${message.code}")
             }
             val original = original
-            if (isChallenge && echo == null && original != null) {
+            val nextEcho = if (isChallenge) client.echoToReturn(origin.exchange, message, originalEchoes) else null
+            if (nextEcho != null && original != null) {
                 logger.debug { "4.01 with Echo; repeating the request with it" }
-                echo = origin.exchange.echoOf(message)
+                echo = nextEcho
+                originalEchoes++
                 // The repeat gets the whole ladder of a request without answer (§7.2).
                 originalResends = 0
                 sendOriginal(original)
@@ -837,8 +852,9 @@ internal class QBlockClient(private val client: CoapClient) {
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
                 recognizedOptions = RECOGNIZED_OPTIONS,
                 echo = echo,
+                security = security,
             )
-            sent[exchange.key.token] = Sent(exchange, sequence, generation, knewEcho = echo != null, blocks, isEchoRetry)
+            sent[exchange.key.token] = Sent(exchange, sequence, generation, echo, blocks, isEchoRetry)
             if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
             lastActivity = endpoint.now()
             return exchange
@@ -922,6 +938,7 @@ internal class QBlockClient(private val client: CoapClient) {
             original = null
             releaseLease()
             isObserving = true
+            security = client.securityOf(kept.exchange.protectedRequest)
             logger.debug { "Observing on token $token" }
             (first.options.observe ?: registrationObserve)?.let { observer.isFresh(it, kept.isProtected) }
             observer.onEstablished(kept.exchange.token, kept.exchange.protectedRequest, forgets)

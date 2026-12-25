@@ -80,6 +80,11 @@ public class PeerSecurity(
     /**
      * Protects every request to [peer] with [security] from now on, replacing what was installed for it.
      *
+     * A call or an observation under way ends in the context it began in: the server takes the rest of a body from no
+     * other. If it does not have that context any more, as with [OneContextPerCredential], a call that takes several
+     * requests begins again in the new one, once. It fails with `CoapException.Reason.UNVERIFIED_RESPONSE` where that
+     * could take effect twice, as for a POST whose last block was sent, and with Q-Block.
+     *
      * The context of [security] joins [contexts] if it is not there, such as one the application provisioned, and that
      * of the protection it replaces leaves them, unless another peer's protection has it too. Both when it is an
      * [OscoreClient] with one context or a [CombinedRequestSecurity]; the context inside any other
@@ -152,7 +157,7 @@ public class PeerSecurity(
     /**
      * Has the installed protection get [peer] ready for the body of [request]; true for [unprotectedPaths], and for a
      * server without a protection when [allowUnprotected] is set. A protection installed once the body is under way is not
-     * asked any more, and the server may refuse the rest of the body: send it again.
+     * asked any more: the rest of the body goes out in the context it began in ([install]).
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
      */

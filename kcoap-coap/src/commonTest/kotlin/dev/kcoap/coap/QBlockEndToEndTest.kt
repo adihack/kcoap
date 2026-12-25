@@ -4,6 +4,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -23,6 +24,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -144,6 +146,44 @@ class QBlockEndToEndTest {
         assertTrue(uploadBlocks.all { it.type == CoapMessageType.CON }, "Confirmable Q-Block1 blocks")
         assertOnlyQBlock(setup)
         assertNothingLeft(setup)
+    }
+
+    /** The ACK of the request carries block 0, and block 1 follows at once: it may come first, or the ACK not at all. */
+    @Test
+    fun rfc7252Section5_2_2TheFirstBlockComesWithTheAckThatTheSecondOvertook() = runTest {
+        for (method in listOf(CoapCode.GET, CoapCode.POST)) {
+            for (isLost in listOf(false, true)) {
+                val big = body(3000, 4)
+                val setup = setup(big, mode = QBlockMode.ASSUME_SUPPORTED)
+                val network = setup.fixture.network
+                var held = 0
+                network.filter = { datagram ->
+                    val message = UdpMessageCodec.decode(datagram.bytes)
+                    val isBlock0 = message.type == CoapMessageType.ACK && message.options.qBlock2?.number == 0L
+                    val isFirst = isBlock0 && held++ == 0
+                    if (isFirst && !isLost) {
+                        backgroundScope.launch {
+                            delay(10.milliseconds)
+                            network.spoof(datagram.from, datagram.to, datagram.bytes)
+                        }
+                    }
+                    !isFirst
+                }
+
+                val started = testScheduler.currentTime.milliseconds
+                val response = when (method) {
+                    CoapCode.GET -> setup.client.get(setup.uri("/big"))
+                    else -> setup.client.post(setup.uri("/store"), big)
+                }
+                val took = testScheduler.currentTime.milliseconds - started
+
+                val run = "$method, ACK lost: $isLost"
+                assertContentEquals(if (method == CoapCode.GET) big else big.reversedArray(), response.payload, run)
+                assertTrue(took < 5.seconds, "$run: took $took")
+                assertTrue(setup.stored.size <= 1, "$run: the handler ran ${setup.stored.size} times")
+                assertNothingLeft(setup, run)
+            }
+        }
     }
 
     @Test

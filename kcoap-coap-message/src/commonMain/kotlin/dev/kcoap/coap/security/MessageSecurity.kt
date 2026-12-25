@@ -103,11 +103,14 @@ public interface ClientMessageSecurity {
      * - for each collector of an observation: collectors of one resource share a registration (RFC 7641 §3.1) only within a
      *   scope. With null the client cannot tell contexts apart, so a collector also joins a registration made under an
      *   earlier one: it gets what that context may see, or nothing if the server dropped it.
+     * - for each later request of a call, to keep all of them in one context ([ProtectedRequest.protectInSameContext]), and
+     *   when one of them fails for want of it. With null a call whose context the server dropped does not begin again.
      *
      * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
      * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the
      * one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
-     * stores it files under [ProtectedRequest.cacheScope], and an Echo value goes out only if that is the same.
+     * stores it files under [ProtectedRequest.cacheScope], an Echo value goes out only if that is the same, and nobody
+     * joins a registration that went out in another.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = null
@@ -126,14 +129,20 @@ public interface ProtectedRequest {
 
     /**
      * Protects [request], which belongs to this one, in the same context as this one, whichever context
-     * [ClientMessageSecurity.protectRequest] would choose for it now. [maxMessageSize] is as there. kcoap-coap's client ends an
-     * observation so (RFC 7641 §3.6): the server takes the end only from the identity that registered it (ADR 0008), so
-     * after a new handshake a deregistration in the new context would end nothing, and on a connection, which has no
-     * Reset (RFC 8323 §7.4), the server would notify until the connection closes.
+     * [ClientMessageSecurity.protectRequest] would choose for it now. [maxMessageSize] is as there. kcoap-coap's client does
+     * so once a new handshake may have replaced that:
+     *
+     * - The later blocks of a call go so, with Q-Block as well: the server keeps the first ones of an upload for the
+     *   identity that sent them (ADR 0008), and what two identities see must not become one body.
+     * - It asks for the rest of a large notification so (RFC 7959 §2.6, RFC 9177 §4.4): the new context may see something
+     *   else, which is not for those who collect what the old one sees.
+     * - It ends the observation so (RFC 7641 §3.6): the server takes the end only from the identity that registered it
+     *   (ADR 0008), and on a connection, which has no Reset (RFC 8323 §7.4), it would notify until that closes.
      *
      * Null when the layer has only one context, or cannot use this one for another request. That does not send the
-     * request unprotected: it goes through [ClientMessageSecurity.protectRequest] then. A decorator passes the call on:
-     * without it an observation from before a change of the context outlives its collectors.
+     * request unprotected: it goes through [ClientMessageSecurity.protectRequest] then. If that names another [cacheScope],
+     * a call begins again with its first block, or fails, and an observation that needs the rest of a notification fails.
+     * A decorator passes the call on: without it a change of the context does that to every call and observation under way.
      *
      * @throws MessageSecurityException when the request cannot be protected in that context any more.
      */
@@ -151,7 +160,8 @@ public interface ProtectedRequest {
      * error that came without message security (RFC 8613 §8.2), ends a request that has no verified response
      * yet with `CoapException.Reason.UNVERIFIED_RESPONSE` and is dropped by an established observation, so a
      * party on the path cannot make the client send a request again, which would run a non-idempotent request
-     * twice under a fresh Partial IV.
+     * twice under a fresh Partial IV. Only a block-wise body whose context this client replaced meanwhile begins again
+     * after one, where that cannot run such a request twice.
      *
      * Ordering and replay protection of the notifications of a protected observation are this layer's job
      * (RFC 8613 §4.1.3.5.2, §7.4.1): the stack does not order them again, so what this returns as verified must

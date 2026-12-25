@@ -154,9 +154,11 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
   all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
   compiler asks a decorator for each.
-- **An observation stays in the context that registered it.** The server ends one only for the identity that made it
-  (ADR 0008), so the client protects the deregistration with `ProtectedRequest.protectInSameContext` of the registration,
-  also when new requests go out in another context by then, and a new collector gets a registration of its own.
+- **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
+  that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
+  the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
+  when new requests go out in another context by then (`ProtectedCall`, `SameContextSecurity`). A new collector gets a
+  registration of its own, and a call whose old context is gone begins again in the new one where that is safe.
 
 ## The CoAP endpoint as built
 
@@ -370,6 +372,8 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each; with message security as many again for clients that nothing verified, at public resources | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (protected messages that a proxy cut into Outer Blocks, and their responses) | 64 of each, apart from those above, each up to `CoapEndpointConfig.maxUnfragmentedSize` (65 535 bytes) | the same rules decide which one goes (`BLOCKWISE_TRANSFERS`); its next block gets 4.08. A longer request gets 4.13 |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
+| `QBlockServerConfig.maxPartialBodies`, `maxBodiesPerPeer` (Q-Block1 uploads, when Q-Block is on) | 64, 4; with message security as many again for clients that nothing verified, at public resources | a new upload gets 5.03 with Max-Age (`PARTIAL_BODIES`, `BODIES_PER_PEER`); those under way go on |
+| `QBlockServerConfig.maxCachedBodies`, `maxBodiesPerPeer` (Q-Block2 bodies, and completed uploads) | 64 of each, 4; as many again as for uploads | the one used longest ago goes, first one that was sent whole, and with the client's own bound its oldest (`CACHED_BODIES`, `BODIES_PER_PEER`). A GET or FETCH for its missing blocks then runs the handler again, another method gets 4.08 |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 

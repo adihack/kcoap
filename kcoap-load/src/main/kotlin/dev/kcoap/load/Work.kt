@@ -108,13 +108,7 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
     private suspend fun put(device: Device, size: Int) {
         val seed = seeds.incrementAndGet()
         val uri = device.uri("data", query = listOf("s=$seed", "n=$size"))
-        val isRenewed = device.watchRenewals()
-        val response = device.client.put(uri, Bodies.of(seed, size))
-        // The server keeps an upload for the context it began with, so the blocks of a new one find nothing to continue.
-        if (response.code == CoapCode.REQUEST_ENTITY_INCOMPLETE && isRenewed()) {
-            return tally.count("an upload met a new context")
-        }
-        expect(response, CoapCode.CHANGED)
+        expect(device.client.put(uri, Bodies.of(seed, size)), CoapCode.CHANGED)
     }
 
     private suspend fun post(device: Device) {

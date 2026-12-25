@@ -75,7 +75,11 @@ Findings SEC-3 and SEC-4 of the architecture review (WP-SEC2 in
 - For an unverified response the stack does nothing a response would cause: no Echo retry (RFC 9175 §2.3,
   RFC 8613 Appendix B.1.2 challenges are protected and still retried once), no Block1 restart or Block2
   follow-up, no Q-Block step, fallback or capability change, no end of an established observation, no
-  emission to its collectors. A request that has no verified response yet ends.
+  emission to its collectors. A request that has no verified response yet ends. One exception: when this client
+  itself has replaced the context of a block-wise call under way (a new EDHOC handshake), an unverified error to a later
+  request in the old one may mean that the server dropped that too. The call then begins again from block 0 in the new
+  context, once for each such change, unless the last block of a POST or PATCH went out. A forger gains no more than
+  that a GET, FETCH, PUT or iPATCH may run twice, which CoAP allows them to at any time (RFC 7252 §5.1).
 - **How the application sees it: an exception, not a response.** The request fails with
   `CoapException(Reason.UNVERIFIED_RESPONSE)`, whose new `response` property holds the unverified response as
   it came. An established observation drops unverified responses (a real server sends no unprotected

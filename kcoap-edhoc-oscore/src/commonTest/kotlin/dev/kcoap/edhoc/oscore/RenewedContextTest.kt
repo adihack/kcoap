@@ -126,6 +126,34 @@ class RenewedContextTest {
         stack.close()
     }
 
+    /**
+     * The server takes the rest of a body from the identity that began it (ADR 0008), so the client goes on in the old
+     * context. Where the server dropped that, the client begins the body again in the new one.
+     */
+    @Test
+    fun aBodyUnderWayDuringANewHandshakeArrives() = runTest {
+        for (isKept in listOf(true, false)) {
+            val network = InMemoryNetwork(backgroundScope, Random(1))
+            network.conditions = LinkConditions(latency = 20.milliseconds)
+            val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), edhoc = { peers, contexts ->
+                val listener = if (isKept) EdhocSessionListener { _, _ -> } else OneContextPerCredential(contexts)
+                EdhocServer(peers.responderConfig(), crypto, contexts, listener = listener)
+            })
+            stack.startCombined()
+            assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+
+            val upload = async { stack.client.put(stack.uri("/firmware"), ByteArray(50_000)) }
+            delay(50.milliseconds)
+            stack.startCombined()
+            assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+            assertEquals(true, upload.isActive, "the new context is in use before the body has ended")
+
+            assertEquals(CoapCode.CHANGED, upload.await().code)
+            assertEquals(listOf(50_000), stack.stored.map { it.size })
+            stack.close()
+        }
+    }
+
     @Test
     fun eachCredentialHasAContextOfItsOwn() = runTest {
         val contexts = InMemoryContextRepository()

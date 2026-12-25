@@ -503,13 +503,18 @@ public class CoapServer private constructor(
         val freshness = target.freshness?.takeIf { it.covers(request.code) }
         // RFC 9177 §4.1: Q-Block1 and Q-Block2 count as recognized only where the Q-Block layer takes them. It does not
         // take requests that must be fresh, so that every one of their blocks goes past the check below (ADR 0021).
-        val qBlockAccepted = freshness == null && qBlock.accepts(inbound, unprotected)
+        val takesQBlock = qBlock.accepts(inbound, unprotected)
+        val qBlockAccepted = freshness == null && takesQBlock
         val recognized = OptionCheck.SERVER_RECOGNIZED + (if (qBlockAccepted) OptionCheck.Q_BLOCK_RECOGNIZED else emptySet()) +
             (resource?.recognizedOptions ?: emptySet())
         val unrecognized = options.unrecognizedCritical(recognized)
         if (unrecognized.isNotEmpty()) {
             val numbers = unrecognized.joinToString { it.number.toString() }
-            if (!inbound.isConfirmable) {
+            // Q-Block that only this resource goes without is an option the server knows, so a 4.02 can say so. For a
+            // Reset, which anybody can send, a client does not repeat a protected POST without Q-Block (ADR 0008).
+            val isKnown = takesQBlock && !qBlockAccepted &&
+                options.unrecognizedCritical(recognized + OptionCheck.Q_BLOCK_RECOGNIZED).isEmpty()
+            if (!inbound.isConfirmable && !isKnown) {
                 // RFC 7252 §5.4.1: in a Non-confirmable message they cause a rejection.
                 inbound.reject(EndpointEvent.MessageRejected.Reason.UNRECOGNIZED_CRITICAL_OPTION, "options $numbers")
                 return null

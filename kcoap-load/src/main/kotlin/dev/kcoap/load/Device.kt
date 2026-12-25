@@ -24,7 +24,6 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.cio.endpoint
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.network.selector.SelectorManager
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -136,25 +135,11 @@ class Device(
     val kind: String,
     private val handshake: (suspend (Boolean) -> Unit)? = null,
 ) {
-    private val renewalsBegun = AtomicInteger()
-    private val renewalsEnded = AtomicInteger()
-
     /** Runs EDHOC again and goes on with the new OSCORE context; false for a client that has no EDHOC. */
     suspend fun renew(isCombined: Boolean): Boolean {
         if (handshake == null) return false
-        renewalsBegun.incrementAndGet()
-        try {
-            handshake(isCombined)
-        } finally {
-            renewalsEnded.incrementAndGet()
-        }
+        handshake(isCombined)
         return true
-    }
-
-    /** Returns a function that says whether the client may have got a new OSCORE context since. */
-    fun watchRenewals(): () -> Boolean {
-        val ended = renewalsEnded.get()
-        return { renewalsBegun.get() > ended }
     }
 
     fun uri(vararg path: String, query: List<String> = emptyList()): CoapUri =

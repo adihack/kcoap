@@ -116,8 +116,8 @@ public class CombinedRequestSecurity internal constructor(
         val sendAlone = sendAlone.takeUnless { isProbe }
         // [prepareBody] brought message_3 to the server before this body, which sends its later blocks without waiting
         // for the first and, when Non-confirmable, holds the slot of whatever it would wait for here. If it is pending
-        // now, a new handshake has replaced the context of a body under way. The server may refuse the message then, but
-        // the new message_3 is not held up.
+        // now, a new handshake has replaced the context of a body under way, and that one could not be used any more. The
+        // server may refuse the message then, but the new message_3 is not held up.
         val isOfPreparedBody = usesQBlock(request) && !(mayCarry && isConfirmable)
         if (isOfPreparedBody || !mayCarry && sendAlone == null) {
             return oscore.protectRequest(request, peer, maxMessageSize)

@@ -453,6 +453,121 @@ class RequestFreshnessTest {
         assertEquals(2, answers)
     }
 
+    /** The same with Q-Block1 (RFC 9177 §4.3), whose server answers each block of a body it is done with as it answered that. */
+    @Test
+    fun aQBlockUploadToAHandlerThatAsksForItsEchoItselfGoesAgainToo() = runTest {
+        for (isConfirmable in listOf(true, false)) {
+            val fixture = StackFixture(this)
+            val bodies = mutableListOf<ByteArray>()
+            var answers = 0
+            val server = fixture.server(CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = true))) {
+                resource("asks") {
+                    post {
+                        answers++
+                        if (options.echo.contentEquals(byteArrayOf(7))) {
+                            bodies += payload
+                            CoapResponse.changed()
+                        } else {
+                            CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(7)) }
+                        }
+                    }
+                }
+                resource("never") {
+                    post { CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(answers++.toByte())) } }
+                }
+            }
+            val client = fixture.client(
+                CoapClientConfig {
+                    preferredBlockSize = 64
+                    qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED)
+                },
+            )
+            val body = ByteArray(200) { it.toByte() }
+            suspend fun post(path: String) = client.post(fixture.uri(server, path), body) {
+                this.isConfirmable = isConfirmable
+            }
+
+            assertEquals(CoapCode.CHANGED, post("/asks").code, "confirmable=$isConfirmable")
+            assertContentEquals(body, bodies.single())
+            assertEquals(2, answers)
+
+            answers = 0
+            assertEquals(CoapCode.UNAUTHORIZED, post("/never").code)
+            assertEquals(2, answers, "one that takes no value gets the body twice")
+        }
+    }
+
+    /** As without Q-Block: OSCORE asks once after a restart (RFC 8613 Appendix B.1.2), and then the resource. */
+    @Test
+    fun aRequestWithQBlockAnswersTwoLayersThatAskForAnEcho() = runTest {
+        for (isConfirmable in listOf(true, false)) {
+            for (size in listOf(10, 3000)) {
+                val fixture = StackFixture(this)
+                var handled = 0
+                val security = ServerSide(challengeFirst = true)
+                val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+                val server = fixture.server(CoapServerConfig(security = security, qBlock = qBlock)) {
+                    resource("asks") {
+                        post {
+                            if (options.echo.contentEquals(byteArrayOf(7))) {
+                                handled++
+                                CoapResponse.changed()
+                            } else {
+                                CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(7)) }
+                            }
+                        }
+                    }
+                }
+                val client = fixture.securedClient {
+                    this.qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
+                }
+
+                val response = client.post(fixture.uri(server, "/asks"), ByteArray(size)) {
+                    this.isConfirmable = isConfirmable
+                }
+
+                assertEquals(CoapCode.CHANGED, response.code, "confirmable=$isConfirmable, $size bytes")
+                assertEquals(1, handled)
+            }
+        }
+    }
+
+    /** RFC 7959 §2.9.3: a 4.13 that names a block size is a hint for the whole upload, also when all blocks go again. */
+    @Test
+    fun anUploadThatGoesAgainWithTheValueKeepsTheBlockSizeOfTheServer() = runTest {
+        val fixture = StackFixture(this)
+        val transport = fixture.transport()
+        val echo = byteArrayOf(7)
+        val held = mutableListOf<Long>()
+        val bodies = mutableListOf<List<Long>>()
+        fixture.scripted(transport) { request ->
+            val block = request.options.block1!!
+            if (block.number == 0L) held.clear()
+            val code = when {
+                block.size > 64 -> CoapCode.REQUEST_ENTITY_TOO_LARGE
+                block.number != held.size.toLong() -> CoapCode.REQUEST_ENTITY_INCOMPLETE
+                block.more -> CoapCode.CONTINUE
+                request.options.echo.contentEquals(echo) -> CoapCode.CHANGED
+                else -> CoapCode.UNAUTHORIZED
+            }
+            if (code == CoapCode.CONTINUE) held += block.number
+            if (code == CoapCode.CHANGED) bodies += held + block.number
+            // Like a server that asks once it has the whole body, and is done with its blocks then.
+            if (!block.more) held.clear()
+            CoapMessage.response(request, code) {
+                options {
+                    block1(BlockOption(block.number, block.more, minOf(block.sizeExponent, 2)))
+                    if (code == CoapCode.UNAUTHORIZED) echo(echo)
+                }
+            }
+        }
+
+        val response = fixture.client().post(transport.uri(), ByteArray(2000))
+
+        assertEquals(CoapCode.CHANGED, response.code)
+        assertEquals(listOf((0L..31L).toList()), bodies)
+    }
+
     @Test
     fun rfc9175Section2_3AnUploadOutlivesTheWindow() = runTest {
         val fixture = StackFixture(this)
@@ -649,6 +764,37 @@ class RequestFreshnessTest {
                 assertContentEquals(body, received)
                 assertEquals(1, handled)
                 assertEquals(1, fixture.events.count { it is EndpointEvent.QBlockFallback }, "$mode, confirmable=$isConfirmable")
+            }
+        }
+    }
+
+    /** Nobody vouches for a Reset to a protected request (ADR 0008), so for one the client could not send a POST again. */
+    @Test
+    fun rfc9177Section4_1ACoveredPostFallsBackFromQBlockToo() = runTest {
+        val offered = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+        for (mode in listOf(QBlockMode.PROBE, QBlockMode.ASSUME_SUPPORTED)) {
+            for (isConfirmable in listOf(true, false)) {
+                for (size in listOf(10, 3000)) {
+                    val fixture = StackFixture(this)
+                    val received = mutableListOf<Int>()
+                    val server = fixture.server(CoapServerConfig(security = ServerSide(), qBlock = offered)) {
+                        resource("lock") {
+                            freshness = RequestFreshness(within = 30.seconds)
+                            post {
+                                received += payloadSize
+                                CoapResponse.changed()
+                            }
+                        }
+                    }
+                    val client = fixture.securedClient { qBlock = QBlockClientConfig(mode, withMessageSecurity = true) }
+
+                    val response = client.post(fixture.uri(server, "/lock"), ByteArray(size)) {
+                        this.isConfirmable = isConfirmable
+                    }
+
+                    assertEquals(CoapCode.CHANGED, response.code, "$mode, confirmable=$isConfirmable, $size bytes")
+                    assertEquals(listOf(size), received)
+                }
             }
         }
     }

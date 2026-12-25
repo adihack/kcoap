@@ -379,8 +379,8 @@ class QBlockAfterEdhocTest {
     }
 
     /**
-     * A new session's protection installed while a body is under way: its next request, for more blocks, goes out under a
-     * context that the server does not have yet, so the body ends, instead of holding the slot that message_3 waits for.
+     * A new session's protection installed while a body is under way: its next requests, for more blocks, go out in the
+     * context the body began in, which the server still has, and message_3 does not wait for the end of the body.
      */
     @Test
     fun aBodyUnderWayDoesNotHoldTheMessage3OfANewSession() = runTest {
@@ -391,13 +391,13 @@ class QBlockAfterEdhocTest {
         stack.client.put(stack.uri("/firmware"), large)
         val (_, protection) = stack.handshake().runCombined()
         network.conditions = LinkConditions(latency = 500.milliseconds)
-        val download = async { runCatching { stack.getNonConfirmable("/firmware") }.exceptionOrNull() }
+        val download = async { stack.getNonConfirmable("/firmware") }
         delay(500)
         stack.security.install(stack.client, stack.base, protection)
 
         withTimeout(10.seconds) { assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText()) }
 
-        assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, assertIs<CoapException>(download.await()).reason)
+        assertContentEquals(large, download.await().payload)
         assertFalse(protection.isMessage3Pending())
         stack.close()
     }

@@ -156,8 +156,10 @@ had expired, because it looked for expired ones only when the next transfer star
 A run of six minutes on that commit passed, with `--latency=5`, so that messages are remembered for a minute: 29,000
 calls, a heap of 32 to 49 MB under load and of 10.4 MB after it, against 8.9 MB before, 39 threads and 68 descriptors
 before and after, and no transfer left. Unlike the long run, it had clients with EDHOC renew their OSCORE context now
-and then. Six uploads of 100 KB, of some 900, were under way when that happened and ended with 4.08: the server keeps an
-upload under the context it began with. Such a PUT did not take effect, and the application has to send it again.
+and then. Six uploads of 100 KB, of some 900, were under way when that happened and ended with 4.08: their next block
+went out in the new context, and the server keeps an upload under the one it began in. All blocks of a body go in one
+context now. Another run of six minutes with that change had 31,000 calls, among them 880 such uploads and 890 renewals,
+and none of them failed for it.
 
 ## Thousands of devices
 

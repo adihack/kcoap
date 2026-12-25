@@ -153,17 +153,27 @@ internal class ClientExchange(
                 if (mode == ResponseMode.Unwanted) finish()
             }
             DeliveryOutcome.Sent -> finish()
-            DeliveryOutcome.Rejected -> end(
+            DeliveryOutcome.Rejected -> endUnanswered(
+                delivery,
                 CoapException("Request rejected with RST by $peer", CoapException.Reason.RESET),
                 ExchangeEvent.Reset(this),
             )
-            DeliveryOutcome.TimedOut -> end(
+            DeliveryOutcome.TimedOut -> endUnanswered(
+                delivery,
                 CoapException("No ACK from $peer after MAX_RETRANSMIT retransmissions", CoapException.Reason.TRANSMISSION_TIMEOUT),
                 ExchangeEvent.TimedOut(this),
             )
             DeliveryOutcome.Released -> Unit
             is DeliveryOutcome.Failed -> fail(outcome.cause)
         }
+    }
+
+    /**
+     * Ends the exchange for what became of its request, but not when a Confirmable one was only sent again for its ACK
+     * ([awaitsBlock]): a response said already that it arrived, and more of them may come.
+     */
+    private suspend fun endUnanswered(delivery: Delivery, cause: CoapException, event: ExchangeEvent) {
+        if (!hasVerifiedResponse || !delivery.isConfirmable) end(cause, event)
     }
 
     /** What [inspect] found, which decides how the endpoint answers the response at the messaging layer. */
@@ -311,7 +321,8 @@ internal class ClientExchange(
     /**
      * Hands on an [Inspection.Accepted] response. A separate response also ends the request's
      * retransmission (RFC 7252 §5.2.2: it serves as an acknowledgement) and frees a Non-confirmable request's
-     * NSTART slot; one that failed verification does neither.
+     * NSTART slot; one that failed verification does neither. Nor does a block that is not the first of its body
+     * ([awaitsBlock]).
      *
      * An inbox exchange queues it in the room [reservation] holds, which the endpoint took before verifying a
      * Confirmable response ([ExchangeInbox.tryReserve]); the caller releases a reservation this did not use.
@@ -323,7 +334,7 @@ internal class ClientExchange(
      * drops it.
      */
     suspend fun accept(response: CoapMessage, reservation: ExchangeInbox.Reservation? = null): Boolean {
-        settleRequest()
+        if (!awaitsBlock(response)) settleRequest()
         if (!isOpen) return true
         log.debug { "Response ${response.code}" }
         hasVerifiedResponse = true
@@ -362,6 +373,18 @@ internal class ClientExchange(
             }
         }
         return true
+    }
+
+    /**
+     * Whether the ACK of the request, which has not come yet, may carry a block that [response] is not. A server answers
+     * with the first block it was asked for in the ACK and sends the next ones at once (RFC 9177 §4.4), so that one of
+     * them may come first. Then the ACK is still awaited, and the request sent again for it if it was lost, which the
+     * server answers with the same ACK (RFC 7252 §4.5). Otherwise the client would miss that block, and could ask for it
+     * only after MAX_TRANSMIT_SPAN. §4.2 only allows giving up on an ACK because it is of no more use.
+     */
+    private fun awaitsBlock(response: CoapMessage): Boolean {
+        val block = response.options.qBlock2 ?: return false
+        return mode is ResponseMode.Inbox && block.number != 0L && delivery?.isConfirmable == true
     }
 
     /** Ends the exchange after an [Inspection.Rejected] response. */
