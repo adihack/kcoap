@@ -3,8 +3,11 @@ package dev.kcoap.coap.server
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.StackFixture
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
+import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -15,6 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -61,6 +65,29 @@ class AddressVerificationTest {
         val factor5 = verification(CoapServerConfig(amplification = AmplificationPolicy.ALL_RESPONSES, amplificationFactor = 5))
         assertFalse(factor5.exceedsLimit(requestSize = 10, responseSize = 50, isBurst = false))
         assertTrue(factor5.exceedsLimit(requestSize = 10, responseSize = 51, isBurst = false))
+    }
+
+    /** A response held back from an address that never answers its challenge is not kept longer than the challenge. */
+    @Test
+    fun aServerThatIsNotAskedAnyMoreDropsExpiredChallenges() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(amplification = AmplificationPolicy.ALL_RESPONSES)) {
+            resource("r") { post { CoapResponse.content(ByteArray(500)) } }
+        }
+        val raw = fixture.transport()
+        val request = post("x").toBuilder().apply {
+            messageId = 1
+            token = byteArrayOf(1)
+        }.build()
+        raw.send(fixture.address(server.endpoint), UdpMessageCodec.encode(request))
+        val answer = UdpMessageCodec.decode((raw.receive() as DatagramEvent.Received).datagram)
+        assertEquals(CoapCode.UNAUTHORIZED, answer.code)
+        assertEquals(0 to 1, server.addressVerification.sizes())
+        assertEquals(1, server.addressVerification.withheldCount())
+
+        delay(server.endpoint.parameters.exchangeLifetime + 1.seconds)
+        assertEquals(0 to 0, server.addressVerification.sizes())
+        assertEquals(0, server.addressVerification.withheldCount())
     }
 
     @Test

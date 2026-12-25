@@ -215,10 +215,12 @@ public final class dev/kcoap/edhoc/EdhocInitiator {
 	public fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/log/LoggerFactory;)V
 	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun abort (Ljava/lang/String;)[B
+	public final fun complete ()V
 	public final fun createMessage1 (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun createMessage3 (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCipherSuite ()Ldev/kcoap/edhoc/CipherSuite;
 	public final fun getFailure ()Ldev/kcoap/edhoc/EdhocException;
+	public final fun getPeerConnectionIdentifier ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public final fun getPeerCredential ()Ldev/kcoap/edhoc/AuthenticationCredential;
 	public final fun getPhase ()Ldev/kcoap/edhoc/EdhocPhase;
 	public final fun getSession ()Ldev/kcoap/edhoc/EdhocSession;
@@ -238,6 +240,7 @@ public final class dev/kcoap/edhoc/EdhocInitiatorConfig {
 	public final fun getInitialCipherSuite ()Ldev/kcoap/edhoc/CipherSuite;
 	public final fun getMethod ()Ldev/kcoap/edhoc/EdhocMethod;
 	public final fun supportedBy (Ldev/kcoap/crypto/CryptoBackend;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun withConnectionIdentifiers (Ldev/kcoap/edhoc/ConnectionIdentifierProvider;)Ldev/kcoap/edhoc/EdhocInitiatorConfig;
 }
 
 public final class dev/kcoap/edhoc/EdhocMessage : java/lang/Enum {
@@ -297,6 +300,7 @@ public final class dev/kcoap/edhoc/EdhocResponder {
 	public fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/log/LoggerFactory;)V
 	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun abort (Ljava/lang/String;)[B
+	public final fun complete ()V
 	public final fun createMessage2 (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun createMessage4 (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCipherSuite ()Ldev/kcoap/edhoc/CipherSuite;
@@ -431,8 +435,8 @@ public final class dev/kcoap/edhoc/Message3 {
 }
 
 public final class dev/kcoap/edhoc/TrustedCredentials : dev/kcoap/edhoc/CredentialResolver {
-	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;)V
-	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun resolve (Ldev/kcoap/edhoc/CredentialIdentifier;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

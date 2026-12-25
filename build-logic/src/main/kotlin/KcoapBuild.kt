@@ -4,7 +4,9 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.jvm.tasks.Jar
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.the
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
@@ -113,6 +115,13 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
 
     useSettingsRepositoriesForNodeJs()
 
+    // Two builds of one commit use the same libraries: a version range, "latest.release" or a snapshot fails the build.
+    // This is why kcoap has no lock files (docs/releasing.md, "Supply chain").
+    configurations.configureEach { resolutionStrategy.failOnNonReproducibleResolution() }
+
+    // Every module has a line and a branch floor (gradle/coverage-floors.txt), or it does not configure.
+    enforceCoverageFloor(CoverageFloors.of(this).of(name), name)
+
     // Android apps use the jvm artifacts: checkAndroidApi keeps them within kcoap's minSdk.
     pluginManager.apply("kcoap.android-api")
 
@@ -121,7 +130,8 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
     }
 
     // -Pkcoap.tests=unit runs everything except the interop tests, -Pkcoap.tests=interop only those;
-    // without the property every test runs, and interop tests skip themselves when Docker is missing.
+    // without the property every test runs, and interop tests skip themselves when Docker is missing, unless
+    // -Pkcoap.interop=required makes that a failure (InteropTests.kt).
     val selection = providers.gradleProperty("kcoap.tests").orElse("all").get()
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
@@ -134,7 +144,15 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
                 else -> error("kcoap.tests must be unit, interop or all, not '$selection'")
             }
         }
+        // A test that hangs fails with its name after five minutes, instead of holding a CI job until the job's
+        // limit. SEPARATE_THREAD, because JUnit otherwise only interrupts the test, which a read of a silent
+        // process's output ignores. The interop soaks set a longer @Timeout of their own.
+        systemProperty("junit.jupiter.execution.timeout.default", "5 m")
+        systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
     }
+    configureInteropTests(selection)
+    configureFuzzTests()
+    registerJvmTestJar(multiplatform)
 
     // A failed test shows its assertion message, its cause and its stack in the build log, on every target (the
     // JVM's Test and the native, JS and Wasm test tasks), so a CI log says why it failed without the reports.
@@ -152,6 +170,20 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
     if (!pluginManager.hasPlugin(UNPUBLISHED_PLUGIN)) {
         pluginManager.apply("kcoap.publishing")
         multiplatform.validateAbi()
+    }
+}
+
+/**
+ * `jvmTestJar`: the module's compiled jvm and common tests as `build/libs/<module>-<version>-tests.jar`, which
+ * samples/android-consumer/device-tests runs on an Android device. Never published.
+ */
+private fun Project.registerJvmTestJar(multiplatform: KotlinMultiplatformExtension) {
+    val tests = multiplatform.jvm().compilations.getByName("test").output.allOutputs
+    tasks.register<Jar>("jvmTestJar") {
+        group = "build"
+        description = "The compiled jvm and common tests, for samples/android-consumer/device-tests."
+        archiveClassifier.set("tests")
+        from(tests)
     }
 }
 
@@ -177,14 +209,11 @@ private fun KotlinMultiplatformExtension.validateAbi() {
     }
 }
 
-/** Interop tests are named *Interop* or live in an `interop` package. */
-private val INTEROP_TEST_PATTERNS = listOf("*Interop*", "*.interop.*")
-
 /**
  * Browsers for applications and Node.js for both applications and the tests. The common tests run on
- * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers; a browser run
- * would need a headless browser on every machine that runs `check`, so `jsBrowserTest` and
- * `wasmJsBrowserTest` are off.
+ * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers. `jsBrowserTest` and
+ * `wasmJsBrowserTest` are off: they would need a headless browser on every machine that runs `check`, and
+ * Karma, which is no longer developed. `scripts/test browser` runs the same compiled tests in a browser instead.
  */
 private fun KotlinJsTargetDsl.webEnvironments() {
     browser {

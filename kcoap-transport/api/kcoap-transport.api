@@ -160,8 +160,13 @@ public abstract interface class dev/kcoap/transport/MessageConnection : dev/kcoa
 	public abstract fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getPeerIdentity ()Ldev/kcoap/transport/PeerIdentity;
 	public abstract fun getRemote ()Ldev/kcoap/transport/Endpoint;
+	public fun limitMessageSize (J)V
 	public abstract fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun send ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/transport/MessageConnection$DefaultImpls {
+	public static fun limitMessageSize (Ldev/kcoap/transport/MessageConnection;J)V
 }
 
 public abstract interface class dev/kcoap/transport/PeerIdentity {

@@ -31,6 +31,9 @@ class X509CertificateTest {
         assertEquals("EDHOC Initiator Ed25519", initiator.subjectCommonName)
         assertEquals(Rfc9529Certificates.CRED_I, initiator.encoded.toHex())
         assertEquals("X509Certificate(ED25519, CN=EDHOC Initiator Ed25519)", initiator.toString())
+        val key = EcPoints.P256_G_UNCOMPRESSED.hexToBytes()
+        val forged = certificate(ecAlgorithm(TestCertificates.P_256), key, "a\nb\u202Ec" + "d".repeat(99))
+        assertEquals("X509Certificate(P256, CN=a?b?c${"d".repeat(59)})", X509Certificate.parse(forged).toString())
         assertEquals(initiator, X509Certificate.parse(Rfc9529Certificates.CRED_I.hexToBytes()))
         assertEquals(initiator.hashCode(), X509Certificate.parse(Rfc9529Certificates.CRED_I.hexToBytes()).hashCode())
         val responder = X509Certificate.parse(Rfc9529Certificates.CRED_R.hexToBytes())
@@ -75,7 +78,7 @@ class X509CertificateTest {
         // Without a version field, and with a subject that has no commonName.
         val organization = attribute("55040a", 0x0C, "org")
         val numericCn = attribute("550403", 0x12, "42")
-        val noCn = TestCertificates.sequence(TestCertificates.tlv(0x31, organization + numericCn))
+        val noCn = TestCertificates.sequence(TestCertificates.tlv(0x31, numericCn + organization))
         val bare = certificate(algorithm(TestCertificates.X25519), ByteArray(32), "x", version = false, subject = noCn)
         assertEquals(KeyType.X25519, X509Certificate.parse(bare).keyType)
         assertNull(X509Certificate.parse(bare).subjectCommonName, "only UTF8, printable and IA5 names are read")

@@ -66,8 +66,13 @@ internal class HeldBackResponses(private val capacity: Int, private val lifetime
         return entries.remove(serial)?.response
     }
 
-    private fun prune(now: Duration) {
-        while (entries.isNotEmpty() && entries.values.first().expiresAt <= now) removeOldest()
+    /** Drops the expired responses; returns when the next one expires, or null when none is left. */
+    fun prune(now: Duration): Duration? {
+        while (true) {
+            val oldest = entries.values.firstOrNull() ?: return null
+            if (oldest.expiresAt > now) return oldest.expiresAt
+            removeOldest()
+        }
     }
 
     /** Removes the oldest entry, which is also the oldest kept for its request; returns its key. */

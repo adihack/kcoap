@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Checks that the documents agree about what kcoap implements.
+
+    scripts/check-status [<repository root>]
+
+docs/checklist.md has a row with a status for each requirement, and it decides: Done means met and verified, Partial
+that some of it is, To do that nothing is, Deferred that it waits on purpose. The other documents say it again for
+their readers, and this compares what they say with the rows:
+
+- README.md, "Protocol support": the state of each protocol is that of its rows taken together.
+- docs/rfc-compliance.md: what is implemented, by section. It may be ahead of the checklist, which also asks for
+  tests, but it cannot call something open that is Done there, or done what is To do.
+- docs/roadmap.md: what is behind a milestone that is done has been started, and what is behind an open one is not
+  Done.
+- What a document lists as missing ("Not yet" in the module READMEs, "open" in the roadmap, the scope in SECURITY.md)
+  is not Done, and what it should list is there.
+- docs/checklist.md itself: its summary counts its rows, and "Biggest gaps" names nothing that is Done as a gap.
+- An ID of the checklist that a document cites exists.
+- The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md.
+
+It reads states, not sentences: whether the reasons next to them are true is for a reader to check. The tables below
+say which rows belong to which entry. When a check fails, correct the document that is wrong; when a document has a
+new entry, add it here.
+
+Exit status: 0 when they agree, 1 when they do not, 2 for invalid arguments. Needs Python 3 and nothing else.
+"""
+import re
+import sys
+from pathlib import Path
+
+
+def rows(area, *numbers):
+    """The IDs area-<number>, where a number is one, a range such as "1-9", or an x row such as "x3"."""
+    ids = []
+    for number in numbers:
+        first, _, last = str(number).partition("-")
+        prefix = "x" if first.startswith("x") else ""
+        first = int(first.removeprefix("x"))
+        ids += [f"{area}-{prefix}{n}" for n in range(first, int(last.removeprefix("x") or first) + 1)]
+    return ids
+
+
+# README.md, "Protocol support": the cell "RFC" and the rows behind it. None: the row has a state that no row of the
+# checklist has alone, since it is done for two targets and To do for the others (kmp-8).
+README = {
+    "7252": rows("coap-core", "1-9", "x1-x5"),
+    "6690": rows("coap-core", 10),
+    "7641": rows("coap-core", 11),
+    "7959": rows("coap-core", 12),
+    "9177": rows("coap-core", 13),
+    "8132": rows("coap-core", 14),
+    "7967": rows("coap-core", 15),
+    "9175": rows("coap-core", 16),
+    "8768": rows("coap-core", 17),
+    "8323": rows("coap-core", 20, "x9"),
+    "8613": rows("oscore", "1-11"),
+    "9528": rows("edhoc", "1-9"),
+    "draft-ietf-lake-pqsuites §3": None,
+    "9528 App. A, 9668": rows("edhoc-oscore", "1-7", "x1-x5"),
+    "FIPS 203, 204": None,
+    "6347, 7925, 9146": rows("coap-core", 21),
+}
+
+# docs/rfc-compliance.md: the section, the beginning of the first cell, and the rows. The first that fits counts, and
+# the entries with the same rows are taken together.
+RFC_COMPLIANCE = [
+    ("Foundations", r"RFC (8949|8742)", rows("foundations", 1)),
+    ("Foundations", r"RFC (9052|9053)", rows("foundations", 2)),
+    ("Foundations", r"RFC 8392", rows("foundations", 2, "x2")),
+    ("Foundations", r"RFC 9360", rows("foundations", 2, "x3")),
+    ("Foundations", r"RFC 5280", rows("foundations", 3, "x4")),
+    ("Foundations", r"", rows("foundations", 3, 4, "x6")),
+    ("CoAP", r"RFC 7252 §3", rows("coap-core", 1, 2, "x4")),
+    ("CoAP", r"RFC 7252 §5$", rows("coap-core", 3, 4, "x1")),
+    ("CoAP", r"RFC 7252 §5\.6", rows("coap-core", 6)),
+    ("CoAP", r"RFC 7252 §5\.7", rows("coap-core", 7, 8)),
+    ("CoAP", r"RFC 7252 §5\.10\.6", rows("coap-core", "x2")),
+    ("CoAP", r"RFC 7252 (§6|§5\.10\.1)|RFC 3986", rows("coap-core", 5)),
+    ("CoAP", r"RFC 7252 §11", rows("coap-core", "x3")),
+    ("CoAP", r"RFC 7252", README["7252"]),
+    ("CoAP", r"RFC 6690", rows("coap-core", 10)),
+    ("CoAP", r"RFC 7641", rows("coap-core", 11)),
+    ("CoAP", r"RFC 7959", rows("coap-core", 12)),
+    ("CoAP", r"RFC 9177", rows("coap-core", 13)),
+    ("CoAP", r"RFC 8132", rows("coap-core", 14)),
+    ("CoAP", r"RFC 7967", rows("coap-core", 15)),
+    ("CoAP", r"RFC 9175", rows("coap-core", 16)),
+    ("CoAP", r"RFC 8768", rows("coap-core", 17)),
+    ("CoAP", r"RFC 8516", rows("coap-core", 18)),
+    ("CoAP", r"RFC 8974", rows("coap-core", 19)),
+    ("CoAP", r"RFC 8323", rows("coap-core", 20)),
+    ("DTLS and TLS", r"RFC 7252 §9", rows("coap-core", 9)),
+    ("DTLS and TLS", r"RFC 8323 §9", rows("coap-core", "x9")),
+    ("DTLS and TLS", r"RFC", rows("coap-core", 21)),
+    ("OSCORE (RFC 8613)", r"§3", rows("oscore", 1)),
+    ("OSCORE (RFC 8613)", r"§4$", rows("oscore", 2)),
+    ("OSCORE (RFC 8613)", r"§5", rows("oscore", 3, 5)),
+    ("OSCORE (RFC 8613)", r"§7", rows("oscore", 4)),
+    ("OSCORE (RFC 8613)", r"§9", rows("oscore", "x1")),
+    ("OSCORE (RFC 8613)", r"§1[01]", rows("oscore", 7)),
+    ("OSCORE (RFC 8613)", r"App\. B", rows("oscore", 8)),
+    ("OSCORE (RFC 8613)", r"", README["8613"]),
+    ("EDHOC (RFC 9528)", r"§3\.2, §5", rows("edhoc", 1)),
+    ("EDHOC (RFC 9528)", r"Cipher suites|§3\.6", rows("edhoc", 2)),
+    ("EDHOC (RFC 9528)", r"`kid`|§3\.5", rows("edhoc", 3)),
+    ("EDHOC (RFC 9528)", r"EDHOC_Exporter|EAD|message_4|§3\.8|App\. H", rows("edhoc", 4)),
+    ("EDHOC (RFC 9528)", r"Error codes|§6", rows("edhoc", 5)),
+    ("EDHOC (RFC 9528)", r"§3\.3|§7", rows("edhoc", 6)),
+    ("EDHOC (RFC 9528)", r"", README["9528"]),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9528 App\. A\.1", rows("edhoc-oscore", 1)),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9528 App\. A\.2\.1$", rows("edhoc-oscore", 2)),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9528 App\. A\.2\.2", rows("edhoc-oscore", 3)),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9668 §3", rows("edhoc-oscore", 4)),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9668 §4", rows("edhoc-oscore", 5)),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9668 §7", rows("edhoc-oscore", "x1")),
+    ("EDHOC with CoAP and OSCORE", r"RFC 9528 §9\.7", rows("edhoc-oscore", "x2", "x3")),
+    ("EDHOC with CoAP and OSCORE", r"", README["9528 App. A, 9668"]),
+]
+
+# docs/roadmap.md: the milestones and what they delivered or will. 1 and 4 have no row of their own.
+ROADMAP = {
+    1: [], 2: rows("foundations", 3), 3: rows("foundations", 1, 2), 4: [], 5: rows("coap-core", 1, 4, 10),
+    6: rows("edhoc", 1, 2, 4), 7: rows("oscore", 1, 3, 4, 5), 8: rows("coap-core", 2, 3, 11, 12),
+    9: rows("edhoc-oscore", 2, 4), 10: rows("testing-cicd", 3, 4), 11: rows("coap-core", 20),
+    12: rows("coap-core", 21), 13: rows("foundations", "x4"), 14: rows("coap-core", 13), 15: rows("oscore", "x6"),
+    16: rows("kmp", 2), 17: rows("coap-core", "x9"), 18: rows("kmp", 1, 4), 19: rows("coap-core", 18, "x3"),
+    20: rows("testing-cicd", 7),
+}
+
+# What a document says is missing: the document, how the passage begins, what it names, and the row that says so too.
+MISSING = [
+    ("kcoap-coap/README.md", "## Not yet", {
+        "DTLS": "coap-core-21", "multicast": "coap-core-8", "proxying": "coap-core-7", "Hop-Limit": "coap-core-17"}),
+    ("kcoap-oscore/README.md", "Not yet:", {
+        "Appendix B.2": "oscore-8", "outer Block-wise": "oscore-2", "OSCORE over HTTP": "oscore-7"}),
+    ("kcoap-edhoc/README.md", "Not implemented:", {"CWT": "edhoc-3", "C509": "edhoc-3"}),
+    ("kcoap-edhoc-oscore/README.md", "Not yet:", {
+        "reverse message flow": "edhoc-oscore-3", "live interop": "edhoc-oscore-7"}),
+    ("SECURITY.md", "- features documented as not implemented", {
+        "DTLS": "coap-core-21", "Appendix B.2": "oscore-8"}),
+    ("docs/roadmap.md", "| 3 |", {"`cnf`": "foundations-2"}),
+    ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "CWT": "edhoc-3"}),
+    ("docs/roadmap.md", "| 7 |", {"Outer Block-wise": "oscore-2", "B.2 open": "oscore-8"}),
+    ("docs/roadmap.md", "| 8 |", {"proxying": "coap-core-7", "multicast": "coap-core-8"}),
+    ("docs/roadmap.md", "| 9 |", {"the reverse flow": "edhoc-oscore-3", "Outer Block1": "edhoc-oscore-4"}),
+]
+
+STATUSES = ("Done", "Partial", "To do", "Deferred")
+# "coap-core-x3", but not the anchor "#coap-core-and-companions" or a file name such as "edhoc-oscore-1.md".
+ID = re.compile(r"(?<![\w#/-])((?:foundations|coap-core|edhoc-oscore|oscore|edhoc|kmp|architecture|testing-cicd)"
+                r"-x?\d+)(?![\w-])")
+
+problems = []
+
+
+def problem(document, text):
+    problems.append(f"{document}: {text}")
+
+
+def cells(line):
+    """The cells of a table's row, or nothing for any other line. A cell may have an escaped bar in it."""
+    if not line.startswith("| "):
+        return []
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", line.rstrip())[1:-1]]
+
+
+def together(statuses):
+    """What several statuses of the checklist amount to: done, partial or todo."""
+    if all(status == "Done" for status in statuses):
+        return "done"
+    return "todo" if all(status in ("To do", "Deferred") for status in statuses) else "partial"
+
+
+def state(text):
+    """What a cell of README.md or rfc-compliance.md says: done, partial or todo, or None when it is no state."""
+    word = re.search(r"\b(done|partial|to ?do|deferred|later|interfaces only)\b", text)
+    if not word:
+        return None
+    if word[1] == "done":
+        return "partial" if re.search(r"\bto ?do\b", text) else "done"
+    return "partial" if word[1] == "partial" else "todo"
+
+
+def read(root, name):
+    path = root / name
+    if not path.is_file():
+        problem(name, "is not there")
+        return ""
+    return path.read_text(encoding="utf-8")
+
+
+def read_checklist(text):
+    """The status of every row, after checking the rows, the summary and the list of gaps."""
+    name = "docs/checklist.md"
+    status, area, areas = {}, None, {}
+    for line in text.splitlines():
+        if line.startswith("## "):
+            area = line[3:]
+        row = cells(line)
+        if row and ID.fullmatch(row[0]):
+            if row[0] in status:
+                problem(name, f"{row[0]} is there twice")
+            if len(row) != 5 or row[2] not in STATUSES:
+                problem(name, f"{row[0]} needs five cells, the third one of {', '.join(STATUSES)}")
+                continue
+            status[row[0]] = row[2]
+            areas.setdefault(area, []).append(row[2])
+
+    # The summary: rows, and rows by status, for every area and in all.
+    counts = {area: [len(found)] + [found.count(each) for each in STATUSES] for area, found in areas.items()}
+    counts["Total"] = [sum(column) for column in zip(*counts.values())]
+    summary = text.partition("\n## Summary\n")[2].partition("\n## ")[0]
+    for line in summary.splitlines():
+        row = [cell.strip("*") for cell in cells(line)]
+        if len(row) == 6 and row[1].isdigit():
+            area = re.sub(r"\[(.*)\]\(.*\)", r"\1", row[0])
+            expected = counts.pop(area, None)
+            if [int(cell) for cell in row[1:]] != expected:
+                problem(name, f"the summary has {' '.join(row[1:])} for \"{area}\", and the rows are {expected}"
+                              " (rows, then Done, Partial, To do, Deferred)")
+    for area in counts:
+        problem(name, f"the summary has no line for \"{area}\"")
+    extra = re.search(r"including the (\d+) `x` rows", summary)
+    found = sum("-x" in row for row in status)
+    if extra and int(extra[1]) != found:
+        problem(name, f"the summary says {extra[1]} `x` rows, and there are {found}")
+
+    # A gap that is closed is only named to say so.
+    for item in re.split(r"\n(?=\d+\. |   - )", text.partition("\n## Biggest gaps\n")[2]):
+        for cited in ID.finditer(item):
+            if status.get(cited[1]) == "Done" and not re.search(r"\b(done|landed)\b", item):
+                problem(name, f"\"Biggest gaps\" names {cited[1]}, which is Done")
+    return status
+
+
+def check_readme(text, status):
+    seen = set()
+    for line in text.partition("\n## Protocol support\n")[2].partition("\n## ")[0].splitlines():
+        row = cells(line)
+        if len(row) != 4 or row[1] == "RFC":
+            continue
+        if row[1] not in README:
+            problem("README.md", f"the protocol \"{row[1]}\" is new: add it to scripts/check-status")
+            continue
+        seen.add(row[1])
+        ids = README[row[1]]
+        if ids is None:
+            continue
+        says, rows_say = state(row[2]), together([status.get(each) for each in ids])
+        if says != rows_say:
+            problem("README.md", f"RFC {row[1]} is \"{says}\", and the checklist's rows make it \"{rows_say}\": "
+                    + ", ".join(f"{each} {status.get(each)}" for each in ids))
+    for missing in README.keys() - seen:
+        problem("README.md", f"\"Protocol support\" has no row for \"{missing}\"")
+
+
+def check_rfc_compliance(text, status):
+    name = "docs/rfc-compliance.md"
+    section, column, entries = None, None, {}
+    for line in text.splitlines():
+        if line.startswith("## "):
+            section = line[3:]
+        if line.startswith("|---"):
+            continue
+        row = cells(line)
+        if not row:
+            column = None
+            continue
+        if column is None:  # The head of a table.
+            column = row.index("Status") if "Status" in row else -1
+            continue
+        if column < 0:
+            continue
+        ids = next((ids for where, start, ids in RFC_COMPLIANCE if where == section and re.match(start, row[0])), None)
+        if ids is None:
+            problem(name, f"\"{row[0]}\" in \"{section}\" is new: add it to scripts/check-status")
+        elif says := state(row[column]):
+            entries.setdefault(tuple(ids), []).append((row[0], says))
+    if not entries:
+        problem(name, "has no table with a column \"Status\"")
+    for ids, found in entries.items():
+        states = {says for _, says in found}
+        says = states.pop() if len(states) == 1 else "partial"
+        statuses = [status.get(each) for each in ids]
+        rows_say = together(statuses)
+        # Partial here and Deferred there is no contradiction: something was built before it was put off.
+        if (rows_say == "done" and says != "done") or (rows_say != "todo" and says == "todo") \
+                or (rows_say == "todo" and says == "done") or (says == "partial" and set(statuses) == {"To do"}):
+            problem(name, " and ".join(f"\"{spec}\"" for spec, _ in found) + f" say \"{says}\", and the checklist says "
+                    + ", ".join(f"{each} {status.get(each)}" for each in ids))
+
+
+def check_roadmap(text, status):
+    name = "docs/roadmap.md"
+    seen = set()
+    for line in text.splitlines():
+        row = cells(line.strip())
+        if len(row) != 5 or not row[0].isdigit():
+            continue
+        number, says = int(row[0]), row[4]
+        if number in seen:
+            problem(name, f"milestone {number} is there twice")
+        seen.add(number)
+        if number not in ROADMAP:
+            problem(name, f"milestone {number} is new: add it to scripts/check-status")
+            continue
+        done = re.match(r"(done|live harnesses done)\b", says)
+        if not done and not re.match(r"(todo|last|partial)\b", says):
+            problem(name, f"milestone {number} has no state: \"{says[:40]}\"")
+        for each in ROADMAP[number]:
+            if done and status.get(each) in ("To do", "Deferred"):
+                problem(name, f"milestone {number} is done, and {each} is {status[each]} in the checklist")
+            if not done and status.get(each) == "Done":
+                problem(name, f"milestone {number} is open, and {each} is Done in the checklist")
+    for missing in sorted(ROADMAP.keys() - seen):
+        problem(name, f"there is no milestone {missing}")
+
+
+def check_missing(root, status):
+    for name, start, terms in MISSING:
+        text = read(root, name)
+        # The passage: a section after its heading, a list item or a paragraph, or one row of a table.
+        end = r"(?=\n#|\Z)" if start.startswith("#") else r"(?=\n)" if start.startswith("|") else r"(?=\n\n|\n- |\Z)"
+        passage = re.search(rf"^[ ]*{re.escape(start)}.*?{end}", text, re.S | re.M)
+        if not passage:
+            if text:
+                problem(name, f"has no passage that begins with \"{start}\"")
+            continue
+        words = re.sub(r"\s+", " ", passage[0])
+        if start.startswith("|"):
+            words = cells(passage[0].strip())[-1]  # Only the state: the milestone's name says what it delivered.
+        for term, each in terms.items():
+            if term in words and status.get(each) == "Done":
+                problem(name, f"\"{start}\" names {term} as missing, and {each} is Done in the checklist")
+            if term not in words and status.get(each) != "Done":
+                problem(name, f"\"{start}\" does not name {term}, and {each} is {status.get(each)} in the checklist")
+
+
+def check_ids(root, status):
+    for path in sorted(root.glob("*.md")) + sorted(root.glob("docs/**/*.md")) + sorted(root.glob("*/README.md")):
+        for cited in sorted(set(ID.findall(path.read_text(encoding="utf-8"))) - status.keys()):
+            problem(path.relative_to(root), f"cites {cited}, which docs/checklist.md does not have")
+
+
+def check_release(root):
+    latest = re.search(r"^## (\d+\.\d+\.\d+) - \d{4}-", read(root, "CHANGELOG.md"), re.M)
+    if not latest:
+        problem("CHANGELOG.md", "has no release, \"## <version> - <date>\"")
+        return
+    security = re.search(r"The latest release is (\S+)\.\s", read(root, "SECURITY.md"))
+    if not security or security[1] != latest[1]:
+        problem("SECURITY.md", f"does not say \"The latest release is {latest[1]}.\", as CHANGELOG.md does")
+    for name in ("README.md", "docs/getting-started.md", "kcoap-bom/README.md"):
+        for version in set(re.findall(r"dev\.kcoap:kcoap-bom:(\d[\w.-]*\w)", read(root, name))):
+            if version != latest[1]:
+                problem(name, f"installs {version}, and the latest release in CHANGELOG.md is {latest[1]}")
+
+
+def main():
+    arguments = sys.argv[1:]
+    if len(arguments) > 1 or any(argument.startswith("-") for argument in arguments):
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    root = Path(arguments[0]) if arguments else Path(__file__).resolve().parent.parent
+
+    status = read_checklist(read(root, "docs/checklist.md"))
+    for each in sorted({each for ids in [*filter(None, README.values()), *(entry[2] for entry in RFC_COMPLIANCE),
+                                         *ROADMAP.values(), *(entry[2].values() for entry in MISSING)] for each in ids}
+                       - status.keys()):
+        problem("docs/checklist.md", f"has no row {each}, which scripts/check-status compares")
+    check_readme(read(root, "README.md"), status)
+    check_rfc_compliance(read(root, "docs/rfc-compliance.md"), status)
+    check_roadmap(read(root, "docs/roadmap.md"), status)
+    check_missing(root, status)
+    check_ids(root, status)
+    check_release(root)
+
+    if problems:
+        print("\n".join(problems))
+        print(f"\n{len(problems)} disagreements. docs/checklist.md decides unless it is wrong itself.")
+        sys.exit(1)
+    print(f"The documents agree about the {len(status)} rows of docs/checklist.md.")
+
+
+main()

@@ -6,6 +6,13 @@
 // - Show declarations: true
 
 // Library unique name: <dev.kcoap:kcoap-transport-ktor>
+final class dev.kcoap.transport.ktor/DnsEndpointResolver : dev.kcoap.coap.client/EndpointResolver { // dev.kcoap.transport.ktor/DnsEndpointResolver|null[0]
+    constructor <init>(kotlin.time/Duration = ..., kotlin/Boolean = ...) // dev.kcoap.transport.ktor/DnsEndpointResolver.<init>|<init>(kotlin.time.Duration;kotlin.Boolean){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.transport.ktor/DnsEndpointResolver.toString|toString(){}[0]
+    final suspend fun resolve(dev.kcoap.coap/CoapUri): dev.kcoap.transport/Endpoint // dev.kcoap.transport.ktor/DnsEndpointResolver.resolve|resolve(dev.kcoap.coap.CoapUri){}[0]
+}
+
 final class dev.kcoap.transport.ktor/KtorTcpConnector : dev.kcoap.transport/Connector { // dev.kcoap.transport.ktor/KtorTcpConnector|null[0]
     constructor <init>(io.ktor.network.selector/SelectorManager? = ..., dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.transport.ktor/KtorTcpConnector.<init>|<init>(io.ktor.network.selector.SelectorManager?;dev.kcoap.log.LoggerFactory){}[0]
 
@@ -47,6 +54,6 @@ final class dev.kcoap.transport.ktor/KtorUdpTransport : dev.kcoap.transport/Data
         final const val DEFAULT_MAX_DATAGRAM_SIZE // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.DEFAULT_MAX_DATAGRAM_SIZE|{}DEFAULT_MAX_DATAGRAM_SIZE[0]
             final fun <get-DEFAULT_MAX_DATAGRAM_SIZE>(): kotlin/Int // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.DEFAULT_MAX_DATAGRAM_SIZE.<get-DEFAULT_MAX_DATAGRAM_SIZE>|<get-DEFAULT_MAX_DATAGRAM_SIZE>(){}[0]
 
-        final suspend fun bind(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., io.ktor.network.selector/SelectorManager? = ..., dev.kcoap.log/LoggerFactory = ...): dev.kcoap.transport.ktor/KtorUdpTransport // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.bind|bind(kotlin.String;kotlin.Int;kotlin.Int;io.ktor.network.selector.SelectorManager?;dev.kcoap.log.LoggerFactory){}[0]
+        final suspend fun bind(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., io.ktor.network.selector/SelectorManager? = ..., dev.kcoap.log/LoggerFactory = ..., kotlin/Int? = ...): dev.kcoap.transport.ktor/KtorUdpTransport // dev.kcoap.transport.ktor/KtorUdpTransport.Companion.bind|bind(kotlin.String;kotlin.Int;kotlin.Int;io.ktor.network.selector.SelectorManager?;dev.kcoap.log.LoggerFactory;kotlin.Int?){}[0]
     }
 }

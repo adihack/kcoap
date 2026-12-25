@@ -165,7 +165,7 @@ internal class QBlockWire(
                         clientMessaging.reject(effect.from, effect.message.messageId, EndpointEvent.MessageRejected.Reason.UNKNOWN_TOKEN)
                         clientEffects()
                     } else {
-                        clientMessaging.acknowledge(effect.from, effect.message.messageId)
+                        clientMessaging.acknowledge(now, effect.from, effect.message.messageId)
                         clientEffects()
                         client.onResponse(effect.message)
                     }
@@ -482,7 +482,7 @@ internal class QBlockWire(
                         })
                     }
                     is QBlockAction.NoResponse -> if (action.ref.type == CoapMessageType.CON && !reliable) {
-                        serverMessaging.acknowledge(clientAddress, action.ref.messageId)
+                        serverMessaging.acknowledge(now, clientAddress, action.ref.messageId)
                         serverEffects()
                     }
                     is QBlockAction.Reject -> respond(action.ref, response(action.ref, action.code) { payload(action.diagnostic) })

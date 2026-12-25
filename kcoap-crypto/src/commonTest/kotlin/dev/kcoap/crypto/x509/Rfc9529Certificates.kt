@@ -28,4 +28,17 @@ internal object Rfc9529Certificates {
 
     /** RFC 9529 §2.2: PK_R. */
     const val PK_R: String = "a1db47b95184854ad12a0c1a354e418aace33aa0f2c662c00b3ac55de92f9359"
+
+    /**
+     * RFC 9529 §2.8.3: the root that issued both. The RFC prints its fields and not its DER, so this encoding is put
+     * together from them. The signature it prints does not verify over it; a trust anchor's own signature is never
+     * checked (RFC 5280 §6.1), and what matters here is its key, under which those of [CRED_I] and [CRED_R] do verify.
+     */
+    const val ROOT: String =
+        "3082010e3081c1a003020102020462319e74300506032b6570301d311b301906035504030c124544484f4320526f6f74" +
+            "2045643235353139301e170d3232303331363038323331365a170d3239313233313233303030305a301d311b30190603" +
+            "5504030c124544484f4320526f6f742045643235353139302a300506032b65700321002b7b3e8057c8642944d06afe7a" +
+            "71d1c9bf961b6292bac4b04f91669bbb713be4a3233021300e0603551d0f0101ff040403020204300f0603551d130101" +
+            "ff040530030101ff300506032b65700341004bb52bbf1539b71a4aaf429778f29eda7e814680698f16c48f2a6fa4dbe8" +
+            "2541c58207ba1bc9cdb0c2fa947ffbf0f0ec0ee91a7ff37a94d9251fa5cdf1e67a0f"
 }

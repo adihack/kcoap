@@ -19,9 +19,12 @@ final enum class dev.kcoap.oscore/FreshnessPolicy : kotlin/Enum<dev.kcoap.oscore
 }
 
 final enum class dev.kcoap.oscore/OscoreError : kotlin/Enum<dev.kcoap.oscore/OscoreError> { // dev.kcoap.oscore/OscoreError|null[0]
+    enum entry ALREADY_PROTECTED // dev.kcoap.oscore/OscoreError.ALREADY_PROTECTED|null[0]
+    enum entry CONTEXT_NOT_DERIVED // dev.kcoap.oscore/OscoreError.CONTEXT_NOT_DERIVED|null[0]
     enum entry CONTEXT_NOT_FOUND // dev.kcoap.oscore/OscoreError.CONTEXT_NOT_FOUND|null[0]
     enum entry DECODE_FAILED // dev.kcoap.oscore/OscoreError.DECODE_FAILED|null[0]
     enum entry DECRYPTION_FAILED // dev.kcoap.oscore/OscoreError.DECRYPTION_FAILED|null[0]
+    enum entry MESSAGE_TOO_LARGE // dev.kcoap.oscore/OscoreError.MESSAGE_TOO_LARGE|null[0]
     enum entry REPLAY // dev.kcoap.oscore/OscoreError.REPLAY|null[0]
     enum entry SEQUENCE_EXHAUSTED // dev.kcoap.oscore/OscoreError.SEQUENCE_EXHAUSTED|null[0]
 
@@ -64,19 +67,26 @@ final class dev.kcoap.oscore/EphemeralSequenceNumberStore : dev.kcoap.oscore/Seq
 }
 
 final class dev.kcoap.oscore/InMemoryContextRepository : dev.kcoap.oscore/MutableSecurityContextRepository { // dev.kcoap.oscore/InMemoryContextRepository|null[0]
-    constructor <init>() // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/TimeSource = ...) // dev.kcoap.oscore/InMemoryContextRepository.<init>|<init>(kotlin.Int;kotlin.time.Duration;kotlin.time.TimeSource){}[0]
 
     final suspend fun add(dev.kcoap.oscore/SecurityContext) // dev.kcoap.oscore/InMemoryContextRepository.add|add(dev.kcoap.oscore.SecurityContext){}[0]
     final suspend fun addIfAbsent(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.oscore/InMemoryContextRepository.addIfAbsent|addIfAbsent(dev.kcoap.oscore.SecurityContext){}[0]
     final suspend fun find(kotlin/ByteArray, kotlin/ByteArray?): dev.kcoap.oscore/SecurityContext? // dev.kcoap.oscore/InMemoryContextRepository.find|find(kotlin.ByteArray;kotlin.ByteArray?){}[0]
     final suspend fun remove(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.oscore/InMemoryContextRepository.remove|remove(dev.kcoap.oscore.SecurityContext){}[0]
+
+    final object Companion { // dev.kcoap.oscore/InMemoryContextRepository.Companion|null[0]
+        final const val DEFAULT_MAX_ESTABLISHED_CONTEXTS // dev.kcoap.oscore/InMemoryContextRepository.Companion.DEFAULT_MAX_ESTABLISHED_CONTEXTS|{}DEFAULT_MAX_ESTABLISHED_CONTEXTS[0]
+            final fun <get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>(): kotlin/Int // dev.kcoap.oscore/InMemoryContextRepository.Companion.DEFAULT_MAX_ESTABLISHED_CONTEXTS.<get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>|<get-DEFAULT_MAX_ESTABLISHED_CONTEXTS>(){}[0]
+    }
 }
 
 final class dev.kcoap.oscore/OscoreClient : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.oscore/OscoreClient|null[0]
     constructor <init>(dev.kcoap.oscore/ClientContextResolver, dev.kcoap.log/LoggerFactory = ..., kotlin/Boolean = ...) // dev.kcoap.oscore/OscoreClient.<init>|<init>(dev.kcoap.oscore.ClientContextResolver;dev.kcoap.log.LoggerFactory;kotlin.Boolean){}[0]
     constructor <init>(dev.kcoap.oscore/SecurityContext, dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.oscore/OscoreClient.<init>|<init>(dev.kcoap.oscore.SecurityContext;dev.kcoap.log.LoggerFactory){}[0]
 
-    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.oscore/OscoreClient.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.oscore/OscoreClient.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun prepareBody(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Boolean): kotlin/Boolean // dev.kcoap.oscore/OscoreClient.prepareBody|prepareBody(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
+    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.oscore/OscoreClient.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 final class dev.kcoap.oscore/OscoreException : dev.kcoap.common/KcoapException { // dev.kcoap.oscore/OscoreException|null[0]
@@ -134,6 +144,8 @@ final class dev.kcoap.oscore/SecurityContext { // dev.kcoap.oscore/SecurityConte
         final fun <get-idContext>(): kotlin/ByteArray? // dev.kcoap.oscore/SecurityContext.idContext.<get-idContext>|<get-idContext>(){}[0]
     final val identity // dev.kcoap.oscore/SecurityContext.identity|{}identity[0]
         final fun <get-identity>(): dev.kcoap.coap.security/SecurityIdentity // dev.kcoap.oscore/SecurityContext.identity.<get-identity>|<get-identity>(){}[0]
+    final val isObserved // dev.kcoap.oscore/SecurityContext.isObserved|{}isObserved[0]
+        final fun <get-isObserved>(): kotlin/Boolean // dev.kcoap.oscore/SecurityContext.isObserved.<get-isObserved>|<get-isObserved>(){}[0]
     final val name // dev.kcoap.oscore/SecurityContext.name|{}name[0]
         final fun <get-name>(): kotlin/String // dev.kcoap.oscore/SecurityContext.name.<get-name>|<get-name>(){}[0]
     final val recipientId // dev.kcoap.oscore/SecurityContext.recipientId|{}recipientId[0]
@@ -172,6 +184,7 @@ final class dev.kcoap.oscore/SecurityContextParameters { // dev.kcoap.oscore/Sec
     final val senderId // dev.kcoap.oscore/SecurityContextParameters.senderId|{}senderId[0]
         final fun <get-senderId>(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.senderId.<get-senderId>|<get-senderId>(){}[0]
 
+    final fun destroy() // dev.kcoap.oscore/SecurityContextParameters.destroy|destroy(){}[0]
     final fun masterSalt(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSalt|masterSalt(){}[0]
     final fun masterSecret(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSecret|masterSecret(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.oscore/SecurityContextParameters.toString|toString(){}[0]

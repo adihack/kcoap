@@ -23,14 +23,16 @@ responder.processMessage1(initiator.createMessage1())
 initiator.processMessage2(responder.createMessage2())
 val (message3, session) = initiator.createMessage3()
 val responderSession = responder.processMessage3(message3)
-initiator.processMessage4(responder.createMessage4())     // only if the application profile uses message_4
+initiator.processMessage4(responder.createMessage4())     // only if the application profile uses message_4,
+// initiator.complete(); responder.complete()             // otherwise this, which wipes the key of message_4
 
 val masterSecret = session.oscoreMasterSecret()            // EDHOC_Exporter(0, h'', key length)
 ```
 
 Every failure is an `EdhocException` carrying the `EdhocError` of RFC 9528 §6; `errorMessage` is the
 error message to send, or null when none may be sent (the peer sent an error, or nothing was received
-yet). When the Responder answers message_1 with error code 2, `processMessage2` throws
+yet). `peerConnectionIdentifier` is the C_R or C_I to address it to, as soon as the peer's message was decoded,
+also when that message then failed. When the Responder answers message_1 with error code 2, `processMessage2` throws
 `EdhocPeerErrorException`. If SUITES_R names a suite the Initiator prefers and runs, the exception's
 `retryWith` is that suite and the Initiator is back at `EdhocPhase.START` with it selected: call
 `createMessage1()` again (RFC 9528 §6.3.1). Otherwise `retryWith` is null and the session is aborted.
@@ -85,7 +87,7 @@ keeps the answers too.
 | `CipherSuite`, `KeyExchangeAlgorithm` | Registry of RFC 9528 §10.2 plus suite -24; the key exchange is Diffie-Hellman or KEM |
 | `AuthenticationCredential` | CRED_x as CCS or DER certificate, with the authentication key; certificates are parsed by `dev.kcoap.crypto.x509.X509Certificate` (kcoap-crypto) |
 | `CredentialIdentifier` | ID_CRED_x: `KeyId`, `X509Thumbprint`, `X509Chain`, `Kccs`, `Other` |
-| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through `CertificateValidator` |
+| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through a `CertificateValidator`, such as kcoap-crypto's `X509PathValidator` |
 | `LocalCredential` | Own CRED_x, ID_CRED_x, private key handle, and whether it signs or does static DH |
 | `EadHandler`, `EadItem` | Produce and consume EAD_1..4; critical labels are enforced, padding is dropped |
 | `ConnectionIdentifierProvider`, `EphemeralKeySource` | Injection points for C_I / C_R and ephemeral keys (trace replay) |
@@ -99,7 +101,7 @@ both in the configuration and when a Responder receives such a message_1.
 
 - Methods 0–3, both roles; message_4; EDHOC_Exporter; EDHOC_KeyUpdate (Appendix H).
 - Cipher suites 0–6 and 24 with the default backend; 25 is in the registry and reported as not
-  implemented (its EdDSA needs Ed448, which no backend provides). Suite -24 = libedhoc's
+  implemented (its EdDSA needs Ed448, which kcoap's crypto layer does not model). Suite -24 = libedhoc's
   `EDHOC_CIPHER_SUITE_PQC_1` (ML-KEM-512, ML-DSA-44, AES-CCM-16-128-128, SHAKE256) with a backend that
   provides ML-KEM and ML-DSA. Private suites can be declared with the `CipherSuite` constructor.
   Only the suites the backend runs are offered and accepted (see above): in browsers, WebCrypto has no
@@ -109,22 +111,34 @@ both in the configuration and when a Responder receives such a message_1.
   of Appendix G.
 - Connection identifiers and compact 'kid' encoding (§3.3.2, §3.5.3.2), enforced on receipt.
 - Credentials by `kid`, `x5t` (SHA-256/64, SHA-256, SHA-384, SHAKE256), `x5chain` and `kccs`;
-  non-unique kids are tried in turn (§3.5.3). Certificates are parsed by kcoap-crypto's `x509` package
+  non-unique kids are tried in turn (§3.5.3), and one whose key is off its curve is passed over.
+  Certificates are parsed by kcoap-crypto's `x509` package
   (Ed25519, X25519, X448, P-256, P-384 and ML-DSA-44/65/87 keys), which throws only
-  `CertificateFormatException` for what cannot be used, so a malformed `x5chain` from a peer ends the
-  session with error code 1.
+  `CertificateFormatException` for what cannot be used. A credential from a peer that kcoap cannot use, such as
+  a malformed or an RSA certificate in `x5chain`, ends the session with error code 1, like one that is not trusted.
 - Error codes 0–3 and cipher suite negotiation (§6). Unknown 'kid' / 'x5t' answers with code 3;
   untrusted or unsupported identifiers with code 1, as §6.4 requires.
-- Received messages must be deterministically encoded CBOR (§3.1, §9.8); public keys and all
-  cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero check. An x-only
-  P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1` before the backend
-  sees it, which checks that x is on the curve in common code: the same share fails the same way on every
-  platform, and before an ephemeral key is generated for it.
-- Intermediate secrets (G_XY, G_RX, G_IY, PRKs, K_3/IV_3, K_4/IV_4) are wiped after use and the
+- Received messages must be CBOR in its shortest form, without a label twice in one map (§3.1, §9.8, RFC 9052 §9),
+  and of at most 1024 data items, which are checked before any is built. The labels of a map may come in any
+  order: the credentials of RFC 9529 are not sorted. The peer learns which message was malformed, and
+  `EdhocException.message` has the reason.
+- A CCS whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow, and one with `alg` only
+  with that algorithm: ES256 or ESP256, ES384 or ESP384, EdDSA or Ed25519 (RFC 9864). Static DH is none of COSE's
+  algorithms, so its key has no `alg`. `LocalCredential` refuses an own one that forbids its use. The `exp` and `nbf` claims of a CCS are **not** enforced; a
+  `CredentialResolver` can (see `CwtClaimsSet`).
+- Public keys and all cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero
+  check. An x-only P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1`
+  before the backend sees it, which checks that x is on the curve in common code: the same share fails the
+  same way on every platform, and before an ephemeral key is generated for it.
+- Intermediate secrets (G_XY, G_RX, G_IY, PRKs, salts, K_3/IV_3, K_4/IV_4) are wiped at the end of the step that
+  computed them, also when it fails or is cancelled, and the
   ephemeral keys destroyed with `PrivateKey.destroy()`, whatever backend holds them (§9.8), also a key pair
   the `EphemeralKeySource` returned in a shape EDHOC cannot use. A key-store handle whose `destroy()`
   throws, which it must not, is logged at WARN; the secrets are wiped all the same, and the handshake
-  completes or aborts with an `EdhocException` as it would have. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
+  completes or aborts with an `EdhocException` as it would have. What remains after message_3 is PRK_4e3m, for
+  message_4: a profile without message_4 calls `complete()`, which wipes it. PRK_out and PRK_exporter live in the
+  `EdhocSession`, whose owner calls `destroy()`; kcoap-edhoc-oscore does so after a handshake over CoAP,
+  unless `keepsSessionKeys` is set. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
   `IllegalStateException` instead of handing out the wiped bytes. Logging: DEBUG for protocol steps,
   TRACE for message bytes through `Logger.payload`; keys, PRKs and plaintexts are never logged.
 
@@ -153,20 +167,46 @@ signature or MAC checked.
 ### Certificates: trust and authorization
 
 `TrustedCredentials` without a `CertificateValidator` trusts only the pinned credentials: an `x5chain`
-whose end-entity certificate is not pinned fails closed. With a validator, every chain it accepts
-authenticates, whoever its end entity is, so authorize afterwards: on `EdhocSession.peerCredential`
-(its `certificate`) and `peerCredentialIdentifier`, or in a resolver that wraps the trusted one:
+whose end-entity certificate is not pinned fails closed. To accept what an authority issued, pass kcoap-crypto's
+`X509PathValidator` with the authority's certificate and the peer you expect:
 
 ```kotlin
-val authorized = CredentialResolver { id -> trusted.resolve(id).filter { it.certificate?.subjectCommonName in allowedNames } }
+val validator = X509PathValidator(
+    crypto = crypto,
+    trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
+    identity = ExpectedIdentity.dnsName("gateway.example.com"),
+)
+val trusted = TrustedCredentials(crypto, credentials = emptyList(), certificateValidator = validator)
 ```
 
-No `CertificateValidator` implementation ships yet (see the X.509 item of the
-[roadmap](../docs/roadmap.md)); a stub that accepts everything makes every certificate authenticate.
+A server with many clients decides on the certificate itself:
+
+```kotlin
+val devices = X509PathValidator(
+    crypto = crypto,
+    trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
+    identity = ExpectedIdentity { certificate ->
+        certificate.subjectCommonName.orEmpty().startsWith("device-") &&
+            revokedSerialNumbers.none { certificate.hasSerialNumber(it) }
+    },
+    purposes = setOf(KeyPurpose.CLIENT_AUTH),
+)
+```
+
+- **Revocation is not checked**, and RSA is not supported; [kcoap-crypto](../kcoap-crypto/README.md#certificates) says
+  what is checked, and what follows from that.
+- **The keyUsage counts** (RFC 9528 Appendix D.1): a certificate that has one authenticates with a signature only if it
+  allows digitalSignature, and with static Diffie-Hellman only if it allows keyAgreement. `LocalCredential` refuses an
+  own certificate that does not allow what it is used for.
+- **`x5t` names a certificate without sending it.** `TrustedCredentials(certificateChains = ...)` takes the chains this
+  side knows. Being in that list makes a chain known, not trusted: the validator decides on it at each use.
+- **A pinned certificate is trusted as it is**: its validity period and its issuer are not checked.
+- With `ExpectedIdentity.NotChecked` every peer of the authority authenticates; authorize then on
+  `EdhocSession.peerCredential` (its `certificate`), before you act on what it sends.
 
 Not implemented: CWT (`kcwt`) and C509 credentials, `x5u`/`c5u` retrieval, EAD-specific security
-applications, and §7 deduplication (left to the transport). The Responder refuses a C_R equal to C_I,
-because with OSCORE both would become the same Recipient ID (§3.3.3).
+applications, and §7 deduplication (left to the transport). Both roles refuse a C_R equal to C_I
+(RFC 9668 §4.1), because with OSCORE both would become the same Recipient ID (§3.3.3).
 
 ## Verified by
 
@@ -175,7 +215,9 @@ because with OSCORE both would become the same Recipient ID (§3.3.3).
 | RFC 9529 §2 (trace 1) | Method 0, suite 0, Ed25519 certificates by `x5t`: every message byte for byte on both sides; H(message_1), G_XY, TH_2, PRK_2e, KEYSTREAM_2, PLAINTEXT_2, MAC_2, Signature_or_MAC_2, TH_3, PRK_3e2m, PRK_4e3m, MAC_3, Signature_or_MAC_3, PLAINTEXT_3, K_3, IV_3, TH_4, K_4, IV_4, PRK_out, PRK_exporter, OSCORE Master Secret/Salt, key update; context_2/3, info encodings, messages to be signed, A_3/A_4 |
 | RFC 9529 §3 (trace 2) | Method 3, suite 2, CCS by `kid`: the rejected first message_1 and the error `02 02`, renegotiation to SUITES_I = [6, 2], then the same values as trace 1 plus SALT_3e2m, G_RX, SALT_4e3m, G_IY |
 | RFC 9529 §4 | All 15 invalid messages are rejected: encoding errors, wrong key lengths, x ≥ p, points off the curve (before Y is generated), the low-order X25519 point (Y destroyed), a short MAC, non-deterministic CBOR |
+| Certificate chains | `CertificateHandshakeTest`, on every target: methods 0–3 with suites 0, 2 and 24 between peers with certificates from an authority below a common root, by `x5chain` and by `x5t`; one refused chain for each reason, in both roles, with the same answer to the peer |
 | Round trips | Every method × suites 0–6 and 24 (every suite the backend supports: on WebCrypto not 4 and 5); both identifier encodings; message_4 on and off; EAD and padding; credentials by value; non-unique kids |
+| Secrets (RFC 9528 §9.8) | `SecretWipingTest`: every PRK, salt, AEAD key, nonce and shared secret, seen as the array the backend gets, is zero and every ephemeral key destroyed after a handshake that succeeds, meets a tampered message or fails at any one backend call, on both sides |
 | Suite negotiation | `SuiteNegotiationTest`: for every suite and method on every target, `isSupportedBy` is true exactly when a loopback handshake succeeds (the default backend, one without ChaCha20/Poly1305 and ES256, the PQ test double); SUITES_R holds only runnable suites; a selected suite the Responder cannot run gets error code 2 and the retry succeeds; SUITES_I and retries draw only on runnable suites; missing curves, KEMs and algorithms are named; `supportedBy` in both roles |
 | Post-quantum | Suite -24 and an ML-KEM-1024 / ML-DSA-87 / SHA-384 private suite, with a test double that has the FIPS 203 / 204 sizes (`FakePostQuantumBackend`): G_X 800, G_Y 768, signatures 2420 bytes, KMAC256 derivation; on the JVM with real ML-KEM and ML-DSA from `kcoap-crypto-bc` (`PostQuantumBouncyCastleTest`), with CCS (AKP COSE_Key) and ML-DSA X.509 credentials |
 | libedhoc (live, JVM) | `LibedhocInteropTest`: sessions with fresh ephemeral keys against libedhoc 0363bd3 in a container, kcoap as Initiator and as Responder, for suites 0, 2, 4, 24 × methods 0–3 and suite -24 (liboqs) × method 0; kid/CCS and x5chain; integer and byte-string identifiers; message_4; negotiation (error code 2) both ways; tampering; EAD. Both sides must agree on OSCORE secret/salt, Sender/Recipient IDs, EDHOC_Exporter and PRK_out, before and after key update |
@@ -194,5 +236,8 @@ docker build -t kcoap/libedhoc:0363bd3 interop/libedhoc
 Tests named `upstream…` record where libedhoc deviates from RFC 9528, asserting its current behaviour:
 its Responder supports only its last configured suite and skips the §5.2.3 check for a supported suite
 earlier in SUITES_I, and without an EAD callback it accepts unknown critical EAD items (§3.8). No
-deviation was found on kcoap's side. Suites 1, 3, 5 and 6 have no independent peer yet (libedhoc lacks
-them), nor does the private ML-KEM-1024 suite.
+deviation was found on kcoap's side.
+
+Suites 0 to 3 also run against Eclipse Californium with every method, and suite 2 against aiocoap, both over CoAP
+([kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md#verified-by)). Suites 5 and 6 have no independent peer yet, nor
+does the private ML-KEM-1024 suite.

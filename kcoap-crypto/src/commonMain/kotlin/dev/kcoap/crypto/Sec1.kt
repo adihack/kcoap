@@ -43,6 +43,28 @@ public object Sec1 {
         )
     }
 
+    /**
+     * [point] as `04 || x || y`, compressed or not, once it is known to lie on the curve of [type]. A backend calls
+     * this for a peer's key before the platform sees it (SEC 1 v2 §3.2.2.1): agreeing with points that are on
+     * another curve gives a static private key away piece by piece, and platforms differ in whether and how they
+     * refuse one.
+     *
+     * @throws IllegalArgumentException when [type] is not P-256 or P-384, when [point] is not a SEC1 encoding of its
+     *   length, or when it is not on the curve. The point at infinity has no such encoding.
+     */
+    public fun uncompressed(type: KeyType, point: ByteArray): ByteArray {
+        if (isCompressed(point)) return decompress(type, point)
+        val curve = curveOf(type)
+        val field = curve.field
+        require(point.size == 1 + 2 * field.byteLength && point[0].toInt() == 4) {
+            "An uncompressed $type point is 04 followed by ${2 * field.byteLength} bytes"
+        }
+        val x = field.fromBytes(point.copyOfRange(1, 1 + field.byteLength))
+        val y = field.fromBytes(point.copyOfRange(1 + field.byteLength, point.size))
+        require(field.isEqual(field.multiply(y, y), rightHandSide(curve, x))) { "The point is not on $type" }
+        return point
+    }
+
     /** Whether [point] starts like a compressed SEC1 point: with `02` or `03`. Its length is not checked. */
     public fun isCompressed(point: ByteArray): Boolean =
         point.isNotEmpty() && (point[0].toInt() == 2 || point[0].toInt() == 3)
@@ -55,23 +77,31 @@ public object Sec1 {
      *   followed by one coordinate, or when x is not below the field prime or not on the curve.
      */
     public fun decompress(type: KeyType, point: ByteArray): ByteArray {
-        val curve = when (type) {
-            KeyType.P256 -> p256
-            KeyType.P384 -> p384
-            else -> throw IllegalArgumentException("$type has no compressed points")
-        }
+        val curve = curveOf(type)
         val field = curve.field
         require(isCompressed(point) && point.size == 1 + field.byteLength) {
             "A compressed $type point is 02 or 03 followed by ${field.byteLength} bytes"
         }
         val x = field.fromBytes(point.copyOfRange(1, point.size))
-        val xCubed = field.multiply(field.multiply(x, x), x)
-        val rightHandSide = field.add(field.subtract(xCubed, field.multiply(curve.three, x)), curve.b)
+        val rightHandSide = rightHandSide(curve, x)
         var y = field.power(rightHandSide, curve.squareRootExponent)
         require(field.isEqual(field.multiply(y, y), rightHandSide)) { "The x-coordinate is not on $type" }
 
         val wantsOddY = point[0].toInt() == 3
         if (field.isOdd(y) != wantsOddY) y = field.negate(y)
         return byteArrayOf(0x04) + field.toBytes(x) + field.toBytes(y)
+    }
+
+    private fun curveOf(type: KeyType): Curve = when (type) {
+        KeyType.P256 -> p256
+        KeyType.P384 -> p384
+        else -> throw IllegalArgumentException("$type has no SEC1 points")
+    }
+
+    /** `x^3 - 3x + b`. */
+    private fun rightHandSide(curve: Curve, x: IntArray): IntArray {
+        val field = curve.field
+        val xCubed = field.multiply(field.multiply(x, x), x)
+        return field.add(field.subtract(xCubed, field.multiply(curve.three, x)), curve.b)
     }
 }

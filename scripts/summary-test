@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Tests scripts/test-summary and scripts/coverage-summary on made-up reports in a temporary directory.
+#
+#   scripts/summary-test
+#
+# Exits 0 when every case passes. Needs bash and python3.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+
+failures=0
+cases=0
+
+# expect <exit status> <description> <text the output must contain> <command>...
+expect() {
+  local want=$1 description=$2 needle=$3 output status=0
+  shift 3
+  cases=$((cases + 1))
+  output=$("$@" 2>&1) || status=$?
+  if [ "$status" -ne "$want" ]; then
+    printf 'FAILED %s: exit %s, expected %s\n%s\n' "$description" "$status" "$want" "$output"
+    failures=$((failures + 1))
+  elif ! grep -qF -- "$needle" <<<"$output"; then
+    printf 'FAILED %s: no "%s" in\n%s\n' "$description" "$needle" "$output"
+    failures=$((failures + 1))
+  fi
+}
+
+# suite <module> <target> <tests> <failures> <skipped> [<testcase element>]
+suite() {
+  mkdir -p "$1/build/test-results/$2"
+  printf '<testsuite tests="%s" failures="%s" errors="0" skipped="%s">%s</testsuite>\n' "$3" "$4" "$5" "${6:-}" \
+    >"$1/build/test-results/$2/TEST-$RANDOM$RANDOM.xml"
+}
+
+summary=("$here/test-summary")
+suite kcoap-a jvmTest 3 1 1 '<testcase classname="A" name="breaks"><failure/></testcase>'
+suite kcoap-b jvmTest 4 0 0
+suite kcoap-b jsNodeTest 5 0 0
+suite kcoap-c skippedTest 2 0 2
+
+expect 0 "adds up the modules of a target" "| jvmTest | 7 | 1 | 1 |" "${summary[@]}" --markdown '*/build/test-results/*'
+expect 0 "keeps targets apart" "| jsNodeTest | 5 | 0 | 0 |" "${summary[@]}" --markdown '*/build/test-results/*'
+expect 0 "names a failed test" "- failed: \`A.breaks\`" "${summary[@]}" --markdown '*/build/test-results/*'
+expect 0 "prints a plain table" "FAILED A.breaks" "${summary[@]}" '*/build/test-results/*'
+expect 0 "takes results that ran tests" "jvmTest" "${summary[@]}" --require-tests '*/build/test-results/jvmTest'
+expect 1 "wants a test to have run" "No test ran." "${summary[@]}" --require-tests '*/build/test-results/noTest'
+expect 1 "does not count skipped tests as run" "No test ran." "${summary[@]}" --require-tests '*/build/test-results/skippedTest'
+expect 1 "refuses an unknown flag" "scripts/test-summary" "${summary[@]}" --require-test '*/build/test-results/*'
+
+# report <module or .> <lines covered> <lines missed> <branches covered> <branches missed>
+report() {
+  mkdir -p "$1/build/reports/kover"
+  printf '<report name="r"><counter type="BRANCH" missed="%s" covered="%s"/>' "$5" "$4" >"$1/build/reports/kover/report.xml"
+  printf '<counter type="LINE" missed="%s" covered="%s"/></report>\n' "$3" "$2" >>"$1/build/reports/kover/report.xml"
+}
+
+coverage=("$here/coverage-summary" "$tmp")
+mkdir gradle
+cat >gradle/coverage-floors.txt <<'FLOORS'
+# module line branch
+total   90 80   # everything
+kcoap-a 90 70
+kcoap-b 95 85
+kcoap-c 50 50 test-support
+kcoap-d 10 10
+kcoap-e 80 60 tested-by:kcoap-a
+FLOORS
+report . 95 5 81 19
+report kcoap-a 899 101 7 3
+report kcoap-b 96 4 0 0
+report kcoap-c 6 4 6 4
+report kcoap-e 950 50 700 300
+
+expect 0 "prints the whole library" "| **whole library** | 95.0% | 90% | 81.0% | 80% |" "${coverage[@]}"
+expect 0 "marks a value below its floor" "| kcoap-a | **89.9%, below its floor** | 90% | 70.0% | 70% |" "${coverage[@]}"
+expect 0 "takes a report without branches" "| kcoap-b | 96.0% | 95% | none | 85% |" "${coverage[@]}"
+expect 0 "names test support" "| kcoap-c (test support) | 60.0% | 50% |" "${coverage[@]}"
+expect 0 "names the module with the tests" "| kcoap-e (tests in kcoap-a) | 95.0% | 80% | 70.0% | 60% |" "${coverage[@]}"
+expect 0 "says when a module has no report" "| kcoap-d | no report | 10% | no report | 10% |" "${coverage[@]}"
+expect 1 "refuses an unknown flag" "--raise" "${coverage[@]}" --lower
+
+# --raise leaves half a point of 1000 lines, but two lines of 100 or two branches of 50.
+report . 950 50 990 10
+"${coverage[@]}" --raise >/dev/null
+expect 0 "raises to half a point below" "total   94 98   # everything" cat gradle/coverage-floors.txt
+expect 0 "raises a module tested by another" "kcoap-e 94 69 tested-by:kcoap-a" cat gradle/coverage-floors.txt
+expect 0 "never lowers a floor" "kcoap-a 90 70" cat gradle/coverage-floors.txt
+report kcoap-c 80 20 40 10
+"${coverage[@]}" --raise >/dev/null
+expect 0 "leaves two lines or branches in a small module" "kcoap-c 78 76 test-support" cat gradle/coverage-floors.txt
+expect 0 "keeps comments and entries without a report" "kcoap-d 10 10" cat gradle/coverage-floors.txt
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures of $cases cases failed"
+  exit 1
+fi
+echo "All $cases cases passed"

@@ -17,6 +17,18 @@ who knows the RFC can follow the code without guessing.
   `@InternalKcoapApi` when another kcoap module needs it (below).
 - Kotlin official style, 4 spaces, lines up to 120 characters.
 
+### Checked by a machine
+
+`scripts/lint` checks the Kotlin files with [ktlint](https://ktlint.github.io/ktlint/), and CI fails when it does. The
+rules are in [`.editorconfig`](../.editorconfig), which editors read too: the Kotlin conventions as IntelliJ IDEA applies
+them, without the rules that allow only one way to break a line, since kcoap breaks lines where their parts belong
+together. It downloads ktlint once, by its checksum, and takes a few seconds; it does not need Gradle.
+
+Some rules came later than the code. [`gradle/lint-baseline.txt`](../gradle/lint-baseline.txt) says how often each file
+may break each of them, most of all the length of lines, and the check fails when a file goes above that. So a new file
+follows every rule, and a change to an old one may not add to the count. After cleaning up, `scripts/lint --update`
+lowers the counts; commit the diff.
+
 ## Dependencies and API
 
 - **Every module declares what it imports.** A module that uses a type of another module lists that
@@ -64,7 +76,7 @@ The same concept has the same name in every module, so a named-argument call sit
 | A value built from parts | `of(parts)` | `CoapCode.of(4, 4)` |
 | Binary formats and transfer encodings | `decode` / `encode` | CBOR, CoAP messages, EDHOC messages, the OSCORE option, `SubjectPublicKeyInfo.decode` |
 | Text grammars, and DER certificates by custom | `parse` | `CoapUri.parse`, `LinkFormat.parse`, `IpLiteral.parse`, `X509Certificate.parse` |
-| Input a peer sent | `parseOrNull`, `fromOptionsOrNull`: null instead of the `IllegalArgumentException` of `parse` | `CoapUri.parseOrNull`, `LinkFormat.parseOrNull` |
+| Input a peer sent | `parseOrNull`, `resolveOrNull`, `fromOptionsOrNull`: null instead of the `IllegalArgumentException` of `parse` | `CoapUri.parseOrNull`, `LinkFormat.parseOrNull` |
 | The configuration with every default | `Default` on the companion | `CoapClientConfig.Default`, `TlsClientConfig.Default` |
 | A builder's DSL factory | a function named after the class | `CoapClientConfig { ... }`, `CoapEndpointConfig { ... }` |
 
@@ -84,8 +96,15 @@ The same concept has the same name in every module, so a named-argument call sit
 - Configuration: a named-argument constructor with defaults and validation in `init`, the RFC cited in its
   messages. A configuration that is certain to grow gets a builder instead (`Builder`, `toBuilder()`, `Default`,
   a DSL factory named after the class), as `CoapEndpointConfig` and `CoapClientConfig` have; when any other
-  configuration gains a parameter, its previous constructor stays as a `@Deprecated(level = HIDDEN)` overload
+  configuration gains a parameter after 1.0, its previous constructor stays as a `@Deprecated(level = HIDDEN)` overload
   ([ADR 0012](adr/0012-configuration-shapes.md)).
+- **A member of an SPI has a default only if forgetting it is safe**: a decorator that misses one with a default
+  compiles and drops what the layer below relies on, as a wrapper of `UnprotectedRequest` did with OSCORE's freshness
+  challenge. `cacheScope` has one, since nothing is cached without it; the rest of the message-security SPI is abstract.
+- **An option of a DSL whose loss weakens security is write-only**: its getter is `@Deprecated` with
+  `DeprecationLevel.ERROR`, and kcoap reads an `internal` property. Inside the block the option hides a property of the
+  same name in the application's class, so `security = security` would assign the option to itself and drop the
+  protection in silence. `WriteOnlyOptionsTest` compiles both forms for every such option.
 - Equality that is a protocol rule is written out, not generated: the `Endpoint` variants compare as RFC 7252 and
   RFC 8323 match peers, so they are final classes with their own `equals`, not data classes. Data classes are for
   shapes an RFC fixes (`CborValue`).
@@ -100,7 +119,8 @@ below does not:
   `CoapEndpointConfig.interceptors`), so the caller cannot change it afterwards.
 - **Transfer types hand over.** On the hot paths, a value that only carries bytes from one layer to the next does
   not copy: the receiver owns the arrays afterwards and the sender must not reuse them. Transport events and
-  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`), codec and parse results, the
+  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`, with `DatagramTransport.send` as the
+  exception, whose datagram is sent again and must stay as it is), codec and parse results, the
   backend SPI's results (`KemEncapsulation`) and DTLS effects are such types, and their KDoc says it.
 - **Secrets come from functions, public bytes from properties.** `SecurityContextParameters.masterSecret()` is a
   function, so every copy of a secret shows at its call site; `senderId` is a property. Derived keys and the Common
@@ -120,12 +140,15 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
 - One exception type per facade for what goes wrong at runtime with the peer, the network, security or the
   lifecycle (`CoapException`, `OscoreException`, `EdhocException`, `CborException`, `CertificateFormatException`),
   carrying what the protocol needs to answer: a reason, an error code, a CoAP response code. It extends
-  `KcoapException` (kcoap-common). An enum of reasons that may grow says so in its KDoc, and callers keep an `else`.
+  `KcoapException` (kcoap-common). An enum or sealed type that kcoap only hands out may grow
+  ([versioning](versioning.md#how-the-build-enforces-it)); one of reasons or events says so in its KDoc.
 - The signals of the SPIs between the layers (`MessageSecurityException`, `CoapFormatException`,
-  `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-  `CertificateValidationException`) do not extend it, and each layer translates them at its boundary
+  `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`)
+  do not extend it, and each layer translates them at its boundary
   ([architecture.md](architecture.md#the-coap-endpoint-as-built), "Errors"). A layer that catches broadly lets a
-  cancellation of its caller pass unchanged and reports any other exception of what it calls as its own.
+  cancellation of its caller pass unchanged and reports any other exception of what it calls as its own. It
+  catches `Throwable`, since a `DOMException` is no `Exception`, and starts with `failureOf(thrown)` in kcoap-coap,
+  or `thrown.asException()` elsewhere.
 - CoAP error responses (4.xx, 5.xx) are responses: a client returns them to its caller, never throws them. On the
   server a resource handler may throw `CoapResponseException` to answer with one from deep in its code; the server
   turns it into that response, so it never leaves the server and is no facade exception
@@ -201,6 +224,9 @@ Use the pattern that matches the need; do not add abstraction a second implement
   (`MessageSecurityException`, `CoapFormatException`, `EdhocException`, `CoapResponseException`) is never attached
   to a record; a stack trace is for a fault on this side, at ERROR.
 - Never log keys, nonces derived from keys, or plaintext; use `log.payload(bytes)` for message bodies.
+- **A line about a protected message never shows its path or query**, which OSCORE encrypts (RFC 8613 §4.1.3.3). It
+  names the peer, the method and `identity.description`. A line that shows a path of this server's own names neither a
+  peer nor an identity ([logging.md](logging.md#what-the-levels-follow)).
 
 ## Tests
 

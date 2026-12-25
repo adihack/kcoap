@@ -4,10 +4,13 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.resolvePeer
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.common.KcoapException
+import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.transport.Endpoint
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -19,11 +22,11 @@ import kotlinx.coroutines.sync.withLock
  * ([unprotectedPaths]) go out unprotected.
  *
  * ```
- * val security = PeerSecurity()
- * val client = CoapClient(transport, scope, CoapClientConfig { this.security = security })
+ * val peers = PeerSecurity()
+ * val client = CoapClient(transport, scope, CoapClientConfig { security = peers })
  * val server = CoapUri.parse("coap://192.0.2.1")
  * val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
- * security.install(client, server, protection)
+ * peers.install(client, server, protection)
  * client.get("coap://192.0.2.1/lights")
  * ```
  *
@@ -40,23 +43,59 @@ import kotlinx.coroutines.sync.withLock
  * an EDHOC resource at another path than the default. A client with Q-Block in `QBlockMode.PROBE` under message
  * security needs nothing of the kind: its probe, refused until [install], leaves the request to the rules here.
  *
+ * **One context per server.** After a new handshake, [install] replaces the protection of the server, and the context of
+ * the old one leaves [contexts], so its C_I is free for a later session. Requests that are under way under the old
+ * context still take their responses, and an observation made with it goes on until the server drops the context; make
+ * it again under the new one.
+ *
+ * Thread safe: [install] and [remove] may run while requests are sent. A request takes the protection that is there
+ * when it is protected, and keeps it for its response.
+ *
  * An application that uses OSCORE without EDHOC routes its contexts per peer with kcoap-oscore's
  * `OscoreClient(ClientContextResolver)` instead.
  *
  * @param unprotectedPaths Uri-Paths always sent unprotected, by default the EDHOC resource.
  * @param allowUnprotected whether requests to a server without a protection go out unprotected; false by
- *   default, which fails them.
+ *   default, which fails them. **Take care with host names:** a protection covers one address, and a client whose
+ *   resolver looks names up, such as kcoap-transport-ktor's `DnsEndpointResolver`, sends a request to whatever address
+ *   the name has then. When that changes, this setting lets requests to the same URI go out in plaintext, without an
+ *   error, until a handshake with the new address; with the default they fail.
+ * @property contexts the contexts of the protections installed and of the handshakes that [EdhocClientHandshake.over]
+ *   makes with this client, whose C_I differ (RFC 9668 §4.1.1).
  */
 public class PeerSecurity(
     private val unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
     private val allowUnprotected: Boolean = false,
+    public val contexts: ClientContexts = ClientContexts(),
 ) : ClientMessageSecurity {
     private val lock = Mutex()
+
+    /**
+     * Held by [install] and [remove] until [contexts] agrees with the protections again: a context that one of them takes
+     * out may be the one another is installing. Requests do not wait for it.
+     */
+    private val changes = Mutex()
     private val protections = mutableMapOf<Endpoint, ClientMessageSecurity>()
 
-    /** Protects every request to [peer] with [security] from now on, replacing what was installed for it. */
+    /**
+     * Protects every request to [peer] with [security] from now on, replacing what was installed for it.
+     *
+     * A call or an observation under way ends in the context it began in: the server takes the rest of a body from no
+     * other. If it does not have that context any more, as with [OneContextPerCredential], a call that takes several
+     * requests begins again in the new one, once. It fails with `CoapException.Reason.UNVERIFIED_RESPONSE` where that
+     * could take effect twice, as for a POST whose last block was sent, and with Q-Block.
+     *
+     * The context of [security] joins [contexts] if it is not there, such as one the application provisioned, and that
+     * of the protection it replaces leaves them, unless another peer's protection has it too. Both when it is an
+     * [OscoreClient] with one context or a [CombinedRequestSecurity]; the context inside any other
+     * [ClientMessageSecurity] is the application's to add and remove.
+     */
     public suspend fun install(peer: Endpoint, security: ClientMessageSecurity) {
-        lock.withLock { protections[peer] = security }
+        changes.withLock {
+            retireUnused(lock.withLock { protections.put(peer, security) })
+            // After the old one, which has the same Recipient ID when the keys were updated (RFC 9528 Appendix H).
+            contextOf(security)?.let { contexts.repository.addIfAbsent(it) }
+        }
     }
 
     /**
@@ -66,15 +105,13 @@ public class PeerSecurity(
      * maps one name to different addresses over time needs [install] again for each.
      *
      * The resolver's failures reach the caller as they reach the client's requests
-     * ([dev.kcoap.coap.client.EndpointResolver]): a lookup that fails at runtime, whatever the resolver threw for
+     * ([dev.kcoap.coap.client.EndpointResolver]): a host that cannot be resolved, whatever the resolver threw for
      * it, a platform's DNS exception or the cancellation of its own `withTimeout` included, is a `CoapException`
      * with `UNRESOLVED_HOST` and that failure as cause, which Swift catches as an `NSError`. Nothing is installed
      * then.
      *
      * @return the endpoint the protection was installed for.
-     * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the resolver's lookup fails at runtime.
-     * @throws IllegalArgumentException when the resolver cannot resolve the host of [server] by design, such as a
-     *   host name given to `EndpointResolver.Default`.
+     * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host of [server] cannot be resolved.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun install(client: CoapClient, server: CoapUri, security: ClientMessageSecurity): Endpoint {
@@ -83,9 +120,26 @@ public class PeerSecurity(
         return peer
     }
 
-    /** Removes the protection for [peer]: requests to it fail again, unless [allowUnprotected]. */
+    /**
+     * Removes the protection for [peer], and its context from [contexts] as [install] does: requests to it fail again,
+     * unless [allowUnprotected]. Also with that, a call or an observation that began under the protection sends nothing
+     * without it: it fails with `CoapException.Reason.SECURITY` when it needs a further block.
+     */
     public suspend fun remove(peer: Endpoint) {
-        lock.withLock { protections.remove(peer) }
+        changes.withLock { retireUnused(lock.withLock { protections.remove(peer) }) }
+    }
+
+    /** Takes the context of [old] out of [contexts] when no protection has it any more; under [changes]. */
+    private suspend fun retireUnused(old: ClientMessageSecurity?) {
+        val context = old?.let(::contextOf) ?: return
+        val isUsed = lock.withLock { protections.values.any { contextOf(it) === context } }
+        if (!isUsed) contexts.repository.remove(context)
+    }
+
+    private fun contextOf(security: ClientMessageSecurity): SecurityContext? = when (security) {
+        is OscoreClient -> security.onlyContext
+        is CombinedRequestSecurity -> contextOf(security.oscore)
+        else -> null
     }
 
     /** Whether a protection is installed for [peer]. */
@@ -97,13 +151,36 @@ public class PeerSecurity(
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
      */
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
+        protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
+
+    /**
+     * Has the installed protection get [peer] ready for the body of [request]; true for [unprotectedPaths], and for a
+     * server without a protection when [allowUnprotected] is set. A protection installed once the body is under way is not
+     * asked any more: the rest of the body goes out in the context it began in ([install]).
+     *
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     */
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean =
+        protectionFor(request, peer)?.prepareBody(request, peer, mayWait) ?: true
+
+    /**
+     * The scope the installed protection gives for [request], or [CacheScope.Unprotected] when it goes out unprotected
+     * on purpose. The context of every session has a scope of its own, so once the protection of a new session is
+     * installed, a client with a response cache serves nothing that came under the old one.
+     *
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     */
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
+        val security = protectionFor(request, peer) ?: return CacheScope.Unprotected
+        return security.cacheScope(request, peer)
+    }
+
+    /** The protection [request] goes through, or null when it goes unprotected on purpose. */
+    private suspend fun protectionFor(request: CoapMessage, peer: Endpoint): ClientMessageSecurity? {
         if (request.options.path in unprotectedPaths) return null
         val security = lock.withLock { protections[peer] }
-        if (security == null) {
-            if (allowUnprotected) return null
-            throw MessageSecurityException("No message security installed for $peer")
-        }
-        return security.protectRequest(request, peer)
+        if (security == null && !allowUnprotected) throw MessageSecurityException("No message security installed for $peer")
+        return security
     }
 }

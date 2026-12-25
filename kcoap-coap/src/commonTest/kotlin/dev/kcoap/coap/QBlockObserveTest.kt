@@ -7,7 +7,6 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -27,6 +26,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -65,13 +65,17 @@ class QBlockObserveTest {
         /** The FETCH payloads the handler saw. */
         val queries = mutableListOf<ByteArray>()
 
+        /** The ETag of version 0, which a registration may name to get a 2.03 (RFC 7252 §5.10.6.2). */
+        var firstTag: ByteArray? = null
+
         override val notificationType: CoapMessageType get() = type
 
         override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
 
         override suspend fun handleFetch(context: RequestContext): CoapResponse {
             queries += context.payload
-            return CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
+            val content = CoapResponse.content(bodies(version), ContentFormat.OCTET_STREAM)
+            return firstTag?.takeIf { version == 0 }?.let { tag -> content.withOptions { etag(tag) } } ?: content
         }
 
         fun change() {
@@ -187,11 +191,13 @@ class QBlockObserveTest {
     /** M of block [num] of a body of [count] blocks, as the figures write it. */
     private fun m(num: Int, count: Int): Int = if (num < count - 1) 1 else 0
 
-    private fun fetch(setup: Setup, query: ByteArray): CoapRequest = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(setup.uri)).apply {
-        payload = query
-        contentFormat(ContentFormat.OCTET_STREAM)
-        nonConfirmable()
-    }.build()
+    private fun fetch(setup: Setup, query: ByteArray, etag: ByteArray? = null): CoapRequest =
+        CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(setup.uri)).apply {
+            payload = query
+            contentFormat(ContentFormat.OCTET_STREAM)
+            etag?.let { tag -> options { etag(tag) } }
+            nonConfirmable()
+        }.build()
 
     /** Nothing is left once the observation ended and NON_PARTIAL_TIMEOUT passed: no exchange, lease, observer or body. */
     private suspend fun assertNothingLeft(setup: Setup) {
@@ -405,6 +411,7 @@ class QBlockObserveTest {
             payload = query.copyOfRange((num * 1024).toInt(), minOf(query.size, (num * 1024 + 1024).toInt()))
             options {
                 uriPath("obs")
+                formatFor(CoapCode.FETCH)
                 observe(0)
                 requestTag(tag)
                 size1(query.size.toLong())
@@ -424,6 +431,7 @@ class QBlockObserveTest {
                 token = peer.token()
                 options {
                     uriPath("obs")
+                    formatFor(CoapCode.FETCH)
                     qBlock2(BlockOption(10, true, 6))
                 }
             },
@@ -540,6 +548,49 @@ class QBlockObserveTest {
     }
 
     /**
+     * The same for a registration answered without a body, by a 2.03 or an empty 2.05. The client took the copy's
+     * token for the observation's when the answer came there, and reset the first notification: the observation was
+     * over on the server, and silent for the application.
+     */
+    @Test
+    fun rfc9177Section4_3ALostRegistrationResponseWithoutABodyComesAgainOnTheTokenOfTheNotifications() = runTest {
+        val tag = byteArrayOf(0x51, 0x52)
+        for ((expected, first) in listOf(CoapCode.VALID to body(100, 2), CoapCode.CONTENT to ByteArray(0))) {
+            val name = if (expected == CoapCode.VALID) "a 2.03" else "an empty 2.05"
+            val bodies = listOf(first, body(3 * 1024 + 300, 3), body(200, 4))
+            val setup = setup({ bodies[it] })
+            var isLost = false
+            setup.fixture.network.filter = { datagram ->
+                val message = runCatching { UdpMessageCodec.decode(datagram.bytes) }.getOrNull()
+                val loses = !isLost && message?.code == expected
+                if (loses) isLost = true
+                !loses
+            }
+            val request = fetch(setup, body(2 * 1024 + 100, 1), tag.takeIf { expected == CoapCode.VALID })
+            setup.resource.firstTag = tag.takeIf { expected == CoapCode.VALID }
+            setup.observe(this, request)
+            repeat(2) {
+                delay(10.seconds)
+                setup.resource.change()
+            }
+            delay(10.seconds)
+
+            assertEquals(listOf(expected, CoapCode.CONTENT, CoapCode.CONTENT), setup.received.map { it.code }, name)
+            assertEquals(bodies.drop(1).map { it.toList() }, setup.received.drop(1).map { it.payload.toList() }, name)
+            assertEquals(1, setup.resource.observerCount, name)
+            val sent = setup.fixture.sentBy(setup.client.endpoint)
+            assertTrue(sent.none { it.type == CoapMessageType.RST }, "$name: no Reset")
+            val uploads = sent.filter { it.options.qBlock1 != null }
+            assertEquals(listOf(0L, 1L, 2L, 2L), uploads.map { it.options.qBlock1!!.number }, "$name: block 2 again")
+            val answers = setup.fixture.sentBy(setup.server.endpoint)
+            assertTrue(answers.none { it.hasToken(uploads[3].token) }, "$name: nothing on the copy's token")
+            assertEquals(2, answers.count { it.code == expected && it.hasToken(uploads[2].token) && it.options.observe == 0L }, name)
+            assertEquals(3, setup.resource.queries.size, "$name: the handler ran once for the registration")
+            assertEquals(1, setup.client.endpoint.exchangeCount(), "$name: only the observation's token is kept")
+        }
+    }
+
+    /**
      * RFC 9177 §4.7, Figure 15: a FETCH registration uploaded in Q-Block1 whose 2.05 is one block. The Continues and
      * requests for missing blocks of a later notification body carry the upload's Request-Tag and no payload, so the
      * server finds the body under the observation, never running its handler again for them.
@@ -627,6 +678,105 @@ class QBlockObserveTest {
         assertEquals(setup.resource.version, delivered.last(), "the latest state arrives")
         assertTrue(setup.fixture.events.any { it is EndpointEvent.QBlockRecovery && !it.isRequestedByPeer }, "lost blocks were asked for")
         assertEquals(1, setup.client.endpoint.exchangeCount(), "§4.4: the observation's token alone stays")
+    }
+
+    /**
+     * RFC 9177 §4.4: Q-Block2 with M unset asks for that block alone, also in a registration. Its response is then out,
+     * so a change is notified, and an observer that no longer answers is found out (RFC 7641 §4.5).
+     */
+    @Test
+    fun rfc9177Section4_4ARegistrationForOneBlockIsNotifiedOfChanges() = runTest {
+        for (size in listOf(64, 200)) for (type in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            val s = setup({ body(size, it) }, type = CoapMessageType.CON)
+            val peer = QBlockPeer.of(s.fixture, s.server)
+            val token = peer.token()
+            peer.send(
+                CoapMessage.request(CoapCode.GET) {
+                    this.type = type
+                    this.token = token
+                    options { uriPath("obs"); observe(0); qBlock2(BlockOption(0, false, 2)) }
+                },
+            )
+            val registration = peer.next()
+            assertEquals(0L, registration?.options?.qBlock2?.number, "$size bytes, $type")
+            assertNotNull(registration?.options?.observe, "$size bytes, $type")
+            delay(5.seconds)
+
+            s.resource.change()
+            val notification = peer.next()
+            assertTrue(notification?.hasToken(token) == true && notification.options.observe != null, "$size bytes, $type: $notification")
+            // Never acknowledged, it is the last (RFC 7641 §4.5).
+            delay(100.seconds)
+            assertEquals(0, s.server.stats().observers, "$size bytes, $type")
+        }
+    }
+
+    /**
+     * RFC 9177 §4.5: a request for a missing block carries no Observe. One for block 0 with Observe registers or
+     * deregisters (RFC 7641 §3.1, §3.6), also while the body it could be a missing block of is still kept.
+     */
+    @Test
+    fun rfc9177Section4_5ARequestForBlock0WithObserveIsNoRequestForAMissingBlock() = runTest {
+        for (requestType in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            val s = setup({ body(200, it) }, type = CoapMessageType.NON)
+            val peer = QBlockPeer.of(s.fixture, s.server)
+            fun get(token: ByteArray, observe: Long) = CoapMessage.request(CoapCode.GET) {
+                type = requestType
+                this.token = token
+                options {
+                    uriPath("obs")
+                    observe(observe)
+                    qBlock2(BlockOption(0, false, 2))
+                }
+            }
+            val token = peer.token()
+            peer.send(get(token, 0))
+            assertNotNull(peer.next()?.options?.observe, "$requestType")
+            assertEquals(1, s.resource.observerCount, "$requestType")
+
+            peer.send(get(token, 1))
+            val farewell = peer.next()
+            assertEquals(CoapCode.CONTENT, farewell?.code, "$requestType")
+            assertEquals(null, farewell?.options?.observe, "$requestType: the deregistration is no notification")
+            assertEquals(0, s.resource.observerCount, "$requestType: deregistered")
+
+            // The state changes unseen, and the client registers anew while the older body is still kept.
+            s.resource.change()
+            val second = peer.token()
+            peer.send(get(second, 0))
+            val registration = peer.next()
+            assertNotNull(registration?.options?.observe, "$requestType")
+            assertContentEquals(body(200, 1).copyOf(64), registration?.payload, "$requestType: the state of now")
+            assertEquals(1, s.resource.observerCount, "$requestType: registered again")
+            delay(5.seconds)
+            s.resource.change()
+            val notification = peer.next()
+            assertNotNull(notification?.options?.observe, "$requestType")
+            assertTrue(notification.hasToken(second), "$requestType: $notification")
+        }
+    }
+
+    /** The control: without Observe, block 0 alone is a missing block, which comes from the kept body (§4.4). */
+    @Test
+    fun rfc9177Section4_4ARequestForBlock0WithoutObserveIsAnsweredFromTheKeptBody() = runTest {
+        val s = setup({ body(200, it) }, type = CoapMessageType.NON)
+        val peer = QBlockPeer.of(s.fixture, s.server)
+        fun get(more: Boolean) = CoapMessage.request(CoapCode.GET) {
+            type = CoapMessageType.NON
+            token = peer.token()
+            options {
+                uriPath("obs")
+                qBlock2(BlockOption(0, more, 2))
+            }
+        }
+        peer.send(get(more = true))
+        val first = peer.drain(1.seconds).first()
+        s.resource.change()
+        peer.send(get(more = false))
+
+        val again = peer.drain(1.seconds).single()
+        assertContentEquals(first.payload, again.payload)
+        assertContentEquals(first.options.etags.single(), again.options.etags.single())
     }
 
     /** RFC 7641 §3.6, RFC 9177 §4.5: every block is a notification, and a Reset to any of them removes the observer. */
@@ -789,6 +939,24 @@ class QBlockObserveTest {
             "block 0 piggybacked; NSTART 1: each Confirmable block waits for the previous ACK",
         )
         assertEquals(bodies.map { it.toList() }, setup.received.map { it.payload.toList() })
+    }
+
+    /** The rest of its first body says that the registration arrived, so an ACK that never comes ends nothing. */
+    @Test
+    fun rfc7252Section5_2_2AnObservationOutlivesTheAckOfItsRegistration() = runTest {
+        val bodies = List(2) { body(3 * 1024 + 300, it) }
+        val setup = setup({ bodies[it] }, type = CoapMessageType.CON)
+        val id by lazy { setup.fixture.sentBy(setup.client.endpoint).first().messageId }
+        setup.drop { message, _ -> message.type == CoapMessageType.ACK && message.messageId == id }
+        setup.observe(this, CoapRequest.Builder(CoapCode.GET, CoapUri.parse(setup.uri)).build())
+        delay(parameters.maxTransmitWait + 10.seconds)
+        val copies = setup.fixture.sentBy(setup.client.endpoint).count { it.isRequest && it.messageId == id }
+        assertEquals(1 + parameters.maxRetransmit, copies)
+        setup.resource.change()
+        delay(10.seconds)
+
+        assertEquals(bodies.map { it.toList() }, setup.received.map { it.payload.toList() })
+        assertEquals(1, setup.resource.observerCount)
     }
 
     /**
@@ -954,10 +1122,19 @@ class QBlockObserveTest {
         var completed = false
         private var messageId = 0x7000
 
-        /** Starts observing `/obs`, Non-confirmable; the job collects into [received] and records how it ended. */
-        fun observe(test: TestScope): Job = test.backgroundScope.launch {
+        /**
+         * Starts observing `/obs`, Non-confirmable, with a FETCH if there is a [query]; the job collects into
+         * [received] and records how it ended.
+         */
+        fun observe(test: TestScope, query: ByteArray? = null): Job = test.backgroundScope.launch {
+            val request = CoapRequest.Builder(if (query == null) CoapCode.GET else CoapCode.FETCH, CoapUri.parse(server.uri("/obs")))
+            request.nonConfirmable()
+            query?.let {
+                request.payload = it
+                request.contentFormat(ContentFormat.OCTET_STREAM)
+            }
             try {
-                client.observe(server.uri("/obs")) { nonConfirmable() }.collect { received += it }
+                client.observe(request.build()).collect { received += it }
                 completed = true
             } catch (e: CoapException) {
                 failure = e
@@ -1031,8 +1208,8 @@ class QBlockObserveTest {
     }
 
     /** Message security that protects nothing: its client takes `withMessageSecurity`, but every request goes plain. */
-    private val protectsNothing = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+    private val protectsNothing = object : SimpleClientSecurity {
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 
     /**
@@ -1071,6 +1248,32 @@ class QBlockObserveTest {
                 "body 2 is older than body 1 (RFC 7641 §3.4); 0 and 3 are finished, 5 starts without Observe; security $security",
             )
             assertEquals(listOf(5L, 7L, 9L), s.received.map { it.options.observe })
+        }
+    }
+
+    /**
+     * RFC 9177 §4.7: the requests for blocks of a registration uploaded with Q-Block1 leave its body out, so a server
+     * that runs its handler again for one, as libcoap does, answers another query. A GET gets the changed
+     * representation that way.
+     */
+    @Test
+    fun rfc9177Section4_7ANewBodyWithoutObserveIsNoNotificationOfAnUploadedRegistration() = runTest {
+        for (query in listOf(null, body(100, 9))) {
+            val s = scripted()
+            s.observe(this, query)
+            if (query != null) s.requests.receive()
+            val (peer, registration) = s.requests.receive()
+            s.server.send(peer, s.plain(registration.token, 1, "first"))
+            s.server.send(peer, s.block(registration.token, 0, body(192, 2), 2, 2))
+
+            val (_, missing) = s.requests.receive()
+            assertEquals(1L, missing.options.qBlock2List.first().number, "asks for the blocks that did not come")
+            s.sendBody(peer, missing.token, body(128, 3), 3, null)
+            s.sendBody(peer, registration.token, body(128, 4), 4, 4)
+            delay(1.seconds)
+
+            val expected = listOfNotNull("first".encodeToByteArray(), body(128, 3).takeIf { query == null }, body(128, 4))
+            assertEquals(expected.map { it.toList() }, s.received.map { it.payload.toList() }, "query of ${query?.size} bytes")
         }
     }
 

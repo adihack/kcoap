@@ -26,6 +26,11 @@ import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.DatagramFate
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.InMemoryTransport
@@ -109,6 +114,8 @@ class OscoreQBlockEndToEndTest {
         val rejected: MutableList<String>,
         val wire: MutableList<Wire>,
         val events: MutableList<EndpointEvent>,
+        val contexts: MutableSecurityContextRepository,
+        val warnings: MutableList<LogRecord>,
     ) {
         fun uri(path: String): String = "coap://${serverTransport.localEndpoint.host}:${serverTransport.localEndpoint.port}$path"
 
@@ -131,7 +138,13 @@ class OscoreQBlockEndToEndTest {
         val wire = Collections.synchronizedList(mutableListOf<Wire>())
         network.tap = { datagram, fate -> wire += Wire(datagram.from, runCatching { UdpMessageCodec.decode(datagram.bytes) }.getOrNull(), fate) }
         val events = Collections.synchronizedList(mutableListOf<EndpointEvent>())
+        val warnings = Collections.synchronizedList(mutableListOf<LogRecord>())
+        val logConfig = LogConfig.build {
+            level = LogLevel.WARN
+            sink = LogSink { warnings += it }
+        }
         fun endpointConfig(offset: Int) = CoapEndpointConfig {
+            loggerFactory = LoggerFactory(logConfig)
             parameters = this@OscoreQBlockEndToEndTest.parameters
             timeSource = testScheduler.timeSource
             random = Random(seed * 10 + offset)
@@ -141,13 +154,15 @@ class OscoreQBlockEndToEndTest {
         val serverParameters = SecurityContextParameters(secret, byteArrayOf(0x0b), byteArrayOf(0x0a))
         val serverContext = if (restartedServer) restoredContext(serverParameters, crypto) else ephemeralContext(serverParameters, crypto)
 
+        val contexts = InMemoryContextRepository().apply { add(serverContext) }
+
         val stored = Collections.synchronizedList(mutableListOf<ByteArray>())
         val observed = Observed()
         val big = body(3000, seed)
         val serverTransport = network.attach()
         val coapServer = CoapServer(
             CoapEndpoint(serverTransport, backgroundScope, endpointConfig(1)),
-            CoapServerConfig(security = OscoreServer(InMemoryContextRepository().apply { add(serverContext) }), qBlock = server, defaultAccess = defaultAccess),
+            CoapServerConfig(security = OscoreServer(contexts), qBlock = server, defaultAccess = defaultAccess),
         ) {
             resource("big") { get { CoapResponse.content(big, ContentFormat.OCTET_STREAM) } }
             add(observed)
@@ -171,7 +186,7 @@ class OscoreQBlockEndToEndTest {
         )
         return Setup(
             network, coapServer, serverTransport, coapClient, clientTransport, stored, observed,
-            recording.requests, recording.responses, recording.unverified, recording.rejected, wire, events,
+            recording.requests, recording.responses, recording.unverified, recording.rejected, wire, events, contexts, warnings,
         )
     }
 
@@ -230,6 +245,34 @@ class OscoreQBlockEndToEndTest {
         setup.close()
     }
 
+    /**
+     * An application revokes a client by removing its context, and "nothing may be protected with it any more"
+     * ([MutableSecurityContextRepository.remove]): the sets of a body that would go out by themselves do not.
+     */
+    @Test
+    fun aRemovedContextStopsABodyThatIsUnderWay() = runTest {
+        val setup = setup(client = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true))
+        val context = checkNotNull(setup.contexts.find(byteArrayOf(0x0a), null))
+        // The client's Continues are lost, so every set waits for its timer (RFC 9177 §7.2).
+        var requests = 0
+        setup.network.filter = { it.from != setup.clientTransport.localEndpoint || requests++ == 0 }
+        val get = launch { runCatching { setup.client.get(setup.uri("/big")) { nonConfirmable() } } }
+        delay(3.seconds)
+        val sent = setup.fromServer().size
+        assertTrue(sent in 10..30, "some sets of 47 blocks went out: $sent")
+
+        assertTrue(setup.contexts.remove(context))
+        val sequence = context.peekSequenceNumber()
+        setup.warnings.clear()
+        delay(1.minutes)
+
+        assertEquals(sent, setup.fromServer().size, "nothing more on the wire")
+        assertEquals(sequence, context.peekSequenceNumber(), "nothing was protected with the removed context")
+        assertEquals(1, setup.warnings.size, "the server does not try every later block: ${setup.warnings}")
+        get.cancel()
+        setup.close()
+    }
+
     @Test
     fun rfc9177Section7_1ConfirmableBodiesGoInLockStepUnderOscore() = runTest {
         val setup = setup(client = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true))
@@ -260,7 +303,7 @@ class OscoreQBlockEndToEndTest {
         val probe = setup.inner.single { it.has(qBlockOptions) }
         assertEquals("/.well-known/core", probe.options.path, "only the probe carried Q-Block")
         val fallback = setup.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue("4.02" in fallback.reason, "the protected probe got an inner 4.02: ${fallback.reason}")
+        assertTrue("4.02" in fallback.detail, "the protected probe got an inner 4.02: ${fallback.detail}")
         assertTrue(setup.inner.any { it.options.block2 != null }, "RFC 7959 carried the body")
         // The 4.02 went inside OSCORE: on the wire the answer to the probe is a protected 2.04 (RFC 8613 §4.2).
         val probeOnTheWire = setup.wire.first { it.from == setup.clientTransport.localEndpoint && it.message?.code?.isRequest == true }

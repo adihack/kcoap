@@ -90,6 +90,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">No Swift package yet</span>
           <p>kcoap 0.1.0 is on Maven Central, its iOS and macOS artifacts included. There is no XCFramework and no Swift Package Manager package. kcoap’s public suspend functions list <code>KcoapException</code> in <code>@Throws</code>, so their failures reach Swift as an <code>NSError</code>; a Swift smoke test in the macOS CI job checks that, and has passed since its first run on 6 November 2026. CI runs the common tests on macOS and the iOS simulator; nothing has run on an iPhone yet.</p>
@@ -249,7 +253,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
           <dt>The app crashes when a request times out</dt>
           <dd>The function Swift calls has no <code>@Throws</code>. Add <code>@Throws(Exception::class)</code> to every function of your shared module that Swift calls and that can throw.</dd>
           <dt>The app crashes on a malformed URI</dt>
-          <dd>kcoap treats a malformed URI string as the caller’s mistake, an <code>IllegalArgumentException</code> that the <code>@Throws</code> lists of <code>CoapClient</code> leave out. If Swift calls kcoap directly, parse the URI first with <code>CoapUri.parse</code>, whose <code>@Throws</code> lists that exception, or keep the call behind a wrapper of your own, as above.</dd>
+          <dd>A malformed URI string is an <code>IllegalArgumentException</code>, which the <code>@Throws</code> lists of <code>CoapClient</code> leave out in 0.1.0; from 0.2.0 on Swift can catch it. If Swift calls 0.1.0 directly, parse the URI first with <code>CoapUri.parse</code>, whose <code>@Throws</code> lists that exception, or keep the call behind a wrapper of your own, as above.</dd>
           <dt>Could not find <code>dev.kcoap:kcoap-coap-iosarm64</code> or a similar artifact</dt>
           <dd>Check that <code>mavenCentral()</code> is in the shared module’s repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>No variant for an Intel Mac or the Intel simulator</dt>

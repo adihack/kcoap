@@ -115,4 +115,50 @@ class StatsTest {
         assertEquals(CoapCode.CONTINUE, answer.code)
         assertEquals(1, server.stats().block1Transfers)
     }
+
+    /**
+     * RFC 7959 §2.4, §2.5: the state of a transfer goes EXCHANGE_LIFETIME after its last use, also when no other transfer
+     * comes. `kcoap-load soak` found an idle server that kept 248 bodies.
+     */
+    @Test
+    fun rfc7959Section2_5AServerThatIsNotAskedAnyMoreDropsExpiredTransfers() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            resource("big") {
+                get { CoapResponse.content(ByteArray(300)) }
+                put { CoapResponse.changed() }
+            }
+        }
+        val lifetime = server.endpoint.parameters.exchangeLifetime
+        val raw = fixture.transport()
+
+        suspend fun ask(id: Int, method: CoapCode, bodySize: Int = 0, block: OptionSet.Builder.() -> Unit): CoapCode {
+            val request = CoapMessage.request(method) {
+                messageId = id
+                token = byteArrayOf(id.toByte())
+                options {
+                    uriPath("big")
+                    block()
+                }
+                payload = ByteArray(bodySize)
+            }
+            raw.send(fixture.address(server.endpoint), UdpMessageCodec.encode(request))
+            return UdpMessageCodec.decode((raw.receive() as DatagramEvent.Received).datagram).code
+        }
+
+        fun transfers() = server.stats().let { it.block1Transfers to it.block2Transfers }
+
+        // Twice: the first time leaves nothing to wait for.
+        for (round in listOf(1, 11)) {
+            assertEquals(CoapCode.CONTINUE, ask(round, CoapCode.PUT, 64) { block1(BlockOption(0, true, 2)) })
+            assertEquals(CoapCode.CONTENT, ask(round + 1, CoapCode.GET) { block2(BlockOption(0, false, 2)) })
+            assertEquals(1 to 1, transfers())
+            delay(lifetime - 10.seconds)
+            assertEquals(CoapCode.CONTINUE, ask(round + 2, CoapCode.PUT, 64) { block1(BlockOption(1, true, 2)) })
+            delay(11.seconds)
+            assertEquals(1 to 0, transfers(), "the upload went on, the download did not")
+            delay(lifetime)
+            assertEquals(0 to 0, transfers())
+        }
+    }
 }

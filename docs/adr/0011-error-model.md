@@ -28,8 +28,8 @@ lambdas).
   `IllegalStateException`. Peer input never produces them: peer URIs and link-format documents are read with
   `parseOrNull`, peer DER with parsers that throw only `CertificateFormatException`.
 - **The signals of the SPIs between the layers stay outside the root** (`MessageSecurityException`,
-  `CoapFormatException`, `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-  `CertificateValidationException`), and each layer translates them at its boundary: a client-side protection
+  `CoapFormatException`, `SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`),
+  and each layer translates them at its boundary: a client-side protection
   failure becomes `CoapException(SECURITY)`, an ended session `SESSION_ENDED`, an unverified answer
   `UNVERIFIED_RESPONSE`, an AEAD failure an `OscoreException` or `EdhocException`, a missing algorithm during a
   handshake a local `EdhocException` and at setup an `IllegalArgumentException`. docs/architecture.md has the table.
@@ -51,13 +51,14 @@ lambdas).
 - A caller catches `KcoapException` for everything that can go wrong at runtime and lets a mistake of its own
   surface. `CoapException.Reason` and `OscoreError` may gain constants in any minor release, so a `when` over them
   keeps an `else` branch.
-- From Swift, a caller's mistake still ends the process, as a failed precondition does; the KDoc tells Swift callers
-  to parse a typed-in URI first. `SecurityContext.derive`, called directly, passes the store's and the backend's
-  exceptions on unchanged, so a Swift caller gives it a store that does not throw; the EDHOC handshake translates
-  them.
+- From Swift, a caller's mistake still ends the process, as a failed precondition does; a URI as text is the exception
+  (see the amendment on hosts and URIs). What a sequence-number store or a crypto backend throws is no such mistake:
+  `SecurityContext.derive` reports it as `OscoreException(CONTEXT_NOT_DERIVED)` with it as cause, and the EDHOC
+  handshake as an `EdhocException`.
 - `ErrorModelTest` (kcoap-edhoc-oscore) asserts that every facade's type is a `KcoapException` and no SPI signal
   is; `ThrowsDeclarationsTest` reads every `@Throws` list back from the JVM class files; kcoap-swift-smoke catches a
-  timeout and a malformed URI from Swift in the macOS CI job.
+  timeout, a host without a resolver, a malformed URI, a port that is taken and a store that fails from Swift in the
+  macOS CI job.
 
 ## Amendment (WP-B4)
 
@@ -68,3 +69,18 @@ caller of kcoap, and a client still returns error responses. It is a control-flo
 a facade's runtime failure nor a signal of an SPI between the layers, so it extends `Exception` rather than
 `KcoapException`: a `catch (e: KcoapException)` around a client call must not be expected to see it, and
 `ErrorModelTest`'s two lists leave it out.
+
+## Amendment: hosts and URIs as text
+
+A URI is often text that a user typed or a server sent, so a bad one is not a mistake in the calling code, and a
+caller that forgot the difference lost its process on Apple platforms and on Android:
+
+- **A host that cannot be resolved is always `CoapException(UNRESOLVED_HOST)`**, whatever the resolver threw. Before,
+  a name given to `EndpointResolver.Default` was an `IllegalArgumentException`, which no request lists. Listing it on
+  every request would have made two failures of one, and any other mistake of the caller would have looked like a bad
+  host; the connectors and `bind` report a bad host as `UNRESOLVED_HOST` already. A client without a resolver for names is a
+  mistake of configuration, and the message says how to correct it.
+- **The client's overloads that take a URI as a string list `IllegalArgumentException`**, as `CoapUri.parse` does,
+  because they parse it. The overloads that take a `CoapUri` do not.
+- **The `bind` functions of kcoap-transport-ktor list `IOException`** next to `KcoapException` and
+  `CancellationException`: a port that is taken is a failure of the platform's sockets, outside of any protocol.

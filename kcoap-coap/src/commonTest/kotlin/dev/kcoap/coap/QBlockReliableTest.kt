@@ -146,7 +146,7 @@ class QBlockReliableTest {
         assertTrue(f.server.qBlock.state().isEmpty, "${f.server.qBlock.state()}")
         assertEquals(0 to 0, f.server.stats().let { it.qBlock1Bodies to it.qBlock2Bodies })
         assertEquals(0, f.server.endpoint.stats().connections)
-        assertEquals("the session ended", f.reliable.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("the session ended", f.reliable.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
     }
 
     // ---------------------------------------------------------------- kcoap's client against kcoap's server

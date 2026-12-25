@@ -1,0 +1,51 @@
+# Dependabot opens a pull request when an action or a library kcoap builds with has a newer version. The workflows pin
+# actions by commit SHA, which no longer moves by itself: this is what keeps those pins current, with the version in
+# the comment next to them.
+#
+# The DCO check passes on these pull requests as long as they hold nothing but commits that GitHub made for Dependabot
+# (.github/workflows/dco.yml). Whoever merges one has read the update and answers for it.
+#
+# A library update can also need checkAndroidApiDependencies' baseline, the yarn locks (./gradlew
+# kotlinUpgradeYarnLock) or the ABI dumps changed: CI names what is missing (docs/testing.md, "Build checks"). Add that
+# as a signed-off commit of your own on top; Dependabot then leaves the branch to you:
+#
+#   gh pr checkout <number> && git commit -s ... && git push
+#
+# Not covered: the yarn locks in kotlin-js-store, which the Kotlin plugin writes for npm packages it chooses, and the
+# commits of libcoap and libedhoc in interop/, which stay fixed until the cross-tests are moved to newer ones, and
+# ktlint and actionlint (scripts/lint, .github/workflows/checks.yml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A week lets a compromised release be found and withdrawn before it is proposed here.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+
+  # The images that the interop peers are built in.
+  - package-ecosystem: docker
+    directories: ['/interop/*']
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      interop:
+        patterns: ['*']
+    # The digest of 24.04 moves on; another release of Ubuntu is a change of the peers, to be made with the cross-tests.
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  # gradle/libs.versions.toml, which build-logic and the samples read too, and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

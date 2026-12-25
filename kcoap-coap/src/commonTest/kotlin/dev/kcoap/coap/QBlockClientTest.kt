@@ -53,12 +53,15 @@ class QBlockClientTest {
         blockSize: Int? = 64,
         parameters: TransmissionParameters = TransmissionParameters(),
         seed: Int = 1,
+        maxExchangesPerPeer: Int? = null,
     ): Setup {
         val fixture = StackFixture(this, seed)
         val server = QBlockTestServer(fixture.transport(), backgroundScope, { fixture.now }, parameters)
         val client = fixture.client(
             CoapClientConfig { preferredBlockSize = blockSize; this.qBlock = qBlock },
-            fixture.endpointConfig(parameters = parameters),
+            fixture.endpointConfig(parameters = parameters).toBuilder().apply {
+                maxExchangesPerPeer?.let { this.maxExchangesPerPeer = it }
+            }.build(),
         )
         return Setup(fixture, server, client)
     }
@@ -239,6 +242,19 @@ class QBlockClientTest {
         setup.assertNothingLeft()
     }
 
+    /** A Confirmable upload waits for each ACK, so one request at a time is enough for it, whatever its size. */
+    @Test
+    fun rfc9177Section4_3AConfirmableUploadNeedsNoMoreThanOnePlace() = runTest {
+        val setup = setup(maxExchangesPerPeer = 1)
+
+        val response = setup.client.put(setup.server.uri("/store"), body(1500))
+
+        assertEquals(CoapCode.CHANGED, response.code)
+        assertContentEquals(body(1500), setup.server.resources["/store"])
+        assertTrue(setup.requests().any { it.options.qBlock1 != null })
+        setup.assertNothingLeft()
+    }
+
     // ---------------------------------------------------------------- upload, then download
 
     @Test
@@ -248,7 +264,8 @@ class QBlockClientTest {
         setup.server.maxBlockSize = 64
         val query = body(700)
 
-        val response = setup.client.fetch(setup.server.uri("/search"), query) { nonConfirmable() }
+        val uri = setup.server.uri("/search")
+        val response = setup.client.fetch(uri, query, ContentFormat.OCTET_STREAM) { nonConfirmable() }
 
         assertEquals(CoapCode.CONTENT, response.code)
         assertContentEquals(query.reversedArray(), response.payload)
@@ -261,6 +278,29 @@ class QBlockClientTest {
         val tag = uploads.first().options.requestTags.single()
         assertTrue(followUps.all { it.payloadSize == 0 && it.options.requestTags.single().contentEquals(tag) }, "§4.7")
         assertTrue(followUps.all { it.options.qBlock1 == null && it.options.size1 == null })
+        setup.assertNothingLeft()
+    }
+
+    /**
+     * RFC 8132 §2: the body of a FETCH says what it asks for. The Continue of an uploaded one leaves it out (RFC 9177
+     * §4.7), so a server that forgot the answer and runs its handler again, as libcoap does, answers something else.
+     */
+    @Test
+    fun rfc9177Section4_7TheAnswerToAFetchWithoutItsBodyIsNotGivenToTheCaller() = runTest {
+        val setup = setup()
+        setup.server.fetch = { if (it.isEmpty()) body(300) else it.reversedArray() }
+        setup.server.maxBlockSize = 64
+        setup.server.script = { _, request ->
+            if (request.options.path == "/search" && request.options.qBlock1 == null) forgetServed("/search")
+            false
+        }
+
+        val failure = assertFailsWith<CoapException> {
+            setup.client.fetch(setup.server.uri("/search"), body(700), ContentFormat.OCTET_STREAM) { nonConfirmable() }
+        }
+
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
+        assertEquals(2, setup.server.servedBodies, "the handler ran again for the Continue")
         setup.assertNothingLeft()
     }
 
@@ -666,6 +706,53 @@ class QBlockClientTest {
         assertEquals(2, withEcho.size, "the repeat, lost, and the repeat sent again")
         assertEquals(4.seconds, withEcho[1].at - withEcho[0].at, "§7.2: NON_RECEIVE_TIMEOUT after the lost repeat")
         assertContentEquals(echo, withEcho[1].message!!.options.echo)
+        setup.assertNothingLeft()
+    }
+
+    /** A 4.01 to a copy sent before the Echo value was known that comes after the first blocks does not fail the body. */
+    @Test
+    fun rfc9175Section2_3ALateChallengeAmongTheBlocksOfADownloadIsIgnored() = runTest {
+        val setup = setup(qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.resources["/big"] = body(1500)
+        val echo = byteArrayOf(1, 2, 3, 4)
+        val copies = mutableListOf<CoapMessage>()
+        setup.server.script = { from, request ->
+            when {
+                request.options.path != "/big" -> false
+                request.options.echo == null -> {
+                    copies += request
+                    if (copies.size == 2) send(from, nonResponse(copies[0], CoapCode.UNAUTHORIZED) { echo(echo) })
+                    true
+                }
+                // The first Continue: ten blocks are there.
+                request.options.qBlock2List.singleOrNull()?.number == 10L -> {
+                    send(from, nonResponse(copies[1], CoapCode.UNAUTHORIZED) { echo(echo) })
+                    false
+                }
+                else -> false
+            }
+        }
+
+        val response = setup.client.get(setup.server.uri("/big")) { nonConfirmable() }
+
+        assertContentEquals(body(1500), response.payload)
+        assertEquals(2, setup.responses().count { it.code == CoapCode.UNAUTHORIZED })
+        setup.assertNothingLeft()
+    }
+
+    /** RFC 9175 §2.3: the request that returned the Echo value is answered with 4.01 again, and that is the response. */
+    @Test
+    fun rfc9175Section2_3AChallengeToTheRepeatOfADownloadIsTheResponse() = runTest {
+        val setup = setup(qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.script = { from, request ->
+            send(from, nonResponse(request, CoapCode.UNAUTHORIZED) { echo(byteArrayOf(9)) })
+            true
+        }
+
+        val response = setup.client.get(setup.server.uri("/big")) { nonConfirmable() }
+
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertEquals(2, setup.requests().size, "one repeat")
         setup.assertNothingLeft()
     }
 

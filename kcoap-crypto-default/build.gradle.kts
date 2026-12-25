@@ -25,6 +25,8 @@ kotlin {
             implementation(project(":kcoap-crypto-testsuite"))
         }
         jvmTest.dependencies {
+            // The JDK provider on a java.security.Provider of the test's own, one with engines missing.
+            implementation(libs.cryptography.provider.jdk)
             // Independent CCM/GCM/ChaCha20 implementation for differential tests.
             implementation(libs.bouncycastle.prov)
         }

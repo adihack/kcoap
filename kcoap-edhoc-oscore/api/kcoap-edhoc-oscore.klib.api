@@ -24,8 +24,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
         abstract fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.peer.<get-peer>|<get-peer>(){}[0]
 
     final class ContinuationFromAnotherPeer : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.ContinuationFromAnotherPeer.responderId|{}responderId[0]
@@ -35,8 +33,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class LimitReached : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.Limit) // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.oscore.EdhocServerEvent.LimitReached.Limit){}[0]
-
         final val limit // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.limit|{}limit[0]
             final fun <get-limit>(): dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.Limit // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.limit.<get-limit>|<get-limit>(){}[0]
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.LimitReached.peer|{}peer[0]
@@ -57,8 +53,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class SessionEvicted : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionEvicted.responderId|{}responderId[0]
@@ -68,8 +62,6 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
     }
 
     final class SessionExpired : dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.edhoc/ConnectionIdentifier) // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.edhoc.ConnectionIdentifier){}[0]
-
         final val peer // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.peer|{}peer[0]
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.peer.<get-peer>|<get-peer>(){}[0]
         final val responderId // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.responderId|{}responderId[0]
@@ -77,6 +69,13 @@ sealed interface dev.kcoap.edhoc.oscore/EdhocServerEvent { // dev.kcoap.edhoc.os
 
         final fun toString(): kotlin/String // dev.kcoap.edhoc.oscore/EdhocServerEvent.SessionExpired.toString|toString(){}[0]
     }
+}
+
+final class dev.kcoap.edhoc.oscore/ClientContexts { // dev.kcoap.edhoc.oscore/ClientContexts|null[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository = ...) // dev.kcoap.edhoc.oscore/ClientContexts.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository){}[0]
+
+    final val repository // dev.kcoap.edhoc.oscore/ClientContexts.repository|{}repository[0]
+        final fun <get-repository>(): dev.kcoap.oscore/MutableSecurityContextRepository // dev.kcoap.edhoc.oscore/ClientContexts.repository.<get-repository>|<get-repository>(){}[0]
 }
 
 final class dev.kcoap.edhoc.oscore/CombinedHandshake { // dev.kcoap.edhoc.oscore/CombinedHandshake|null[0]
@@ -94,8 +93,10 @@ final class dev.kcoap.edhoc.oscore/CombinedHandshake { // dev.kcoap.edhoc.oscore
 final class dev.kcoap.edhoc.oscore/CombinedRequestSecurity : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.edhoc.oscore/CombinedRequestSecurity|null[0]
     constructor <init>(dev.kcoap.coap.security/ClientMessageSecurity, kotlin/ByteArray) // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.<init>|<init>(dev.kcoap.coap.security.ClientMessageSecurity;kotlin.ByteArray){}[0]
 
+    final suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
     final suspend fun isMessage3Pending(): kotlin/Boolean // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.isMessage3Pending|isMessage3Pending(){}[0]
-    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun prepareBody(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Boolean): kotlin/Boolean // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.prepareBody|prepareBody(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
+    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/CombinedRequestSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
 }
 
 final class dev.kcoap.edhoc.oscore/CombinedRequestServer : dev.kcoap.coap.security/ServerMessageSecurity { // dev.kcoap.edhoc.oscore/CombinedRequestServer|null[0]
@@ -105,13 +106,13 @@ final class dev.kcoap.edhoc.oscore/CombinedRequestServer : dev.kcoap.coap.securi
 }
 
 final class dev.kcoap.edhoc.oscore/EdhocClientHandshake { // dev.kcoap.edhoc.oscore/EdhocClientHandshake|null[0]
-    constructor <init>(dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.coap/CoapUri, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap/CoapRequest, dev.kcoap.coap/CoapResponse>) // dev.kcoap.edhoc.oscore/EdhocClientHandshake.<init>|<init>(dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.coap.CoapUri;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.CoapRequest,dev.kcoap.coap.CoapResponse>){}[0]
+    constructor <init>(dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.coap/CoapUri, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., dev.kcoap.edhoc.oscore/ClientContexts? = ..., kotlin/Boolean = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap/CoapRequest, dev.kcoap.coap/CoapResponse>) // dev.kcoap.edhoc.oscore/EdhocClientHandshake.<init>|<init>(dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.coap.CoapUri;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;dev.kcoap.edhoc.oscore.ClientContexts?;kotlin.Boolean;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.CoapRequest,dev.kcoap.coap.CoapResponse>){}[0]
 
     final suspend fun run(kotlin/Boolean = ...): dev.kcoap.edhoc.oscore/EdhocOscoreSession // dev.kcoap.edhoc.oscore/EdhocClientHandshake.run|run(kotlin.Boolean){}[0]
     final suspend fun runCombined(): dev.kcoap.edhoc.oscore/CombinedHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.runCombined|runCombined(){}[0]
 
     final object Companion { // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion|null[0]
-        final fun over(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ...): dev.kcoap.edhoc.oscore/EdhocClientHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion.over|over(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?){}[0]
+        final fun over(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.edhoc/EdhocInitiatorConfig, dev.kcoap.crypto/CryptoBackend, kotlin/String = ..., dev.kcoap.log/LoggerFactory = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., dev.kcoap.edhoc.oscore/ClientContexts? = ..., kotlin/Boolean = ...): dev.kcoap.edhoc.oscore/EdhocClientHandshake // dev.kcoap.edhoc.oscore/EdhocClientHandshake.Companion.over|over(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.edhoc.EdhocInitiatorConfig;dev.kcoap.crypto.CryptoBackend;kotlin.String;dev.kcoap.log.LoggerFactory;dev.kcoap.oscore.SequenceNumberStore?;dev.kcoap.edhoc.oscore.ClientContexts?;kotlin.Boolean){}[0]
     }
 }
 
@@ -148,15 +149,17 @@ final class dev.kcoap.edhoc.oscore/EdhocResource : dev.kcoap.coap.server/CoapRes
         final fun <get-access>(): dev.kcoap.coap.server/AccessPolicy // dev.kcoap.edhoc.oscore/EdhocResource.access.<get-access>|<get-access>(){}[0]
     final val attributes // dev.kcoap.edhoc.oscore/EdhocResource.attributes|{}attributes[0]
         final fun <get-attributes>(): dev.kcoap.coap.server/ResourceAttributes // dev.kcoap.edhoc.oscore/EdhocResource.attributes.<get-attributes>|<get-attributes>(){}[0]
+    final val freshness // dev.kcoap.edhoc.oscore/EdhocResource.freshness|{}freshness[0]
+        final fun <get-freshness>(): dev.kcoap.coap.server/RequestFreshness // dev.kcoap.edhoc.oscore/EdhocResource.freshness.<get-freshness>|<get-freshness>(){}[0]
 
     final suspend fun handlePost(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.edhoc.oscore/EdhocResource.handlePost|handlePost(dev.kcoap.coap.server.RequestContext){}[0]
 }
 
 final class dev.kcoap.edhoc.oscore/EdhocServer { // dev.kcoap.edhoc.oscore/EdhocServer|null[0]
-    constructor <init>(dev.kcoap.edhoc/EdhocResponderConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.oscore/MutableSecurityContextRepository, kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., kotlin.time/TimeSource = ..., dev.kcoap.edhoc.oscore/EdhocSessionListener = ..., dev.kcoap.edhoc.oscore/EdhocServerEventListener = ..., dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.edhoc.oscore/EdhocServer.<init>|<init>(dev.kcoap.edhoc.EdhocResponderConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.oscore.MutableSecurityContextRepository;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;dev.kcoap.oscore.SequenceNumberStore?;kotlin.time.TimeSource;dev.kcoap.edhoc.oscore.EdhocSessionListener;dev.kcoap.edhoc.oscore.EdhocServerEventListener;dev.kcoap.log.LoggerFactory){}[0]
+    constructor <init>(dev.kcoap.edhoc/EdhocResponderConfig, dev.kcoap.crypto/CryptoBackend, dev.kcoap.oscore/MutableSecurityContextRepository, kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ..., dev.kcoap.oscore/SequenceNumberStore? = ..., kotlin.time/TimeSource = ..., dev.kcoap.edhoc.oscore/EdhocSessionListener = ..., kotlin/Boolean = ..., dev.kcoap.edhoc.oscore/EdhocServerEventListener = ..., dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.edhoc.oscore/EdhocServer.<init>|<init>(dev.kcoap.edhoc.EdhocResponderConfig;dev.kcoap.crypto.CryptoBackend;dev.kcoap.oscore.MutableSecurityContextRepository;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int;dev.kcoap.oscore.SequenceNumberStore?;kotlin.time.TimeSource;dev.kcoap.edhoc.oscore.EdhocSessionListener;kotlin.Boolean;dev.kcoap.edhoc.oscore.EdhocServerEventListener;dev.kcoap.log.LoggerFactory){}[0]
 
     final suspend fun completeCombined(dev.kcoap.edhoc/ConnectionIdentifier, kotlin/ByteArray, dev.kcoap.transport/Endpoint): dev.kcoap.oscore/SecurityContext // dev.kcoap.edhoc.oscore/EdhocServer.completeCombined|completeCombined(dev.kcoap.edhoc.ConnectionIdentifier;kotlin.ByteArray;dev.kcoap.transport.Endpoint){}[0]
-    final suspend fun handle(kotlin/ByteArray, dev.kcoap.transport/Endpoint): dev.kcoap.coap/CoapResponse // dev.kcoap.edhoc.oscore/EdhocServer.handle|handle(kotlin.ByteArray;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun handle(kotlin/ByteArray, dev.kcoap.transport/Endpoint, kotlin/ByteArray?): dev.kcoap.coap/CoapResponse // dev.kcoap.edhoc.oscore/EdhocServer.handle|handle(kotlin.ByteArray;dev.kcoap.transport.Endpoint;kotlin.ByteArray?){}[0]
     final suspend fun pendingSessions(): kotlin/Int // dev.kcoap.edhoc.oscore/EdhocServer.pendingSessions|pendingSessions(){}[0]
 }
 
@@ -169,13 +172,24 @@ final class dev.kcoap.edhoc.oscore/EdhocTransferException : dev.kcoap.edhoc/Edho
         final fun <get-response>(): dev.kcoap.coap/CoapResponse? // dev.kcoap.edhoc.oscore/EdhocTransferException.response.<get-response>|<get-response>(){}[0]
 }
 
-final class dev.kcoap.edhoc.oscore/PeerSecurity : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.edhoc.oscore/PeerSecurity|null[0]
-    constructor <init>(kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ...) // dev.kcoap.edhoc.oscore/PeerSecurity.<init>|<init>(kotlin.collections.Set<kotlin.String>;kotlin.Boolean){}[0]
+final class dev.kcoap.edhoc.oscore/OneContextPerCredential : dev.kcoap.edhoc.oscore/EdhocSessionListener { // dev.kcoap.edhoc.oscore/OneContextPerCredential|null[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository, dev.kcoap.edhoc.oscore/EdhocSessionListener? = ...) // dev.kcoap.edhoc.oscore/OneContextPerCredential.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository;dev.kcoap.edhoc.oscore.EdhocSessionListener?){}[0]
 
+    final suspend fun onEstablished(dev.kcoap.edhoc/EdhocSession, dev.kcoap.oscore/SecurityContext) // dev.kcoap.edhoc.oscore/OneContextPerCredential.onEstablished|onEstablished(dev.kcoap.edhoc.EdhocSession;dev.kcoap.oscore.SecurityContext){}[0]
+}
+
+final class dev.kcoap.edhoc.oscore/PeerSecurity : dev.kcoap.coap.security/ClientMessageSecurity { // dev.kcoap.edhoc.oscore/PeerSecurity|null[0]
+    constructor <init>(kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ..., dev.kcoap.edhoc.oscore/ClientContexts = ...) // dev.kcoap.edhoc.oscore/PeerSecurity.<init>|<init>(kotlin.collections.Set<kotlin.String>;kotlin.Boolean;dev.kcoap.edhoc.oscore.ClientContexts){}[0]
+
+    final val contexts // dev.kcoap.edhoc.oscore/PeerSecurity.contexts|{}contexts[0]
+        final fun <get-contexts>(): dev.kcoap.edhoc.oscore/ClientContexts // dev.kcoap.edhoc.oscore/PeerSecurity.contexts.<get-contexts>|<get-contexts>(){}[0]
+
+    final suspend fun cacheScope(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/CacheScope? // dev.kcoap.edhoc.oscore/PeerSecurity.cacheScope|cacheScope(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
     final suspend fun install(dev.kcoap.coap.client/CoapClient, dev.kcoap.coap/CoapUri, dev.kcoap.coap.security/ClientMessageSecurity): dev.kcoap.transport/Endpoint // dev.kcoap.edhoc.oscore/PeerSecurity.install|install(dev.kcoap.coap.client.CoapClient;dev.kcoap.coap.CoapUri;dev.kcoap.coap.security.ClientMessageSecurity){}[0]
     final suspend fun install(dev.kcoap.transport/Endpoint, dev.kcoap.coap.security/ClientMessageSecurity) // dev.kcoap.edhoc.oscore/PeerSecurity.install|install(dev.kcoap.transport.Endpoint;dev.kcoap.coap.security.ClientMessageSecurity){}[0]
     final suspend fun isProtected(dev.kcoap.transport/Endpoint): kotlin/Boolean // dev.kcoap.edhoc.oscore/PeerSecurity.isProtected|isProtected(dev.kcoap.transport.Endpoint){}[0]
-    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/PeerSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint){}[0]
+    final suspend fun prepareBody(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Boolean): kotlin/Boolean // dev.kcoap.edhoc.oscore/PeerSecurity.prepareBody|prepareBody(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Boolean){}[0]
+    final suspend fun protectRequest(dev.kcoap.coap/CoapMessage, dev.kcoap.transport/Endpoint, kotlin/Int): dev.kcoap.coap.security/ProtectedRequest? // dev.kcoap.edhoc.oscore/PeerSecurity.protectRequest|protectRequest(dev.kcoap.coap.CoapMessage;dev.kcoap.transport.Endpoint;kotlin.Int){}[0]
     final suspend fun remove(dev.kcoap.transport/Endpoint) // dev.kcoap.edhoc.oscore/PeerSecurity.remove|remove(dev.kcoap.transport.Endpoint){}[0]
 }
 

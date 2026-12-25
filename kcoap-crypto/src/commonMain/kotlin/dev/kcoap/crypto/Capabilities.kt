@@ -1,7 +1,9 @@
 package dev.kcoap.crypto
 
+import dev.kcoap.common.asException
 import dev.kcoap.common.wipe
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 /**
  * The default answers of the `supports` members of [CryptoBackend]: each probe runs the operations once
@@ -15,9 +17,15 @@ import kotlin.coroutines.cancellation.CancellationException
 internal object Probe {
     private val diffieHellmanTypes: Set<KeyType> = EcdhCurve.entries.map { it.keyType }.toSet()
 
+    /**
+     * A new key and nonce per probe, since a platform may refuse a nonce it saw under the same key (JCA does). They
+     * protect nothing, so they need no secure randomness, and they do not come from the backend: a test double with
+     * scripted random bytes keeps its script.
+     */
     suspend fun aead(crypto: CryptoBackend, algorithm: AeadAlgorithm): Boolean = answer {
-        crypto.aead(algorithm, ByteArray(algorithm.keyLength))
-            .encrypt(ByteArray(algorithm.nonceLength), ByteArray(0), ByteArray(0))
+        val aead = crypto.aead(algorithm, Random.nextBytes(algorithm.keyLength))
+        val nonce = Random.nextBytes(algorithm.nonceLength)
+        aead.decrypt(nonce, aead.encrypt(nonce, ByteArray(16), ByteArray(0)), ByteArray(0))
     }
 
     suspend fun keyType(crypto: CryptoBackend, type: KeyType): Boolean = answer {
@@ -53,7 +61,9 @@ internal object Probe {
         false
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (thrown: Throwable) {
+        // Not Exception: on js and wasmJs a rejection of WebCrypto is none. An Error passes.
+        thrown.asException()
         true
     }
 

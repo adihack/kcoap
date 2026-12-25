@@ -1,0 +1,69 @@
+# GitHub's static analysis: the Kotlin that applications run, the workflows, and the JavaScript and Python around them.
+# The findings are under Security, Code scanning; a pull request shows the ones it adds.
+#
+# For Kotlin, CodeQL watches the compiler, so that job compiles the main code for the JVM, which holds all common code;
+# what is only for Apple, Linux or the web is not seen. It supports Kotlin up to a certain version (2.4.2x with CodeQL
+# 2.27.7), and ends with an error for a newer one: then wait with the update of Kotlin, or leave java-kotlin out until
+# CodeQL has caught up.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # New queries find old mistakes.
+    - cron: '37 5 * * 2'
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # to upload the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.build-mode == 'manual'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: matrix.build-mode == 'manual'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      # Compiled anew and in processes that CodeQL starts, since it sees nothing of a result from the build cache or of
+      # a daemon that ran before.
+      - if: matrix.build-mode == 'manual'
+        run: >-
+          ./gradlew --console=plain --no-daemon --no-build-cache --no-configuration-cache
+          -Pkotlin.compiler.execution.strategy=in-process compileKotlinJvm
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

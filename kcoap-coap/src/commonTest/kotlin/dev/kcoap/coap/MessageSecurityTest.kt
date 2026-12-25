@@ -2,17 +2,14 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
-import dev.kcoap.coap.security.ProtectedRequest
-import dev.kcoap.coap.security.ResponseVerification
-import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.log.LogConfig
@@ -31,112 +28,16 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 
 /**
- * The message-security SPI where RFC 8613 Figure 1 puts OSCORE, exercised with a toy protection: the
- * inner message (code, options, payload) is encoded and XORed into the payload of an outer POST or 2.04
- * with an OSCORE option, as OSCORE moves Class E options inside.
+ * The message-security SPI where RFC 8613 Figure 1 puts OSCORE, exercised with the protection of [Toy].
  */
 class MessageSecurityTest {
-    private data class Identity(val kid: Byte) : SecurityIdentity {
-        override val description: String get() = "kid $kid"
-    }
-
-    private object Toy {
-        const val KEY: Byte = 0x5A
-
-        fun seal(inner: CoapMessage, outerCode: CoapCode, kid: ByteArray): CoapMessage {
-            val plaintext = UdpMessageCodec.encode(CoapMessage(CoapMessageType.CON, inner.code, 0, ByteArray(0), inner.options, inner.payload))
-            return CoapMessage.build {
-                type = inner.type
-                messageId = inner.messageId
-                token = inner.token
-                code = outerCode
-                options {
-                    oscore(kid)
-                    // RFC 8613 §4.1.3.5: an Outer Observe lets intermediaries see notifications.
-                    inner.options.observe?.let { observe(it) }
-                }
-                payload = ByteArray(plaintext.size) { (plaintext[it].toInt() xor KEY.toInt()).toByte() }
-            }
-        }
-
-        fun open(outer: CoapMessage): CoapMessage {
-            val plaintext = outer.payload.map { (it.toInt() xor KEY.toInt()).toByte() }.toByteArray()
-            val inner = try {
-                UdpMessageCodec.decode(plaintext)
-            } catch (e: Exception) {
-                throw MessageSecurityException("Decryption failed", CoapCode.BAD_REQUEST, "Decryption failed", e)
-            }
-            return CoapMessage(outer.type, inner.code, outer.messageId, outer.token, inner.options, inner.payload)
-        }
-    }
-
-    private class ClientSide(private val kid: Byte = 1) : ClientMessageSecurity {
-        var protects = 0
-        var unprotects = 0
-        var failNextResponse = false
-
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
-            protects++
-            assertTrue(request.token.isNotEmpty() || request.token.isEmpty(), "token assigned before protection")
-            val outerCode = if (request.options.observe != null) CoapCode.FETCH else CoapCode.POST
-            val sealed = Toy.seal(request, outerCode, byteArrayOf(kid))
-            return object : ProtectedRequest {
-                override val message: CoapMessage = sealed
-
-                override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
-                    unprotects++
-                    if (failNextResponse) {
-                        failNextResponse = false
-                        throw MessageSecurityException("Replayed")
-                    }
-                    if (CoapOptions.OSCORE.number !in response.options) {
-                        // As OSCORE does (RFC 8613 §8.2): an unprotected error is handed on unverified.
-                        if (response.code.isClientError || response.code.isServerError) {
-                            return ResponseVerification.Unverified(response, "unprotected ${response.code}")
-                        }
-                        throw MessageSecurityException("Unprotected response")
-                    }
-                    return ResponseVerification.Verified(Toy.open(response))
-                }
-            }
-        }
-    }
-
-    private class ServerSide(private val challengeFirst: Boolean = false) : ServerMessageSecurity {
-        var protects = 0
-        var challenged = 0
-
-        override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
-            val kid = request.options.oscore ?: return null
-            if (kid.singleOrNull() != 1.toByte()) {
-                throw MessageSecurityException("No context", CoapCode.UNAUTHORIZED, "Security context not found")
-            }
-            val inner = Toy.open(request)
-            val needsChallenge = challengeFirst && inner.options.echo == null
-            if (needsChallenge) challenged++
-            return object : UnprotectedRequest {
-                override val message: CoapMessage = inner
-                override val identity: SecurityIdentity = Identity(kid[0])
-                override val challenge: CoapMessage? = if (needsChallenge) {
-                    CoapMessage.response(inner, CoapCode.UNAUTHORIZED) { options { echo("fresh".encodeToByteArray()) } }
-                } else {
-                    null
-                }
-
-                override suspend fun protectResponse(response: CoapMessage): CoapMessage {
-                    protects++
-                    val outerCode = if (response.options.observe != null) CoapCode.CONTENT else CoapCode.CHANGED
-                    return Toy.seal(response, outerCode, ByteArray(0))
-                }
-            }
-        }
-    }
-
     @Test
     fun rfc8613Figure1RequestsAndResponsesAreProtectedBetweenExchangesAndMessaging() = runTest {
         val fixture = StackFixture(this)
@@ -162,6 +63,8 @@ class MessageSecurityTest {
         assertEquals(emptyList(), request.options.uriPath, "Uri-Path travels inside")
         assertEquals(CoapCode.CHANGED, answer.code)
         assertTrue(CoapOptions.OSCORE.number in answer.options)
+        assertTrue(request.token.isNotEmpty())
+        assertEquals(listOf(request.tokenHex), clientSecurity.tokens, "the token is chosen before protection, which keeps it")
         assertEquals(request.tokenHex, answer.tokenHex, "the token is kept")
         assertEquals(1 to 1, clientSecurity.protects to clientSecurity.unprotects)
         assertEquals(1, serverSecurity.protects)
@@ -352,6 +255,69 @@ class MessageSecurityTest {
         assertEquals(CoapCode.UNAUTHORIZED, client.post(fixture.uri(server, "/stubborn")).code, "only one retry")
         val noRetry = fixture.client(CoapClientConfig { echoRetry = false })
         assertEquals(CoapCode.UNAUTHORIZED, noRetry.post(fixture.uri(server, "/fresh")).code)
+    }
+
+    /** `/gate`, which asks for the values "1" to [last], one after the other, and counts what gets past them all. */
+    private var passed = 0
+
+    private fun ResourceBuilder.gate(last: Int): ObservableResource = resource("gate") {
+        observable()
+        fun answer(echo: ByteArray?): CoapResponse {
+            val returned = echo?.decodeToString()?.toInt() ?: 0
+            if (returned < last) return CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo("${returned + 1}".encodeToByteArray()) }
+            passed++
+            return CoapResponse.content("open")
+        }
+        post { answer(options.echo) }
+        get { answer(options.echo) }
+    }
+
+    @Test
+    fun rfc9175Section2_3TwoDifferentChallengesAreAnswered() = runTest {
+        // As those of an OSCORE server that restarted (RFC 8613 Appendix B.1.2) and of a resource that wants fresh requests.
+        val fixture = StackFixture(this)
+        val server = fixture.server { gate(last = 2) }
+        val client = fixture.client()
+
+        assertEquals(CoapCode.CONTENT, client.post(fixture.uri(server, "/gate")).code)
+        assertEquals(1, passed)
+        assertEquals("open", client.observe(fixture.uri(server, "/gate")).first().payloadAsText())
+        assertEquals(1, fixture.events.count { it is EndpointEvent.ObserverAdded })
+    }
+
+    @Test
+    fun rfc9175Section2_3AThirdChallengeIsHandedToTheCaller() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server { gate(last = 3) }
+        val client = fixture.client()
+
+        val answers = listOf(
+            client.post(fixture.uri(server, "/gate")),
+            client.observe(fixture.uri(server, "/gate")).single(),
+        )
+
+        for (response in answers) {
+            assertEquals(CoapCode.UNAUTHORIZED, response.code)
+            assertEquals("3", response.options.echo?.decodeToString())
+        }
+        assertEquals(0, passed)
+        assertEquals(6, fixture.sentBy(client.endpoint).count { it.isRequest }, "three requests each")
+    }
+
+    @Test
+    fun rfc9175Section2_3ARegistrationIsNotRepeatedWithTheSameValueNorWithoutTheSetting() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            resource("stubborn") {
+                observable()
+                get { CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo("again".encodeToByteArray()) } }
+            }
+        }
+        for ((config, requests) in listOf(CoapClientConfig.Default to 2, CoapClientConfig { echoRetry = false } to 1)) {
+            val client = fixture.client(config)
+            assertEquals(CoapCode.UNAUTHORIZED, client.observe(fixture.uri(server, "/stubborn")).single().code)
+            assertEquals(requests, fixture.sentBy(client.endpoint).count { it.isRequest })
+        }
     }
 
     @Test

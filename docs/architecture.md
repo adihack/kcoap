@@ -1,14 +1,15 @@
 # Architecture
 
-Status: **built for UDP, TCP and WebSockets, on every target**. The CoAP endpoint with client and
-server APIs, Block-wise, Observe and Q-Block, OSCORE, EDHOC (including the post-quantum suite), the
-EDHOC→OSCORE glue, the crypto backends, the UDP transport and CoAP over TCP and WebSockets (RFC 8323) exist and
-are cross-tested; the protocol modules build for the JVM, Apple, Linux and the web (`js`, `wasmJs`) and pass the
-same common tests on each. TLS exists as a client only: `coaps+tcp` on the JVM (WP-T1) and `coaps+ws` on the
-WebSocket engine's TLS; servers terminate TLS at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)). DTLS is
-designed here and comes last. This records how kcoap stays one protocol core while running in mobile apps, browsers
-and server applications, as built; [target-architecture.md](target-architecture.md) says where it is going, the
-[ADRs](adr/README.md) why, and [rfc-compliance.md](rfc-compliance.md) what of each RFC is implemented.
+Status: **built for UDP, TCP and WebSockets, on every target**. The CoAP endpoint with client and server APIs,
+Block-wise, Observe and Q-Block, OSCORE, EDHOC (including the post-quantum suite), the EDHOC→OSCORE glue, the crypto
+backends, the UDP transport and CoAP over TCP and WebSockets (RFC 8323) exist and are cross-tested; the protocol modules
+build for the JVM, Apple, Linux and the web (`js`, `wasmJs`) and pass the same common tests on each. TLS is each
+platform's own: `coaps+tcp` clients and servers on the JVM ([ADR 0018](adr/0018-tls-from-the-platform.md)) and
+`coaps+ws` clients on the WebSocket engine's TLS; other servers terminate TLS at a reverse proxy
+([ADR 0010](adr/0010-server-side-tls.md)). DTLS is designed here and comes last. This records how kcoap stays one
+protocol core while running in mobile apps, browsers and server applications, as built;
+[target-architecture.md](target-architecture.md) says where it is going, the [ADRs](adr/README.md) why, and
+[rfc-compliance.md](rfc-compliance.md) what of each RFC is implemented.
 
 ## Module dependencies
 
@@ -33,8 +34,7 @@ below.
 
  adapters  kcoap-crypto-default ──► kcoap-crypto, impl cryptography-kotlin, impl kotlinx-coroutines   UNIVERSAL
            kcoap-crypto-bc ──► kcoap-crypto, impl Bouncy Castle                                 JVM_LIBRARY
-           kcoap-transport-ktor ──► kcoap-transport, ktor-network, kotlinx-coroutines,
-                                    impl ktor-network-tls                                       SOCKETS
+           kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines    SOCKETS
            kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core, kotlinx-coroutines;
                                     impl the default engine: Darwin on Apple, CIO on JVM and Linux, Js on the web
                                                                                                 UNIVERSAL
@@ -52,11 +52,12 @@ the web, JVM_LIBRARY the JVM ([platforms](platforms.md#modules-per-target)).
 
 Protocol modules depend on SPIs, never on a backend or transport: applications choose
 `kcoap-crypto-default` or a backend of their own, and `kcoap-transport-ktor` or their own transport.
-`kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA to whatever
-classical backend the application passes, `BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
-`kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suite, which checks
-the `supports` contract and NIST's ACVP vectors on each target the backend builds for, so no main code
-depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
+`kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA, and on Android the
+X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks, to whatever classical backend the application passes,
+`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
+`kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suites, which check
+the `supports` contract, NIST's ACVP vectors and hostile input, Wycheproof's cases among it, on each target the
+backend builds for, so no main code depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
 publishes, so a consumer pins one version for all of them ([ADR 0016](adr/0016-bom-from-published-modules.md)).
 
 `kcoap-coap-message` is CoAP's wire vocabulary: the message model, options, URIs, link format, the codecs and
@@ -70,9 +71,9 @@ messages of another stack, a proxy or a gateway. `kcoap-edhoc-oscore` needs both
 
 | Pattern | Used for |
 |---|---|
-| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
-| SPI with no implementation shipped yet | `CertificateValidator` (EDHOC `x5chain`, later DTLS; a common-code validator is roadmap item 13), `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
-| SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server: `EdhocServer` adds a context per handshake, so production servers supply one with a bound; `InMemoryContextRepository` has none |
+| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
+| SPI with no implementation shipped yet | `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
+| SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server whose contexts are to survive a restart; `EdhocServer` adds one per handshake, and `InMemoryContextRepository` holds those within a bound ([ADR 0019](adr/0019-revocation.md)) |
 | Decorator | `CombinedRequestServer` and `CombinedRequestSecurity` around any `ServerMessageSecurity` and `ClientMessageSecurity`, OSCORE's in practice (RFC 9668); `BouncyCastleCryptoBackend` around the classical backend; a key-store backend around a software one, overriding only the private-key operations (kcoap-crypto README). Backends are final and extended only this way ([ADR 0002](adr/0002-delegation-not-subclassing.md)) |
 | Strategy | EDHOC ephemeral exchange (Diffie-Hellman or KEM); message codecs per framing; `AccessPolicy` per resource (`Public`, `MessageSecurityRequired`, `Authenticated`, or a lambda) |
 | Template method | `CoapResource.handleGet()` and siblings; `ObservableResource` |
@@ -90,11 +91,11 @@ App API            CoapClient / CoapServer: suspend calls, Flow for Observe, Byt
 Request/Response   tokens, Observe, inner Block-wise, Q-Block, Echo / Request-Tag, access policies,
                    EDHOC resource
 OSCORE             protect / verify, identical on every transport           (end to end)
-Outer Block-wise   only when a proxy has to fragment                         (not built)
+Outer Block-wise   puts together what a proxy cut, before OSCORE sees it
 Messaging          UdpMessaging:      CON/NON/ACK/RST, MID dedup, retransmission, NSTART
                    ReliableMessaging: CSM, Ping/Pong, Release/Abort, BERT
 Framing            UDP header | TCP/TLS length framing | WebSocket (Len = 0)
-Channel security   DTLS 1.2 over datagrams (comes last) | TLS over byte streams (clients, in the adapters)
+Channel security   DTLS 1.2 over datagrams (comes last) | TLS over byte streams (in the adapters)
 ──────────────── transport interface ────────────────
 Adapters           one per runtime capability or library, thin
 ```
@@ -125,6 +126,11 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   identity; `Public` (the EDHOC resource, `/.well-known/core`) takes anyone. An Observe registration is
   one entry per endpoint and token, which only its own identity replaces or cancels; another identity's
   registration on them is answered as a plain GET.
+- **Policy, freshness, state.** Where a resource asks for fresh requests (`CoapResource.freshness`, RFC 9175 §2.3,
+  [ADR 0021](adr/0021-fresh-requests.md)), one without a fresh Echo value is answered with 4.01 and a value after the
+  policy permitted it and before anything is kept for it or acts on it. Every Block1 block is checked. Only requests that
+  message security, DTLS or TLS protects can be fresh. A success brings a value for the next request. The client returns a
+  value only over the link and in the `CacheScope` it came from, which together name the security association (§2.3).
 - **The identity belongs to the security context.** `SecurityContext.identity` is what OSCORE reports for
   every request it verifies: the `OscoreIdentity` by default, the `EdhocIdentity` with the authenticated
   peer credential for a context EDHOC established, or a name a provisioned context was given. A Recipient
@@ -136,6 +142,23 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `CoapException(UNVERIFIED_RESPONSE)`. A security layer that cannot protect a request it should throws
   instead of sending plaintext, and the client fails the request with `CoapException(SECURITY)`; plaintext is
   an explicit choice (`allowUnprotected`, the EDHOC path).
+- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets
+  the largest message the link carries unfragmented, and may suspend or send something of its own first;
+  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
+  OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
+  answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
+  (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. The messages of a
+  Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
+  holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
+  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
+  asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
+  all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
+  compiler asks a decorator for each.
+- **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
+  that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
+  the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
+  when new requests go out in another context by then (`ProtectedCall`, `SameContextSecurity`). A new collector gets a
+  registration of its own, and a call whose old context is gone begins again in the new one where that is safe.
 
 ## The CoAP endpoint as built
 
@@ -145,11 +168,13 @@ message-security SPI, like the message model and the codecs, is in `kcoap-coap-m
 
 ```
 CoapClient / CoapServer       client.*, server.*: suspend calls, Flow for Observe, resource tree + DSL
+Response cache, opt-in        CachingClient over ResponseStore; on the server EntityTags answers 2.03 (RFC 7252 §5.6)
 Block-wise, Observe           BlockwiseClient / BlockwiseServer, ClientObservation / ObservationRegistry
 Q-Block (RFC 9177), opt-in    QBlockClient / QBlockServer driving the sans-IO cores QBlock1Sender,
                               QBlock1Receiver, QBlock2Sender, QBlock2Receiver (stack.*)
 Exchanges                     CoapEndpoint + ClientExchange: tokens, matching by (Endpoint, token)
 Message security              ClientMessageSecurity / ServerMessageSecurity, called per message
+Outer blocks of a proxy       OuterBlocks on the server, OuterBlockResponse on the client (RFC 8613 §4.1.3.4.2)
 ──────── PeerLink (internal)  send, respond, acknowledge, reject, ping, notify; limits, capabilities;
                               how a delivery ended (Delivered, Released, Rejected, TimedOut, Failed)
 DatagramLink                  ConnectionLink (one per connection, on a ConnectionDriver)
@@ -160,7 +185,10 @@ DatagramTransport             Connector / ConnectionListener (TCP, WebSocket), I
 ```
 
 Block-wise and Observe sit above message security, so OSCORE protects each block and each notification
-on its own (inner Block-wise, RFC 8613 §4.1.3.4.1); outer Block-wise for proxies is not built.
+on its own (inner Block-wise, RFC 8613 §4.1.3.4.1). Outer Block-wise (§4.1.3.4.2; [ADR 0022](adr/0022-outer-blocks.md))
+sits below it: `OuterBlocks` puts a protected request together that a proxy cut, and cuts the protected response when
+the proxy asks for blocks; `OuterBlockResponse` fetches the rest of a protected response. Nobody has authenticated these
+blocks, so they have places of their own and a bound on size, `CoapEndpointConfig.maxUnfragmentedSize`.
 
 **One exchange layer, a link per peer.** The endpoint picks the link once, by the kind of the peer's
 `Endpoint`, in one exhaustive `when`: `Udp`, `Secure` and `Opaque` peers go to the datagram link, `Tcp` and
@@ -198,7 +226,7 @@ sends anything new, and the terminal transition closes the link after it set tha
 goes out once the endpoint closed. Request handlers, message security and transports run without any lock;
 each inbound request gets its own coroutine, up to `maxConcurrentRequests`. The datagram link's receive
 loop and timer loop run in the scope the endpoint was given, on its dispatcher (on Android or iOS a scope
-such as `lifecycleScope + Dispatchers.Default`), and start once a server attaches or the first request or
+of the application's on `Dispatchers.Default`), and start once a server attaches or the first request or
 ping goes out, so a server's resources are in place before the first request, whichever of a server and a
 client sharing the endpoint is created first. Client-side
 response verification (OSCORE) runs on the receive loop, before the response is queued, so a forged
@@ -249,8 +277,33 @@ virtual time. Thin drivers turn them into messages:
 
 Its tests run the cores figure by figure (`QBlockFiguresTest`), the client and server against each other on
 the in-memory network at 10 % and 30 % loss (`QBlockTest`), on real threads (`QBlockStressTest`), under
-OSCORE (`OscoreQBlockEndToEndTest`), and against libcoap both ways, with a soak of 20 runs behind
-`-Pkcoap.soak=true` (not yet scheduled in CI; [testing.md](testing.md#nightly-soak)).
+OSCORE (`OscoreQBlockEndToEndTest`), and against libcoap both ways, with a soak of 20 runs every
+night ([testing.md](testing.md#nightly-soak)).
+
+**The response cache** (RFC 7252 §5.6; [ADR 0020](adr/0020-response-cache.md)). `CoapClientConfig.responseCache`,
+off by default, puts `CachingClient` between `CoapClient.request` and block-wise transfer, so it keeps whole bodies and
+only what message security verified. `ResponseStore` holds the rules: 2.05 responses to GET and FETCH under a key of
+method, peer, options, body and `CacheScope`; age counted from just before the request went out; a stale response with
+an ETag validated by a 2.03, whose options update it (§5.9.1.3). Three things make what is kept doubtful:
+
+- **A write of the client's own.** Its path, and the Location of the answer, are marked before it goes out and when it is
+  over, also after a timeout or a cancellation.
+- **A notification.** `ClientObservation` marks the resource before it emits (RFC 7641 §3.3.1). It does not store the
+  notification.
+- **A request under way.** Each has a `Fill`, which a mark spoils: nobody can tell whether its response is from before or
+  after the change, so the caller gets it and the store does not.
+
+Message security may pick another context for each message, so what the lookup was told is not enough: `ScopeWitness`,
+an element of the call's coroutine context, sees the `CacheScope` every exchange of the call really had, and a
+response is stored, or a 2.03 believed, only when all had the one looked up. Requests the security layer sends
+through the same client while it protects one, such as EDHOC's message_3, have a witness of their own. The tests of that
+separation are `ResponseCacheSecurityTest`, `OscoreCacheScopeTest` and `EdhocCacheScopeTest`; `ResponseCacheRandomTest`
+compares the answers of a caching client with the states its server had.
+
+The server's half needs no cache. After the handler, `EntityTags` turns a 2.05 whose ETag the request names into a
+2.03 without a body, for GET, FETCH and notifications (§5.10.6.2; RFC 7641 §4.3.2). Where a handler sets no ETag, one is
+derived for block-wise bodies and for requests that name one: SipHash-2-4 under a random key of the server, so nobody
+who can write part of a representation can steer its ETag back to an old value.
 
 **Concurrency rules.** Every stateful component follows them, and `ConcurrencyStressTest` checks them on
 real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` helper:
@@ -261,14 +314,21 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
 2. Read-mostly registries are copy-on-write `AtomicReference`s: the resource tree, and the observers of
    each resource, which the registry replaces under its lock. `@Volatile` is only for values read outside
    any lock where a stale read is harmless.
-3. Effects and events run after the lock is released; an event listener that throws is isolated.
+3. Effects and events run after the lock is released, each behind a boundary of its own: the effects of one
+   datagram, read or timer tick belong to different exchanges and peers, and the state machine does not
+   repeat one that was skipped, such as the close of a connection.
 4. Cleanup in `catch` or `finally` that suspends (a lock, settling a transmission, deregistering, freeing
    a Request-Tag) runs in `withContext(NonCancellable)`, since cancellation is the normal way an
    application stops work and must leak nothing. Lock-guarded sections stay non-suspending.
-5. Every coroutine the endpoint launches is a failure boundary. As a last resort the endpoint's scope
-   gets a logging `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches
-   the platform's handler, which ends the process on Android and Kotlin/Native; one the application
-   installed is kept.
+5. Every coroutine the endpoint launches is a failure boundary. A `CancellationException` passes one only
+   when the coroutine itself was cancelled (`rethrowOwnCancellation`): thrown while it is active, by a
+   callback's expired `withTimeout` or a transport, it is a failure of what was called, handled and logged
+   like any other. So is what JavaScript throws, a `TypeError` or a `DOMException`, which on js and wasmJs is
+   a `Throwable` and no `Exception`: a boundary catches `Throwable`, and `failureOf` applies both rules and
+   makes an exception of it (`Throwable.asException()` in kcoap-common, for the other modules and where
+   nothing suspends). Only `kotlin.Error` passes. As a last resort the endpoint's scope gets a logging
+   `CoroutineExceptionHandler` when the application's scope has none, so nothing reaches the platform's
+   handler, which ends the process on Android and Kotlin/Native; one the application installed is kept.
 
 **Lifecycle.** An endpoint ends in one terminal transition, whichever way it ends: `close()`, the
 cancellation of its scope, or a datagram transport whose `receive` fails (a socket the system closed, a
@@ -294,19 +354,32 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 
 | Bound | Default | Beyond it |
 |---|---|---|
-| `CoapEndpointConfig.maxDeduplicationEntries`, `maxDeduplicationEntriesPerPeer` | 50 000, 10 000 | the oldest entry §4.5 lets the endpoint process again (an idempotent request once answered, unless OSCORE protects it, RFC 8613 §7.4; a message answered with a Reset; a request refused or dropped before anything acted on it and before message security verified it) makes room; otherwise the new message is dropped without state or answer. Three quarters at most hold non-idempotent requests, so a POST flood never keeps out a GET, nor the responses to the endpoint's own requests |
+| `CoapEndpointConfig.maxDeduplicationEntries`, `maxDeduplicationEntriesPerPeer` | 50 000, 10 000 | the oldest entry §4.5 lets the endpoint process again (an idempotent request once answered, or under OSCORE any request 45 s, MAX_TRANSMIT_SPAN, after its answer, since the replay window refuses a later copy, RFC 8613 §7.4; a message answered with a Reset; a request refused or dropped before anything acted on it and before message security verified it) makes room; otherwise the new message is dropped without state or answer. Three quarters at most hold non-idempotent requests, so a POST flood never keeps out a GET, nor the responses to the endpoint's own requests |
 | `CoapEndpointConfig.maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | a request or separate response that needs a new Message ID is refused: §4.4 forbids reusing one early; a refused notification goes later with the latest state and keeps its observer. Responses to Non-confirmable requests are refused already at three quarters, so the endpoint keeps a quarter for what it must send. Piggybacked responses need none |
 | `CoapEndpointConfig.maxConcurrentRequests` | 256 | a CON gets a piggybacked 5.03 with Max-Age, a NON is dropped, a connection gets 5.03 |
-| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later |
+| `CoapEndpointConfig.maxConcurrentRequestsPerConnection` | half of `maxConcurrentRequests` | 5.03 with Max-Age, so that one connection never keeps the other peers waiting. Over UDP a source address proves nothing, so there is no such bound there |
+| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own |
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
-| `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000 | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
+| `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000; with message security as many again for clients that nothing verified, at public resources | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
-| `ReliableTransportConfig.maxConnections` | 1 024 | an accepted connection beyond it, opened and accepted ones together, is closed at once |
+| `ReliableTransportConfig.maxConnections` | 900 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
+| What a connection queues for its peer | 256 KiB | requests and responses wait for the peer to read; a response keeps its handler's place |
+| Pongs a connection owes, those that wait for Custody included | 1 024 | the connection is aborted: a Pong is a MUST (RFC 8323 §5.4), so leaving some out is no choice (`PENDING_PONGS`) |
+| Refused requests of a connection (5.03, or 5.01 without a server) whose answer the peer has not read | 2 048 | the connection is aborted: every request is owed an answer (RFC 8323 §3.3), and the reader does not wait to send one (`PENDING_REFUSALS`) |
+| `ReliableTransportConfig.writeStallTimeout` | 1 minute | a peer that takes no 16 KiB in that time is dropped, with what is queued for it. A WebSocket message is written whole, so there the time grows with the largest of the last 32 messages |
+| `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s), and up to four `writeStallTimeout` more after much was sent |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
-| `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again |
+| `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each; with message security as many again for clients that nothing verified, at public resources | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
+| `CoapServerConfig.maxConcurrentTransfers` (protected messages that a proxy cut into Outer Blocks, and their responses) | 64 of each, apart from those above, each up to `CoapEndpointConfig.maxUnfragmentedSize` (65 535 bytes) | the same rules decide which one goes (`BLOCKWISE_TRANSFERS`); its next block gets 4.08. A longer request gets 4.13 |
+| `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again. So does one that comes more than 247 s (EXCHANGE_LIFETIME) after the answer was held back, because it waited behind other requests of its client (NSTART): the POST then runs twice |
+| `QBlockServerConfig.maxPartialBodies`, `maxBodiesPerPeer` (Q-Block1 uploads, when Q-Block is on) | 64, 4; with message security as many again for clients that nothing verified, at public resources | a new upload gets 5.03 with Max-Age (`PARTIAL_BODIES`, `BODIES_PER_PEER`); those under way go on |
+| `QBlockServerConfig.maxCachedBodies`, `maxBodiesPerPeer` (Q-Block2 bodies, and completed uploads) | 64 of each, 4; as many again as for uploads | the one used longest ago goes, first one that was sent whole, and with the client's own bound its oldest (`CACHED_BODIES`, `BODIES_PER_PEER`). A GET or FETCH for its missing blocks then runs the handler again, another method gets 4.08 |
+| `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
+| `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
-An observer that neither message nor channel security authenticated gets at most eight Non-confirmable
-notifications in a row, then a Confirmable one, whose ACK shows it still wants them (RFC 7641 §7).
+An observer gets at most `CoapServerConfig.maxNonConfirmableNotifications` (100) Non-confirmable notifications in a
+row, and one that neither message nor channel security authenticated at most eight. Then comes a Confirmable one, whose
+ACK shows that it still wants them (RFC 7641 §4.5, §7).
 
 **Address verification** (RFC 9175 §2.4 item 3, §2.6). A server sends a response larger than
 `CoapServerConfig.amplificationFactor` (3) times its request to a client that neither OSCORE nor DTLS
@@ -322,6 +395,12 @@ beyond the factor stop until a Continue, a request of its own, asks), every resp
 every separate response to an unverified address Non-confirmable, since retransmissions would multiply
 it, and keeps the response of each POST or PATCH for the repeat of that request so it does not run
 twice), or nothing (`OFF`).
+
+**Echo values** answer several questions, each with a store of its own, which takes no value of another: whether a client
+receives at its address (above, one value per address), whether a request was made recently (`EchoValues`, at most four per
+resource with the time each was made, shared by all clients), in kcoap-oscore whether a context that lost its replay
+window is talking to a live client (RFC 8613 Appendix B.1.2, one per context), and in kcoap-edhoc-oscore whether the
+sender of a message_1 receives at its address (`AddressCheck`, a MAC over time and address, so nothing is kept).
 
 **Sans-IO where it pays off.** `UdpMessaging` is the part with the subtle timing rules (back-off,
 deduplication lifetimes, NSTART, superseding), so it takes datagrams and time and returns effects, and
@@ -344,7 +423,8 @@ endpoint unless the configuration names one.
 ([ADR 0015](adr/0015-randomness-by-layer.md)):
 
 - The CoAP stack draws its secrets, the default tokens (RFC 7252 §5.3.1) and the Echo values of address
-  verification (RFC 9175 §2.4), from the internal `PlatformCsprng` in kcoap-coap: a synchronous
+  verification and of resources that ask for fresh requests (RFC 9175 §2.3, §2.4), from the internal
+  `PlatformCsprng` in kcoap-coap: a synchronous
   `kotlin.random.Random` built on `kotlin.uuid.Uuid.random()`, which the standard library backs by the
   platform's CSPRNG on every target (`SecureRandom` on the JVM and Android, `crypto.getRandomValues` in
   browsers and Node.js, the system CSPRNG on Apple and Linux), so plain CoAP needs no crypto module.
@@ -382,16 +462,16 @@ own, emitted outside the locks:
 |---|---|
 | Messaging | `Retransmitted`, `TransmissionTimedOut`, `ResetReceived`, `DuplicateReceived`, `MalformedMessage`, `MessageRejected`, `SessionEnded`, `LimitReached`; on connections `ConnectionOpened`, `CsmReceived`, `ReleaseReceived`, `AbortReceived`, `AbortSent`, `ConnectionClosed` |
 | Client exchanges | `ResponseRejected` (a response that failed verification, or an unverified error), `QBlockFallback`; `QBlockRecovery` and `PartialBodyDropped`, also on a server |
-| Server | `RequestCompleted` (one per request the server processes: inner method and code, the resource's path in the tree, No-Response, the security identity, the duration), `SecurityRejected`, `ObserverAdded`, `ObserverRemoved` |
+| Server | `RequestCompleted` (one per request the server processes: inner method and code, the resource's path in the tree, No-Response, the security identity, the duration), `SecurityRejected` (by message security, or for want of freshness), `ObserverAdded`, `ObserverRemoved` |
 
-Every reason a metric would count by is a bounded enum, with an optional free-text `detail` for a log:
-`MalformedMessage.Reason`, `MessageRejected.Reason`, `ResponseRejected.Reason`, `SecurityRejected.Reason`,
-`ObserverRemoved.Reason` and `LimitReached.Limit`; `RequestCompleted` takes the resource's path from the tree, never
-the client's Uri-Path, so its values stay bounded too. For a metrics library, events become counters and histograms,
-and `CoapEndpoint.stats()` and `CoapServer.stats()` gauges: exchanges, running handlers, kept transmissions,
-deduplication entries, reserved Message IDs and connections of an endpoint, observers and Block-wise and Q-Block
-bodies of a server. Each layer writes those counts in the critical section it already has, so reading them takes no
-lock and the hot path gains no lock. There is no metrics library dependency.
+Every `reason` is a bounded enum, which a metric can count by, and every `detail` free text for a log, which may hold
+what a peer sent: `SessionEndReason`, `MalformedMessage.Reason`, `MessageRejected.Reason`, `ResponseRejected.Reason`,
+`SecurityRejected.Reason` and `ObserverRemoved.Reason`, besides `LimitReached.Limit`; `RequestCompleted` takes the
+resource's path from the tree, never the client's Uri-Path, so its values stay bounded too. For a metrics library,
+events become counters and histograms, and `CoapEndpoint.stats()` and `CoapServer.stats()` gauges: exchanges, running
+handlers, kept transmissions, deduplication entries, reserved Message IDs and connections of an endpoint, observers
+and Block-wise and Q-Block bodies of a server. Each layer writes those counts in the critical section it already has,
+so reading them takes no lock and the hot path gains no lock. There is no metrics library dependency.
 
 Logging follows [logging.md](logging.md) under the tags `coap.message`, `coap.exchange`, `coap.server`,
 `coap.client` and `transport`: rejected input from a peer is logged once, at DEBUG and without a stack trace, by the
@@ -408,13 +488,15 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 |---|---|
 | A peer that does not acknowledge, answer or accept (RFC 7252 §4.2) | `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT`, `RESET` |
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
-| `SessionEndedException`, a closed connection | `SESSION_ENDED`, `CONNECTION_CLOSED` |
-| Any exception from `ClientMessageSecurity.protectRequest`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
+| Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
+| `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
+| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
-| `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler is a bare 5.00 |
+| `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
 | `CoapFormatException` | A Reset or a silent drop, or an Abort on a connection, and `EndpointEvent.MalformedMessage` |
-| A lookup the `EndpointResolver` could not make at runtime | `UNRESOLVED_HOST` |
+| A critical option a peer's message cannot have: unknown, of a length outside its range, or an illegal repeat (RFC 7252 §5.4.1, §5.4.3, §5.4.5) | In a response, `BAD_RESPONSE` and a Reset; in a request, 4.02 or a Reset. One check (`unrecognizedCritical`) serves both, before anything reads a critical option. An elective option of a bad length is ignored |
+| A host the `EndpointResolver`, or a connector of `kcoap-transport-ktor`, cannot resolve, whatever the resolver throws; a name given to `EndpointResolver.Default` too | `UNRESOLVED_HOST` |
 | A `coaps` URI, which needs DTLS (RFC 7252 §6.2), before DTLS exists | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI (RFC 8323 §9) that no connector or listener runs TLS for | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI the resolver maps to a peer not reached over TLS | `TRANSPORT_UNAVAILABLE`, nothing sent |
@@ -422,16 +504,21 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 
 A `CancellationException` passes unchanged only when the calling coroutine was cancelled: a resolver or
 security layer that cancels itself, as its own `withTimeout` does, while the caller is active fails like any
-other exception of that layer. A call after `close()`, or racing it, fails with `CLOSED` at once: the closed
-state is checked under the lock that registers the exchange, so no exchange is added after the terminal
-transition failed the others, and a ping whose connection the terminal transition ended reports that rather
-than a peer that did not answer. URIs, request options and link-format documents a peer sends are read with
-`CoapUri.parseOrNull`, `CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of
-the `IllegalArgumentException` that `parse` and `fromOptions` keep for the caller's own input.
+other exception of that layer. The server's callbacks follow the same rule: a handler, an access policy or a
+security layer whose own timeout expired is answered with 5.00 and logged at ERROR, and only the server's own
+stop counts as cancellation. A transport that reports its failure as a cancellation, as ktor does when its
+selector closes, has failed: its connection closes, or, for datagrams, its endpoint does. A call after
+`close()`, or racing it, fails with `CLOSED` at once: the closed state is checked under the lock that
+registers the exchange, so no exchange is added after the terminal transition failed the others, and a
+ping whose connection the terminal transition ended reports that rather than a peer that did not answer.
+URIs, request options and link-format documents a peer sends are read with `CoapUri.parseOrNull`,
+`CoapUri.resolveOrNull`, `CoapUri.fromOptionsOrNull` and `LinkFormat.parseOrNull`, which return null instead of the
+`IllegalArgumentException` that `parse`, `resolve` and `fromOptions` keep for the caller's own input.
 
 The exception of every protocol facade extends `KcoapException` (kcoap-common), so one `catch` handles the
-runtime failures of any kcoap call, and the subtype says which protocol failed
-([target-architecture.md](target-architecture.md) §3.6):
+runtime failures of any call of a facade, and the subtype says which protocol failed
+([target-architecture.md](target-architecture.md) §3.6). Sockets are no facade: the `bind` functions of
+kcoap-transport-ktor throw the platform's `IOException` too:
 
 | Facade | Peer, network, security and lifecycle failures | Caller mistakes |
 |---|---|---|
@@ -444,29 +531,33 @@ runtime failures of any kcoap call, and the subtype says which protocol failed
 
 The signals of the SPIs between the layers stay outside the root, since each layer translates them at its
 boundary: `MessageSecurityException` (the table above, and the server's error response), `CoapFormatException`,
-`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`),
-`UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, a configuration mistake at
-setup) and `CertificateValidationException` (to `EdhocException`).
+`SessionEndedException`, `AeadAuthenticationException` (to `OscoreException` or `EdhocException`) and
+`UnsupportedAlgorithmException` (to a local `EdhocException` during a handshake, to an `OscoreException` in
+`SecurityContext.derive`, a configuration mistake at setup). A `CertificateValidator` that does not trust a chain
+says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into an `EdhocException`.
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
 `CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
 `EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
-`EdhocSession.oscoreContext`. `CoapUri.parse` lists `IllegalArgumentException`, since URIs are often typed in.
-The four operations of the message-security SPI, OSCORE's protection and verification among them, list
+`EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
+typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
+functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
+The five operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
 `NSError` of domain `KotlinException` and finds the Kotlin exception in its `userInfo` under
-`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout and a
-malformed URI this way. On the JVM the same annotation adds a `throws` clause, which only Java callers see and
-which kcoap-edhoc-oscore's `ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
+`"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
+host without a resolver, a malformed URI, a port that is taken and a sequence-number store that fails this way. On
+the JVM the same annotation adds a `throws` clause, which only Java callers see and which kcoap-edhoc-oscore's
+`ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
-sequence-number store's or crypto backend's through `EdhocClientHandshake` and `EdhocServer` as an `EdhocException`.
-`SecurityContext.derive`, called directly, passes them unchanged, so a Swift caller gives it a store that does not
-throw.
+sequence-number store's or crypto backend's through `SecurityContext.derive` and `EdhocSession.oscoreContext` as
+`OscoreException(CONTEXT_NOT_DERIVED)`, and those two or a credential resolver's own timeout through
+`EdhocClientHandshake` and `EdhocServer` as an `EdhocException`.
 
 **Tests.** `kcoap-testkit`'s `InMemoryNetwork` simulates loss, duplication, latency and reordering on
 virtual time; its `Stress` helper runs the concurrency stress tests on real threads; the JVM tests also
@@ -503,15 +594,40 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   so even an event loop that resumes them late never finds it released. Every
   exchange, inbound request and server observation holds the link it came on, so responses and
   notifications go back on that connection and a closed connection fails exactly what was on it
-  (§3.4, §7.4).
+  (§3.4, §7.4). A registration whose connection closed before it was answered adds no observer: the registry asks the
+  link (`PeerLink.hasEnded`) under the lock that it also takes to drop the observers of a link that ended, and a link
+  says so before that. The same holds for a DTLS session.
 - **CSM first.** Each side sends its CSM at once, without waiting for the peer's (§3.3). The peer's CSM
   must be its first message (Empty excepted, §3.4), within `csmTimeout`, or the connection is aborted.
   A client sends its first request after the peer's CSM, so block sizes follow the peer's
   Max-Message-Size from the start; §3.3 would allow sending earlier, at the cost of guessing 1152.
 - **Writes in state-machine order.** The state machine's writes go into the connection's queue while
   its lock is held, and one writer drains it. Concurrent senders therefore never reorder the wire, and
-  the reader is never blocked by a slow peer. Requests and responses wait while 256 KiB are queued;
-  signaling never waits.
+  the reader is never blocked by a slow peer. Requests and responses wait while 256 KiB are queued.
+  Signaling never waits: a CSM, a Ping, a Release and an Abort are few, and Pongs, which the peer can ask for
+  without end, are counted, and their limit ends the connection. Nor does the refusal of a request wait, which the
+  reader itself sends, for the same reason and with a limit of the same kind: two peers that send each other more large
+  requests than they handle would both stop reading, and wait for each other.
+- **A peer that does not read** costs what is queued for it and the buffers of its socket, and for a limited time. The
+  writer gives a byte stream 16 KiB at a time, and a piece not taken within `writeStallTimeout` ends the connection: one
+  large message on a slow link makes progress all the time. ktor's sockets have a buffer of their own, of about 1 MiB,
+  so the peer has to take that much a minute to be seen making progress once the buffers are full. The end
+  of a connection does not wait for its peer either: what is queued still goes out while the peer takes it, and once it
+  took nothing for ten seconds (on the JVM, with those buffers full, no whole MiB in ten seconds) the writer is cancelled
+  and the transport closed. Closing the endpoint gives all
+  connections one second together for their queued responses and the Release, and closes the listeners after that.
+- **A quiet accepted connection is asked, not closed.** RFC 8323 §3.4 lets a server close an idle connection, but a client
+  that observes a resource which rarely changes is silent for hours and wants to stay. So a Ping finds out whether the
+  peer is still there. A Ping's time does not run while it waits behind other messages. In the endpoint's queue that is
+  known. What the transport took is not: a write to a ktor socket on the JVM returns while up to 2 MiB wait there, which
+  a slow link needs minutes for. So the endpoint estimates it (`TransportBacklog`): what was written drains at 1 MiB per
+  `writeStallTimeout`, 17 KB/s by default, and is 4 MiB at most. A peer that reads at least that fast is never dropped
+  for a Pong that is still on its way, one that vanished right after 1 MiB was sent keeps its place a minute longer, and
+  on a connection that sent little nothing changes.
+- **Accepting goes on after a failure.** A process out of file descriptors keeps its connections waiting in the socket's
+  queue; the endpoint tries again after 50 ms, then twice as long up to 5 s, and logs a warning for the first failure and
+  about every ten minutes. Only a closed listener ends it. A connection beyond a limit is closed beside the loop, 64 at a
+  time, since the close of a WebSocket waits for its peer.
 - **Notifications in freshness order.** On an in-order transport the client ignores Observe values, so
   the server holds back a notification until the registration response is out.
 - **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured.
@@ -519,7 +635,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
 - **Adapters are thin.** The TCP and WebSocket adapters only move bytes and frames: ktor-network
   sockets, the ktor client for WebSockets (any engine, browsers included), and the ktor server for
   WebSocket servers, in a module of its own so a browser client never pulls in ktor-server. No public
-  API is platform-specific; `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
+  API is platform-specific. A WebSocket adapter's queues are short, eight frames in each of ktor's layers, it waits
+  after every 64 KiB until ktor wrote them to its socket, and its frame limit follows the endpoint's Max-Message-Size, so
+  that ktor holds little more for a connection than kcoap does. `CoapClient`/`CoapServer` with `coap+tcp://` and `coap+ws://` URIs are the
   same on every target. `kcoap-testkit`'s `InMemoryConnections` drives the same code on virtual time.
 
 ## Three transport shapes
@@ -590,14 +708,14 @@ equal `Endpoint`, so `ws://h/.well-known/coap` and `ws://h:80/.well-known/coap` 
 Everything above the messaging layer sees exchanges and links, never sockets. There is no URI scheme
 registry ([ADR 0004](adr/0004-no-scheme-registry.md)): the client's `EndpointResolver` turns a URI into an
 `Endpoint` (`EndpointResolver.Default` takes IP literals for every scheme, `localhost` for datagrams, and
-leaves host names of RFC 8323 schemes to the connector), `CoapScheme` maps each scheme to a `TransportKind`
+leaves host names of RFC 8323 schemes to the connector; `DnsEndpointResolver` of `kcoap-transport-ktor` also looks
+up those of `coap`), `CoapScheme` maps each scheme to a `TransportKind`
 and a channel security, and the endpoint picks the link by the kind of `Endpoint`: its datagram transport for
 `coap` (and `coaps` once DTLS exists), the `Connector` whose `schemes` include `coap+tcp`, `coaps+tcp`,
 `coap+ws` or `coaps+ws`. A scheme nothing serves fails with `CoapException(TRANSPORT_UNAVAILABLE)`. A connector
 that lists `coaps+tcp` or `coaps+ws`, or a listener that reports one, says by that that it runs TLS for it: the
 client sends such a URI only then, and only to a peer the resolver maps to TLS, so nothing meant for TLS goes out
-in plaintext. Which runtime has which TLS is in [platforms.md](platforms.md#tls-support-per-runtime); servers
-terminate TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)).
+in plaintext. Which runtime has which TLS is in [platforms.md](platforms.md#tls-support-per-runtime).
 
 ## DTLS
 
@@ -638,8 +756,8 @@ What the DTLS feature itself adds later (roadmap E1): the `DtlsEngine` implement
 drives it, the RFC 6920 identifier and RFC 7252 §9.1.3.3 name check, the TLS 1.2 PRF, a `DatagramTransport`
 capability that says the transport runs DTLS (so the client stops refusing `coaps` for it), and Connection IDs
 (RFC 9146). ECDH and ECDSA on P-256 and the DER↔raw ECDSA conversion (`EcdsaSignatureCodec`) are in place already,
-for EDHOC and X.509; certificate mode also needs the X.509 path validator (roadmap item 13). kcoap-dtls is built
-and tested but not published until then.
+for EDHOC and X.509, and so is `X509PathValidator` for certificate mode. kcoap-dtls is built and tested but not
+published until then.
 
 ### What has to be supported
 
@@ -724,14 +842,16 @@ and RFC 7525 recommendations for less constrained deployments. TLS lives in the 
 runtime ([ADR 0003](adr/0003-tls-in-connectors.md)); what exists per runtime is in
 [platforms.md](platforms.md#tls-support-per-runtime).
 
-- **Built: Certificate mode, clients.** `KtorTlsConnector` (kcoap-transport-ktor, JVM and Android) runs `coaps+tcp`
-  on ktor-network-tls, TLS 1.2 in ktor's own implementation, validates the server's chain against the platform trust
-  store or given anchors, checks the host name itself (RFC 9525 §6) and takes a pinning hook. `coaps+ws` runs on the
-  WebSocket engine's TLS where that engine authenticates the server (URLSession on Apple, the browser's `wss`), or
-  on an `HttpClient` the application passes.
-- **Servers: a TLS-terminating reverse proxy** in front of the plain listeners, for every runtime
-  ([ADR 0010](adr/0010-server-side-tls.md)); a JVM listener on JSSE's `SSLEngine` (ALPN, TLS 1.3, client
-  certificates) is the later option, and a Network.framework adapter would bring TLS to Apple servers (E10).
+- **Built: Certificate mode.** `KtorTlsConnector` and `KtorTlsListener` (kcoap-transport-ktor, JVM and Android) run
+  `coaps+tcp` on the platform's TLS, JSSE: TLS 1.3 and 1.2, ALPN `coap`, certificates for either side
+  ([ADR 0018](adr/0018-tls-from-the-platform.md)). `TlsStream` drives an `SSLEngine` over the byte streams of the TCP
+  transport and holds one record at a time each way. The connector validates the server's chain against the platform
+  trust store or given anchors, checks the host name itself (RFC 9525 §6) and takes a pinning hook; the listener reports
+  a client's certificate as its `PeerIdentity`. `coaps+ws` runs on the WebSocket engine's TLS where that engine
+  authenticates the server (URLSession on Apple, the browser's `wss`), or on an `HttpClient` the application passes.
+- **Other servers: a TLS-terminating reverse proxy** in front of the plain listeners
+  ([ADR 0010](adr/0010-server-side-tls.md)): `coaps+ws`, and `coaps+tcp` on the native targets. A Network.framework
+  adapter would bring TLS to Apple platforms (E10).
 - **Planned: PSK and RawPublicKey over TCP** need kcoap's own engine in stream mode, inside a `coaps+tcp` connector
   and listener like any other TLS. The TLS 1.2 handshake is the same as DTLS 1.2 minus cookies, fragmentation and
   retransmission, so this follows the DTLS engine.
@@ -754,7 +874,7 @@ The RFCs have three things that behave like streams. They are abstracted at diff
 
 EDHOC has no streams: it is message based and transport agnostic. Over CoAP its messages are
 correlated by a prefixed connection identifier (RFC 9528 Appendix A.2), and kcoap-edhoc-oscore carries them
-in the application model like any other request: `EdhocServer.handle(payload, peer)` returns a
+in the application model like any other request: `EdhocServer.handle(payload, peer, echo)` returns a
 `CoapResponse`, and `EdhocClientHandshake` sends through a `suspend (CoapRequest) -> CoapResponse` port that
 `CoapClient.request` fits, so nothing of the messaging layer (type, Message ID, token) reaches EDHOC.
 
@@ -769,10 +889,10 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 
 | Runtime | UDP (`coap`) | TCP (`coap+tcp`) | TLS (`coaps+tcp`) | WebSocket client (`coap+ws`, `coaps+ws`) | WebSocket server | DTLS (`coaps`) |
 |---|---|---|---|---|---|---|
-| JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | client: `KtorTlsConnector`; server: a reverse proxy | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
-| Android | as on the JVM | as on the JVM | client: `KtorTlsConnector` | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
-| iOS, macOS | `KtorUdpTransport` (BSD sockets) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
-| Linux | `KtorUdpTransport` | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | `KtorTlsConnector`, `KtorTlsListener` (JSSE) | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
+| Android | as on the JVM | as on the JVM | `KtorTlsConnector`, `KtorTlsListener` (Conscrypt) | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
+| iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Browser (js, wasmJs) | **no** | **no** | **no** | `KtorWebSocketConnector` on the browser's WebSocket | no | **no** |
 | Node.js (js, wasmJs) | no adapter (ruled out, §3.10 of the plan) | no adapter | no | `KtorWebSocketConnector` on Node's WebSocket | no | no |
 
@@ -781,7 +901,7 @@ pooling or retry, which the endpoint does for every transport. In tests, `kcoap-
 `InMemoryConnections` stand in for all of them on virtual time.
 
 Planned, each as an adapter of its own: a Network.framework adapter for Apple platforms (UDP, TCP and TLS with the
-system's policies: cellular, VPN On Demand, multicast; E10), a JVM listener on JSSE's `SSLEngine` (ADR 0010), JVM
+system's policies: cellular, VPN On Demand, multicast; E10), JVM
 server adapters for epoll and `SO_REUSEPORT` if benchmarks ask for them, and OSCORE over HTTP (RFC 8613 §11) when
 there are users for it. Multicast needs native APIs: NIO `join()` on the JVM, Network.framework plus Apple's
 multicast entitlement on iOS. iOS also needs the Local Network permission for LAN peers.
@@ -799,7 +919,8 @@ everywhere else:
 Browsers have no UDP or TCP, so `kcoap-transport-ktor` builds no web targets. A Node.js socket transport is ruled
 out too: one js artifact serves browsers and Node.js, so socket code in it would ship to browsers
 ([target-architecture.md](target-architecture.md) §3.10). The WebSocket client's js tests run on Node.js against an
-npm `ws` server and in a headless browser against a JVM listener ([testing](testing.md#continuous-integration)).
+npm `ws` server and in a headless browser against a JVM listener, and the js and wasmJs tests of every other module on
+Node.js and in headless Chrome and Firefox ([testing](testing.md#the-same-tests-on-every-target)).
 
 **Cryptography in the browser** is WebCrypto through `DefaultCryptoBackend`, plus common code. The
 backend never asks which platform it is on; it asks the provider what it has, and fills gaps with
@@ -814,7 +935,7 @@ common-code fallbacks where those are small and handle only public data:
 | X25519, Ed25519 | in current browsers and Node.js | used directly; `UnsupportedAlgorithmException` where missing |
 | ChaCha20/Poly1305 | no | `UnsupportedAlgorithmException`: EDHOC suites 4 and 5 cannot run |
 | 192-bit AES keys | not in Chromium | `UnsupportedAlgorithmException` there |
-| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM) |
+| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM and Android) |
 
 Applications ask in advance with `crypto.supports(...)` and `CipherSuite.isSupportedBy(crypto, method)`,
 which put the question the same way on every platform; EDHOC asks them itself and offers only the suites
@@ -871,12 +992,16 @@ benchmarks and deployments ask for them.
   ([ADR 0015](adr/0015-randomness-by-layer.md)).
 - **Transports**: `DatagramTransport`, `Connector` and `ConnectionListener` (kcoap-transport); an application's own
   transport, a BLE or LoRa link say, is a `DatagramTransport` with `Endpoint.Opaque` peers.
-- **Resolution**: `EndpointResolver` turns a URI into an `Endpoint`; DNS for datagram host names is the
-  application's resolver.
+- **Resolution**: `EndpointResolver` turns a URI into an `Endpoint`. The default knows no DNS, which common code does
+  not have and whose answer decides where a request goes; the application chooses `DnsEndpointResolver`
+  (`kcoap-transport-ktor`) or a resolver of its own.
 - **Message security**: `ClientMessageSecurity` and `ServerMessageSecurity` (kcoap-coap-message), which OSCORE
-  implements and RFC 9668 decorates.
+  implements and RFC 9668 decorates. A client layer that wants its responses cached gives one `CacheScope` per security
+  context, in `ClientMessageSecurity.cacheScope` and `ProtectedRequest.cacheScope`, and a decorator passes both on
+  ([ADR 0020](adr/0020-response-cache.md)); without them nothing is cached, and a collector may join an observation
+  that another context made.
 - **Authorization**: an `AccessPolicy` per resource, which sees the method, the path, both identities and the peer
-  ([ADR 0008](adr/0008-fail-closed-message-security.md)).
+  ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where
   EDHOC adds them) and persisted sequence numbers (RFC 8613 Appendix B.1.1), supplied by the application
   ([ADR 0013](adr/0013-durable-state-is-the-applications.md)); replay windows, EDHOC state between messages and DTLS
@@ -884,19 +1009,17 @@ benchmarks and deployments ask for them.
 - **Credentials**: resolvers for EDHOC credentials, PSKs and raw public keys; one `CertificateValidator`
   shared by EDHOC (`x5chain`) and DTLS/TLS. Certificates and raw public keys are parsed in kcoap-crypto's
   `x509` package (`X509Certificate`, `SubjectPublicKeyInfo`), which both protocols use and which throws
-  only `CertificateFormatException`, whatever a peer sends. Parsing is not validation, and kcoap ships no
-  validator yet: trusting an `x5chain` today means pinning or a validator the application supplies. The
-  planned default is a common-code validator for the RFC 7925 profile, verifying signatures through
-  `CryptoBackend.verify` with an injected clock, so it behaves the same on every platform; validators on the
-  operating system's trust store (JVM `CertPathValidator`, Apple `SecTrust`) may follow as optional adapters
-  ([roadmap](roadmap.md)). What is trusted today:
+  only `CertificateFormatException`, whatever a peer sends. Parsing is not validation: that is
+  `X509PathValidator`, RFC 5280 §6 in the profile of RFC 7925 §4.4, in common code so that it behaves the same on
+  every platform. It verifies signatures through `CryptoBackend.verify`, reads an injected clock, refuses what it does
+  not know, and checks no revocation; validators on the operating system's trust store (JVM `CertPathValidator`, Apple
+  `SecTrust`) may follow as optional adapters ([roadmap](roadmap.md)). What is trusted:
   - `TrustedCredentials` without a validator trusts only its pinned credentials; any other certificate
     chain fails closed.
-  - With a validator, every chain the validator accepts authenticates, whoever its end entity is. A
-    validator authenticates, it does not authorize: the application decides who may connect afterwards,
-    on `EdhocSession.peerCredential` (its `certificate`) and `peerCredentialIdentifier`, or in a
-    `CredentialResolver` that wraps `TrustedCredentials` (kcoap-edhoc README). A stub validator that
-    accepts everything trusts every certificate.
+  - With a validator, every chain the validator accepts authenticates. `X509PathValidator` asks for the
+    expected identity, which can be a decision of the application on the certificate. With
+    `ExpectedIdentity.NotChecked`, the application decides who may connect afterwards, on
+    `EdhocSession.peerCredential` (its `certificate`), before it acts on what the peer sends.
 - **Key stores**: a `CryptoBackend` decorator that overrides `sign`, `keyAgreement` and `decapsulate` for
   its own `PrivateKey` subclass and delegates the rest to a software backend. EDHOC (`LocalCredential`) and
   DTLS (`DtlsLocalCredential`) take the same handles, and protocol code releases the keys it owns with
@@ -937,24 +1060,25 @@ benchmarks and deployments ask for them.
 |---|---|---|
 | `kcoap-bom` | The bill of materials: one version for every published module, generated from the published-module list | done |
 | `kcoap-common` | Logging API and sinks, hex, constant-time compare and `wipe`, `KcoapException`, the opt-in markers | done |
-| `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package; `CertificateValidator` | done; no validator yet (roadmap item 13) |
+| `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package with `X509PathValidator`; `CertificateValidator` | done |
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
-| `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend; JVM only | done |
+| `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend, and X25519, Ed25519 and ChaCha20/Poly1305 where that lacks them; JVM and Android | done |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
-| `kcoap-cbor` | Deterministic CBOR (RFC 8949 §4.2) and CBOR sequences (RFC 8742) | done; strict decoding open (checklist foundations-1) |
+| `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
 | `kcoap-cose` | COSE structures, headers, COSE_Key, CWT Claims Sets (RFC 9052, 9053, 8392) | done for what OSCORE and EDHOC need |
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
-| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; Outer Block-wise, protected signaling and Appendix B.2 open |
+| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
-| `kcoap-transport-ktor` | UDP and TCP on ktor-network, and a TLS client for `coaps+tcp` on ktor-network-tls (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and the JVM TLS client done (WP-T1); server-side TLS at a reverse proxy for now ([ADR 0010](adr/0010-server-side-tls.md)) |
+| `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |
 | `kcoap-transport-ktor-websocket-server` | WebSocket server on the ktor server: standalone on the engine the application passes (no engine dependency) or mounted in an application; JVM, Apple and Linux (SOCKETS tier, no web targets: a browser cannot accept connections) | done |
 | `kcoap-testkit` | In-memory datagram network and in-memory TCP/WebSocket connections with fault injection, the stress helper, for tests | done |
 | `kcoap-dtls` | DTLS 1.2 engine (and TLS 1.2 stream mode for PSK/RPK over TCP) | interfaces only, not published; engine last (E1) |
 | `kcoap-swift-smoke` | The Swift smoke test: a `KcoapSmoke` framework of kcoap-coap for the Apple targets and a Swift script against it, run by the macOS CI job | test only, not published |
+| `kcoap-load` | The load generator on the JVM: a soak, benchmarks and thousands of devices over real sockets ([testing](testing.md#load)) | test only, not published |
 
 Planned modules, none of which exists yet ([target-architecture.md](target-architecture.md) §4.4):
 
@@ -964,5 +1088,4 @@ Planned modules, none of which exists yet ([target-architecture.md](target-archi
 | kcoap-apple | A curated Swift facade and an XCFramework as a SwiftPM binary target | E4, after the first publish |
 | Key-store adapters | Android KeyStore, Secure Enclave and Keychain, non-extractable WebCrypto keys, PKCS#11, as `CryptoBackend` decorators | E7 |
 | A Network.framework adapter | UDP, TCP, TLS and multicast on Apple platforms with the system's network policies | E10 |
-| A JVM TLS listener | `coaps+tcp` servers on JSSE's `SSLEngine`, with ALPN and client certificates | when ADR 0010's triggers occur |
 | A Bouncy Castle `DtlsEngine` | An optional JVM engine, and a differential oracle for kcoap's own | with or after E1 |

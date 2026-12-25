@@ -11,21 +11,21 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 | # | Milestone | Modules | Verified by | State |
 |---|---|---|---|---|
 | 1 | Foundations: logging, hex, coverage rule, `KcoapException` | `kcoap-common`, build | unit tests | done |
-| 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; no X.509 path validator (13) |
-| 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 8613 C.4, RFC 9529 | done for what OSCORE and EDHOC need; strict decoding open (checklist foundations-1) |
+| 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing and path validation; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; the platform's certificate validators open (13) |
+| 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 8613 C.4, RFC 9529 | done for what OSCORE and EDHOC need, with strict decoding ([ADR 0017](adr/0017-own-cbor.md)); a `cnf` with an Encrypted_COSE_Key or a `kid` alone open (checklist foundations-2) |
 | 4 | Post-quantum backend: ML-KEM, ML-DSA | `kcoap-crypto-bc` | FIPS 203/204 vectors (NIST ACVP) through the conformance suite | done (JVM, Android) |
 | 5 | CoAP messages and codecs (UDP and RFC 8323 framing), options, URIs, link format | `kcoap-coap-message` | RFC 7252, 8323, RFC 8613 C, RFC 6690 §5; fuzzing | done |
 | 6 | EDHOC: methods 0–3, suites 0–6 and 24, the post-quantum suite -24 (KEM and ML-DSA), EAD, exporter | `kcoap-edhoc` | RFC 9529 traces (both roles, §4 invalid messages), libedhoc live (both roles, suites 0, 2, 4, 24, -24) | done; suite 25 and CWT credentials open |
-| 7 | OSCORE: context, protect/verify, replay window, Observe, B.1.1, B.1.2 | `kcoap-oscore` | RFC 8613 C, libcoap live | done; Outer Block-wise and B.2 open |
-| 8 | CoAP endpoint: messaging, exchanges, client and server API, block-wise, Observe, UDP transport | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-testkit` | unit tests on a simulated network, libcoap both ways | done; caching, proxying and multicast open |
-| 9 | EDHOC over CoAP and the RFC 9668 combined request | `kcoap-edhoc-oscore` | RFC 9668 Figure 4, full-stack tests, the browser topology through libcoap's proxy | done for the forward flow; the reverse flow and the combined request's fallbacks open |
-| 10 | Interop harness: libcoap and libedhoc in containers | `interop/` | CI | live harnesses done (libcoap CoAP, OSCORE, Q-Block, TLS clients; libedhoc EDHOC incl. post-quantum); byte-exact oracles planned |
-| 11 | TCP and WebSocket transports (RFC 8323), the browser targets (`js`, `wasmJs`) | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-transport-ktor-websocket(-server)`, build | RFC 8323 figures, in-memory and loopback tests, libcoap both ways over TCP and WebSockets; the common tests on Node.js; a headless browser | done |
+| 7 | OSCORE: context, protect/verify, replay window, Observe, B.1.1, B.1.2 | `kcoap-oscore` | RFC 8613 C, libcoap live | done; B.2 open |
+| 8 | CoAP endpoint: messaging, exchanges, client and server API, block-wise, Observe, UDP transport | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-testkit` | unit tests on a simulated network, libcoap both ways | done, with a response cache in the client ([ADR 0020](adr/0020-response-cache.md)); proxying and multicast open |
+| 9 | EDHOC over CoAP and the RFC 9668 combined request | `kcoap-edhoc-oscore` | RFC 9668 Figure 4, full-stack tests, aiocoap and Californium live (both roles), the browser topology through libcoap's proxy | done for the forward flow, with the combined request's fallbacks; the reverse flow open |
+| 10 | Interop harness: libcoap, libedhoc, aiocoap and Californium in containers | `interop/` | CI | live harnesses done (libcoap CoAP, OSCORE, Q-Block, TLS; libedhoc EDHOC incl. post-quantum; aiocoap CoAP, OSCORE and EDHOC over CoAP; Californium EDHOC over CoAP); byte-exact oracles planned |
+| 11 | TCP and WebSocket transports (RFC 8323), the browser targets (`js`, `wasmJs`) | `kcoap-coap`, `kcoap-transport-ktor`, `kcoap-transport-ktor-websocket(-server)`, build | RFC 8323 figures, in-memory and loopback tests, libcoap both ways over TCP and WebSockets; the common tests on Node.js and in headless Chrome and Firefox | done |
 | 14 | Q-Block (RFC 9177), off by default, with Observe and under OSCORE | `kcoap-coap`, `kcoap-oscore` | every figure of RFC 9177 on virtual time, soaks at 10 % and 30 % loss, libcoap 4.3.5b both ways | done (QB-0 to QB-7) |
-| 15 | Fail-closed message security and server address verification | `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc-oscore` | `AccessPolicyTest`, `UnverifiedResponseTest`, `AmplificationTest`, libcoap | done ([ADR 0008](adr/0008-fail-closed-message-security.md), SRV-1) |
+| 15 | Fail-closed message security, server address verification and resources that ask for fresh requests | `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc-oscore` | `AccessPolicyTest`, `UnverifiedResponseTest`, `AmplificationTest`, `RequestFreshnessTest`, libcoap | done ([ADR 0008](adr/0008-fail-closed-message-security.md), SRV-1; [ADR 0021](adr/0021-fresh-requests.md), V2-M) |
 | 16 | Universal by design: the refactoring plan's API-breaking work packages (A1–A5, B1–B3, C1–C3, D1, D2, W1) | every module | ABI dumps, `verifyCommonOnly`, the conformance suite, `ExchangeConformanceTest`, the Swift smoke test | done: the [release freeze](releasing.md#release-freeze) list is complete |
-| 17 | TLS clients: `coaps+tcp` on the JVM, `coaps+ws` on the WebSocket engine's TLS | `kcoap-transport-ktor`, `kcoap-transport-ktor-websocket` | libcoap 4.3.5b on OpenSSL, JSSE | done (WP-T1); servers terminate TLS at a proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
-| 18 | Platform checks: Android API level 26, Swift from a framework, one version through a BOM, consumers from Maven Local, a browser bundle budget | build, `samples/android-consumer`, `samples/jvm-consumer`, `samples/js-consumer`, `kcoap-swift-smoke`, `kcoap-bom` | `checkAndroidApi`, the CI `android`, `jvm-consumer`, `js-consumer` and `apple` jobs, `verifyBomConstraints`, `verifyKcoapFromBom`, `checkBundleSize` | done (PL-1, D2, C3, P1); no emulator or device run yet |
+| 17 | TLS: `coaps+tcp` on the platform's TLS on the JVM and Android, client and server; `coaps+ws` clients on the WebSocket engine's TLS | `kcoap-transport-ktor`, `kcoap-transport-ktor-websocket` | libcoap 4.3.5b on OpenSSL, JSSE | done (WP-T1, V2-J; [ADR 0018](adr/0018-tls-from-the-platform.md)), `coaps+tcp` also on Android emulators; a proxy terminates TLS for `coaps+ws` servers and on native ([ADR 0010](adr/0010-server-side-tls.md)) |
+| 18 | Platform checks: Android API level 26, Swift from a framework, one version through a BOM, consumers from Maven Local, a browser bundle budget | build, `samples/android-consumer`, `samples/jvm-consumer`, `samples/js-consumer`, `kcoap-swift-smoke`, `kcoap-bom` | `checkAndroidApi`, the CI `android`, `android-device`, `jvm-consumer`, `js-consumer` and `apple` jobs, `verifyBomConstraints`, `verifyKcoapFromBom`, `checkBundleSize` | done (PL-1, PL-2, D2, C3, P1), with kcoap's tests on Android emulators at API levels 26, 29, 33 and 36; no physical device yet |
 | 19 | Server hardening: bounds in total and per peer against spoofed floods, 4.29 Too Many Requests and a client retry-after helper, sequence tokens on TLS connections | `kcoap-coap`, `kcoap-coap-message`, `kcoap-testkit` | `SpoofedFloodTest` (up to 2 000 forged sources, a real client served), `TooManyRequestsTest`, `RetryAfterTest`, `SessionTokenTest`, libcoap's client receiving a 4.29 | done (SRV-2); rate limiting stays the application's (RFC 8516 §3) |
 | 20 | The first release, 0.1.0: every published module and `kcoap-bom`, signed with the release key, with the last CoAP work package, WP-B4 (errors and observability) | every published module, `kcoap-bom` | the release workflow (run 42298365400): the whole CI workflow on the tag, the artifacts on Maven Central and GitHub Packages, the GitHub Release | done on 2026-11-06; the API reference deployed when its job ran again ([releasing](releasing.md#after-the-release)) |
 
@@ -33,22 +33,22 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 
 In order, as far as the order is known:
 
-1. **Platforms.** Android emulator runs with a capability report per API level (PL-2); a JS facade and npm package
-   (PL-4); the Apple facade and XCFramework for Swift-only apps (E4, kcoap-apple); the mobile lifecycle helpers
-   (E9: re-observe, keepalive policy, transport rebind); a Network.framework adapter (E10); `linuxArm64` (E5).
+1. **Platforms.** A run on physical phones, an iPhone among them; a JS facade and npm package (PL-4); the Apple
+   facade and XCFramework for Swift-only apps (E4, kcoap-apple); the mobile lifecycle helpers (E9:
+   re-observe, keepalive policy, transport rebind); a Network.framework adapter (E10); `linuxArm64` (E5).
 2. **Crypto.**
 
    | # | Item | Modules | Verified by | State |
    |---|---|---|---|---|
-   | 13 | X.509 path validation (E2): a common-code `CertificateValidator` for the RFC 7925 §4.4.2 profile (explicit trust anchors, ECDSA P-256/P-384, Ed25519 and ML-DSA signatures, validity on an injected clock, basicConstraints and keyUsage, no RSA, no revocation), then optional platform adapters (JVM `CertPathValidator`, Apple `SecTrust`) | `kcoap-crypto`, next to the `x509` parser, shared by EDHOC `x5chain` and DTLS | an x509-limbo subset, the RFC 9529 trace 1 chain | todo; until then only pinned certificates are trusted unless the application supplies a validator |
+   | 13 | Certificate validators on the platform's own trust store (JVM `CertPathValidator`, Android, Apple `SecTrust`), behind `CertificateValidator` | `kcoap-crypto` | the same fixtures | todo. `X509PathValidator` in common code is done (E2): it takes explicit trust anchors, and has no revocation and no RSA |
 
    Then post-quantum on every target (E3, kcoap-crypto-pq: pure-Kotlin ML-KEM and ML-DSA, ML-DSA verification
    first), key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
    WebCrypto keys, PKCS#11), and message-level AES-CCM on WebCrypto only if a browser benchmark asks for it (E8).
-3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order: caching,
-   proxying and multicast (RFC 7252), the companions' gaps, OSCORE's Outer Block-wise and Appendix B.2, EDHOC's
-   reverse flow, suite 25 and CWT credentials, the RFC 9668 fallbacks; each lands with its libcoap or libedhoc
-   cross-test.
+3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
+   proxying and multicast (RFC 7252), the companions' gaps, OSCORE's protected signaling over TCP and
+   Appendix B.2, EDHOC's reverse flow, suite 25 and CWT credentials;
+   each lands with its libcoap or libedhoc cross-test.
 4. **Large bodies and proxies.** Streamed bodies beside the `ByteArray` API (E6); a kcoap cross-proxy for JVM
    servers that front browsers, if WP-I1's results ask for it (E11).
 

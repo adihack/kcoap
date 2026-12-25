@@ -28,9 +28,16 @@ class AesBlockTest {
     )
     private val fips197Plaintext = "00112233445566778899aabbccddeeff"
 
+    /** WebCrypto in Chrome has none, and no EDHOC suite needs them. */
+    private suspend fun has192BitKeys(): Boolean = DefaultCryptoBackend().supports(AeadAlgorithm.A192GCM)
+
     @Test
     fun fips197AppendixCThroughTheBackendBlock() = runTest {
         for ((key, ciphertext) in fips197) {
+            if (key.length == 48 && !has192BitKeys()) {
+                assertFailsWith<UnsupportedAlgorithmException> { DefaultCryptoBackend().aesBlockCipher(key.hex()) }
+                continue
+            }
             val block = DefaultCryptoBackend().aesBlockCipher(key.hex())
             assertEquals(ciphertext, block.encryptBlock(fips197Plaintext.hex()).hex(), "${key.length * 4}-bit key")
         }
@@ -39,6 +46,7 @@ class AesBlockTest {
     @Test
     fun fips197AppendixCThroughTheCtrConstruction() = runTest {
         for ((key, ciphertext) in fips197) {
+            if (key.length == 48 && !has192BitKeys()) continue
             val block = PlatformAesBlock.fromCtr(provider.get(AES.CTR), key.hex())
             assertEquals(ciphertext, block.encryptBlock(fips197Plaintext.hex()).hex(), "${key.length * 4}-bit key")
         }
@@ -63,6 +71,51 @@ class AesBlockTest {
         }
     }
 
+    /** Many blocks in one call of the platform give what they give one by one, however the cipher is built. */
+    @Test
+    fun manyBlocksInOneCallAreEncryptedLikeSingleOnes() = runTest {
+        val random = Random(38_00)
+        for (keyLength in listOf(16, 24, 32)) {
+            if (keyLength == 24 && !has192BitKeys()) continue
+            val key = random.nextBytes(keyLength)
+            val ctr = provider.get(AES.CTR)
+            val single = PlatformAesBlock.fromCtr(ctr, key)
+            val oneByOne = AesBlockCipher { single.encryptBlock(it) }
+            val ciphers = listOfNotNull(
+                DefaultCryptoBackend().aesBlockCipher(key),
+                PlatformAesBlock.create(provider, key),
+                provider.getOrNull(AES.ECB)?.let { PlatformAesBlock.fromEcb(it, key) },
+                PlatformAesBlock.fromCtr(ctr, key, provider.get(AES.CBC)),
+                single,
+            )
+            for (count in listOf(0, 1, 2, 65)) {
+                val blocks = random.nextBytes(16 * count)
+                val state = random.nextBytes(16)
+                val before = blocks.hex() + state.hex()
+                for ((index, cipher) in ciphers.withIndex()) {
+                    val clue = "cipher $index, $keyLength-byte key, $count blocks"
+                    assertEquals(oneByOne.encryptBlocks(blocks).hex(), cipher.encryptBlocks(blocks).hex(), clue)
+                    assertEquals(oneByOne.cbcMac(state, blocks).hex(), cipher.cbcMac(state, blocks).hex(), clue)
+                }
+                assertEquals(before, blocks.hex() + state.hex(), "The input is unchanged")
+            }
+        }
+    }
+
+    /** NIST SP 800-38A F.1.1 and F.2.1: four blocks under AES-128, by themselves and chained from an IV. */
+    @Test
+    fun nistSp800_38aAppendixFFourBlocks() = runTest {
+        val blocks = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51" +
+            "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710"
+        val cipher = DefaultCryptoBackend().aesBlockCipher("2b7e151628aed2a6abf7158809cf4f3c".hex())
+
+        val ecb = "3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf" +
+            "43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4"
+        assertEquals(ecb, cipher.encryptBlocks(blocks.hex()).hex())
+        val iv = "000102030405060708090a0b0c0d0e0f"
+        assertEquals("3ff1caa1681fac09120eca307586e1a7", cipher.cbcMac(iv.hex(), blocks.hex()).hex())
+    }
+
     @Test
     fun rfc3610VectorsThroughTheCtrConstruction() = runTest {
         for (v in RFC3610_VECTORS) {
@@ -80,5 +133,10 @@ class AesBlockTest {
         assertFailsWith<IllegalArgumentException> { block.encryptBlock(ByteArray(15)) }
         val ctr = PlatformAesBlock.fromCtr(provider.get(AES.CTR), ByteArray(16))
         assertFailsWith<IllegalArgumentException> { ctr.encryptBlock(ByteArray(17)) }
+        for (cipher in listOf(block, ctr, AesBlockCipher { it.copyOf() })) {
+            assertFailsWith<IllegalArgumentException> { cipher.encryptBlocks(ByteArray(33)) }
+            assertFailsWith<IllegalArgumentException> { cipher.cbcMac(ByteArray(16), ByteArray(33)) }
+            assertFailsWith<IllegalArgumentException> { cipher.cbcMac(ByteArray(15), ByteArray(32)) }
+        }
     }
 }

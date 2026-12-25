@@ -3,6 +3,7 @@ package dev.kcoap.oscore
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -10,6 +11,7 @@ import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.common.readUnsigned
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
@@ -22,6 +24,9 @@ import kotlinx.coroutines.sync.withLock
  * Chooses the security context for an outgoing request. Null means no context: [OscoreClient] then fails the
  * request with [MessageSecurityException] unless it was built with `allowUnprotected`, when null sends the
  * request in plaintext (ADR 0008).
+ *
+ * A client with a response cache (kcoap-coap's `CoapClientConfig.responseCache`) asks once more for each GET and FETCH,
+ * before it looks for a response, so an answer should be quick and change nothing.
  */
 public fun interface ClientContextResolver {
     public suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext?
@@ -99,6 +104,10 @@ public class OscoreIdentity(recipientId: ByteArray, idContext: ByteArray?) : Sec
  * `CoapException.Reason.SECURITY` with it as cause, as it does any failure here. With [allowUnprotected], null sends
  * the request unprotected instead, for a client that talks OSCORE to some servers and plain CoAP to others.
  *
+ * **Response cache.** Every [SecurityContext] object is a scope of its own ([cacheScope]): a client with a response cache
+ * serves what came under one context only to requests that would go out under it, never to those of another context with
+ * the same server, of one derived anew, or without a context.
+ *
  * @param allowUnprotected whether a request [contexts] finds no context for goes out unprotected; false by
  *   default, which fails it.
  */
@@ -111,17 +120,42 @@ public class OscoreClient(
 
     /** Protects every request with [context]. */
     public constructor(context: SecurityContext, loggerFactory: LoggerFactory = LoggerFactory.Global) :
-        this(ClientContextResolver { _, _ -> context }, loggerFactory)
+        this(OnlyContext(context), loggerFactory)
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+    /** For every request the same one. */
+    private class OnlyContext(val context: SecurityContext) : ClientContextResolver {
+        override suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext = context
+    }
+
+    /** The context of a client that has one for every request, for kcoap-edhoc-oscore; null when it asks a resolver. */
+    @InternalKcoapApi
+    public val onlyContext: SecurityContext? get() = (contexts as? OnlyContext)?.context
+
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         val context = contexts.contextFor(peer, request) ?: return noContext(request, peer)
+        return protect(request, peer, context)
+    }
+
+    private suspend fun protect(request: CoapMessage, peer: Endpoint, context: SecurityContext): ProtectedRequest {
         val (protected, binding) = try {
             OscoreProtection.protectRequest(context, request)
         } catch (e: OscoreException) {
             throw e.toMessageSecurityException()
         }
         log.debug { "Protected ${request.code} for $peer with $context, piv=${binding.requestPiv.toHex()}" }
-        return ClientExchange(protected, binding)
+        return ClientExchange(protected, binding, peer)
+    }
+
+    /** Nothing: the server has the context already, so it verifies the blocks of a body in any order. */
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean = true
+
+    /**
+     * The scope of the context that [request] to [peer] would be protected with, [CacheScope.Unprotected] when it would go
+     * out unprotected, or null when it would fail. Takes no sequence number.
+     */
+    override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
+        val context = contexts.contextFor(peer, request) ?: return if (allowUnprotected) CacheScope.Unprotected else null
+        return context.cacheScope
     }
 
     /** No context for [request]: plaintext when [allowUnprotected] says so, otherwise a failure (fail closed). */
@@ -130,14 +164,22 @@ public class OscoreClient(
             log.debug { "No OSCORE context for ${request.code} ${request.options.path} to $peer; sent unprotected" }
             return null
         }
-        log.warn { "No OSCORE context for ${request.code} ${request.options.path} to $peer; not sent" }
+        // Without the path, which the request was to hide; the caller gets the exception.
+        log.debug { "No OSCORE context for ${request.code} to $peer; not sent" }
         throw MessageSecurityException("No OSCORE context for $peer")
     }
 
     private inner class ClientExchange(
         override val message: CoapMessage,
         private val binding: RequestBinding,
+        private val peer: Endpoint,
     ) : ProtectedRequest {
+        override val cacheScope: CacheScope get() = binding.context.cacheScope
+
+        /** With the context of this request, which the resolver may not know any more. */
+        override suspend fun protectInSameContext(request: CoapMessage, maxMessageSize: Int): ProtectedRequest =
+            protect(request, peer, binding.context)
+
         private val lock = Mutex()
 
         /** Whether a response without a Partial IV used the request's nonce (§8.3 step 3), which one may. */
@@ -167,7 +209,7 @@ public class OscoreClient(
                 // and acts on nothing in them (UnprotectedResponses).
                 val unverified = UnprotectedResponses.classify(response)
                 if (unverified == null) {
-                    log.warn { "Dropped an unprotected ${response.code} to an OSCORE request" }
+                    log.debug { "Dropped an unprotected ${response.code} to an OSCORE request" }
                     throw MessageSecurityException("Unprotected ${response.code} to an OSCORE request")
                 }
                 log.debug { "Unverified ${response.code}: ${unverified.reason}" }
@@ -176,11 +218,14 @@ public class OscoreClient(
             val (decrypted, piv) = try {
                 OscoreProtection.unprotectResponse(binding, response)
             } catch (e: OscoreException) {
-                log.warn { "Dropped a response: ${e.message}" }
+                log.debug { "Dropped a response: ${e.message}" }
                 throw e.toMessageSecurityException()
             }
             return ResponseVerification.Verified(lock.withLock { checkFreshness(decrypted, piv) })
         }
+
+        /** Nothing waits for the end of an exchange: every request has a Partial IV of its own. */
+        override suspend fun onExchangeEnded() {}
 
         /**
          * §7.4: one response per request, except for the requests that take several (see [OscoreClient]).
@@ -211,7 +256,7 @@ public class OscoreClient(
         }
 
         private fun window(): ReplayWindow =
-            responseWindow ?: ReplayWindow(binding.context.parameters.replayWindowSize).also { responseWindow = it }
+            responseWindow ?: ReplayWindow(binding.context.replayWindowSize).also { responseWindow = it }
 
         /**
          * §8.4.2 and §7.4.1: one notification without a Partial IV at most, the oldest (§4.1.3.5.2), then strictly
@@ -270,9 +315,12 @@ public class OscoreClient(
             if (!isOldest) throw MessageSecurityException("Stale notification without a Partial IV")
         }
 
-        /** The ETag of the Q-Block2 body that [message] is a block of (RFC 9177 §4.4), or null for any other message. */
+        /**
+         * The ETag of the Q-Block2 body that [message] is a block of (RFC 9177 §4.4), or null for any other message.
+         * Only the option's presence counts here: the stack checks its value after this.
+         */
         private fun bodyOf(message: CoapMessage): ByteArray? =
-            if (message.options.qBlock2 == null) null else message.options.etags.singleOrNull()
+            if (CoapOptions.Q_BLOCK2.number in message.options) message.options.etags.singleOrNull() else null
 
         /**
          * §4.1.3.5.2: the client MAY set Observe from the low three bytes of the Partial IV, so the stack's
@@ -292,6 +340,9 @@ public class OscoreClient(
  * [SecurityContext.identity]. Requests without the option are left to the stack (null). On a server with
  * message security its default access policy refuses them, so only the resources the application makes
  * `AccessPolicy.Public` (kcoap-coap's server) serve them (ADR 0008).
+ *
+ * An observation lasts as long as [contexts] has the context of its registration: once that is removed or replaced, no
+ * further notification is protected with it. A request that verified before is still answered.
  */
 public class OscoreServer(
     private val contexts: SecurityContextRepository,
@@ -301,25 +352,31 @@ public class OscoreServer(
 
     override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
         if (CoapOptions.OSCORE.number !in request.options) return null
+        var requestKidContext: ByteArray? = null
         val verified = try {
-            OscoreProtection.unprotectRequest(request) { kid, kidContext -> contexts.find(kid, kidContext) }
+            OscoreProtection.unprotectRequest(request) { kid, kidContext ->
+                requestKidContext = kidContext
+                contexts.find(kid, kidContext)
+            }
         } catch (e: OscoreException) {
-            log.warn { "Rejected a request from $peer: ${e.message}" }
+            log.debug { "Rejected a request from $peer: ${e.message}" }
             throw e.toMessageSecurityException()
         }
         val decrypted = verified.message
         val challenge = verified.challengeEcho?.let { echo ->
-            log.info { "Challenging $peer to prove freshness for ${verified.binding.context} (RFC 8613 B.1.2)" }
+            log.debug { "Challenging $peer to prove freshness for ${verified.binding.context} (RFC 8613 B.1.2)" }
             // Appendix B.1.2: a protected 4.01 containing only the Echo option and no diagnostic payload.
             CoapMessage.response(decrypted, CoapCode.UNAUTHORIZED) { options { echo(echo) } }
         }
-        if (challenge == null) log.debug { "Verified ${decrypted.code} ${decrypted.options.path} from $peer with ${verified.binding.context}" }
-        return ServerExchange(decrypted, verified.binding, challenge)
+        if (challenge == null) log.debug { "Verified ${decrypted.code} from $peer with ${verified.binding.context}" }
+        return ServerExchange(decrypted, verified.binding, requestKidContext, challenge)
     }
 
-    private class ServerExchange(
+    private inner class ServerExchange(
         override val message: CoapMessage,
         private val binding: RequestBinding,
+        /** The 'kid context' the request carried, if any (RFC 8613 §6.1). */
+        private val requestKidContext: ByteArray?,
         override val challenge: CoapMessage?,
     ) : UnprotectedRequest {
         private val lock = Mutex()
@@ -332,14 +389,37 @@ public class OscoreServer(
          * (§8.3 step 3), as notifications must (§8.3.1) and as the further responses of a Q-Block body do
          * (RFC 9177 §4.3, §4.4: the blocks of a set, 4.08s on the timer), and so does a freshness challenge,
          * whose request may be a replay (Appendix B.1.2).
+         *
+         * An observation goes on for as long as it likes, and a Q-Block body for minutes, so what follows the first
+         * response needs the context to be in force still ([isCurrent]). The stack asks as well, but a decorator may
+         * not pass that question on, and the context may go while the message is prepared.
          */
         override suspend fun protectResponse(response: CoapMessage): CoapMessage {
             val first = lock.withLock { responses++ == 0 }
+            if (!first && !isCurrent()) {
+                throw MessageSecurityException("The security context of the request is gone")
+            }
             return try {
                 OscoreProtection.protectResponse(binding, response, newPartialIv = !first || challenge != null)
             } catch (e: OscoreException) {
                 throw e.toMessageSecurityException()
             }
         }
+
+        /**
+         * Whether [contexts] still has this very context: one that replaced it, or was derived again, belongs to
+         * another agreement on keys. Two lookups, since either may miss it. The pair the request named is the one a
+         * repository is sure to know, and stops naming one context when another of the same Recipient ID comes; the
+         * context's own pair may be unknown to a repository whose clients never send their ID Context.
+         */
+        override suspend fun isCurrent(): Boolean {
+            val context = binding.context
+            return contexts.find(binding.requestKid, requestKidContext) === context ||
+                contexts.find(context.recipientId, context.idContext) === context
+        }
+
+        override fun onObservationAdded() = binding.context.observationAdded()
+
+        override fun onObservationRemoved() = binding.context.observationRemoved()
     }
 }

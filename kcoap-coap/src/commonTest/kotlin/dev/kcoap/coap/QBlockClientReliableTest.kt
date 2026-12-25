@@ -6,12 +6,17 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.ReliableStreamDecoder
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.Signal
 import dev.kcoap.testkit.InMemoryByteStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -57,8 +62,9 @@ class QBlockClientReliableTest {
 
     private fun body(size: Int): ByteArray = ByteArray(size) { (it * 13 + it / 256).toByte() }
 
-    private fun ReliableFixture.qBlockClient(): CoapClient = client(
+    private fun ReliableFixture.qBlockClient(timeout: Duration? = null): CoapClient = client(
         CoapClientConfig {
+            requestTimeout = timeout
             preferredBlockSize = 64
             qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, onReliableTransports = true)
         },
@@ -116,6 +122,97 @@ class QBlockClientReliableTest {
         assertEquals(CoapCode.CONTENT, response.code)
         assertContentEquals(whole, response.payload)
         assertEquals(listOf(listOf(0L)), peer.value.requests.map { request -> request.options.qBlock2List.map { it.number } }, "no Continue")
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
+    // ---------------------------------------------------------------- registrations that nobody will take care of
+
+    /**
+     * RFC 8323 §7.4: "For CoAP over reliable transports, a client MUST explicitly deregister by issuing a GET request
+     * that has the Token field set to the Token of the observation to be canceled and includes an Observe Option with
+     * the value set to 1 (deregister)." There is no Reset to answer notifications with: a server that registered the
+     * client but answers too late would go on for as long as the connection lasts.
+     */
+    @Test
+    fun rfc8323Section7_4ARegistrationThatTimesOutIsDeregistered() = runTest {
+        val fixture = ReliableFixture(this)
+        val peer = peer(fixture) { request ->
+            if (request.options.observe == 1L) write(listOf(CoapMessage.response(request, CoapCode.CONTENT)))
+        }
+
+        // Sooner than the connection counts as idle (30 seconds): releasing it would end the observation as well.
+        val client = fixture.qBlockClient(timeout = 5.seconds)
+        val failure = assertFailsWith<CoapException> { client.observe(fixture.uri("/obs")).collect {} }
+        delay(1.seconds)
+
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, failure.reason)
+        val (registration, deregistration) = peer.value.requests
+        assertEquals(listOf(0L, 1L), peer.value.requests.map { it.options.observe })
+        assertTrue(registration.options.qBlock2List.isNotEmpty(), "with Q-Block")
+        assertTrue(deregistration.hasToken(registration.token), "§3.6: the token of the observation")
+    }
+
+    @Test
+    fun rfc8323Section7_4SoIsAFetchOnTheTokenOfItsLastBlock() = runTest {
+        val fixture = ReliableFixture(this)
+        val peer = peer(fixture) { request ->
+            if (request.options.observe == 1L) write(listOf(CoapMessage.response(request, CoapCode.CONTENT)))
+        }
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri("/obs"))).apply {
+            payload = body(2000)
+            contentFormat(ContentFormat.OCTET_STREAM)
+        }.build()
+
+        assertFailsWith<CoapException> { fixture.qBlockClient(timeout = 5.seconds).observe(request).collect {} }
+        delay(1.seconds)
+
+        val blocks = peer.value.requests.dropLast(1)
+        val deregistration = peer.value.requests.last()
+        assertEquals(32, blocks.size)
+        assertTrue(blocks.all { it.options.observe == 0L })
+        assertEquals(1L, deregistration.options.observe)
+        assertTrue(deregistration.hasToken(blocks.last().token), "§4.5, Figure 14: the block that completed the body")
+        assertEquals(0, deregistration.payloadSize, "2000 bytes do not fit the 1152 that the server takes")
+    }
+
+    /**
+     * RFC 7641 §4.1: "If an entry with a matching endpoint/token pair is already present in the list [...], the server
+     * MUST NOT add a new entry but MUST replace or update the existing one."
+     */
+    @Test
+    fun rfc7641Section4_1ARegistrationAnsweredWithBlock2GoesOnUnderItsToken() = runTest {
+        val fixture = ReliableFixture(this)
+        val whole = body(100)
+        val peer = peer(fixture) { request ->
+            val number = request.options.block2?.number ?: 0
+            val part = whole.copyOfRange(number.toInt() * 64, minOf(whole.size, number.toInt() * 64 + 64))
+            write(
+                listOf(
+                    CoapMessage.response(request, CoapCode.CONTENT) {
+                        payload = part
+                        options {
+                            etag(byteArrayOf(1))
+                            if (request.options.observe == 0L) observe(5)
+                            block2(BlockOption(number, number == 0L, 2))
+                        }
+                    },
+                ),
+            )
+        }
+        val received = mutableListOf<List<Byte>>()
+        val client = fixture.qBlockClient()
+        val observation = launch { client.observe(fixture.uri("/obs")).collect { received += it.payload.toList() } }
+        delay(1.seconds)
+        observation.cancel()
+        delay(1.seconds)
+
+        assertEquals(listOf(whole.toList()), received)
+        val requests = peer.value.requests
+        val registrations = requests.filter { it.options.observe == 0L }
+        assertEquals(listOf(true, false), registrations.map { it.options.qBlock2List.isNotEmpty() })
+        assertTrue(registrations[1].hasToken(registrations[0].token), "not a second observer on another token")
+        assertEquals(1L, requests.last().options.observe)
+        assertTrue(requests.last().hasToken(registrations[0].token))
         assertEquals(0, client.endpoint.exchangeCount())
     }
 

@@ -24,10 +24,9 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * The name check of ktor's CIO client, whose TLS is ktor-network-tls, against a JSSE `wss` server whose certificate
- * comes from an authority the client trusts. ktor checks a host name only against the certificate's dNSName
- * entries and accepts a certificate that has none, and CIO checks an IP literal by the name its reverse DNS lookup
- * gives. That is why `KtorWebSocketConnector()` does not serve `coaps+ws` on the JVM and Android, and why
- * [KtorTlsConnector] checks names itself (RFC 9525 §6), which the same certificates fail.
+ * comes from an authority the client trusts. It accepts certificates that RFC 9525 §6 refuses. That is why
+ * `KtorWebSocketConnector()` does not serve `coaps+ws` on the JVM and Android, and why [KtorTlsConnector] checks names
+ * itself, which the same certificates fail.
  *
  * When an update makes an `upstream…` test fail, ktor checks names fully: the default connector may then serve
  * `coaps+ws` on the JVM (`defaultClientAuthenticatesServers`), and docs/platforms.md changes.
@@ -59,7 +58,7 @@ class CioWebSocketNameCheckTest {
     }
 
     private fun webSocketServerFor(issued: TestCertificates.Issued) =
-        TlsEchoServer(listOf(issued.certificate), issued.keys.private, conversation = ::acceptWebSocket)
+        TlsEchoServer(listOf(issued.certificate), issued.keys.private, conversation = { acceptWebSocket(it.inputStream, it.outputStream) })
 
     /** A connector on a CIO client that trusts the test authority, as an application would pass it. */
     private suspend fun withCioConnector(block: suspend (KtorWebSocketConnector) -> Unit) {
@@ -76,9 +75,8 @@ class CioWebSocketNameCheckTest {
         }
     }
 
-    /** The certificate names no host at all, only 127.0.0.1, and still opens `wss://localhost`. */
     @Test
-    fun upstreamKtorCioAcceptsACertificateWithoutDnsNamesForAnyHost() = real {
+    fun upstreamKtorCioDoesNotCheckAHostNameAsRfc9525Section6Requires() = real {
         val leaf = TestCertificates.issue(authority, "server", ipAddresses = listOf("127.0.0.1"))
         assertFalse(ServerIdentity.isNamedBy(leaf.certificate, "localhost"), "RFC 9525 §6: it does not name localhost")
         webSocketServerFor(leaf).use { server ->
@@ -98,14 +96,8 @@ class CioWebSocketNameCheckTest {
         }
     }
 
-    /**
-     * CIO never checks an IP literal against the certificate's IP addresses: it hands ktor-network-tls the name a
-     * reverse DNS lookup gives for it (here, as a rule, `localhost`, also sent as SNI), and ktor-network-tls itself
-     * accepts a certificate without IP addresses for an IP literal. A certificate that names a host, but not
-     * 127.0.0.1, opens `wss://127.0.0.1` either way.
-     */
     @Test
-    fun upstreamKtorCioAcceptsACertificateWithoutTheIpAddressOfAnIpLiteral() = real {
+    fun upstreamKtorCioDoesNotCheckAnIpLiteralAsRfc9525Section6Requires() = real {
         val reverse = InetAddress.getByName("127.0.0.1").hostName
         val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf(if (reverse == "127.0.0.1") "coap.example.org" else reverse))
         assertFalse(ServerIdentity.isNamedBy(leaf.certificate, "127.0.0.1"), "RFC 9525 §6.4: it does not name 127.0.0.1")
@@ -117,7 +109,7 @@ class CioWebSocketNameCheckTest {
         }
     }
 
-    /** What ktor does check: a host name against dNSName entries, when the certificate has some. */
+    /** What ktor does check, and what an application that passes a CIO client has to rely on. */
     @Test
     fun ktorCioRefusesACertificateWhoseDnsNamesNameAnotherHost() = real {
         val leaf = TestCertificates.issue(authority, "server", dnsNames = listOf("coap.example.org"))

@@ -3,7 +3,7 @@
 The conformance suite of kcoap's crypto seam: abstract tests that a `CryptoBackend`'s own tests extend, so
 every backend, kcoap's or yours (a key store, an HSM, a secure element, a post-quantum implementation), is
 held to the same contract on every platform it runs on. It is a test library: depend on it from test source
-sets only.
+sets only. Its API may change in any minor release ([versioning](../docs/versioning.md#api-tiers)).
 
 ```kotlin
 // build.gradle.kts of the backend
@@ -19,6 +19,10 @@ kotlin {
 class MyBackendConformanceTest : CryptoBackendConformanceTest() {
     override fun createBackend(): CryptoBackend = MyBackend(DefaultCryptoBackend())
 }
+
+class MyBackendHostileInputTest : HostileInputConformanceTest() {
+    override fun createBackend(): CryptoBackend = MyBackend(DefaultCryptoBackend())
+}
 ```
 
 ## What it checks
@@ -26,6 +30,7 @@ class MyBackendConformanceTest : CryptoBackendConformanceTest() {
 | Type | What it is |
 |---|---|
 | `CryptoBackendConformanceTest` | The suite every backend extends: the capability contract for every AEAD, key type, signature algorithm, KEM and hash, and the capability report |
+| `HostileInputConformanceTest` | What a peer or a mistake can feed a backend: Wycheproof cases, lengths on a boundary, keys off the curve or of low order, key pairs that cannot work |
 | `CapabilityInvariant` | The contract itself, as functions: `check(backend, question)` and `violations(backend)` return what is wrong, for tests of your own |
 | `CapabilityReport` | What a backend answers to every question, as one log line per kind of question |
 | `MlKemConformanceTest`, `MlDsaConformanceTest` | NIST's ACVP known answers for ML-KEM (FIPS 203) and ML-DSA (FIPS 204), replayed through any backend that has them |
@@ -70,6 +75,25 @@ backend refuses `importKeyPair` with `UnsupportedAlgorithmException`, as a key s
 key pairs and destroy them again; a hardware backend pays what its probes would. `PrivateKey.destroy` must not
 throw: one that does is a violation, unless an operation had already failed, which is then the one reported.
 
+**The hostile-input suite** is a class of its own, new in 0.2.0, so that a backend whose tests extend
+`CryptoBackendConformanceTest` still passes after an upgrade and takes these checks on by extending one more
+class. Every kcoap backend extends both. It checks:
+
+- **Wycheproof**: 125 cases of [Project Wycheproof](https://github.com/C2SP/wycheproof) for the AEADs, ECDH,
+  X25519, X448, ECDSA and Ed25519, one or two for each kind of trap: edge cases of the arithmetic, changed tags,
+  `r` and `s` of zero, `n` or the wrong length, an Ed25519 `S` that is not reduced. A bad signature is a false,
+  never an exception.
+- **Peer keys that give a secret away**: a P-256 or P-384 point off the curve, for `keyAgreement` and `verify`
+  alike, and an X25519 or X448 key of low order (RFC 7748 §6). Each is refused with an exception other than
+  `UnsupportedAlgorithmException`. Wycheproof calls a secret of zeros "acceptable"; kcoap's contract does not.
+  X25519 and X448 keys on the twist or in a non-canonical encoding are valid (RFC 7748 §5) and must agree.
+- **Lengths**: messages and associated data around the block size and around 0xFF00 bytes, and for AES-CCM with a
+  13-byte nonce the 65,535 bytes its length field can write, of which one more must be refused.
+- **Imports**: a wrong length of either half, a P-256 or P-384 private key of zero or n, a public point off the
+  curve. That the two halves belong together is not asked for, since the contract leaves it to the backend.
+
+What a backend does not support is skipped, and a backend that imports no keys passes the cases that need one.
+
 **The ACVP suites** take two factories: the backend, and the backend drawing every random byte from a
 `ScriptedRandom`, exactly as many as FIPS 203 and 204 prescribe (`d || z`, `m`, `ξ`, `rnd`). NIST's
 deterministic ML-DSA signatures are signed hedged with `rnd = {0}^32`, which is what the deterministic variant
@@ -90,7 +114,10 @@ one: the suite never passes on a backend without the algorithm.
 | `ML-DSA-sigVer-FIPS204` | 10 | NIST's rejection of a modified message |
 
 The vectors are generated into `src/commonMain/.../vectors` by `tools/regen-pq-vectors.sh`; the ML-DSA cases
-are external-interface, pure, empty-context ones, the only variant COSE uses.
+are external-interface, pure, empty-context ones, the only variant COSE uses. `tools/regen-wycheproof-vectors.sh`
+generates `WycheproofVectors.kt`, whose header names the source, its commit and its license (Apache-2.0,
+[third-party material](../docs/third-party.md#test-vectors)); each case there has its Wycheproof file, `tcId` and
+flags.
 
 ## The capability report
 
@@ -142,7 +169,9 @@ that each break is reported: a yes for what throws, a no for what runs, a no wit
 answer that changes, an AEAD that takes any tag, checks the tag without the body or is another algorithm, a
 key agreement that disagrees or is a hash of the right one, a signature check that accepts too much or hashes
 the message first, a KEM that is not ML-KEM, a key whose `destroy` throws. Each look-alike that is consistent
-with itself is caught by the known answer of every algorithm the platform runs. On the JVM they also check that the
+with itself is caught by the known answer of every algorithm the platform runs. `HostileInputSuiteTest` does the
+same for the hostile-input suite: a secret of zeros, a bad key reported as a forgery, an import that checks nothing,
+an AEAD that wraps a length. On the JVM they also check that the
 abstract suites fail such backends, and that the ACVP suites fail a backend without ML-KEM or ML-DSA.
 
 ```bash

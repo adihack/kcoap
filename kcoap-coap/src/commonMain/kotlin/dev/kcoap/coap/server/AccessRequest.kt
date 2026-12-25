@@ -6,8 +6,8 @@ import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 
 /**
- * What an [AccessPolicy] decides on: a request, before the server did any work for it, or for
- * `/.well-known/core` a GET of a resource it would list.
+ * What an [AccessPolicy] decides on: a request, before the server did any work for it, the request that registered an
+ * observation, before each of its notifications, or for `/.well-known/core` a GET of a resource it would list.
  *
  * @property method the request method.
  * @property path the Uri-Path segments of the request, also for a path that does not exist.

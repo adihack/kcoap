@@ -9,14 +9,12 @@ import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.nio.file.Files
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -32,7 +30,6 @@ import kotlin.test.assertTrue
  * Skipped when Docker or the image is not available.
  */
 class LibcoapOscoreInteropTest {
-    private val image = "kcoap/libcoap:v4.3.5b"
     private val crypto = DefaultCryptoBackend()
     private val secret = "0102030405060708090a0b0c0d0e0f10"
     private val salt = "9e7ca92223786340"
@@ -42,13 +39,13 @@ class LibcoapOscoreInteropTest {
 
     @AfterTest
     fun cleanUp() {
-        containers.forEach { run("docker", "rm", "-f", it) }
+        containers.forEach(Docker::remove)
         confDir.deleteRecursively()
     }
 
     @Test
     fun kcoapClientAgainstLibcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val port = freePort()
         writeConf("server.conf", sender = "02", recipient = "01")
         startContainer("coap-server", "-A", "127.0.0.1", "-p", "$port", "-E", "/conf/server.conf", "-v", "7")
@@ -95,7 +92,7 @@ class LibcoapOscoreInteropTest {
 
     @Test
     fun libcoapClientAgainstKcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         // A restarted server: its store knows the context, so libcoap's client must answer the
         // Appendix B.1.2 Echo challenge (FreshnessPolicy.AUTO).
         val serverContext = restoredContext(
@@ -228,44 +225,18 @@ class LibcoapOscoreInteropTest {
     }
 
     private fun startContainer(vararg command: String) {
-        val id = run("docker", "run", "-d", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf:ro", image, *command).trim()
-        containers += id
+        containers += Docker.server(confDir, *command)
     }
 
     /** Keeps libcoap's debug log next to the test results, for diagnosing interop failures. */
     private fun dumpContainerLogs(name: String) {
         val dir = File("build/interop-logs").apply { mkdirs() }
-        containers.forEach { File(dir, "$name.log").writeText(run("docker", "logs", it)) }
-    }
-
-    private fun stopContainers() {
-        containers.forEach { run("docker", "rm", "-f", it) }
-        containers.clear()
+        containers.forEach { File(dir, "$name.log").writeText(Docker.logs(it)) }
     }
 
     /** Each run is a new process, so the client keeps its Sender Sequence Number in a file (RFC 8613 B.1.1). */
     private fun runClient(vararg args: String): String =
-        run(
-            "docker", "run", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf", image,
-            "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "5", *args,
-        )
-
-    private fun run(vararg command: String): String {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        process.waitFor(60, TimeUnit.SECONDS)
-        return output
-    }
+        Docker.client(confDir, "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "5", *args)
 
     private fun freePort(): Int = DatagramSocket(0, localhost).use { it.localPort }
-
-    private fun assumeDocker() {
-        val available = try {
-            ProcessBuilder("docker", "image", "inspect", image).start().waitFor(30, TimeUnit.SECONDS) &&
-                ProcessBuilder("docker", "image", "inspect", image).start().waitFor() == 0
-        } catch (_: Exception) {
-            false
-        }
-        assumeTrue(available, "Docker with $image is needed for libcoap interop")
-    }
 }

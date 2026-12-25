@@ -17,12 +17,24 @@ import kotlin.time.Duration.Companion.seconds
  * @property maxRequestBodySize the largest request body the server assembles from Block1 transfers; larger
  *   ones get 4.13 Request Entity Too Large with Size1 (RFC 7959 §2.9.3).
  * @property maxConcurrentTransfers how many partial Block1 uploads and cached Block2 representations
- *   the server keeps; the least recently used is dropped first (RFC 9175 §3.3).
+ *   the server keeps, of each kind, for all clients together, each for EXCHANGE_LIFETIME after its last use. When one more would exceed it, a client that has a
+ *   quarter of them loses one of its own, as does one that has half of them when another client starts one, and a
+ *   transfer that never went past its first block goes before one under way. So neither one client nor a flood
+ *   of first blocks from spoofed addresses ends the transfers of the others (RFC 7959 §7.1). Each one dropped is reported as
+ *   [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `BLOCKWISE_TRANSFERS`. With [security], as many more of each
+ *   kind are kept for clients that nothing verified, at public resources such as the one for EDHOC, and as many again
+ *   for protected messages that a proxy cuts into blocks (RFC 8613 §4.1.3.4.2), each of at most
+ *   [dev.kcoap.coap.stack.CoapEndpointConfig.maxUnfragmentedSize] bytes: anyone can start those, so they have places of
+ *   their own and take none from the transfers of verified clients.
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as
  *   outstanding, so a client gets at most one per interval (RFC 7641 §4.5.1: one every 3 seconds
  *   without an RTT estimate). Changes in between are coalesced into the latest state.
+ * @property maxNonConfirmableNotifications after how many Non-confirmable notifications in a row the next one goes
+ *   Confirmable, for a resource that asks for Non-confirmable ones. Its ACK shows that the client is still there and
+ *   wants them; without one the observation ends (RFC 7641 §4.5). So a client that went away gets this many at most,
+ *   and not those of a day. To a client that nothing authenticated it is 8, unless this is less (§7).
  * @property securityReserve bytes kept free in every message for [security]'s overhead when choosing
  *   block sizes.
  * @property wellKnownCore whether to serve `/.well-known/core` (RFC 6690 §4: MUST on the default port).
@@ -32,7 +44,9 @@ import kotlin.time.Duration.Companion.seconds
  *   registration beyond this bound, beyond [maxObserversPerPeer] or beyond [maxObserversPerResource], is
  *   served as a plain GET or FETCH without Observe, as RFC 7641 §4.1 allows a server unwilling to add an
  *   observer, and reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached]. Re-registrations of an
- *   observer (same client endpoint and token) do not count again.
+ *   observer (same client endpoint and token) do not count again. With [security], observers that neither it
+ *   nor their session verified, of resources open to all, count apart, up to as many again in each of the
+ *   three bounds: registrations from made-up addresses then keep no verified client from observing.
  * @property maxObserversPerPeer the most observers one client endpoint (address and port, or DTLS session)
  *   may have across all resources. One source, over UDP possibly a spoofed one, registering with ever new
  *   tokens would otherwise take all of [maxObservers], and every other client would then be served
@@ -77,6 +91,7 @@ public class CoapServerConfig(
     public val maxConcurrentTransfers: Int = 64,
     public val confirmableNotificationInterval: Duration = 24.hours,
     public val nonConfirmableNotificationInterval: Duration = 3.seconds,
+    public val maxNonConfirmableNotifications: Int = DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS,
     public val securityReserve: Int = 64,
     public val wellKnownCore: Boolean = true,
     public val maxObservers: Int = DEFAULT_MAX_OBSERVERS,
@@ -97,6 +112,9 @@ public class CoapServerConfig(
         require(maxConcurrentTransfers > 0) { "At least one block-wise transfer must be allowed" }
         require(confirmableNotificationInterval.isPositive()) { "Confirmable notification interval must be positive" }
         require(!nonConfirmableNotificationInterval.isNegative()) { "Non-confirmable notification interval must not be negative" }
+        require(maxNonConfirmableNotifications >= 0) {
+            "The number of Non-confirmable notifications must not be negative: $maxNonConfirmableNotifications"
+        }
         require(securityReserve >= 0) { "Security reserve must not be negative: $securityReserve" }
         require(maxObservers > 0) { "At least one observer must be allowed: $maxObservers" }
         require(maxObserversPerResource > 0) { "At least one observer per resource must be allowed: $maxObserversPerResource" }
@@ -107,6 +125,9 @@ public class CoapServerConfig(
     }
 
     public companion object {
+        /** See [maxNonConfirmableNotifications]: 5 minutes of them at one every 3 seconds. */
+        public const val DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS: Int = 100
+
         /** See [maxObservers]. */
         public const val DEFAULT_MAX_OBSERVERS: Int = 10_000
 

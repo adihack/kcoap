@@ -3,6 +3,7 @@ package dev.kcoap.oscore
 import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOption
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.ContentFormat
@@ -348,6 +349,28 @@ class OscoreQBlockTest {
                 assertContentEquals(byteArrayOf(2), block.options.etags.single(), "${registration.code}: block $num of the second body")
             }
         }
+    }
+
+    /**
+     * The stack answers for option values, after this layer, so a notification whose Q-Block2 has a length RFC 9177
+     * §4 does not allow comes out as it is, instead of ending the exchange with an unexpected exception.
+     */
+    @Test
+    fun aNotificationWithAQBlock2OfABadLengthIsHandedOnForTheStackToRefuse() = runTest {
+        val (client, server) = clientFor()
+        val exchange = exchange(client, server, qBlockRegistration())
+        val badBlock = CoapOption(CoapOptions.Q_BLOCK2.number, ByteArray(9) { 1 })
+        val malformed = CoapMessage.response(exchange.server.message, CoapCode.CONTENT) {
+            options {
+                observe(1)
+                etag("e7".hexToBytes())
+                add(badBlock)
+            }
+        }
+
+        val received = exchange.client.verified(exchange.server.protectResponse(malformed))
+
+        assertEquals(badBlock, received.options.single { it.number == CoapOptions.Q_BLOCK2.number })
     }
 
     @Test

@@ -237,14 +237,6 @@ class QBlockPartsTest {
         assertEquals(272, ContentFormat.MISSING_BLOCKS_CBOR_SEQ)
     }
 
-    @Test
-    fun rfc9177Section4_3QBlockOptionsAreNotPartOfTheOperationKey() {
-        val first = upload(0, 3000).options
-        val other = upload(5, 3000) { addQBlock2(block(0, true)) }.options
-        assertEquals(Blockwise.operationOptions(first), Blockwise.operationOptions(other))
-        assertTrue(Blockwise.operationOptions(first).any { it.number == CoapOptions.REQUEST_TAG.number })
-    }
-
     // ---------------------------------------------------------------- sets, bitset, mode
 
     @Test

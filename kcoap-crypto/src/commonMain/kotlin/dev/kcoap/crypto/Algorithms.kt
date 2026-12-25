@@ -46,6 +46,13 @@ public enum class AeadAlgorithm(
 
     public val isAesCcm: Boolean get() = coseId in 10..13 || coseId in 30..33
 
+    /**
+     * The most bytes one [Aead.encrypt] takes. AES-CCM writes the message length into `15 - nonceLength` bytes
+     * (RFC 3610 §2), so for the algorithms with a 13-byte nonce, OSCORE's default AES-CCM-16-64-128 (RFC 8613
+     * §3.2) among them, it is 65535. The limits of the others are beyond what a [ByteArray] holds.
+     */
+    public val maxPlaintextLength: Int get() = if (isAesCcm) ccmMaxMessageLength(nonceLength) else Int.MAX_VALUE
+
     public companion object {
         public fun fromCoseId(id: Int): AeadAlgorithm? = entries.firstOrNull { it.coseId == id }
     }

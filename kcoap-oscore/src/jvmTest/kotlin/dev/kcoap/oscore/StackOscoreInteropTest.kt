@@ -12,6 +12,10 @@ import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestFreshness
+import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.transport.ktor.KtorUdpTransport
@@ -27,12 +31,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.net.DatagramSocket
 import java.nio.file.Files
-import java.util.UUID
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -52,7 +54,6 @@ import kotlin.time.Duration.Companion.seconds
  * Q-Block2 bursts in both roles; the `upstream…` tests pin that.
  */
 class StackOscoreInteropTest {
-    private val image = "kcoap/libcoap:v4.3.5b"
     private val crypto = DefaultCryptoBackend()
     private val secret = "0102030405060708090a0b0c0d0e0f10"
     private val salt = "9e7ca92223786340"
@@ -62,20 +63,19 @@ class StackOscoreInteropTest {
 
     @AfterTest
     fun cleanUp() {
-        containers.forEach { run("docker", "rm", "-f", it) }
+        containers.forEach(Docker::remove)
         scope.cancel()
         confDir.deleteRecursively()
     }
 
     @Test
     fun kcoapClientWithOscoreAgainstLibcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val port = freePort()
         writeConf("server.conf", sender = "02", recipient = "01")
-        containers += run(
-            "docker", "run", "-d", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf:ro", image,
-            "coap-server", "-A", "127.0.0.1", "-p", "$port", "-E", "/conf/server.conf", "-d", "5", "-v", "4",
-        ).trim()
+        containers += Docker.server(
+            confDir, "coap-server", "-A", "127.0.0.1", "-p", "$port", "-E", "/conf/server.conf", "-d", "5", "-v", "4",
+        )
 
         val context = ephemeralContext(
             SecurityContextParameters(secret.hexToBytes(), senderId = "01".hexToBytes(), recipientId = "02".hexToBytes(), masterSalt = salt.hexToBytes()),
@@ -103,7 +103,7 @@ class StackOscoreInteropTest {
 
     @Test
     fun libcoapClientWithOscoreAgainstKcoapServer() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         // A restarted server, which challenges libcoap's first request (Appendix B.1.2).
         val context = restoredContext(
             SecurityContextParameters(secret.hexToBytes(), senderId = "12".hexToBytes(), recipientId = "11".hexToBytes(), masterSalt = salt.hexToBytes()),
@@ -156,6 +156,97 @@ class StackOscoreInteropTest {
         server.close()
     }
 
+    // ---------------------------------------------------------------- fresh requests (RFC 9175 §2.3)
+
+    /** What `/lock` of [lockServer], which asks for fresh requests, was set to. */
+    private val stored = CopyOnWriteArrayList<String>()
+
+    /** Why [lockServer] refused requests. */
+    private val rejected = CopyOnWriteArrayList<EndpointEvent.SecurityRejected.Reason>()
+
+    /** A kcoap server with the OSCORE [context], and the URI of its `/lock`. */
+    private suspend fun lockServer(context: SecurityContext): Pair<CoapServer, String> {
+        writeConf("client.conf", sender = "11", recipient = "12")
+        val transport = KtorUdpTransport.bind("127.0.0.1")
+        val listener = EndpointEventListener { if (it is EndpointEvent.SecurityRejected) rejected += it.reason }
+        val events = CoapEndpointConfig { eventListener = listener }
+        val config = CoapServerConfig(security = OscoreServer(InMemoryContextRepository().apply { add(context) }))
+        val server = CoapServer(transport, scope, config, events) {
+            resource("lock") {
+                freshness = RequestFreshness(within = 30.seconds)
+                put {
+                    stored += payloadAsText()
+                    CoapResponse.changed()
+                }
+            }
+        }
+        return server to "coap://127.0.0.1:${transport.localEndpoint.port}/lock"
+    }
+
+    private val lockParameters = SecurityContextParameters(
+        secret.hexToBytes(), senderId = "12".hexToBytes(), recipientId = "11".hexToBytes(), masterSalt = salt.hexToBytes(),
+    )
+
+    /** libcoap's client answers the 4.01 of a resource that asks for fresh requests by itself. */
+    @Test
+    fun rfc9175Section2_3LibcoapClientReachesAResourceThatAsksForFreshRequests() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(ephemeralContext(lockParameters, crypto))
+        try {
+            val output = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(listOf("open"), stored.toList(), output)
+            assertEquals(listOf(EndpointEvent.SecurityRejected.Reason.REQUEST_NOT_FRESH), rejected.toList())
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * Pins libcoap 4.3.5b: it keeps no Echo value for the next block, so each block of an upload is refused once, and for a
+     * later one it repeats the payload of the first block under the later one's number (`check_freshness` in
+     * coap_block.c). kcoap ends the upload with 4.08 rather than store such a body. When libcoap repeats the right
+     * payload, the body arrives and this test fails: then turn it into a passing one.
+     */
+    @Test
+    fun upstreamLibcoapClientCannotUploadInBlocksToAResourceThatAsksForFreshRequests() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(ephemeralContext(lockParameters, crypto))
+        try {
+            val upload = (0 until 300).joinToString("") { ('A' + it % 26).toString() }
+            val output = runClient("-m", "put", "-b", "64", "-e", upload, "-v", "7", lock)
+            assertEquals(emptyList(), stored.toList(), output)
+            assertTrue("Block 1 was repeated with another payload" in output, output)
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * Pins libcoap 4.3.5b: a request that meets a second challenge, as the first one to a restarted server does (RFC 8613
+     * Appendix B.1.2, then the resource's), gets a second Echo option next to the first, which libcoap then refuses to
+     * encrypt. The next request works, since the server asks for its own replay window once. When libcoap replaces the
+     * value, the first request goes through and this test fails: then turn it into a passing one.
+     */
+    @Test
+    fun upstreamLibcoapClientCannotAnswerASecondChallenge() = runBlocking {
+        Docker.assumeLibcoap()
+        val (server, lock) = lockServer(restoredContext(lockParameters, crypto))
+        try {
+            val output = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(emptyList(), stored.toList(), output)
+            assertTrue("Option number 252 is not defined as repeatable" in output, output)
+            assertEquals(
+                listOf(EndpointEvent.SecurityRejected.Reason.FRESHNESS_CHALLENGE, EndpointEvent.SecurityRejected.Reason.REQUEST_NOT_FRESH),
+                rejected.toList(),
+            )
+
+            val next = runClient("-m", "put", "-e", "open", "-v", "7", lock)
+            assertEquals(listOf("open"), stored.toList(), next)
+        } finally {
+            server.close()
+        }
+    }
+
     // ---------------------------------------------------------------- Q-Block (RFC 9177) under OSCORE
 
     /** libcoap's initial `/example_data`: 150 groups of a letter from a to z and `123456789`. */
@@ -166,13 +257,11 @@ class StackOscoreInteropTest {
     /** Starts `coap-server -L 7 -E /conf/server.conf` (Q-Block and OSCORE) at [port], and returns its container. */
     private fun startQBlockServer(port: Int): String {
         writeConf("server.conf", sender = "02", recipient = "01")
-        val name = "kcoap-oscore-${UUID.randomUUID()}"
-        containers += name
-        run(
-            "docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-v", "${confDir.absolutePath}:/conf:ro", image,
-            "coap-server", "-A", "127.0.0.1", "-p", "$port", "-L", "7", "-E", "/conf/server.conf", "-v", "7",
+        val container = Docker.server(
+            confDir, "coap-server", "-A", "127.0.0.1", "-p", "$port", "-L", "7", "-E", "/conf/server.conf", "-v", "7",
         )
-        return name
+        containers += container
+        return container
     }
 
     /** The client's context towards [startQBlockServer]'s. */
@@ -205,7 +294,7 @@ class StackOscoreInteropTest {
      */
     @Test
     fun k11ProtectedBodiesUseInnerBlockOptionsAgainstLibcoapWithQBlockByDefault() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val port = freePort()
         val container = startQBlockServer(port)
         val (client, recording) = qBlockClient(QBlockClientConfig(QBlockMode.PROBE))
@@ -225,7 +314,7 @@ class StackOscoreInteropTest {
             assertTrue(recording.requests.any { it.options.block2 != null } && recording.requests.any { it.options.block1 != null })
             assertEquals(emptyList(), recording.rejected.toList())
         } catch (e: Throwable) {
-            System.err.println("libcoap log:\n${run("docker", "logs", container).takeLast(20_000)}")
+            System.err.println("libcoap log:\n${Docker.logs(container).takeLast(20_000)}")
             throw e
         } finally {
             client.close()
@@ -242,7 +331,7 @@ class StackOscoreInteropTest {
      */
     @Test
     fun upstreamLibcoapCannotProtectQBlock2Bursts() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val port = freePort()
         val container = startQBlockServer(port)
         val context = qBlockClientContext()
@@ -253,7 +342,7 @@ class StackOscoreInteropTest {
         try {
             waitUntilUp { client.ping(server) }
             val download = withTimeoutOrNull(12.seconds) { client.get("$server/example_data") { nonConfirmable() } }
-            val log = run("docker", "logs", container)
+            val log = Docker.logs(container)
 
             assertNull(download, "libcoap protects only one response per request, so the body does not arrive in sets")
             assertTrue("OSCORE: PDU could not be encrypted" in log, "libcoap could not protect the burst")
@@ -273,7 +362,7 @@ class StackOscoreInteropTest {
             val stored = withTimeout(30.seconds) { reader.get("$server/example_data") { nonConfirmable() } }
             assertEquals(upload, stored.payloadAsText(), "libcoap stored the body")
         } catch (e: Throwable) {
-            System.err.println("libcoap log:\n${run("docker", "logs", container).takeLast(20_000)}")
+            System.err.println("libcoap log:\n${Docker.logs(container).takeLast(20_000)}")
             throw e
         } finally {
             client.close()
@@ -284,9 +373,8 @@ class StackOscoreInteropTest {
     /** Runs `coap-client -L 7 -N -b 64 -E` (Q-Block, Non-confirmable, blocks of 64 bytes, OSCORE) for [uri]. */
     private fun runQBlockClient(uri: String): String {
         writeConf("client.conf", sender = "11", recipient = "12")
-        return run(
-            "docker", "run", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf", image,
-            "coap-client", "-L", "7", "-N", "-b", "64", "-v", "7", "-E", "/conf/client.conf,/conf/client.seq", "-B", "30", uri,
+        return Docker.client(
+            confDir, "coap-client", "-L", "7", "-N", "-b", "64", "-v", "7", "-E", "/conf/client.conf,/conf/client.seq", "-B", "30", uri,
         )
     }
 
@@ -318,7 +406,7 @@ class StackOscoreInteropTest {
      */
     @Test
     fun l11LibcoapFallsBackToBlock2WhenKcoapKeepsQBlockOutOfOscore() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val big = (0 until 3000).joinToString("") { ('a' + it % 26).toString() }
         val server = qBlockServer(withMessageSecurity = false, big)
         try {
@@ -345,7 +433,7 @@ class StackOscoreInteropTest {
      */
     @Test
     fun upstreamLibcoapClientCannotVerifyQBlock2Bursts() = runBlocking {
-        assumeDocker()
+        Docker.assumeLibcoap()
         val big = (0 until 3000).joinToString("") { ('a' + it % 26).toString() }
         val server = qBlockServer(withMessageSecurity = true, big)
         try {
@@ -380,26 +468,7 @@ class StackOscoreInteropTest {
 
     /** Each run is a new process, so the client keeps its Sender Sequence Number in a file (RFC 8613 B.1.1). */
     private fun runClient(vararg args: String): String =
-        run(
-            "docker", "run", "--rm", "--network", "host", "-v", "${confDir.absolutePath}:/conf", image,
-            "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "10", *args,
-        )
-
-    private fun run(vararg command: String): String {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        process.waitFor(90, TimeUnit.SECONDS)
-        return output
-    }
+        Docker.client(confDir, "coap-client", "-E", "/conf/client.conf,/conf/client.seq", "-B", "10", *args)
 
     private fun freePort(): Int = DatagramSocket(0).use { it.localPort }
-
-    private fun assumeDocker() {
-        val available = try {
-            ProcessBuilder("docker", "image", "inspect", image).start().waitFor() == 0
-        } catch (_: Exception) {
-            false
-        }
-        assumeTrue(available, "Docker with $image is needed for libcoap interop")
-    }
 }

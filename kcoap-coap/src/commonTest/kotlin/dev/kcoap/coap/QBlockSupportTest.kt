@@ -26,11 +26,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -96,7 +99,7 @@ class QBlockSupportTest {
         assertEquals(CoapCode.BAD_OPTION, probeAnswer.code)
         assertEquals(Capability.UNSUPPORTED, client.known(fixture.address(server.endpoint)))
         val fallback = fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue(fallback.reason.contains("4.02"), fallback.reason)
+        assertTrue(fallback.detail.contains("4.02"), fallback.detail)
         assertTrue(fallback.toString().startsWith("QBlockFallback("))
     }
 
@@ -177,6 +180,92 @@ class QBlockSupportTest {
         setup.assertNothingLeft()
     }
 
+    /** RFC 7252 §5.2.2: an Empty ACK says that the request arrived, not that the server knows its options. */
+    @Test
+    fun rfc9177Section4_1ASeparate402RejectsQBlockLikeAPiggybackedOne() = runTest {
+        val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        setup.server.resources["/big"] = body(600)
+        setup.server.script = { from, request ->
+            if (request.hasQBlock()) {
+                send(from, CoapMessage.empty(CoapMessageType.ACK, request.messageId))
+                delay(200.milliseconds)
+                send(from, CoapMessage.response(request, CoapCode.BAD_OPTION) {
+                    type = CoapMessageType.CON
+                    messageId = request.messageId xor 0x8000
+                })
+            }
+            request.hasQBlock()
+        }
+
+        assertContentEquals(body(600), setup.client.get(setup.server.uri("/big")).payload)
+
+        assertEquals(1, setup.requests().count { it.hasQBlock() })
+        assertEquals(1, setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
+        setup.assertNothingLeft()
+    }
+
+    /** An upload goes on with each Empty ACK: here the 4.02s come once every block was acknowledged. */
+    @Test
+    fun rfc9177Section4_1ASeparate402RejectsAnUploadOfWhichEveryBlockWasAcknowledged() = runTest {
+        val upload = refusedUpload(refusal = 200.milliseconds)
+
+        assertEquals(CoapCode.CHANGED, upload.response.code)
+        assertContentEquals(body(600), upload.received)
+        assertEquals(10, upload.setup.requests().count { it.options.qBlock1 != null }, "every block went out before the first 4.02")
+        assertEquals(1, upload.setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
+        upload.setup.assertNothingLeft()
+    }
+
+    /** No handler sees part of a body, so a 4.02 that comes while blocks are unsent answers no request, whichever block it is to. */
+    @Test
+    fun rfc9177Section4_1A402BeforeTheWholeBodyWentOutRejectsQBlockThoughTheFirstOneWasLost() = runTest {
+        val upload = refusedUpload(refusal = 5.milliseconds, losesTheFirst = true)
+
+        assertEquals(CoapCode.CHANGED, upload.response.code)
+        assertContentEquals(body(600), upload.received)
+        assertTrue(upload.setup.requests().none { it.options.qBlock1?.more == false }, "the last block never went out")
+        assertEquals(1, upload.setup.fixture.events.count { it is EndpointEvent.QBlockFallback })
+        upload.setup.assertNothingLeft()
+    }
+
+    private class Upload(val setup: QBlockClientTest.Setup, val response: CoapResponse, val received: ByteArray)
+
+    /**
+     * PUTs 600 bytes to a server without Q-Block that acknowledges each block after 10 ms and sends a separate 4.02 to it
+     * [refusal] after it came (RFC 7252 §5.2.2), of which the first is lost if [losesTheFirst].
+     */
+    private suspend fun TestScope.refusedUpload(refusal: Duration, losesTheFirst: Boolean = false): Upload {
+        val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
+        var received = ByteArray(0)
+        setup.server.script = { from, request ->
+            val qBlock = request.options.qBlock1
+            val block = request.options.block1
+            if (qBlock != null) {
+                backgroundScope.launch {
+                    delay(10.milliseconds)
+                    send(from, CoapMessage.empty(CoapMessageType.ACK, request.messageId))
+                }
+                backgroundScope.launch {
+                    delay(refusal)
+                    if (losesTheFirst && qBlock.number == 0L) return@launch
+                    send(from, CoapMessage.response(request, CoapCode.BAD_OPTION) {
+                        type = CoapMessageType.CON
+                        messageId = request.messageId xor 0x8000
+                    })
+                }
+            } else if (block != null) {
+                received += request.payload
+                send(from, CoapMessage.response(request, if (block.more) CoapCode.CONTINUE else CoapCode.CHANGED) {
+                    type = CoapMessageType.ACK
+                    messageId = request.messageId
+                    options { block1(block) }
+                })
+            }
+            qBlock != null || block != null
+        }
+        return Upload(setup, setup.client.put(setup.server.uri("/store"), body(600)), received)
+    }
+
     // ---------------------------------------------------------------- the probe
 
     @Test
@@ -213,7 +302,7 @@ class QBlockSupportTest {
         val gets = setup.requests().filter { it.options.path == "/small" }
         assertEquals(listOf(false, false, true), gets.map { it.hasQBlock() }, "RFC 7959 until the probe succeeds")
         val fallback = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single()
-        assertTrue(fallback.reason.contains("no answer"), fallback.reason)
+        assertTrue(fallback.detail.contains("no answer"), fallback.detail)
     }
 
     @Test
@@ -339,8 +428,8 @@ class QBlockSupportTest {
         assertContentEquals(body(40), setup.client.get(setup.server.uri("/small")).payload)
 
         assertEquals(Capability.UNSUPPORTED, setup.client.known(setup.server.address))
-        val reason = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single().reason
-        assertTrue(reason.contains("rejected"), reason)
+        val detail = setup.fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().single().detail
+        assertTrue(detail.contains("rejected"), detail)
     }
 
     @Test
@@ -379,7 +468,7 @@ class QBlockSupportTest {
     fun rfc7252Section9_1_1AnEndedDtlsSessionForgetsWhatIsKnownAboutThePeer() = runTest {
         val setup = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED))
         val session = Endpoint.Secure(SessionId(1), 0, setup.server.address, PeerIdentity.None)
-        setup.client.qBlock!!.support.rejected(session, isProtected = false, reason = "4.02")
+        setup.client.qBlock!!.support.rejected(session, isProtected = false, reason = "4.02", isVerified = true)
         assertEquals(Capability.UNSUPPORTED, setup.client.known(session))
         val transport = setup.client.endpoint.transport as InMemoryTransport
         setup.client.ping(setup.server.uri("/"))
@@ -405,7 +494,8 @@ class QBlockSupportTest {
         assertEquals(1, probes.size, "one probe for every client of the endpoint")
         assertEquals(1, endpoint.qBlockCapabilities.size())
         val session = Endpoint.Secure(SessionId(1), 0, server.address, PeerIdentity.None)
-        CoapClient(endpoint, config).qBlock!!.support.rejected(session, isProtected = false, reason = "4.02")
+        val other = CoapClient(endpoint, config).qBlock!!.support
+        other.rejected(session, isProtected = false, reason = "4.02", isVerified = true)
         (endpoint.transport as InMemoryTransport).inject(DatagramEvent.SessionEnded(session, SessionEndReason.CLOSED_BY_PEER))
         delay(1.seconds)
         assertNull(CoapClient(endpoint, config).known(session), "the endpoint forgets for all its clients")
@@ -499,8 +589,8 @@ class QBlockSupportTest {
 
     @Test
     fun messageSecurityTurnsQBlockOffUnlessWithMessageSecurityAllowsIt() = runTest {
-        val passThrough = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        val passThrough = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val off = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED), security = passThrough)
         off.server.resources["/big"] = body(300)
@@ -519,8 +609,12 @@ class QBlockSupportTest {
         var installed = false
         // As kcoap-edhoc-oscore's PeerSecurity before a protection is installed: the EDHOC resource goes in the
         // clear, anything else fails closed.
-        val gated = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+        val gated = object : SimpleClientSecurity {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest? {
                 if (installed || request.options.path == "/edhoc") return null
                 throw MessageSecurityException("No message security installed for $peer")
             }

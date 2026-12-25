@@ -12,6 +12,7 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.server.ResourceAttributes
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.transport.Endpoint
@@ -21,7 +22,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -39,7 +42,7 @@ class AccessPolicyTest {
     private object Toy : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val kid = request.options.oscore ?: return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity = Kid(kid.firstOrNull()?.toInt() ?: 0)
 
@@ -131,6 +134,27 @@ class AccessPolicyTest {
         assertEquals(1, handled)
     }
 
+    /** An application class whose properties have the names of the options, which hide them in the block. */
+    private class DoorApi(private val access: AccessPolicy, private val freshness: RequestFreshness) {
+        fun mount(root: ResourceBuilder) = root.resource("door") {
+            access = this@DoorApi.access
+            freshness = this@DoorApi.freshness
+            get { CoapResponse.content("open") }
+        }
+    }
+
+    @Test
+    fun adr0008APolicyFromAPropertyOfTheApplicationArrives() = runTest {
+        val nobody = AccessPolicy { false }
+        val recent = RequestFreshness(within = 30.seconds)
+        lateinit var door: ObservableResource
+        val f = fixture { door = DoorApi(nobody, recent).mount(this) }
+
+        assertSame(nobody, door.access)
+        assertSame(recent, door.freshness)
+        assertEquals(CoapCode.FORBIDDEN, f.ask(request(f.peer, "door", kid = 1)).code)
+    }
+
     @Test
     fun rfc7252Section5_9_2_4AnAuthenticatedRequestThePolicyRefusesGets403Protected() = runTest {
         val f = fixture {
@@ -150,10 +174,8 @@ class AccessPolicyTest {
     @Test
     fun adr0008APolicyGovernsItsSubtreeAndAChildMayOpenItself() = runTest {
         val f = fixture(CoapServerConfig()) {
-            assertNull(access, "the root inherits the server's default")
             resource("api") {
                 access = AccessPolicy.MessageSecurityRequired
-                assertEquals(AccessPolicy.MessageSecurityRequired, access)
                 get { CoapResponse.content("api") }
                 resource("config") { put { CoapResponse.changed() } }
                 resource("health") {
@@ -239,12 +261,12 @@ class AccessPolicyTest {
         }
         val answers = f.peer.drain()
         assertEquals(List(10) { CoapCode.UNAUTHORIZED }, answers.map { it.code }, "every block refused")
-        assertEquals(0, f.server.qBlock.state().partialBodies, "nothing of the upload is kept")
+        assertEquals(0, f.server.openQBlock.state().partialBodies, "nothing of the upload is kept")
         assertEquals(0, stored)
 
         f.peer.send(request(f.peer, "big", type = CoapMessageType.NON) { qBlock2(BlockOption(0, true, 2)) })
         assertEquals(listOf(CoapCode.UNAUTHORIZED), f.peer.drain().map { it.code }, "no burst, one refusal")
-        assertTrue(f.server.qBlock.state().isEmpty)
+        assertTrue(f.server.openQBlock.state().isEmpty)
     }
 
     @Test

@@ -5,6 +5,7 @@ public final class dev/kcoap/coap/client/CoapClient {
 	public synthetic fun <init> (Ldev/kcoap/transport/DatagramTransport;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/util/List;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;)V
 	public synthetic fun <init> (Ljava/util/List;Lkotlinx/coroutines/CoroutineScope;Ldev/kcoap/coap/client/CoapClientConfig;Ldev/kcoap/coap/stack/CoapEndpointConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun clearCache (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun delete (Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun delete (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -14,29 +15,29 @@ public final class dev/kcoap/coap/client/CoapClient {
 	public final fun discover (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun discover$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun discover$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun fetch (Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun fetch (Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun fetch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun fetch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun fetch (Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun fetch (Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun fetch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun fetch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun get (Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun get (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun get$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun get$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun getConfig ()Ldev/kcoap/coap/client/CoapClientConfig;
 	public final fun getEndpoint ()Ldev/kcoap/coap/stack/CoapEndpoint;
-	public final fun ipatch (Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun ipatch (Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun ipatch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun ipatch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun ipatch (Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun ipatch (Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun ipatch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun ipatch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun observe (Ldev/kcoap/coap/CoapRequest;)Lkotlinx/coroutines/flow/Flow;
 	public final fun observe (Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/Flow;
 	public final fun observe (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun observe$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public static synthetic fun observe$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
-	public final fun patch (Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun patch (Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun patch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun patch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun patch (Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun patch (Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun patch$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun patch$default (Ldev/kcoap/coap/client/CoapClient;Ljava/lang/String;[BILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun ping (Ldev/kcoap/coap/CoapUri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun ping (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun post (Ldev/kcoap/coap/CoapUri;[BLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -50,6 +51,7 @@ public final class dev/kcoap/coap/client/CoapClient {
 	public final fun request (Ldev/kcoap/coap/CoapRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun request-vNWM5LQ (ILdev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun request-vNWM5LQ$default (Ldev/kcoap/coap/client/CoapClient;ILdev/kcoap/coap/CoapUri;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun send (Ldev/kcoap/coap/CoapRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -62,6 +64,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig {
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
+	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
 	public final fun getSecurity ()Ldev/kcoap/coap/security/ClientMessageSecurity;
 	public final fun getSecurityReserve ()I
 	public final fun toBuilder ()Ldev/kcoap/coap/client/CoapClientConfig$Builder;
@@ -78,6 +81,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
+	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
 	public final fun getSecurity ()Ldev/kcoap/coap/security/ClientMessageSecurity;
 	public final fun getSecurityReserve ()I
 	public final fun setEchoRetry (Z)V
@@ -87,6 +91,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun setQBlock (Ldev/kcoap/coap/client/QBlockClientConfig;)V
 	public final fun setRequestTimeout-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setResolver (Ldev/kcoap/coap/client/EndpointResolver;)V
+	public final fun setResponseCache (Ldev/kcoap/coap/client/ResponseCacheConfig;)V
 	public final fun setSecurity (Ldev/kcoap/coap/security/ClientMessageSecurity;)V
 	public final fun setSecurityReserve (I)V
 }
@@ -137,6 +142,15 @@ public final class dev/kcoap/coap/client/QBlockMode : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/client/QBlockMode;
 	public static fun values ()[Ldev/kcoap/coap/client/QBlockMode;
+}
+
+public final class dev/kcoap/coap/client/ResponseCacheConfig {
+	public fun <init> ()V
+	public fun <init> (II)V
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxBytes ()I
+	public final fun getMaxEntries ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/client/RetryAfter {
@@ -207,10 +221,12 @@ public abstract class dev/kcoap/coap/server/CoapResource {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun add (Ldev/kcoap/coap/server/CoapResource;)Ldev/kcoap/coap/server/CoapResource;
 	public final fun child (Ljava/lang/String;)Ldev/kcoap/coap/server/CoapResource;
+	public final fun expireEchoValues ()V
 	public final fun find (Ljava/util/List;)Ldev/kcoap/coap/server/CoapResource;
 	public fun getAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public fun getAttributes ()Ldev/kcoap/coap/server/ResourceAttributes;
 	public final fun getChildren ()Ljava/util/Collection;
+	public fun getFreshness ()Ldev/kcoap/coap/server/RequestFreshness;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getParent ()Ldev/kcoap/coap/server/CoapResource;
 	public final fun getPath ()Ljava/lang/String;
@@ -247,6 +263,7 @@ public final class dev/kcoap/coap/server/CoapServer {
 	public final fun getConfig ()Ldev/kcoap/coap/server/CoapServerConfig;
 	public final fun getEndpoint ()Ldev/kcoap/coap/stack/CoapEndpoint;
 	public final fun getRoot ()Ldev/kcoap/coap/server/CoapResource;
+	public final fun recheckObservations ()V
 	public final fun stats ()Ldev/kcoap/coap/server/ServerStats;
 	public fun toString ()Ljava/lang/String;
 }
@@ -254,19 +271,21 @@ public final class dev/kcoap/coap/server/CoapServer {
 public final class dev/kcoap/coap/server/CoapServerConfig {
 	public static final field Companion Ldev/kcoap/coap/server/CoapServerConfig$Companion;
 	public static final field DEFAULT_AMPLIFICATION_FACTOR I
+	public static final field DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS I
 	public static final field DEFAULT_MAX_OBSERVERS I
 	public static final field DEFAULT_MAX_OBSERVERS_PER_PEER I
 	public static final field DEFAULT_MAX_OBSERVERS_PER_RESOURCE I
 	public static final field DEFAULT_MAX_VERIFIED_ADDRESSES I
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/coap/security/ServerMessageSecurity;IIIJJIIZIIILdev/kcoap/coap/server/AmplificationPolicy;IIJLdev/kcoap/coap/server/QBlockServerConfig;Ldev/kcoap/coap/server/AccessPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAmplification ()Ldev/kcoap/coap/server/AmplificationPolicy;
 	public final fun getAmplificationFactor ()I
 	public final fun getConfirmableNotificationInterval-UwyO8pc ()J
 	public final fun getDefaultAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public final fun getMaxBlockSize ()I
 	public final fun getMaxConcurrentTransfers ()I
+	public final fun getMaxNonConfirmableNotifications ()I
 	public final fun getMaxObservers ()I
 	public final fun getMaxObserversPerPeer ()I
 	public final fun getMaxObserversPerResource ()I
@@ -317,6 +336,8 @@ public final class dev/kcoap/coap/server/QBlockServerConfig$Companion {
 
 public final class dev/kcoap/coap/server/RequestContext {
 	public final fun acknowledge (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun etagOf ([BLjava/lang/Integer;)[B
+	public static synthetic fun etagOf$default (Ldev/kcoap/coap/server/RequestContext;[BLjava/lang/Integer;ILjava/lang/Object;)[B
 	public final fun getMethod-xRAr_a8 ()I
 	public final fun getOptions ()Ldev/kcoap/coap/OptionSet;
 	public final fun getPath ()Ljava/lang/String;
@@ -332,6 +353,19 @@ public final class dev/kcoap/coap/server/RequestContext {
 	public final fun preconditionsHold ([BZ)Z
 	public static synthetic fun preconditionsHold$default (Ldev/kcoap/coap/server/RequestContext;[BZILjava/lang/Object;)Z
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/coap/server/RequestFreshness {
+	public static final field Companion Ldev/kcoap/coap/server/RequestFreshness$Companion;
+	public synthetic fun <init> (JLjava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JLjava/util/Set;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMethods ()Ljava/util/Set;
+	public final fun getWithin-UwyO8pc ()J
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/coap/server/RequestFreshness$Companion {
+	public final fun getNotRequired ()Ldev/kcoap/coap/server/RequestFreshness;
 }
 
 public final class dev/kcoap/coap/server/ResourceAttributes {
@@ -361,6 +395,7 @@ public final class dev/kcoap/coap/server/ResourceBuilder {
 	public final fun getAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public final fun getAttributes ()Ldev/kcoap/coap/server/ResourceAttributes;
 	public final fun getDiscoverable ()Z
+	public final fun getFreshness ()Ldev/kcoap/coap/server/RequestFreshness;
 	public final fun ipatch (Lkotlin/jvm/functions/Function2;)V
 	public final fun observable (Ldev/kcoap/coap/CoapMessageType;)V
 	public static synthetic fun observable$default (Ldev/kcoap/coap/server/ResourceBuilder;Ldev/kcoap/coap/CoapMessageType;ILjava/lang/Object;)V
@@ -374,6 +409,7 @@ public final class dev/kcoap/coap/server/ResourceBuilder {
 	public final fun setAccess (Ldev/kcoap/coap/server/AccessPolicy;)V
 	public final fun setAttributes (Ldev/kcoap/coap/server/ResourceAttributes;)V
 	public final fun setDiscoverable (Z)V
+	public final fun setFreshness (Ldev/kcoap/coap/server/RequestFreshness;)V
 }
 
 public final class dev/kcoap/coap/server/ServerStats {
@@ -396,8 +432,8 @@ public final class dev/kcoap/coap/stack/CoapEndpoint {
 	public final fun getConfig ()Ldev/kcoap/coap/stack/CoapEndpointConfig;
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun isClosed ()Z
-	public final fun ping (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun ping (Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun ping$default (Ldev/kcoap/coap/stack/CoapEndpoint;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun stats ()Ldev/kcoap/coap/stack/EndpointStats;
 	public fun toString ()Ljava/lang/String;
 }
@@ -411,16 +447,19 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig {
 	public static final field DEFAULT_MAX_EXCHANGES_PER_PEER I
 	public static final field DEFAULT_MAX_RESERVED_MESSAGE_IDS I
 	public static final field DEFAULT_MAX_RESERVED_MESSAGE_IDS_PER_PEER I
+	public static final field DEFAULT_MAX_UNFRAGMENTED_SIZE I
 	public final fun getEventListener ()Ldev/kcoap/coap/stack/EndpointEventListener;
 	public final fun getInterceptors ()Ljava/util/List;
 	public final fun getLoggerFactory ()Ldev/kcoap/log/LoggerFactory;
 	public final fun getMaxConcurrentRequests ()I
+	public final fun getMaxConcurrentRequestsPerConnection ()I
 	public final fun getMaxDeduplicationEntries ()I
 	public final fun getMaxDeduplicationEntriesPerPeer ()I
 	public final fun getMaxExchanges ()I
 	public final fun getMaxExchangesPerPeer ()I
 	public final fun getMaxReservedMessageIds ()I
 	public final fun getMaxReservedMessageIdsPerPeer ()I
+	public final fun getMaxUnfragmentedSize ()I
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun getRandom ()Lkotlin/random/Random;
 	public final fun getReliable ()Ldev/kcoap/coap/stack/ReliableTransportConfig;
@@ -438,12 +477,14 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun getInterceptors ()Ljava/util/List;
 	public final fun getLoggerFactory ()Ldev/kcoap/log/LoggerFactory;
 	public final fun getMaxConcurrentRequests ()I
+	public final fun getMaxConcurrentRequestsPerConnection ()Ljava/lang/Integer;
 	public final fun getMaxDeduplicationEntries ()I
 	public final fun getMaxDeduplicationEntriesPerPeer ()I
 	public final fun getMaxExchanges ()I
 	public final fun getMaxExchangesPerPeer ()I
 	public final fun getMaxReservedMessageIds ()I
 	public final fun getMaxReservedMessageIdsPerPeer ()I
+	public final fun getMaxUnfragmentedSize ()I
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun getRandom ()Lkotlin/random/Random;
 	public final fun getReliable ()Ldev/kcoap/coap/stack/ReliableTransportConfig;
@@ -454,12 +495,14 @@ public final class dev/kcoap/coap/stack/CoapEndpointConfig$Builder {
 	public final fun setInterceptors (Ljava/util/List;)V
 	public final fun setLoggerFactory (Ldev/kcoap/log/LoggerFactory;)V
 	public final fun setMaxConcurrentRequests (I)V
+	public final fun setMaxConcurrentRequestsPerConnection (Ljava/lang/Integer;)V
 	public final fun setMaxDeduplicationEntries (I)V
 	public final fun setMaxDeduplicationEntriesPerPeer (I)V
 	public final fun setMaxExchanges (I)V
 	public final fun setMaxExchangesPerPeer (I)V
 	public final fun setMaxReservedMessageIds (I)V
 	public final fun setMaxReservedMessageIdsPerPeer (I)V
+	public final fun setMaxUnfragmentedSize (I)V
 	public final fun setParameters (Ldev/kcoap/coap/stack/TransmissionParameters;)V
 	public final fun setRandom (Lkotlin/random/Random;)V
 	public final fun setReliable (Ldev/kcoap/coap/stack/ReliableTransportConfig;)V
@@ -509,7 +552,6 @@ public abstract interface class dev/kcoap/coap/stack/EndpointEvent {
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$AbortReceived : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/Integer;Ljava/lang/String;)V
 	public final fun getBadCsmOption ()Ljava/lang/Integer;
 	public final fun getDiagnostic ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -517,7 +559,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$AbortReceived : dev/kcoap/
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$AbortSent : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;Ljava/lang/Integer;)V
 	public final fun getBadCsmOption ()Ljava/lang/Integer;
 	public final fun getDiagnostic ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -525,21 +566,18 @@ public final class dev/kcoap/coap/stack/EndpointEvent$AbortSent : dev/kcoap/coap
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ConnectionClosed : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;)V
+	public final fun getDetail ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
-	public final fun getReason ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ConnectionOpened : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Z)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun isInitiator ()Z
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$CsmReceived : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;JZ)V
 	public final fun getBlockWiseTransfer ()Z
 	public final fun getMaxMessageSize ()J
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -547,14 +585,12 @@ public final class dev/kcoap/coap/stack/EndpointEvent$CsmReceived : dev/kcoap/co
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$DuplicateReceived : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;I)V
 	public final fun getMessageId ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;)V
 	public final fun getLimit ()Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
@@ -563,9 +599,11 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached : dev/kcoap/c
 public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/lang/Enum {
 	public static final field ADDRESS_CHALLENGES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field AMPLIFICATION_FACTOR Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field BLOCKWISE_TRANSFERS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field BODIES_PER_PEER Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CACHED_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CONCURRENT_REQUESTS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field CONCURRENT_REQUESTS_PER_CONNECTION Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field CONNECTIONS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field DEDUPLICATION_ENTRIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field DEDUPLICATION_ENTRIES_PER_PEER Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
@@ -579,6 +617,8 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/
 	public static final field OBSERVERS_PER_RESOURCE Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PARTIAL_BODIES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field PENDING_CONNECTIONS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field PENDING_PONGS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
+	public static final field PENDING_REFUSALS Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static final field VERIFIED_ADDRESSES Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit;
@@ -586,8 +626,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$LimitReached$Limit : java/
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$MalformedMessage : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$MalformedMessage$Reason;Ljava/lang/String;)V
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$MalformedMessage$Reason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getDetail ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getReason ()Ldev/kcoap/coap/stack/EndpointEvent$MalformedMessage$Reason;
@@ -603,8 +641,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$MalformedMessage$Reason : 
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$MessageRejected : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;ILdev/kcoap/coap/stack/EndpointEvent$MessageRejected$Reason;Ljava/lang/String;)V
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;ILdev/kcoap/coap/stack/EndpointEvent$MessageRejected$Reason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getDetail ()Ljava/lang/String;
 	public final fun getMessageId ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -630,15 +666,12 @@ public final class dev/kcoap/coap/stack/EndpointEvent$MessageRejected$Reason : j
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ObserverAdded : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;)V
 	public final fun getPath ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;Ljava/lang/String;)V
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getDetail ()Ljava/lang/String;
 	public final fun getPath ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -647,12 +680,14 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved : dev/kcoa
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason : java/lang/Enum {
+	public static final field ACCESS_REVOKED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field DEREGISTERED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field ERROR_RESPONSE Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field FAILED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field NOT_ACKNOWLEDGED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field RESET Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field RESOURCE_REMOVED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
+	public static final field SECURITY_CONTEXT_GONE Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static final field SESSION_ENDED Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason;
@@ -660,21 +695,18 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ObserverRemoved$Reason : j
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$PartialBodyDropped : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;)V
+	public final fun getDetail ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
-	public final fun getReason ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$QBlockFallback : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/lang/String;)V
+	public final fun getDetail ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
-	public final fun getReason ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$QBlockRecovery : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;ZLjava/util/List;)V
 	public final fun getBlocks ()Ljava/util/List;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun isRequestedByPeer ()Z
@@ -682,7 +714,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$QBlockRecovery : dev/kcoap
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ReleaseReceived : dev/kcoap/coap/stack/EndpointEvent {
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ljava/util/List;Lkotlin/time/Duration;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAlternativeAddresses ()Ljava/util/List;
 	public final fun getDiagnostic ()Ljava/lang/String;
 	public final fun getHoldOff-FghU774 ()Lkotlin/time/Duration;
@@ -691,7 +722,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ReleaseReceived : dev/kcoa
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$RequestCompleted : dev/kcoap/coap/stack/EndpointEvent {
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;ILjava/lang/String;Ldev/kcoap/coap/CoapCode;ZLdev/kcoap/coap/security/SecurityIdentity;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getDuration-UwyO8pc ()J
 	public final fun getMethod-xRAr_a8 ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -703,15 +733,12 @@ public final class dev/kcoap/coap/stack/EndpointEvent$RequestCompleted : dev/kco
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ResetReceived : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;I)V
 	public final fun getMessageId ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$ResponseRejected : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$ResponseRejected$Reason;Ljava/lang/String;)V
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$ResponseRejected$Reason;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getDetail ()Ljava/lang/String;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getReason ()Ldev/kcoap/coap/stack/EndpointEvent$ResponseRejected$Reason;
@@ -727,7 +754,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$ResponseRejected$Reason : 
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$Retransmitted : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;II)V
 	public final fun getAttempt ()I
 	public final fun getMessageId ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
@@ -736,7 +762,6 @@ public final class dev/kcoap/coap/stack/EndpointEvent$Retransmitted : dev/kcoap/
 
 public final class dev/kcoap/coap/stack/EndpointEvent$SecurityRejected : dev/kcoap/coap/stack/EndpointEvent {
 	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;ILdev/kcoap/coap/security/MessageSecurityException;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;ILdev/kcoap/coap/security/MessageSecurityException;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getError ()Ldev/kcoap/coap/security/MessageSecurityException;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getReason ()Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;
@@ -746,6 +771,7 @@ public final class dev/kcoap/coap/stack/EndpointEvent$SecurityRejected : dev/kco
 
 public final class dev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason : java/lang/Enum {
 	public static final field FRESHNESS_CHALLENGE Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;
+	public static final field REQUEST_NOT_FRESH Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;
 	public static final field VERIFICATION_FAILED Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason;
@@ -753,13 +779,12 @@ public final class dev/kcoap/coap/stack/EndpointEvent$SecurityRejected$Reason : 
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$SessionEnded : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
+	public final fun getReason ()Ldev/kcoap/transport/SessionEndReason;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/EndpointEvent$TransmissionTimedOut : dev/kcoap/coap/stack/EndpointEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;I)V
 	public final fun getMessageId ()I
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
@@ -806,8 +831,9 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 	public static final field MAX_MAX_MESSAGE_SIZE J
 	public static final field MIN_MAX_MESSAGE_SIZE J
 	public fun <init> ()V
-	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JZJJLkotlin/time/Duration;JJLkotlin/time/Duration;IILkotlin/time/Duration;Lkotlin/time/Duration;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAcceptedIdleTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getAnnouncesBert ()Z
 	public final fun getBlockWiseTransfer ()Z
 	public final fun getConnectTimeout-UwyO8pc ()J
@@ -819,10 +845,13 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 	public final fun getMaxPendingConnections ()I
 	public final fun getPingTimeout-UwyO8pc ()J
 	public final fun getReleaseTimeout-UwyO8pc ()J
+	public final fun getWriteStallTimeout-FghU774 ()Lkotlin/time/Duration;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/coap/stack/ReliableTransportConfig$Companion {
+	public final fun getDEFAULT_ACCEPTED_IDLE_TIMEOUT-UwyO8pc ()J
+	public final fun getDEFAULT_WRITE_STALL_TIMEOUT-UwyO8pc ()J
 }
 
 public abstract interface class dev/kcoap/coap/stack/TokenGenerator {
@@ -845,11 +874,10 @@ public final class dev/kcoap/coap/stack/TokenGenerator$DefaultImpls {
 public final class dev/kcoap/coap/stack/TransmissionParameters {
 	public static final field Companion Ldev/kcoap/coap/stack/TransmissionParameters$Companion;
 	public fun <init> ()V
-	public synthetic fun <init> (JDIIJIJIJJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (JDIIJIJIJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JDIIIJIJJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JDIIIJIJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAckRandomFactor ()D
 	public final fun getAckTimeout-UwyO8pc ()J
-	public final fun getDefaultLeisure-UwyO8pc ()J
 	public final fun getExchangeLifetime-UwyO8pc ()J
 	public final fun getMaxLatency-UwyO8pc ()J
 	public final fun getMaxPayloads ()I

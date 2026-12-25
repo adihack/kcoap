@@ -18,6 +18,15 @@ kotlin {
             implementation(project(":kcoap-cbor"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        // The endpoint fuzzer and the proxy of kcoap-coap, here with EDHOC and OSCORE.
+        commonTest {
+            kotlin.srcDirs(
+                "../kcoap-coap/src/commonFuzz/kotlin",
+                "../kcoap-coap/src/commonProxy/kotlin",
+                "../kcoap-oscore/src/commonFuzz/kotlin",
+            )
+        }
+        jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }
         commonTest.dependencies {
             implementation(project(":kcoap-crypto-default"))
             implementation(project(":kcoap-testkit"))
@@ -29,13 +38,8 @@ kotlin {
             implementation(project(":kcoap-transport-ktor-websocket"))
             // docs/getting-started.md's post-quantum backend, compiled by GettingStartedExamplesTest.
             implementation(project(":kcoap-crypto-bc"))
+            // The metrics library of docs/operating.md's example, compiled by OperatingExamplesTest.
+            implementation(libs.micrometer.core)
         }
     }
-}
-
-tasks.withType<Test>().configureEach {
-    // The browser-topology interop runs or skips depending on docker, which Gradle cannot see as an input, so a
-    // result from one environment must never be reused in another.
-    inputs.property("libcoapImage", providers.environmentVariable("KCOAP_LIBCOAP_IMAGE").orElse("kcoap/libcoap:v4.3.5b"))
-    outputs.cacheIf { false }
 }

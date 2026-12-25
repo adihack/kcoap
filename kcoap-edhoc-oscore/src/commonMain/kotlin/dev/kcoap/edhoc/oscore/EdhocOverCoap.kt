@@ -1,10 +1,8 @@
 package dev.kcoap.edhoc.oscore
 
-import dev.kcoap.cbor.Cbor
-import dev.kcoap.cbor.CborBytes
 import dev.kcoap.cbor.CborException
-import dev.kcoap.cbor.CborInt
 import dev.kcoap.cbor.CborReader
+import dev.kcoap.cbor.CborStrictness
 import dev.kcoap.cbor.CborType
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapRequest
@@ -73,26 +71,33 @@ public object EdhocOverCoap {
             if (payload.size == 1) throw malformed("no message_1 after true")
             return ServerRequest.NewSession(payload.copyOfRange(1, payload.size))
         }
-        val reader = CborReader(payload)
-        val (type, item) = try {
-            reader.peekType() to reader.readEncodedItem()
+        val reader = CborReader(payload, strictness = CborStrictness.STRICT)
+        val identifier = try {
+            readConnectionIdentifier(reader)
         } catch (e: CborException) {
-            throw malformed("no CBOR item for a connection identifier", e)
-        }
-        // readEncodedItem decoded the item in full, so decoding it again cannot fail.
-        val identifier = when (val value = Cbor.decode(item)) {
-            // RFC 9528 §3.3.2: a one-byte integer stands for the byte string of its own encoding.
-            is CborInt -> {
-                if (value.value !in -24..23) throw malformed("connection identifiers as integers are -24..23")
-                ConnectionIdentifier(item)
-            }
-            is CborBytes -> ConnectionIdentifier(value.bytes)
-            // The type only: the item is the peer's, and its text would go into this side's logs as it is.
-            else -> throw malformed("a connection identifier is an integer or a byte string, got an item of type $type")
+            throw malformed("unreadable connection identifier: ${e.message}", e)
         }
         if (reader.isAtEnd) throw malformed("no EDHOC message after the connection identifier")
         return ServerRequest.Continuation(identifier, payload.copyOfRange(reader.position, payload.size))
     }
+
+    /** The identifier at the start of [reader], in the one representation RFC 9528 §3.3.2 gives it. */
+    private fun readConnectionIdentifier(reader: CborReader): ConnectionIdentifier =
+        // The type decides before the item is read: this is anyone's input, as large as a body may be.
+        when (val type = reader.peekType()) {
+            CborType.UNSIGNED, CborType.NEGATIVE -> {
+                val value = reader.readInt()
+                if (value !in -24..23) throw malformed("connection identifiers as integers are -24..23")
+                ConnectionIdentifier.ofInt(value.toInt())
+            }
+            CborType.BYTES -> ConnectionIdentifier(reader.readBytes()).also {
+                if (it.encode().size != reader.position) {
+                    throw malformed("a one-byte connection identifier that encodes an integer must be sent as it")
+                }
+            }
+            // The type only: the item is the peer's, and its text would go into this side's logs as it is.
+            else -> throw malformed("a connection identifier is an integer or a byte string, got an item of type $type")
+        }
 
     /** 2.04 Changed carrying message_2 or message_4 (Content-Format application/edhoc+cbor-seq). */
     public fun messageResponse(message: ByteArray): CoapResponse =
@@ -125,3 +130,7 @@ public object EdhocOverCoap {
 
     private const val MALFORMED_REQUEST = "Malformed EDHOC request"
 }
+
+/** Whether [response] carries an EDHOC error message (RFC 9528 Appendix A.2.3). */
+internal fun isEdhocError(response: CoapResponse): Boolean =
+    (response.code.isClientError || response.code.isServerError) && response.contentFormat == ContentFormat.EDHOC_CBOR_SEQ

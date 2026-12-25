@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
  * `interop/libcoap/Dockerfile`), on the host network so they reach kcoap on 127.0.0.1.
  */
 object Libcoap {
+    /** A name for 127.0.0.1 in the container of [client], for certificates. */
+    const val LOOPBACK_NAME = "kcoap.test"
+
     /** The image to run; `KCOAP_LIBCOAP_IMAGE` selects another libcoap build. */
     val IMAGE: String = System.getenv("KCOAP_LIBCOAP_IMAGE") ?: "kcoap/libcoap:v4.3.5b"
 
@@ -134,42 +137,65 @@ object Libcoap {
         val result = run(
             listOf("docker", "run", "-d", "--rm", "--name", name, "--network", "host", IMAGE, "coap-server", "-p", "$port") +
                 webSocketArguments + arguments,
-            60,
+            60, container = name,
         )
         check(result.exitCode == 0) { "coap-server did not start: $result" }
         return Server(port, name, webSocketPort)
     }
 
     /**
-     * Starts `coap-server -p <port>` with TLS: a throwaway certificate authority and a server certificate for
-     * [subjectAltName] (as openssl writes it, `DNS:localhost`), both EC P-256 and valid for a day, are made by openssl
-     * in the container before the server starts. The server then serves `coaps+tcp` on `port + 1` and, if
-     * [secureWebSockets], `coaps+ws` on [Server.webSocketPort]. [Server.read] fetches `/certs/ca.pem` and
-     * `/certs/server.pem`; the keys never leave the container.
+     * Makes, in the current directory, a throwaway certificate authority (`ca.pem`) and two certificates of it with their
+     * keys: `server.pem` and `server.key` for the subjectAltName `$SAN`, `client.pem` and `client.key` for a client. All
+     * are EC P-256 and valid for a day.
      */
-    fun startTlsServer(subjectAltName: String, vararg arguments: String, secureWebSockets: Boolean = false): Server {
+    private val makeCertificates = """
+        set -e
+        openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key 2>/dev/null
+        openssl req -x509 -new -key ca.key -sha256 -days 1 -subj '/CN=kcoap interop CA' \
+            -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out ca.pem
+        printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "${'$'}SAN" > server.ext
+        printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > client.ext
+        for side in server client; do
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ${'$'}side.key 2>/dev/null
+            openssl req -new -key ${'$'}side.key -subj "/CN=interop ${'$'}side" -out ${'$'}side.csr
+            openssl x509 -req -in ${'$'}side.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -sha256 \
+                -extfile ${'$'}side.ext -out ${'$'}side.pem 2>/dev/null
+        done
+    """.trimIndent()
+
+    /** Puts the files of [makeCertificates] into [directory], readable for everybody, with a server's certificate for [subjectAltName]. */
+    fun certificates(directory: File, subjectAltName: String) {
+        val result = run(
+            listOf("docker", "run", "--rm", "-v", "${directory.absolutePath}:/data", "-w", "/data", "-e", "SAN=$subjectAltName", IMAGE) +
+                listOf("sh", "-c", "$makeCertificates\nchmod a+r *"),
+            60,
+        )
+        check(result.exitCode == 0) { "openssl made no certificates: $result" }
+    }
+
+    /**
+     * Starts `coap-server -p <port>` with TLS and the certificates of [makeCertificates], which openssl makes in the
+     * container before the server starts. The server then serves `coaps+tcp` on `port + 1` and, if [secureWebSockets],
+     * `coaps+ws` on [Server.webSocketPort]; with [clientCertificates] only clients that show a certificate of the same
+     * authority. [Server.read] fetches the files from `/certs`.
+     */
+    fun startTlsServer(
+        subjectAltName: String,
+        vararg arguments: String,
+        secureWebSockets: Boolean = false,
+        clientCertificates: Boolean = false,
+    ): Server {
         val port = freePortPair()
         val webSocketPort = if (secureWebSockets) freeTcpPort() else null
         val name = "kcoap-interop-${UUID.randomUUID()}"
-        val script = """
-            set -e
-            mkdir /certs && cd /certs
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ca.key 2>/dev/null
-            openssl req -x509 -new -key ca.key -sha256 -days 1 -subj '/CN=kcoap interop CA' \
-                -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out ca.pem
-            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out server.key 2>/dev/null
-            openssl req -new -key server.key -subj '/CN=libcoap interop server' -out server.csr
-            printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "${'$'}SAN" > server.ext
-            openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -sha256 \
-                -extfile server.ext -out server.pem 2>/dev/null
-            exec coap-server "${'$'}@"
-        """.trimIndent()
+        val script = "mkdir /certs && cd /certs\n$makeCertificates\nexec coap-server \"${'$'}@\""
         val webSocketArguments = webSocketPort?.let { listOf("-w", ",$it") } ?: emptyList()
+        val clientArguments = if (clientCertificates) listOf("-C", "/certs/ca.pem") else emptyList()
         val result = run(
             listOf("docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-e", "SAN=$subjectAltName", IMAGE) +
                 listOf("sh", "-c", script, "coap-server", "-p", "$port", "-c", "/certs/server.pem", "-j", "/certs/server.key") +
-                webSocketArguments + arguments,
-            60,
+                clientArguments + webSocketArguments + arguments,
+            60, container = name,
         )
         check(result.exitCode == 0) { "coap-server did not start: $result" }
         return Server(port, name, webSocketPort)
@@ -177,11 +203,17 @@ object Libcoap {
 
     /**
      * Runs `coap-client` with [arguments]; [mount] is visible as /data in the container. libcoap 4.3.5 reads
-     * `-L` only before `-P` and `-f`, so the block mode goes first.
+     * `-L` only before `-P` and `-f`, so the block mode goes first. A client still running after [timeoutSeconds] is
+     * stopped with its container, so it sends nothing into the tests after it, and [Result.exitCode] is -1.
+     *
+     * [LOOPBACK_NAME] is 127.0.0.1 there. `localhost` can be ::1 as well, and libcoap tries the first address only.
      */
     fun client(vararg arguments: String, mount: File? = null, timeoutSeconds: Long = 60): Result {
         val volume = mount?.let { listOf("-v", "${it.absolutePath}:/data") } ?: emptyList()
-        return run(listOf("docker", "run", "--rm", "--network", "host") + volume + listOf(IMAGE, "coap-client") + arguments, timeoutSeconds)
+        val name = "kcoap-interop-${UUID.randomUUID()}"
+        val network = listOf("--network", "host", "--add-host", "$LOOPBACK_NAME:127.0.0.1")
+        val docker = listOf("docker", "run", "--rm", "--name", name) + network + volume + IMAGE
+        return run(docker + "coap-client" + arguments, timeoutSeconds, container = name)
     }
 
     private fun exitCode(vararg command: String): Int = try {
@@ -190,16 +222,24 @@ object Libcoap {
         -1
     }
 
-    private fun run(command: List<String>, timeoutSeconds: Long): Result {
+    /** Runs [command], which runs [container] if any, and stops both when it does not end in [timeoutSeconds]. */
+    private fun run(command: List<String>, timeoutSeconds: Long, container: String? = null): Result {
         val stdout = File.createTempFile("libcoap", ".out")
         val stderr = File.createTempFile("libcoap", ".err")
         try {
             val process = ProcessBuilder(command).redirectOutput(stdout).redirectError(stderr).start()
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return Result(-1, stdout.readText(), stderr.readText() + "\n(timed out)")
+            try {
+                if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                    return Result(-1, stdout.readText(), stderr.readText() + "\n(timed out)")
+                }
+                return Result(process.exitValue(), stdout.readText(), stderr.readText())
+            } finally {
+                // Past its limit, or the test itself was interrupted. Killing docker leaves the container running.
+                if (process.isAlive) {
+                    process.destroyForcibly()
+                    container?.let { exitCode("docker", "rm", "-f", it) }
+                }
             }
-            return Result(process.exitValue(), stdout.readText(), stderr.readText())
         } finally {
             stdout.delete()
             stderr.delete()

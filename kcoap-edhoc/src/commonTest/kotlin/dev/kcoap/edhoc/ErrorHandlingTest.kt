@@ -5,8 +5,11 @@ import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborText
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.toHex
+import dev.kcoap.cose.CoseKey
+import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
-import dev.kcoap.crypto.CertificateValidationException
+import dev.kcoap.crypto.CertificateRefusal
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyPair
@@ -14,8 +17,8 @@ import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
+import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.edhoc.vectors.Rfc9529Trace1
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.cancellation.CancellationException
@@ -23,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -138,7 +142,8 @@ class ErrorHandlingTest {
         val impostor = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9).credential
         val wrongType = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 0x32).credential
         val rejectingValidator = TrustedCredentials(
-            backend, emptyList(), CertificateValidator { throw CertificateValidationException("no anchor") },
+            backend, emptyList(),
+            CertificateValidator { CertificateValidation.Refused(CertificateRefusal.UNTRUSTED, "no anchor") },
         )
         val failures = mutableMapOf<String, EdhocException>()
 
@@ -169,7 +174,7 @@ class ErrorHandlingTest {
                 "Credential not trusted",
                 "Verification of Signature_or_MAC_3 failed",
                 "Peer credential does not fit cipher suite 2",
-                "Certificate chain not trusted",
+                "Certificate chain not trusted: no anchor",
             ),
             failures.keys,
         )
@@ -177,31 +182,116 @@ class ErrorHandlingTest {
             assertEquals(authenticationFailed, failure.error, reason)
             assertEquals(authenticationFailed.encode().toHex(), failure.errorMessage!!.toHex(), reason)
         }
-        assertTrue(failures.getValue("Certificate chain not trusted").cause is CertificateValidationException)
     }
 
     /**
-     * A peer's `x5chain` whose certificate kcoap cannot parse ends the session with error code 1: the
-     * parser's [CertificateFormatException] becomes an [EdhocException], never an IllegalArgumentException.
+     * A credential the peer sent by value and kcoap cannot use is one that is not trusted: a certificate that does not
+     * parse or has a key of another kind, and a CCS with an AKP key of an algorithm that is not ML-DSA, whose length
+     * nothing checks when it is read. The peer is told no more than for any other (RFC 9528 §9.7).
      */
     @Test
-    fun aMalformedCertificateFromThePeerEndsTheSession() = runTest {
+    fun aCredentialByValueThatCannotBeUsedIsAnAuthenticationFailure() = runTest {
         val signer = backend.generateKeyPair(KeyType.ED25519)
+        val honest = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9)
         val ccs = AuthenticationCredential.ccs(CwtClaimsSet("x", Fixtures.coseKey(KeyType.ED25519, signer.publicKey)))
-        val responderCredential = credential(AuthenticationKind.SIGNATURE, KeyType.ED25519, 9)
-        for (certificate in listOf("3000", Rfc9529Trace1.CRED_I.dropLast(2))) {
-            val chain = CredentialIdentifier.X509Chain(listOf(certificate.hex()))
-            val initiatorCredential = LocalCredential.signature(ccs, chain, signer.privateKey)
-            val (initiatorConfig, responderConfig) =
-                Fixtures.configs(method0, CipherSuite.SUITE_0, initiatorCredential, responderCredential)
-            val initiator = EdhocInitiator(initiatorConfig, backend)
-            val responder = EdhocResponder(responderConfig, backend)
-            responder.processMessage1(initiator.createMessage1())
-            initiator.processMessage2(responder.createMessage2())
-            val failure = assertFailsWith<EdhocException> { responder.processMessage3(initiator.createMessage3().bytes) }
-            assertEquals(EdhocError.UNSPECIFIED_ERROR, failure.errorCode, certificate)
-            assertTrue(failure.cause is CertificateFormatException, certificate)
-            assertEquals(EdhocPhase.ABORTED, responder.phase)
+        val rsa = TestCertificates.certificate(TestCertificates.algorithm("2a864886f70d010101"), ByteArray(270), "rsa")
+        val byValue = mapOf(
+            "no certificate" to CredentialIdentifier.X509Chain(listOf("3000".hex())),
+            "a truncated certificate" to CredentialIdentifier.X509Chain(listOf(Rfc9529Trace1.CRED_I.dropLast(2).hex())),
+            "an RSA certificate" to CredentialIdentifier.X509Chain(listOf(rsa)),
+            "an AKP key of an unknown algorithm" to akp(algorithm = -65000, length = 32),
+            "an AKP key for ES256" to akp(algorithm = SignatureAlgorithm.ES256.coseId, length = 65),
+        )
+        for ((case, identifier) in byValue) {
+            val peer = LocalCredential.signature(ccs, identifier, signer.privateKey)
+            for (isInitiator in listOf(true, false)) {
+                val (initiatorConfig, responderConfig) =
+                    Fixtures.configs(method0, CipherSuite.SUITE_0, if (isInitiator) peer else honest, if (isInitiator) honest else peer)
+                val trust = trusting(honest)
+                val initiator = EdhocInitiator(initiatorConfig.withResolver(trust), backend)
+                val responder = EdhocResponder(responderConfig.withResolver(trust), backend)
+                responder.processMessage1(initiator.createMessage1())
+                val message2 = responder.createMessage2()
+                val failure = assertFailsWith<EdhocException>(case) {
+                    initiator.processMessage2(message2)
+                    responder.processMessage3(initiator.createMessage3().bytes)
+                }
+                assertEquals(authenticationFailed, failure.error, case)
+                assertEquals(authenticationFailed.encode().toHex(), failure.errorMessage!!.toHex(), case)
+                assertEquals("Credential not trusted", failure.message, case)
+                assertEquals(EdhocPhase.ABORTED, if (isInitiator) responder.phase else initiator.phase, case)
+            }
+        }
+    }
+
+    private fun akp(algorithm: Int, length: Int) = CredentialIdentifier.Kccs(
+        CwtClaimsSet.decode(CwtClaimsSet("x", CoseKey(CoseKeyType.AKP, null, ByteArray(length) { 4 }, algorithm = algorithm)).encoded),
+    )
+
+    /** One of the credentials a 'kid' refers to has a point off its curve; the peer's own is the next (RFC 9528 §3.5.3). */
+    @Test
+    fun rfc9528Section3_5_3ACredentialWithAnInvalidKeyIsPassedOver() = runTest {
+        for (method in listOf(method0, EdhocMethod.STATIC_DH_STATIC_DH)) {
+            for (isInitiator in listOf(true, false)) {
+                val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
+                val peer = (if (isInitiator) initiatorConfig.credentials else responderConfig.credentials).single().credential
+                val damaged = AuthenticationCredential.ccs(
+                    CwtClaimsSet("damaged", Fixtures.coseKey(KeyType.P256, peer.publicKey.apply { flip(size - 1) }, peer.kid)),
+                )
+                suspend fun handshake(candidates: List<AuthenticationCredential>): Fixtures.Handshake {
+                    val resolver = TrustedCredentials(backend, candidates)
+                    return Fixtures.handshake(
+                        backend,
+                        if (isInitiator) {
+                            initiatorConfig to responderConfig.withResolver(resolver)
+                        } else {
+                            initiatorConfig.withResolver(resolver) to responderConfig
+                        },
+                    )
+                }
+                val done = handshake(listOf(damaged, peer))
+                val session = if (isInitiator) done.responderSession else done.initiatorSession
+                assertEquals(peer, session.peerCredential, "$method, $isInitiator")
+
+                // With no other the peer is not told that this side knows it, and why; the message says it here.
+                val failure = assertFailsWith<EdhocException> { handshake(listOf(damaged)) }
+                assertEquals(authenticationFailed, failure.error)
+                assertNotNull(failure.cause)
+                assertTrue("has an unusable key: " in failure.message!!, failure.message)
+            }
+        }
+    }
+
+    /** What this side lacks is no property of the credential, so no other is tried and the diagnostic names it. */
+    @Test
+    fun aMissingAlgorithmIsNoInvalidKey() = runTest {
+        var agreements = 0
+        val failing = object : CryptoBackend by backend {
+            // The last is with the candidate's key, after G_XY and, for the Responder, its own static key.
+            override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray =
+                if (agreements-- == 0) throw UnsupportedAlgorithmException("P256") else backend.keyAgreement(privateKey, peerPublicKey)
+
+            override suspend fun verify(algorithm: SignatureAlgorithm, publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean =
+                throw UnsupportedAlgorithmException(algorithm.name)
+        }
+        for ((method, missing) in listOf(EdhocMethod.STATIC_DH_STATIC_DH to "P_256", method0 to "ES256")) {
+            for (isInitiator in listOf(true, false)) {
+                agreements = if (isInitiator) 1 else 2
+                val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method, CipherSuite.SUITE_2)
+                val initiator = EdhocInitiator(initiatorConfig, if (isInitiator) failing else backend)
+                val responder = EdhocResponder(responderConfig, if (isInitiator) backend else failing)
+                responder.processMessage1(initiator.createMessage1())
+                val message2 = responder.createMessage2()
+                val failure = if (isInitiator) {
+                    assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+                } else {
+                    initiator.processMessage2(message2)
+                    val message3 = initiator.createMessage3().bytes
+                    assertFailsWith<EdhocException> { responder.processMessage3(message3) }
+                }
+                assertIs<UnsupportedAlgorithmException>(failure.cause)
+                assertTrue(missing in failure.error.diagnostic!!, "$method, $isInitiator: ${failure.error.diagnostic}")
+            }
         }
     }
 
@@ -296,6 +386,28 @@ class ErrorHandlingTest {
         val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
         assertEquals("Peer credential does not fit cipher suite 2", failure.message)
         assertEquals(authenticationFailed, failure.error, "the peer is not told why")
+    }
+
+    /**
+     * RFC 9053 §2.2: a key with `key_ops` verifies signatures only if they name "verify", and one with `alg` only if it
+     * is EdDSA. The right key, of the right type and trusted, ends the session without that, and this side's logs can
+     * say that it was that.
+     */
+    @Test
+    fun resolvedCredentialMustBeAllowedItsUse() = runTest {
+        val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
+        val key = responderConfig.credentials.single().credential.claimsSet!!.confirmationKey
+        val wrongOperations = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, keyOperations = setOf(1, 7))
+        val wrongAlgorithm = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, algorithm = -7)
+        for (restricted in listOf(wrongOperations, wrongAlgorithm)) {
+            val credential = AuthenticationCredential.ccs(CwtClaimsSet("x", restricted))
+            val initiator = EdhocInitiator(initiatorConfig.withResolver { listOf(credential) }, backend)
+            val responder = EdhocResponder(responderConfig, backend)
+            responder.processMessage1(initiator.createMessage1())
+            val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+            assertEquals("The keyUsage, key_ops or alg of the peer credential do not allow SIGNATURE", failure.message)
+            assertEquals(authenticationFailed, failure.error, "the peer is not told why")
+        }
     }
 
     @Test
@@ -491,6 +603,56 @@ class ErrorHandlingTest {
         assertEquals("C_R must differ from C_I", diagnosticOf { responder.createMessage2() })
     }
 
+    /**
+     * RFC 9668 §4.1.3: the Initiator aborts on a C_R equal to its C_I with error code 1. A kcoap Responder never
+     * chooses one, so the test turns C_R 01 into 00, the first byte of CIPHERTEXT_2, as the check comes before the
+     * signature's.
+     */
+    @Test
+    fun rfc9668Section4_1_3ACrEqualToCiEndsTheSession() = runTest {
+        val (config, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0, cid("00"), cid("01"))
+        val keys = mutableListOf<PrivateKey>()
+        val recording = EphemeralKeySource { crypto, type -> crypto.generateKeyPair(type).also { keys += it.privateKey } }
+        val initiator = EdhocInitiator(config.withEphemeralKeys(recording), backend)
+        val responder = EdhocResponder(responderConfig, backend)
+        responder.processMessage1(initiator.createMessage1())
+        val message2 = responder.createMessage2()
+        message2.flip(BSTR_HEADER + G_Y_LENGTH)
+
+        val failure = assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+
+        assertEquals("C_R must differ from C_I", failure.message)
+        assertEquals(EdhocError.UNSPECIFIED_ERROR, failure.errorCode)
+        assertNotNull(failure.errorMessage, "the Responder is told")
+        assertEquals(cid("00"), initiator.peerConnectionIdentifier)
+        assertEquals(EdhocPhase.ABORTED, initiator.phase)
+        assertFailsWith<IllegalStateException>("X is wiped") { (keys.single() as SoftwarePrivateKey).encoded() }
+    }
+
+    /** RFC 9528 Appendix A.2.1: an error message to the Responder starts with C_R, so it outlives the failure. */
+    @Test
+    fun theInitiatorKnowsCrOnceMessage2Decodes() = runTest {
+        val (initiator, responder) = pair()
+        assertNull(initiator.peerConnectionIdentifier)
+        responder.processMessage1(initiator.createMessage1())
+        val message2 = responder.createMessage2()
+        assertNull(initiator.peerConnectionIdentifier)
+        message2.flip(message2.size - 1)
+        assertFailsWith<EdhocException> { initiator.processMessage2(message2) }
+        assertEquals(cid("18"), initiator.peerConnectionIdentifier, "message_2 did not verify")
+
+        val (unreadable, other) = pair()
+        other.processMessage1(unreadable.createMessage1())
+        val truncated = other.createMessage2().copyOf(1 + G_Y_LENGTH).also { it[0] = (0x58).toByte(); it[1] = (G_Y_LENGTH - 1).toByte() }
+        assertFailsWith<EdhocException> { unreadable.processMessage2(truncated) }
+        assertNull(unreadable.peerConnectionIdentifier, "message_2 did not decode")
+
+        val (refused, _) = pair()
+        refused.createMessage1()
+        assertFailsWith<EdhocPeerErrorException> { refused.processMessage2(EdhocError.unspecified("no").encode()) }
+        assertNull(refused.peerConnectionIdentifier, "an error in reply to message_1 names no session")
+    }
+
     @Test
     fun backendFailuresBecomeEdhocExceptions() = runTest {
         val failing = object : CryptoBackend by DefaultCryptoBackend() {
@@ -516,6 +678,38 @@ class ErrorHandlingTest {
         val early = assertFailsWith<EdhocException> { initiator.createMessage1() }
         assertNull(early.errorMessage, "nothing to answer before message_1 is sent")
         assertEquals(EdhocPhase.ABORTED, initiator.phase)
+    }
+
+    /** Neither an Exception nor an Error, as what JavaScript throws is to Kotlin: a TypeError or a DOMException. */
+    private class NativeError : Throwable("the database is gone")
+
+    /** RFC 9528 §9.8: such an error of a resolver over IndexedDB, say, aborts the session and frees its secrets too. */
+    @Test
+    fun aNativeErrorOfWhatTheApplicationPluggedInAbortsTheSession() = runTest {
+        val failing = CredentialResolver { throw NativeError() }
+        val (i, r) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
+        val initiator = EdhocInitiator(EdhocInitiatorConfig(i.method, i.cipherSuites, i.credentials, failing), backend)
+        val responder = EdhocResponder(r, backend)
+        responder.processMessage1(initiator.createMessage1())
+        val onInitiator = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
+        assertEquals(EdhocPhase.ABORTED, initiator.phase)
+
+        val honest = EdhocInitiator(i, backend)
+        val other = EdhocResponder(EdhocResponderConfig(r.methods, r.cipherSuites, r.credentials, failing), backend)
+        other.processMessage1(honest.createMessage1())
+        honest.processMessage2(other.createMessage2())
+        val (message3) = honest.createMessage3()
+        val onResponder = assertFailsWith<EdhocException> { other.processMessage3(message3) }
+        assertEquals(EdhocPhase.ABORTED, other.phase)
+        for (failure in listOf(onInitiator, onResponder)) {
+            assertNotNull(failure.errorMessage)
+            assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it is NativeError }, "${failure.cause}")
+        }
+
+        val noKeys = EphemeralKeySource { _, _ -> throw NativeError() }
+        val early = EdhocInitiator(EdhocInitiatorConfig(i.method, i.cipherSuites, i.credentials, i.credentialResolver, ephemeralKeys = noKeys), backend)
+        assertFailsWith<EdhocException> { early.createMessage1() }
+        assertEquals(EdhocPhase.ABORTED, early.phase)
     }
 
     /** Checks that do not trust the backend: the all-zero DH output (RFC 9528 §9.2) and signature lengths. */
@@ -602,8 +796,8 @@ class ErrorHandlingTest {
 
     /**
      * RFC 9528 §9.8: an ephemeral key pair EDHOC cannot use, here a P-256 key pair whose public key the
-     * application's EphemeralKeySource cut to 10 bytes, is destroyed before the failure surfaces, as X in
-     * message_1 and as Y in message_2.
+     * application's EphemeralKeySource cut to 40 bytes, is destroyed before the failure surfaces, as X in
+     * message_1 and as Y in message_2. The x-coordinate, all that is sent, is still whole: only the length tells.
      */
     @Test
     fun anUnusableEphemeralKeyPairIsDestroyed() = runTest {
@@ -611,7 +805,7 @@ class ErrorHandlingTest {
         val shortPublicKeys = EphemeralKeySource { crypto, type ->
             val pair = crypto.generateKeyPair(type)
             keys += pair.privateKey as SoftwarePrivateKey
-            KeyPair(pair.publicKey.copyOf(10), pair.privateKey)
+            KeyPair(pair.publicKey.copyOf(40), pair.privateKey)
         }
         val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_2)
         val initiator = EdhocInitiator(initiatorConfig.withEphemeralKeys(shortPublicKeys), backend)
@@ -707,5 +901,11 @@ class ErrorHandlingTest {
 
     private fun ByteArray.flip(index: Int) {
         this[index] = (this[index].toInt() xor 1).toByte()
+    }
+
+    private companion object {
+        /** message_2 of the suites with X25519 or P-256: a byte string of 24 to 255 bytes that starts with G_Y. */
+        const val BSTR_HEADER = 2
+        const val G_Y_LENGTH = 32
     }
 }

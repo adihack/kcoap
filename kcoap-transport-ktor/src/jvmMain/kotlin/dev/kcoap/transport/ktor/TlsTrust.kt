@@ -6,9 +6,10 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 /**
- * Which certificate authorities a [KtorTlsConnector] trusts to vouch for a server (RFC 8323 §9.1, Certificate
- * mode). Either way the chain is validated by the platform's PKIX trust manager (signatures, validity, basic
- * constraints, key usage), and the server must then be named by its certificate.
+ * Which certificate authorities a [KtorTlsConnector] trusts to vouch for a server, or a [KtorTlsListener] to vouch for
+ * its clients ([TlsClientCertificates]), in the Certificate mode of RFC 8323 §9.1. Either way the chain is validated by
+ * the platform's PKIX trust manager (signatures, validity, basic constraints, key usage). A server must then be named by
+ * its certificate; who a client is, is for the application to judge.
  */
 public sealed interface TlsTrust {
     /**
@@ -17,7 +18,7 @@ public sealed interface TlsTrust {
      * as the app's network security configuration admits them for the server's host, a `<domain-config>`'s trust
      * anchors and `<pin-set>` included: the chain is checked with the host through
      * `android.net.http.X509TrustManagerExtensions`, without which a configuration with a `<domain-config>`
-     * refuses every chain. That path has not run on Android yet.
+     * refuses every chain.
      */
     public data object Platform : TlsTrust
 

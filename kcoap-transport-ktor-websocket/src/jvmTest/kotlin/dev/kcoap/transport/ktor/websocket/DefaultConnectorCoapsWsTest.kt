@@ -24,10 +24,9 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Why `KtorWebSocketConnector()` serves no `coaps+ws` on the JVM and Android: its CIO engine runs TLS on
- * ktor-network-tls, whose name check accepts a certificate without DNS names for any host name (pinned by
- * `upstreamKtorCioAcceptsACertificateWithoutDnsNamesForAnyHost` in kcoap-transport-ktor). A CoAP client on it
- * therefore refuses a `coaps+ws` URI before resolving it (RFC 8323 §9.2), and the connector refuses a `wss`
- * endpoint itself, so not even a TCP connection reaches the server.
+ * ktor-network-tls, which does not check names as RFC 9525 §6 requires (`CioWebSocketNameCheckTest` in
+ * kcoap-transport-ktor). A CoAP client on it therefore refuses a `coaps+ws` URI before resolving it (RFC 8323 §9.2),
+ * and the connector refuses a `wss` endpoint itself, so not even a TCP connection reaches the server.
  */
 class DefaultConnectorCoapsWsTest {
     private fun real(block: suspend () -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(20.seconds) { block() } }

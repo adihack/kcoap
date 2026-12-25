@@ -11,7 +11,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CborTest {
-    /** RFC 8949 Appendix A, every example without floating point or integers beyond the Long range. */
+    /** RFC 8949 Appendix A, every example the reader accepts; `Rfc8949RejectedExamplesTest` holds the others. */
     private val appendixA: List<Pair<CborValue, String>> = listOf(
         CborInt(0) to "00",
         CborInt(1) to "01",
@@ -140,8 +140,13 @@ class CborTest {
         for ((hex, reason) in bad) {
             assertFailsWith<CborException>(reason) { Cbor.decode(hex.hexToBytes()) }
         }
-        val deep = ByteArray(40) { 0x81.toByte() } + byteArrayOf(0)
-        assertFailsWith<CborException>("deep nesting") { Cbor.decode(deep) }
+        // 32 arrays around an integer are the limit, whether the item is read, skipped or sliced.
+        val deepest = ByteArray(32) { 0x81.toByte() } + byteArrayOf(0)
+        assertContentEquals(deepest, Cbor.decode(deepest).encode())
+        for (read in listOf<(CborReader) -> Any?>({ it.readValue() }, { it.skip() }, { it.readEncodedItem() })) {
+            val failure = assertFailsWith<CborException>("deep nesting") { read(CborReader(byteArrayOf(0x81.toByte()) + deepest)) }
+            assertEquals("Nesting deeper than 32 (at byte 33)", failure.message)
+        }
     }
 
     @Test
@@ -155,6 +160,33 @@ class CborTest {
         val error = assertFailsWith<CborException> { CborReader("0102".hexToBytes(), start = 1).readText() }
         assertEquals(1, error.offset)
         assertFailsWith<IllegalArgumentException> { CborReader(ByteArray(2), start = 3) }
+    }
+
+    /** The message says what type was there, not what a peer wrote in it, and the offset where the item starts. */
+    @Test
+    fun errorsNameTypesAndNotContent() {
+        val text = CborWriter().writeInt(0).writeText("secret").toByteArray()
+        fun after(read: (CborReader) -> Any?) = assertFailsWith<CborException> { read(CborReader(text, start = 1)) }.message
+        assertEquals("Expected an integer, found TEXT (at byte 1)", after { it.readInt() })
+        assertEquals("Expected BYTES, found TEXT (at byte 1)", after { it.readBytes() })
+        assertEquals("Expected ARRAY, found TEXT (at byte 1)", after { it.readArrayHeader() })
+        assertEquals("Expected MAP, found TEXT (at byte 1)", after { it.readMapHeader() })
+        assertEquals("Expected a tag, found TEXT (at byte 1)", after { it.readTag() })
+        assertEquals("Expected a boolean, found TEXT (at byte 1)", after { it.readBool() })
+        assertEquals("Expected null, found TEXT (at byte 1)", after { it.readNull() })
+        assertEquals("Expected null, found SIMPLE (at byte 0)", assertFailsWith<CborException> { CborReader("f5".hexToBytes()).readNull() }.message)
+        assertEquals("Expected a boolean, found SIMPLE (at byte 0)", assertFailsWith<CborException> { CborReader("f6".hexToBytes()).readBool() }.message)
+        assertEquals("Expected TEXT, found BYTES (at byte 0)", assertFailsWith<CborException> { CborReader("4101".hexToBytes()).readText() }.message)
+        assertFalse(CborReader("f4".hexToBytes()).readBool())
+
+        val found = mapOf(
+            CborText("secret") to "TEXT", CborBytes("secret".encodeToByteArray()) to "BYTES", CborArray(CborText("secret")) to "ARRAY",
+            CborMap(CborText("secret") to CborNull) to "MAP", CborTag(1, CborText("secret")) to "TAG", CborSimple(99) to "SIMPLE",
+            CborBool(true) to "SIMPLE", CborNull to "SIMPLE", CborUndefined to "SIMPLE",
+        )
+        for ((value, type) in found) assertEquals("Expected an integer, found $type", assertFailsWith<CborException> { value.asLong() }.message)
+        assertEquals("Expected a byte string, found UNSIGNED", assertFailsWith<CborException> { CborInt(5).asBytes() }.message)
+        assertEquals("Expected a text string, found NEGATIVE", assertFailsWith<CborException> { CborInt(-5).asText() }.message)
     }
 
     @Test
@@ -182,6 +214,30 @@ class CborTest {
         val map = CborMap("b".toCbor() to 1.toCbor(), 10.toCbor() to 2.toCbor(), (-1).toCbor() to 3.toCbor(), 1.toCbor() to 4.toCbor())
         // Bytewise order of encoded keys: 01, 0a, 20, 6162.
         assertEquals("a4 0104 0a02 2003 616201".replace(" ", ""), map.sortedDeterministically().encode().toHex())
+    }
+
+    /**
+     * RFC 8949 §4.2.1: "The keys in every map MUST be sorted", so the maps inside arrays, tags, values and keys are
+     * sorted too, and a key sorts by its own deterministic encoding.
+     */
+    @Test
+    fun rfc8949Section4_2_1SortsEveryMap() {
+        val unsorted = CborMap(2.toCbor() to 0.toCbor(), 1.toCbor() to 0.toCbor())
+        val sorted = CborMap(1.toCbor() to 0.toCbor(), 2.toCbor() to 0.toCbor())
+        val map = CborMap(
+            CborArray(unsorted) to 1.toCbor(),
+            "v".toCbor() to unsorted,
+            3.toCbor() to CborArray(0.toCbor(), CborArray(unsorted)),
+            4.toCbor() to CborTag(24, unsorted),
+        )
+        val expected = CborMap(
+            3.toCbor() to CborArray(0.toCbor(), CborArray(sorted)),
+            4.toCbor() to CborTag(24, sorted),
+            "v".toCbor() to sorted,
+            CborArray(sorted) to 1.toCbor(),
+        )
+        assertEquals(expected, map.sortedDeterministically())
+        assertEquals(expected, expected.sortedDeterministically(), "sorting is idempotent")
     }
 
     @Test

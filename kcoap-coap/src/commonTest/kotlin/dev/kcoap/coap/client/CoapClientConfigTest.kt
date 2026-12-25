@@ -1,8 +1,7 @@
 package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.SimpleClientSecurity
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,11 +12,12 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class CoapClientConfigTest {
-    private val security = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+    private val security = object : SimpleClientSecurity {
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
     private val resolver = EndpointResolver { Endpoint.Udp("192.0.2.1", it.port) }
     private val qBlock = QBlockClientConfig(QBlockMode.PROBE)
+    private val responseCache = ResponseCacheConfig(maxEntries = 4)
 
     /** Sets every option to a value other than its default. */
     private fun CoapClientConfig.Builder.setEverything() {
@@ -30,6 +30,7 @@ class CoapClientConfigTest {
         echoRetry = false
         securityReserve = 32
         qBlock = this@CoapClientConfigTest.qBlock
+        responseCache = this@CoapClientConfigTest.responseCache
     }
 
     private fun assertEverythingSet(config: CoapClientConfig) {
@@ -42,6 +43,7 @@ class CoapClientConfigTest {
         assertEquals(false, config.echoRetry)
         assertEquals(32, config.securityReserve)
         assertSame(qBlock, config.qBlock)
+        assertSame(responseCache, config.responseCache)
     }
 
     @Test
@@ -70,6 +72,7 @@ class CoapClientConfigTest {
         assertTrue(defaults.echoRetry, "RFC 9175 §2.3: SHOULD")
         assertEquals(64, defaults.securityReserve)
         assertEquals(QBlockMode.OFF, defaults.qBlock.mode, "Q-Block is off by default (ADR 0006)")
+        assertNull(defaults.responseCache, "so is the cache: an old response is the application's choice (ADR 0020)")
     }
 
     @Test

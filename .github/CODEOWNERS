@@ -6,3 +6,5 @@
 /.github/ @adihack
 /scripts/check-dco @adihack
 /scripts/check-dco-test @adihack
+/scripts/dependabot-commits @adihack
+/gradle/accepted-vulnerabilities.txt @adihack

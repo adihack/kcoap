@@ -29,6 +29,7 @@ import kotlin.time.TimeSource
  * | [maxReservedMessageIds], [maxReservedMessageIdsPerPeer] | 262 144, 65 536 | refuses the message that needs a new Message ID (§4.4 forbids reuse), a response to a Non-confirmable request already at three quarters |
  * | [maxExchanges], [maxExchangesPerPeer] | 16 384, 256 | forgets the oldest Non-confirmable message kept for a Reset, else gives up the oldest Confirmable one unacknowledged after a retransmission, else refuses |
  * | [maxConcurrentRequests] | 256 | 5.03 with Max-Age to a Confirmable request, drops a Non-confirmable one |
+ * | [maxConcurrentRequestsPerConnection] | half of [maxConcurrentRequests] | 5.03 with Max-Age |
  *
  * The server's observer bounds are in `CoapServerConfig`, the bounds on connections in [ReliableTransportConfig].
  */
@@ -86,9 +87,12 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * ends the same way: a request with an idempotent method (GET, PUT, DELETE, FETCH, iPATCH) once answered or
      * acknowledged, a message answered with a Reset, or a request answered or dropped before anything acted on
      * it (a message-security failure, an access refusal, an unknown path, an unrecognized critical option, an
-     * overload refusal). A request message security verified is never repeatable: OSCORE records its Partial
-     * IV in the replay window (RFC 8613 §7.4), so processing it again would end in a replay error. A duplicate
-     * of a forgotten message is processed as a new one (§4.5 "relaxed" deduplication). When nothing repeatable
+     * overload refusal). A request message security verified becomes repeatable MAX_TRANSMIT_SPAN (45 s) after
+     * its answer, whatever its method: its client does not send it again by then, and a later copy is refused
+     * as a replay, since OSCORE recorded its Partial IV (RFC 8613 §7.4). A response the endpoint took is
+     * repeatable at once if it was Non-confirmable, else MAX_TRANSMIT_SPAN after its ACK, since a copy finds no
+     * exchange, or an observation that has this state already. A duplicate of a forgotten message is
+     * processed as a new one (§4.5 "relaxed" deduplication). When nothing repeatable
      * is left, a new message is dropped silently, without state and without an answer that would go to a
      * possibly spoofed source (§11.3), and reported as [EndpointEvent.LimitReached] with
      * `DEDUPLICATION_ENTRIES`; its sender retransmits a Confirmable one, and duplicates of remembered messages
@@ -96,6 +100,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * is dropped once three quarters hold messages that must be remembered, so a flood of POSTs never keeps a
      * GET out, nor the responses to the endpoint's own requests, which do not count against that share (a
      * response that matches no exchange, all a forged source can send, is reset at once).
+     *
+     * So a server takes at most three quarters of this in unprotected POSTs per EXCHANGE_LIFETIME (247 s), 150 a
+     * second with the default, and in protected requests of any method per MAX_TRANSMIT_SPAN, 830 a second.
      */
     public val maxDeduplicationEntries: Int = builder.maxDeduplicationEntries
 
@@ -144,13 +151,28 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
     public val maxConcurrentRequests: Int = builder.maxConcurrentRequests
 
     /**
+     * The most request handlers running at once for one connection (RFC 8323), out of [maxConcurrentRequests], so
+     * that one client cannot take every handler from the others: a handler whose response waits for a peer that does
+     * not read still runs. A request beyond it is answered with 5.03 Service Unavailable and a Max-Age of 2 seconds,
+     * as for [maxConcurrentRequests], and reported with `CONCURRENT_REQUESTS_PER_CONNECTION`. By default half of
+     * [maxConcurrentRequests], at least one; raise it for a server behind a proxy that brings every client on one
+     * connection. Requests over datagrams have no such share, since anyone can forge their source (RFC 7252 §11.4).
+     */
+    public val maxConcurrentRequestsPerConnection: Int =
+        builder.maxConcurrentRequestsPerConnection ?: (maxConcurrentRequests / 2).coerceAtLeast(1)
+
+    /** What the builder said, so that [toBuilder] keeps a share that follows [maxConcurrentRequests]. */
+    private val requestedRequestsPerConnection: Int? = builder.maxConcurrentRequestsPerConnection
+
+    /**
      * The most exchanges in progress with one peer: requests of this endpoint awaiting their response and its
      * observations, and over datagrams also every Confirmable message awaiting its ACK or queued behind NSTART
      * (RFC 7252 §4.7), separate responses and notifications included, and every Non-confirmable Q-Block body
      * holding or awaiting its NSTART slot. A request beyond it fails at once with
      * [CoapException.Reason.IDENTIFIERS_EXHAUSTED]; a separate response or notification beyond it is not
      * sent. It bounds the queue that a peer which never acknowledges, such as a spoofed one, can build up
-     * (§11.3).
+     * (§11.3). One request more may go to each peer for message security, which sends it while it protects another one
+     * and lets that one and those beside it wait, as EDHOC + OSCORE does with message_3 (RFC 9668 §3.2.2).
      */
     public val maxExchangesPerPeer: Int = builder.maxExchangesPerPeer
 
@@ -168,12 +190,33 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      */
     public val maxExchanges: Int = builder.maxExchanges
 
+    /**
+     * MAX_UNFRAGMENTED_SIZE of RFC 8613 §4.1.3.4.2, in bytes: how large a message protected by OSCORE may get, header
+     * included. A larger body goes in blocks that are protected one by one (Inner Block options), whatever the link would
+     * carry. When a proxy cuts a protected message into blocks on the way here (Outer Block options), at most this much of
+     * it is put together: a longer request gets 4.13, a longer response is dropped, and so is what came of it. Nobody has
+     * verified those blocks, so the bound is also what a sender without a key can make this endpoint keep, for each of
+     * `CoapServerConfig.maxConcurrentTransfers` messages.
+     *
+     * The default, 65 535, is the most AES-CCM-16-64-128, the default AEAD of OSCORE (RFC 8613 §3.2), protects at once
+     * (RFC 3610 §2). Set less where memory is short, and on both sides: what one side sends whole, the other must
+     * accept if a proxy fragments it. EDHOC + OSCORE sends message_3 on its own when it does not fit with the request
+     * (RFC 9668 §3.2.2 step 3.1).
+     */
+    public val maxUnfragmentedSize: Int = builder.maxUnfragmentedSize
+
     init {
+        require(maxUnfragmentedSize in MIN_UNFRAGMENTED_SIZE..DEFAULT_MAX_UNFRAGMENTED_SIZE) {
+            "MAX_UNFRAGMENTED_SIZE (RFC 8613 §4.1.3.4.2) must be in $MIN_UNFRAGMENTED_SIZE..$DEFAULT_MAX_UNFRAGMENTED_SIZE: $maxUnfragmentedSize"
+        }
         require(separateResponseDelay == null || !separateResponseDelay.isNegative()) {
             "Separate response delay must not be negative: $separateResponseDelay"
         }
         require(maxDeduplicationEntries > 0) { "At least one deduplication entry must be allowed: $maxDeduplicationEntries" }
         require(maxConcurrentRequests > 0) { "At least one request handler must be allowed: $maxConcurrentRequests" }
+        require(maxConcurrentRequestsPerConnection > 0) {
+            "At least one request handler per connection must be allowed: $maxConcurrentRequestsPerConnection"
+        }
         require(maxExchangesPerPeer > 0) { "At least one exchange per peer must be allowed: $maxExchangesPerPeer" }
         require(maxDeduplicationEntriesPerPeer > 0) {
             "At least one deduplication entry per peer must be allowed: $maxDeduplicationEntriesPerPeer"
@@ -226,6 +269,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
         /** See [CoapEndpointConfig.maxConcurrentRequests]. Default: [DEFAULT_MAX_CONCURRENT_REQUESTS]. */
         public var maxConcurrentRequests: Int = DEFAULT_MAX_CONCURRENT_REQUESTS
 
+        /** See [CoapEndpointConfig.maxConcurrentRequestsPerConnection]. Default: null, half of [maxConcurrentRequests]. */
+        public var maxConcurrentRequestsPerConnection: Int? = null
+
         /** See [CoapEndpointConfig.maxExchangesPerPeer]. Default: [DEFAULT_MAX_EXCHANGES_PER_PEER]. */
         public var maxExchangesPerPeer: Int = DEFAULT_MAX_EXCHANGES_PER_PEER
 
@@ -247,6 +293,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
          */
         public var maxReservedMessageIdsPerPeer: Int = DEFAULT_MAX_RESERVED_MESSAGE_IDS_PER_PEER
 
+        /** See [CoapEndpointConfig.maxUnfragmentedSize]. Default: [DEFAULT_MAX_UNFRAGMENTED_SIZE]. */
+        public var maxUnfragmentedSize: Int = DEFAULT_MAX_UNFRAGMENTED_SIZE
+
         internal constructor(config: CoapEndpointConfig) : this() {
             parameters = config.parameters
             separateResponseDelay = config.separateResponseDelay
@@ -259,11 +308,13 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
             reliable = config.reliable
             maxDeduplicationEntries = config.maxDeduplicationEntries
             maxConcurrentRequests = config.maxConcurrentRequests
+            maxConcurrentRequestsPerConnection = config.requestedRequestsPerConnection
             maxExchangesPerPeer = config.maxExchangesPerPeer
             maxDeduplicationEntriesPerPeer = config.maxDeduplicationEntriesPerPeer
             maxExchanges = config.maxExchanges
             maxReservedMessageIds = config.maxReservedMessageIds
             maxReservedMessageIdsPerPeer = config.maxReservedMessageIdsPerPeer
+            maxUnfragmentedSize = config.maxUnfragmentedSize
         }
 
         /**
@@ -271,7 +322,7 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
          * does not change configurations already built.
          *
          * @throws IllegalArgumentException when a value is out of range: a negative [separateResponseDelay],
-         *   a bound below 1, or [maxReservedMessageIdsPerPeer] above 65 536.
+         *   a bound below 1, [maxReservedMessageIdsPerPeer] above 65 536, or [maxUnfragmentedSize] outside 256..65 535.
          */
         public fun build(): CoapEndpointConfig = CoapEndpointConfig(this)
     }
@@ -303,6 +354,12 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
 
         /** See [maxExchangesPerPeer]. */
         public const val DEFAULT_MAX_EXCHANGES_PER_PEER: Int = 256
+
+        /** What AES-CCM with a 2-byte length field protects at once (RFC 3610 §2); see [maxUnfragmentedSize]. */
+        public const val DEFAULT_MAX_UNFRAGMENTED_SIZE: Int = 65_535
+
+        /** Leaves room for a block next to the options and what `securityReserve` keeps free. */
+        private const val MIN_UNFRAGMENTED_SIZE: Int = 256
 
         /**
          * Every value at its default. It can serve several endpoints, since each one then makes its own token

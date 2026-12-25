@@ -1,9 +1,11 @@
 package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.SignalingOptions
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.time.Duration
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * How the exchange layer of a [CoapEndpoint] reaches one peer: the seam between tokens, matching, Block-wise,
@@ -31,6 +33,21 @@ internal interface PeerLink {
     /** What channel security authenticated about [peer]: the DTLS session of the endpoint, or TLS on the connection. */
     val peerIdentity: PeerIdentity
 
+    /**
+     * Whether the link is over for good: its connection closed (RFC 8323 §7.4), or its DTLS session ended (RFC 7252
+     * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link
+     * ([RequestHandler.onSessionEnded]). Whoever binds something to a link asks under the lock under which that is
+     * dropped, or once it is bound: then one of the two sees the other. Known of the link that a request came on
+     * ([InboundRequest.link]); [DatagramLink.to] makes links that do not hear of the end of their session.
+     */
+    val hasEnded: Boolean
+
+    /**
+     * One permit per request handler that may run for this link at once, out of the endpoint's; null where only the
+     * endpoint's bound counts, as over datagrams, whose source proves nothing (RFC 7252 §11.4).
+     */
+    val handlerPermits: Semaphore? get() = null
+
     // ---------------------------------------------------------------- requests this side sends
 
     /**
@@ -53,7 +70,7 @@ internal interface PeerLink {
     /**
      * Sends [request], [address]ed and protected, and reports how it ends to [owner]. [queued] gets its
      * [Delivery] under the link's lock, before anything goes out, so a caller cancelled meanwhile can still
-     * [settle] it. A connection writes it in order and reports nothing ([Delivery.Written]).
+     * [settle] it. A connection writes it in order and reports only that, to an owner that asks ([Delivery.Written]).
      *
      * @throws CoapException with [CoapException.Reason.MESSAGE_TOO_LARGE], with
      *   [CoapException.Reason.IDENTIFIERS_EXHAUSTED] beyond [CoapEndpointConfig.maxExchangesPerPeer] slot
@@ -125,6 +142,14 @@ internal interface PeerLink {
      */
     suspend fun respond(request: InboundRequest, response: CoapMessage, owner: DeliveryOwner?, confirmable: Boolean): Delivery?
 
+    /**
+     * Answers [request] with [response], a few bytes, in place of handling it. Called by the coroutine that reads, so
+     * it never waits for the peer, as [respond] may on a connection.
+     */
+    suspend fun refuse(request: InboundRequest, response: CoapMessage) {
+        respond(request, response, owner = null, confirmable = true)
+    }
+
     /** Promises a separate response with an Empty ACK (RFC 7252 §5.2.2); a connection has none (RFC 8323 §3.1). */
     suspend fun acknowledge(request: InboundRequest)
 
@@ -173,7 +198,24 @@ internal interface PeerLink {
      * every [confirmableInterval] and, to a client that [isAuthenticated] is false for, every few
      * notifications; a connection has no message types and ignores the choice.
      */
-    fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy
+    fun notificationPolicy(
+        registeredAt: Duration,
+        isAuthenticated: Boolean,
+        confirmableInterval: Duration,
+        maxNonConfirmable: Int,
+    ): NotificationPolicy
+}
+
+/**
+ * Whether the peer brought it about that a response to it failed to go out with [failure], which any peer can, so a line
+ * about it is DEBUG (docs/logging.md). It did by having all the messages in progress that a bound of the endpoint
+ * allows, or by announcing in its CSM that it takes less than a peer that has not sent one yet (RFC 8323 §5.3.1, 1152
+ * bytes), and the response is more.
+ */
+internal fun PeerLink.isPeersDoing(failure: Exception): Boolean = when ((failure as? CoapException)?.reason) {
+    CoapException.Reason.IDENTIFIERS_EXHAUSTED -> true
+    CoapException.Reason.MESSAGE_TOO_LARGE -> limits.isReliable && limits.maxMessageSize < SignalingOptions.BASE_MAX_MESSAGE_SIZE
+    else -> false
 }
 
 /**

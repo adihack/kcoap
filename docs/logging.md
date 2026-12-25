@@ -22,19 +22,24 @@ KcoapLogging.configure {
 }
 ```
 
+ktor, which has the sockets, logs through SLF4J on the JVM. An application without an SLF4J provider therefore sees
+`SLF4J(W): No SLF4J providers were found` once at the start. It has nothing to do with the lines above, and ends when you
+add a provider, such as `org.slf4j:slf4j-nop` or the one your application logs with.
+
 Levels are inherited along dot-separated tags: a level for `coap` covers `coap.exchange` and
 `coap.message` unless they have their own. Changes apply immediately, also to loggers created earlier.
 
 | Tag (`LogTags`) | What logs there |
 |---|---|
-| `coap.message` | encoded and decoded messages (TRACE) |
+| `coap.message` | encoded and decoded messages (TRACE), rejected ones (DEBUG), a connection that the peer released or aborted (INFO) |
 | `coap.exchange` | requests, responses, retransmissions, timeouts |
 | `coap.client`, `coap.server` | client and server API events |
 | `transport` | sockets and connections |
-| `oscore` (`oscore.client`, `oscore.server`) | protection, verification, rejected messages, freshness challenges |
+| `oscore` (`oscore.client`, `oscore.server`) | protection, verification, rejected messages, freshness challenges; nothing above DEBUG |
 | `edhoc` | handshake steps and failures |
-| `dtls` | DTLS sessions |
-| `crypto` | backend selection and failures |
+| `dtls` | nothing yet; meant for DTLS sessions |
+| `crypto` | nothing yet; meant for the choice of a backend and its failures |
+| `log` | the logging itself: a sink that throws, reported once to the other sinks (ERROR) |
 
 | Level | Used for |
 |---|---|
@@ -51,22 +56,38 @@ Levels are inherited along dot-separated tags: a level for `coap` covers `coap.e
   line in the log and the time to write it. kcoap-coap reports each rejection as an `EndpointEvent` instead
   (`MalformedMessage`, `MessageRejected`, `ResponseRejected`, `SecurityRejected`, `LimitReached`), which is the place to
   count them; the log line is for following one exchange.
+  One such line is a warning once: the first web page that a `KtorWebSocketListener` refuses because of its origin. That
+  is probably the application's own page, missing from `allowedOrigins`, and the browser does not say why. Further
+  refusals are DEBUG.
 - **One line per event.** The layer that decides what happens to a rejected message logs it, once: the messaging
   layer for what it drops or resets, the client's exchange for a response it drops, the server for a request it
   refuses. A layer that throws does not log the same failure too, except at DEBUG to add what its caller cannot know
   ([code-style.md](code-style.md#logging): log or throw, never both).
 - **Resource bounds are events, not lines.** What a bound of the endpoint refuses is `EndpointEvent.LimitReached`
-  and a DEBUG line, since a flood that reaches a bound would otherwise fill the log at the same rate.
+  and a DEBUG line, since a flood that reaches a bound would otherwise fill the log at the same rate. An answer that
+  the peer itself rules out is a DEBUG line too: one larger than the Max-Message-Size in its CSM, where that is below
+  the base value of 1152 bytes (RFC 8323 §5.3.1). With a larger value the answer is at fault, which is an ERROR.
 - **A stack trace means a fault on this side**: an exception of a handler, listener, interceptor or callback, or a
   bug, logged at ERROR with its exception.
 
-kcoap-coap follows these rules. kcoap-oscore and kcoap-edhoc-oscore still log some rejected input at WARN, such as a
-request or response that failed OSCORE verification, a second time next to kcoap-coap's DEBUG line; they move to the
-same rules in a later change ([checklist](checklist.md), architecture-3).
+- **What message security hides stays out of the log.** OSCORE encrypts the path and the query of a request on the wire
+  (RFC 8613 §4.1.3.3), and a log often leaves the device. So a line about a protected message names the peer, the method
+  and the peer's identity (`protected 0.01 GET by OSCORE rid=0a`), and never the path or the query, at any level. A
+  line about a request that came in clear shows its path; that includes a request over DTLS or TLS without OSCORE, whose
+  path the channel did hide. A line about a resource of this server, such as `Handler of /lights failed`, shows its path
+  and names no peer. Events are different: `RequestCompleted`, `ObserverAdded` and `ObserverRemoved` carry the
+  resource's path, since they go to the application only. An application that writes them to a log decides that itself.
+
+Which lines an operator should alert on is in [Running a server](operating.md#logs).
+
+kcoap-coap, kcoap-oscore and kcoap-edhoc-oscore follow these rules. For rejected OSCORE input there are two DEBUG lines,
+one under `oscore` with what was wrong and one of kcoap-coap with what became of the message.
 
 A sink is called on the thread that logs, from inside the endpoint's processing, so it must be quick and must not
 block: hand the record to the platform's logger or a queue. With the rules above that happens under load only when
-DEBUG is switched on.
+DEBUG is switched on. It must not throw either. One that does loses its own record and nothing else: the endpoint
+goes on, and the other sinks of a `sink + other` get every record, and once an ERROR under `log` with what the
+sink threw.
 
 Key material, nonces and plaintexts are never logged. Payloads appear only as their length unless
 `payloadDumps` is switched on, and then as hex.

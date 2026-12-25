@@ -57,6 +57,20 @@ class BouncyCastleDifferentialTest {
         }
     }
 
+    /** Messages around the 64 KiB that go to the platform in one call; a 7-byte nonce allows more (RFC 3610 §2). */
+    @Test
+    fun aesCcmOfLongMessagesMatchesBouncyCastle() = runTest {
+        for (length in listOf(0xFFFF, 0x1_0000, 0x1_0001, 0x2_0000, 0x2_0000 + 17)) {
+            val k = random.nextBytes(16)
+            compare(
+                key = k,
+                ours = AesCcm(backend.aesBlockCipher(k), tagLength = 8, nonceLength = 7),
+                theirs = CCMBlockCipher.newInstance(AESEngine.newInstance()),
+                nonceLength = 7, tagLength = 8, plaintextLength = length, aadLength = 21,
+            )
+        }
+    }
+
     @Test
     fun platformGcmAndChaCha20MatchBouncyCastle() = runTest {
         val cases = mapOf(

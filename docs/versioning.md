@@ -37,6 +37,8 @@ may fail to compile, fail to link or behave differently in a way the migration n
 |---|---|---|
 | Stable public API | Public and protected declarations of a published module without an opt-in marker | The rules above. It is in the ABI dumps, so every change to it shows in review |
 | Experimental | `@ExperimentalKcoapApi`, which needs `@OptIn(ExperimentalKcoapApi::class)` | May change in any minor release, also after 1.0, with a CHANGELOG entry. It marks a published SPI that nothing implements yet (`DatagramSecurity` today); the marker goes in the release that adds the first implementation and its interop test ([code style](code-style.md#dependencies-and-api)) |
+| Shapes for DTLS | `Endpoint.Secure`, `SessionId`, `SessionEndReason`, `SessionEndedException`, `SecurityMode` and `DatagramEvent.SessionEnded` in kcoap-transport, without a marker | May change in the minor release that adds the first DTLS implementation, also after 1.0, with a CHANGELOG entry. Until then only tests make them |
+| Test modules | kcoap-testkit and kcoap-crypto-testsuite, for test source sets | May change in any minor release, also after 1.0, with a CHANGELOG entry: a test that no longer compiles harms no user, and the conformance suite grows with the contract it checks. Their API is in the ABI dumps |
 | Internal | `@InternalKcoapApi`, which needs `@OptIn(InternalKcoapApi::class)` | None: it is not API. It is public only because Kotlin has no visibility between the modules of one library, may change or disappear in any release, patches included, and is left out of the ABI dumps. Applications must not use it |
 | Unpublished module | The module applies `kcoap.unpublished` (kcoap-dtls today) | None: no artifact, no API reference, no ABI dumps |
 
@@ -54,27 +56,24 @@ Declarations that are `internal` or `private` in Kotlin are not API either.
 - **What counts as a break.** A removed or changed line in a dump; new lines are additions. That
   includes changes that still compile from source but break compiled callers, such as a new constructor
   parameter with a default value: the CHANGELOG entry then says that compiled callers recompile.
-- **Enums that say they may grow.** A new constant of an enum whose KDoc says it may gain constants
-  (`CoapException.Reason`, `OscoreError`) is an addition, in any minor release: code that switches over
-  such an enum keeps an `else` branch. For a new constant of any other enum, the CHANGELOG entry says that
-  an exhaustive `when` over it needs the new branch.
+- **What kcoap only hands out may grow.** Every enum and every sealed type that applications only receive, such as
+  `CoapException.Reason`, `OscoreError`, the `EndpointEvent`s and their reasons, may gain members in any minor release,
+  also after 1.0: a `when` over one keeps an `else` branch. For a new constant of an enum that applications pass in
+  too, the CHANGELOG entry says that an exhaustive `when` over it needs the new branch.
 - **Before a release.** The release checklist compares the dump diff since the last release with the
   CHANGELOG entry ([releasing](releasing.md)). A patch release removes or changes no line in the dumps.
 
 ## Deprecation, from 1.0
 
 Before 1.0, API is changed or removed in a minor release, with its migration note, and deprecating it
-first is optional. It is deprecated rather than removed at once only to let code still in flight move over
-with a warning instead of an error, such as other branches of the refactoring plan, and then it is removed
-before the next release, so that no release ships API that is already on its way out
-([releasing](releasing.md#release-freeze)). From 1.0, the plan is:
+first is optional. From 1.0, the plan is:
 
 1. A declaration that is to go is marked `@Deprecated` in a minor release, with a message that names its
    replacement and a `ReplaceWith` where the replacement is mechanical.
 2. It stays for at least one more minor release, and may then move to `DeprecationLevel.ERROR`.
 3. It is removed only in the next major release.
 
-A configuration class that gains a parameter keeps its previous constructor as a hidden overload
+From 1.0, a configuration class that gains a parameter keeps its previous constructor as a hidden overload
 (`@Deprecated(level = DeprecationLevel.HIDDEN)`), so code compiled against it keeps working, and the
 ABI dumps show that the overload stays ([target architecture](target-architecture.md), §3.5).
 
@@ -112,7 +111,7 @@ What kcoap sends and accepts follows the published RFCs, and is versioned as fol
 
 | What | Minimum | Where it is set and checked |
 |---|---|---|
-| Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml); `checkAndroidApi` checks every jvm jar against the API 26 signature, and CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 |
+| Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml); `checkAndroidApi` checks every jvm jar against the API 26 signature, and CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 and runs it and [kcoap's tests](testing.md#on-an-android-device) on emulators from that level on |
 | Kotlin in a consuming project | 2.3 | kcoap is built with Kotlin 2.4, and a Kotlin compiler reads metadata at most one minor version ahead of its own ([what an app needs](../samples/android-consumer/README.md#what-an-app-needs)) |
 | JVM bytecode and runtime | Java 17 | kcoap's jvm classes are Java 17 (`KcoapBuild.kt`): they run on Java 17 or newer, and Kotlin inlines kcoap's inline functions only into bytecode of the same target or newer, so a consumer compiles to Java 17 or newer. D8 handles Java 17 bytecode at any minSdk |
 | Building kcoap | JDK 17 | [README](../README.md#build-and-test) |
@@ -122,9 +121,3 @@ Kotlin. Raising any minimum is listed in CHANGELOG.md under "Changed (breaking)"
 minor or major release, never in a patch. From 1.0 this is the second exception to the rule that a minor
 release breaks nothing, next to [security fixes](#security-fixes): kcoap cannot stay on one Kotlin
 version for a whole major version.
-
-## The release freeze
-
-No `v*` tag was pushed until the API-breaking work packages of the refactoring plan had merged
-([releasing](releasing.md#release-freeze)), so the first release, 0.1.0, starts from the API that plan
-settles rather than from one it was about to change.

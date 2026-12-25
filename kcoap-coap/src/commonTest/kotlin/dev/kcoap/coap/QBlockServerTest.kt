@@ -119,6 +119,7 @@ class QBlockServerTest {
         token = peer.token()
         options {
             uriPath(path)
+            formatFor(code)
             qBlock2.forEach { addQBlock2(it) }
             options()
         }
@@ -138,6 +139,7 @@ class QBlockServerTest {
         this.payload = payload.encodeToByteArray()
         options {
             uriPath(path)
+            formatFor(code)
             qBlock2.forEach { addQBlock2(it) }
             options()
         }
@@ -163,6 +165,7 @@ class QBlockServerTest {
             payload = body.copyOfRange(offset, end)
             options {
                 uriPath(path)
+                formatFor(code)
                 requestTag(requestTag)
                 size1(body.size.toLong())
                 qBlock1(block(num, end < body.size, size))
@@ -584,8 +587,9 @@ class QBlockServerTest {
 
         counter.reply = { CoapResponse(CoapCode.NOT_FOUND) }
         counter.change()
-        val error = f.peer.drain(5.seconds).single()
+        val error = f.peer.drain().single()
         assertEquals(CoapCode.NOT_FOUND, error.code)
+        assertEquals(CoapMessageType.CON, error.type, "the last message waits for its acknowledgement")
         assertTrue(error.hasToken(registration.token))
         assertNull(error.options.observe)
         assertEquals(0, counter.observerCount)
@@ -601,7 +605,9 @@ class QBlockServerTest {
         counter.reply = { CoapResponse.content(big).withOptions { repeat(5) { locationQuery("q".repeat(250)) } } }
         counter.change()
 
-        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, f.peer.drain(5.seconds).single().code)
+        val last = f.peer.drain().single()
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, last.code)
+        assertEquals(CoapMessageType.CON, last.type)
         assertEquals(0, counter.observerCount)
     }
 
@@ -643,6 +649,25 @@ class QBlockServerTest {
         val removed = f.events.filterIsInstance<EndpointEvent.ObserverRemoved>().single()
         assertEquals(EndpointEvent.ObserverRemoved.Reason.ERROR_RESPONSE, removed.reason)
         assertEquals("address not verified", removed.detail)
+    }
+
+    @Test
+    fun rfc9177Section4_7AskingAgainForTheWholeAnswerToAnUploadedFetchNeverRunsItWithoutItsBody() = runTest {
+        val f = fixture()
+        val query = big.copyOf(200)
+        (0L..3L).forEach { f.peer.send(upload(f.peer, it, query, code = CoapCode.FETCH)) }
+        val answer = f.peer.drain()
+        assertEquals((0L..3L).toList(), answer.numbers())
+
+        // The follow-up names the upload by its Request-Tag and has no payload; 0/M=1 asks for the whole answer.
+        f.peer.send(get(f.peer, block(0, true), path = "store", code = CoapCode.FETCH) { requestTag(tag) })
+        val again = f.peer.drain()
+        assertEquals((0L..3L).toList(), again.numbers())
+        assertContentEquals(query.reversedArray(), again.fold(byteArrayOf()) { body, block -> body + block.payload })
+
+        f.peer.drain(5.minutes)
+        f.peer.send(get(f.peer, block(0, true), path = "store", code = CoapCode.FETCH) { requestTag(tag) })
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, f.peer.next()?.code, "the answer is no longer kept")
     }
 
     @Test
@@ -1004,7 +1029,7 @@ class QBlockServerTest {
         }
 
         assertEquals(listOf(4.seconds, 12.seconds, 28.seconds, 60.seconds), times)
-        assertEquals("Missing blocks asked for NON_MAX_RETRANSMIT times", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("Missing blocks asked for NON_MAX_RETRANSMIT times", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
         assertEquals(0, f.server.qBlock.state().partialBodies)
     }
 
@@ -1111,6 +1136,7 @@ class QBlockServerTest {
             token = f.peer.token()
             options {
                 uriPath("store")
+                formatFor(CoapCode.FETCH)
                 qBlock2(block(10, true))
             }
         }
@@ -1487,7 +1513,7 @@ class QBlockServerTest {
 
         val state = f.server.qBlock.state()
         assertTrue(state.isEmpty, "$state")
-        assertEquals("No block for NON_PARTIAL_TIMEOUT", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("No block for NON_PARTIAL_TIMEOUT", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
     }
 
     @Test
@@ -1592,7 +1618,7 @@ class QBlockServerTest {
 
         assertTrue(f.server.qBlock.state().isEmpty, "${f.server.qBlock.state()}")
         assertEquals(emptyList(), f.peer.drain(10.seconds), "no later set of either body")
-        assertEquals("the session ended", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().reason)
+        assertEquals("the session ended", f.events.filterIsInstance<EndpointEvent.PartialBodyDropped>().single().detail)
     }
 
     @Test
@@ -1625,8 +1651,8 @@ class QBlockServerTest {
             "QBlockRecovery(peer=$peer, requestedByPeer=true, blocks=[2, 7])",
             EndpointEvent.QBlockRecovery(peer, true, listOf(2, 7)).toString(),
         )
-        assertEquals("QBlockFallback(peer=$peer, reason=4.02)", EndpointEvent.QBlockFallback(peer, "4.02").toString())
-        assertEquals("PartialBodyDropped(peer=$peer, reason=reset)", EndpointEvent.PartialBodyDropped(peer, "reset").toString())
+        assertEquals("QBlockFallback(peer=$peer, detail=4.02)", EndpointEvent.QBlockFallback(peer, "4.02").toString())
+        assertEquals("PartialBodyDropped(peer=$peer, detail=reset)", EndpointEvent.PartialBodyDropped(peer, "reset").toString())
     }
 
     private object Recipient : SecurityIdentity {
@@ -1637,7 +1663,7 @@ class QBlockServerTest {
     private object ToySecurity : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             if (request.options.oscore == null) return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity get() = Recipient
 

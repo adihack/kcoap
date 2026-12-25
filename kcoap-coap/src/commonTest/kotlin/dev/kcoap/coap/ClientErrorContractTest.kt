@@ -3,12 +3,18 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.codec.ReliableStreamDecoder
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.RawPeer
+import dev.kcoap.coap.stack.ReliableTransportConfig
 import dev.kcoap.coap.stack.Signal
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.transport.Connection
 import dev.kcoap.transport.Connector
@@ -29,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -194,11 +201,37 @@ class ClientErrorContractTest {
         val unresolved = CoapException("No address for sensor.example", CoapException.Reason.UNRESOLVED_HOST)
         val client = fixture.client(CoapClientConfig { resolver = EndpointResolver { throw unresolved } })
         assertSame(unresolved, assertFailsWith<CoapException> { client.get("coap://sensor.example/x") })
+    }
 
-        // A host name given to the default resolver, which knows no DNS, is a mistake of configuration.
-        val plain = fixture.client()
-        val mistake = assertFailsWith<IllegalArgumentException> { plain.get("coap://sensor.example/x") }
-        assertTrue("EndpointResolver" in mistake.message.orEmpty(), mistake.message)
+    /** The host may be text a user typed, so a name without a resolver for it fails like any other unknown host. */
+    @Test
+    fun aHostNameGivenToTheDefaultResolverIsUnresolvedHost() = runTest {
+        val fixture = StackFixture(this)
+        val client = fixture.client()
+
+        val errors = listOf(
+            assertFailsWith<CoapException> { client.get("coap://sensor.example/x") },
+            assertFailsWith<CoapException> { client.ping("coap://sensor.example") },
+            assertFailsWith<CoapException> { client.discover("coap://sensor.example") },
+            assertFailsWith<CoapException> { client.observe("coap://sensor.example/x").collect() },
+        )
+
+        assertEquals(List(4) { CoapException.Reason.UNRESOLVED_HOST }, errors.map { it.reason })
+        assertTrue("DnsEndpointResolver" in errors.first().message.orEmpty(), errors.first().message)
+        assertTrue(fixture.traffic.isEmpty())
+    }
+
+    /** As `java.net.IDN.toASCII` does for a name with a label that is too long. */
+    @Test
+    fun aHostTheResolverRefusesAsAnIllegalArgumentIsUnresolvedHost() = runTest {
+        val fixture = StackFixture(this)
+        val refusal = IllegalArgumentException("The label in the input is too long")
+        val client = fixture.client(CoapClientConfig { resolver = EndpointResolver { throw refusal } })
+
+        val error = assertFailsWith<CoapException> { client.get("coap://sensor.example/x") }
+
+        assertEquals(CoapException.Reason.UNRESOLVED_HOST, error.reason)
+        assertSame(refusal, error.cause)
     }
 
     @Test
@@ -230,8 +263,9 @@ class ClientErrorContractTest {
         val fixture = StackFixture(this)
         // As a sequence-number store that fails with an exception of its own while OSCORE protects.
         val storeFailure = IllegalStateException("Sequence number store unavailable")
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = throw storeFailure
+        val security = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
+                throw storeFailure
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
 
@@ -248,8 +282,8 @@ class ClientErrorContractTest {
     @Test
     fun aProtectionThatTimesOutOnItsOwnIsSecurity() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest =
+        val security = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 withTimeout(1.seconds) { awaitCancellation() }
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
@@ -261,14 +295,103 @@ class ClientErrorContractTest {
         assertEquals(0, client.endpoint.exchangeCount())
     }
 
+    /**
+     * A server on a connection that takes and sends BERT blocks (RFC 8323 §6) of nearly [MESSAGE_SIZE] bytes, so a body
+     * reaches the end of the block numbers after a few messages: it answers every request with [answer].
+     */
+    private suspend fun TestScope.bertServer(fixture: ReliableFixture, answer: (CoapMessage) -> CoapMessage) {
+        val listener = fixture.listen()
+        backgroundScope.launch {
+            val connection = listener.accept() as InMemoryByteStream
+            connection.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(MESSAGE_SIZE, true).toMessage()))
+            val decoder = ReliableStreamDecoder(MESSAGE_SIZE)
+            val buffer = ByteArray(MESSAGE_SIZE.toInt())
+            while (true) {
+                val count = connection.read(buffer, 0, buffer.size)
+                if (count < 0) break
+                decoder.feed(buffer.copyOf(count)).filter { it.isRequest }.forEach { connection.write(ReliableMessageCodec.Tcp.encode(answer(it))) }
+            }
+        }
+    }
+
+    private fun ReliableFixture.bertClient(configure: CoapClientConfig.Builder.() -> Unit = {}): CoapClient = client(
+        CoapClientConfig(configure),
+        endpointConfig(ReliableTransportConfig(maxMessageSize = MESSAGE_SIZE)).toBuilder()
+            .apply { loggerFactory = LoggerFactory(LogConfig.build { sink = LogSink.None }) }.build(),
+    )
+
+    /**
+     * RFC 7959 §2.2: a block number has 20 bits, so blocks of 16 bytes end at 16 MiB. The server chooses the size
+     * (§2.3), and one that asks for 16 bytes in the middle of a larger upload is no mistake of the caller.
+     */
+    @Test
+    fun rfc7959Section2_2AnUploadCutTooSmallToNumberFailsWithCoapException() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        var requests = 0
+        bertServer(fixture) { request ->
+            requests++
+            val block = request.options.block1!!
+            CoapMessage.response(request, CoapCode.CONTINUE) { options { block1(BlockOption(block.number, true, if (requests == 5) 0 else 7)) } }
+        }
+        val error = assertFailsWith<CoapException> { fixture.bertClient().put(fixture.uri("/x"), ByteArray(20 * MIB)) }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
+        assertEquals(5, requests, "nothing more was sent")
+    }
+
+    /** The same for a download: the last block that has a number promises one more. */
+    @Test
+    fun rfc7959Section2_2ADownloadWhoseNextBlockHasNoNumberFailsWithCoapException() = runTest {
+        val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
+        val last = 16 * MIB - 16
+        bertServer(fixture) { request ->
+            val offset = request.options.block2?.offset?.toInt() ?: 0
+            // BERT blocks up to the last KiB below 16 MiB, then blocks of 16 bytes up to the last number.
+            CoapMessage.response(request, CoapCode.CONTENT) {
+                val isBert = offset < 16 * MIB - 1024
+                payload = ByteArray(if (isBert) minOf(MIB, 16 * MIB - 1024 - offset) else 16)
+                options { block2(if (isBert) BlockOption(offset / 1024L, true, 7) else BlockOption(offset / 16L, true, 0)) }
+            }
+        }
+        val client = fixture.bertClient { maxResponseBodySize = 32 * MIB }
+        val error = assertFailsWith<CoapException> { client.get(fixture.uri("/x")) }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
+        assertEquals(last / 16L, fixture.sent(byServer = false).last().options.block2?.number, "the last number there is")
+    }
+
+    /** RFC 9177 §4.3: Q-Block1 has the same numbers, and a 4.13 may ask for smaller blocks (RFC 7959 §2.9.3). */
+    @Test
+    fun aQBlockUploadCutTooSmallToNumberFailsWithCoapException() = runTest {
+        val fixture = StackFixture(this)
+        val peer = RawPeer(fixture.transport())
+        backgroundScope.launch {
+            val request = peer.receive()
+            peer.send(
+                peer.response(request, CoapMessageType.NON, "") {
+                    code = CoapCode.REQUEST_ENTITY_TOO_LARGE
+                    options { qBlock1(BlockOption(0, true, 0)) }
+                },
+            )
+        }
+        val client = fixture.client(CoapClientConfig { qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED) })
+        val error = assertFailsWith<CoapException> { client.put(peer.uri("/x"), ByteArray(16 * MIB + 1)) { nonConfirmable() } }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason)
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
     @Test
     fun aCancelledProtectionIsNotASecurityFailure() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = awaitCancellation()
+        val security = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
+                awaitCancellation()
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
         assertNull(withTimeoutOrNull(1.seconds) { client.get("coap://127.0.0.1:9/x") })
         assertEquals(0, client.endpoint.exchangeCount())
+    }
+
+    private companion object {
+        const val MIB = 1 shl 20
+        const val MESSAGE_SIZE = 4L * MIB
     }
 }

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Checks that a release tag exists on the remote and points at the commit being released.
+#
+#   scripts/check-release-tag <tag> <commit> [<remote>]
+#
+# The first job of release.yml runs it before anything is tested or published, since a published version cannot be
+# taken back: a release started by hand for a version nobody tagged, or from another commit than the tagged one,
+# would otherwise publish artifacts whose tag, sources and release notes do not match them. The workflow cannot
+# create the tag itself: the ruleset on v* tags lets only administrators do that.
+#
+# <remote> is origin by default. Exits 1 with a GitHub error annotation when the check fails.
+set -euo pipefail
+
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  sed -n '2,/^set -/{/^#/p;}' "$0" >&2
+  exit 2
+fi
+tag=$1 commit=$2 remote=${3:-origin}
+
+fail() {
+  echo "::error::$1"
+  exit 1
+}
+
+case "$tag" in
+  vv*) fail "Give the version without its leading v: run the workflow again with ${tag#vv}." ;;
+esac
+if ! grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' <<<"$tag"; then
+  fail "$tag is no release tag: it must be v<major>.<minor>.<patch>, or that with a suffix, such as v0.2.0-rc1."
+fi
+
+# An annotated tag is an object of its own; the remote lists the commit it points at as <tag>^{}.
+found=$(git ls-remote --tags "$remote" "refs/tags/$tag" "refs/tags/$tag^{}")
+if [ -z "$found" ]; then
+  fail "There is no tag $tag, so nothing is published. An administrator tags the commit and pushes the tag, which starts the release: git tag $tag $commit && git push origin $tag (docs/releasing.md)."
+fi
+tagged=$(tail -n 1 <<<"$found" | cut -f 1)
+if [ "$tagged" != "$commit" ]; then
+  fail "$tag points at $tagged, not at $commit, which this run would publish. Run the workflow from the tag."
+fi
+echo "$tag points at $commit"

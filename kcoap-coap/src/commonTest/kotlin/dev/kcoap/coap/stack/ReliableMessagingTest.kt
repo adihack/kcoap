@@ -465,6 +465,18 @@ class ReliableMessagingTest {
         messaging.answered(after.sequence)
     }
 
+    /** §5.5: a peer that shuts down closes at once after its Release, which says more than the end of the stream. */
+    @Test
+    fun aConnectionThatEndsAfterAReleaseWasReleased() {
+        val messaging = established()
+        messaging.receive(1.seconds, request())
+        messaging.receive(1.seconds, signal(CoapCode.RELEASE))
+        messaging.takeEffects()
+        messaging.onTransportClosed("closed by the peer")
+        val reason = messaging.takeEffects().only<ConnectionEffect.Closed>().reason
+        assertEquals("released by the peer before every request was answered", reason)
+    }
+
     @Test
     fun aReleaseThatDoesNotDrainClosesAfterTheReleaseTimeout() {
         val messaging = established(ReliableTransportConfig(releaseTimeout = 3.seconds), isInitiator = false)
@@ -504,7 +516,7 @@ class ReliableMessagingTest {
 
     @Test
     fun acceptedConnectionsAreNeverReleasedForIdleness() {
-        val messaging = established(ReliableTransportConfig(idleTimeout = 10.seconds), isInitiator = false)
+        val messaging = established(ReliableTransportConfig(idleTimeout = 10.seconds, acceptedIdleTimeout = null), isInitiator = false)
         assertNull(messaging.nextDeadline())
         val unlimited = established(ReliableTransportConfig(idleTimeout = null))
         assertNull(unlimited.nextDeadline())
@@ -564,6 +576,63 @@ class ReliableMessagingTest {
         assertTrue(messaging.isClosed)
     }
 
+    /** A Ping that waits behind a large message has not reached the peer yet; its time starts when it goes out. */
+    @Test
+    fun aKeepAlivePingIsGivenItsTimeFromWhenItIsWritten() {
+        val config = ReliableTransportConfig(keepAliveInterval = 20.seconds, pingTimeout = 5.seconds, idleTimeout = null)
+        val messaging = ReliableMessaging(peer, Framing.BYTE_STREAM, isInitiator = true, config, reportsWrites = true)
+        messaging.start(Duration.ZERO)
+        messaging.receive(Duration.ZERO, csm())
+        messaging.takeEffects()
+        messaging.onTimer(20.seconds)
+        val ping = messaging.takeEffects().only<ConnectionEffect.Write>().ping!!
+        assertNull(messaging.nextDeadline())
+        messaging.onTimer(100.seconds)
+        assertFalse(messaging.isClosed)
+        messaging.pingWritten(100.seconds, ping)
+        assertEquals(105.seconds, messaging.nextDeadline())
+        messaging.onTimer(105.seconds)
+        assertTrue(messaging.isClosed)
+    }
+
+    /** One that an interceptor drops is never written, and the connection still ends without a Pong. */
+    @Test
+    fun aKeepAlivePingThatAnInterceptorDropsRunsOutToo() {
+        val config = ReliableTransportConfig(keepAliveInterval = 20.seconds, pingTimeout = 5.seconds, idleTimeout = null)
+        val dropping = object : MessageInterceptor {
+            override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? = message.takeIf { it.code != CoapCode.PING }
+        }
+        val messaging = ReliableMessaging(peer, Framing.BYTE_STREAM, isInitiator = true, config, listOf(dropping), reportsWrites = true)
+        messaging.start(Duration.ZERO)
+        messaging.receive(Duration.ZERO, csm())
+        messaging.onTimer(20.seconds)
+        assertEquals(25.seconds, messaging.nextDeadline())
+        messaging.onTimer(25.seconds)
+        assertTrue(messaging.isClosed)
+    }
+
+    /** An accepted connection is tested by default, since a peer that vanished would keep it for good (§3.4). */
+    @Test
+    fun acceptedConnectionsAreTestedAfterALongSilence() {
+        val messaging = established(ReliableTransportConfig(), isInitiator = false)
+        assertEquals(600.seconds, messaging.nextDeadline())
+        messaging.onTimer(600.seconds)
+        assertEquals(CoapCode.PING, messaging.takeEffects().written().single().code)
+        messaging.receive(601.seconds, request())
+        messaging.takeEffects()
+        assertEquals(1201.seconds, messaging.nextDeadline(), "any message proves the peer alive, whatever is unanswered")
+        messaging.onTimer(1201.seconds)
+        messaging.takeEffects()
+        messaging.onTimer(1231.seconds)
+        assertTrue(messaging.isClosed)
+
+        val sooner = ReliableTransportConfig(keepAliveInterval = 20.seconds)
+        assertEquals(20.seconds, established(sooner, isInitiator = false).nextDeadline())
+        val later = ReliableTransportConfig(keepAliveInterval = 2000.seconds, idleTimeout = null)
+        assertEquals(600.seconds, established(later, isInitiator = false).nextDeadline())
+        assertEquals(2000.seconds, established(later).nextDeadline(), "the opener keeps to its own interval")
+    }
+
     // ---------------------------------------------------------------- interceptors
 
     @Test
@@ -591,6 +660,47 @@ class ReliableMessagingTest {
         dropping.send(1.seconds, request())
         assertTrue(dropping.takeEffects().isEmpty(), "a failing interceptor drops the message")
         assertEquals(listOf("out 7.01 CSM", "in 7.01 CSM", "in 7.02 Ping", "out 7.03 Pong", "in 0.01 GET"), seen)
+    }
+
+    /** RFC 8323 §5.4, §5.6: a peer that lets its Pongs pile up is aborted, whichever kind they are. */
+    @Test
+    fun rfc8323Section5_4OutstandingPongsAreBounded() {
+        val messaging = established()
+        messaging.limitPongs(ReliableMessaging.MAX_PENDING_PONGS)
+        assertTrue(messaging.takeEffects().isEmpty())
+        messaging.receive(1.seconds, request())
+        messaging.receive(1.seconds, signal(CoapCode.PING, "01", CoapOption.empty(2)))
+        messaging.takeEffects()
+        messaging.limitPongs(ReliableMessaging.MAX_PENDING_PONGS)
+        val effects = messaging.takeEffects()
+        assertEquals(CoapCode.ABORT, effects.written().single().code)
+        assertEquals(
+            EndpointEvent.LimitReached.Limit.PENDING_PONGS,
+            effects.events().filterIsInstance<EndpointEvent.LimitReached>().single().limit,
+        )
+        messaging.limitPongs(ReliableMessaging.MAX_PENDING_PONGS + 1)
+        assertTrue(messaging.takeEffects().isEmpty(), "once")
+    }
+
+    /** RFC 8323 §3.3, §5.6: so is a peer that lets the refusals of its requests pile up. */
+    @Test
+    fun rfc8323Section3_3UnreadRefusalsAreBounded() {
+        val messaging = established()
+        messaging.receive(1.seconds, request())
+        messaging.takeEffects()
+        messaging.send(1.seconds, CoapMessage.response(request(), CoapCode.SERVICE_UNAVAILABLE), isRefusal = true)
+        assertTrue(messaging.takeEffects().only<ConnectionEffect.Write>().isRefusal)
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS)
+        assertTrue(messaging.takeEffects().isEmpty())
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS + 1)
+        val effects = messaging.takeEffects()
+        assertEquals(CoapCode.ABORT, effects.written().single().code)
+        assertEquals(
+            EndpointEvent.LimitReached.Limit.PENDING_REFUSALS,
+            effects.events().filterIsInstance<EndpointEvent.LimitReached>().single().limit,
+        )
+        messaging.limitRefusals(ReliableMessaging.MAX_PENDING_REFUSALS + 1)
+        assertTrue(messaging.takeEffects().isEmpty(), "once")
     }
 
     @Test

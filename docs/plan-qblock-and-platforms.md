@@ -207,7 +207,7 @@ public class QBlockServerConfig(
    - **Missing blocks.**
      - Requested at once when a later set has started, otherwise when the timer fires (row 34).
      - The request carries one Q-Block2(NUM, M=0) per missing block, ascending, at most `maxPayloads`, fitting one datagram. With `missingBlockMBit`, a missing tail of a set is requested as a single M=1 option.
-     - If block 0 is missing, GET and FETCH request 0/M=1 again (libcoap re-runs the handler for NUM 0); other methods list 0 as the RFC allows.
+     - If block 0 is missing, GET and FETCH request 0/M=1 again (libcoap re-runs the handler for NUM 0); other methods list 0 as the RFC allows. Since 0.2.0 a FETCH uploaded with Q-Block1 lists 0 too, since its follow-ups have no body to run again (§4.7, [ADR 0006](adr/0006-q-block.md)).
    - **Giving up.** More than `nonMaxRetransmit` retries makes the body stale: a non-Observe request fails, an observation waits for the next notification.
    - **Delivery.** Code and options of block 0 without Q-Block2 and Size2 (ETag kept), plus the concatenated payload.
 5. **Pacing.**
@@ -237,7 +237,7 @@ public class QBlockServerConfig(
    - **NON.** Block 0 is the `Reply`; blocks 1–9 follow on the same request with `respond()`, which sends a fresh NON each time, and OSCORE gives every response after the first a new Partial IV. The next set goes out after NON_TIMEOUT_RANDOM or on a Continue.
    - **Requests carrying Q-Block2.**
      - Continue: rows 20 and 36; the Continue's own token gets `Reply.None`.
-     - 0/M=1: GET/FETCH run the handler again; unsafe methods are served from the cache when the Request-Tag matches.
+     - 0/M=1: GET/FETCH run the handler again; unsafe methods are served from the cache when the Request-Tag matches, and so is, since 0.2.0, a FETCH uploaded with Q-Block1, which gets 4.08 when the cache has nothing.
      - Missing-block request: rows 21 and 22, answered on that request's token, with its type, without Observe, at most `maxPayloads` then a NON_TIMEOUT_RANDOM gap. Nothing cached: row 24.
    - **Reset.** An RST to any block stops that body.
    - **CON.** Block 0 piggybacked; each next block goes out as CON on the ACK of the previous one; a timeout ends the transfer but keeps the cache.
@@ -349,7 +349,7 @@ public class QBlockServerConfig(
   - undefined behaviour for a descending missing-block list (not pinned: `add_block_send` sends a block number from uninitialized memory, so no outcome is stable, and the container may crash);
   - only block 0 of a 2.01/2.04 body is sent (pinned, K9);
   - timings of 264 s and 8 s.
-- **Timing.** The interop tests run in real time, from about 4 s up to the 124 s ladder. Ladder tests stay unit tests; the long soak runs 20 times with `-Pkcoap.soak=true` (not yet scheduled in CI).
+- **Timing.** The interop tests run in real time, from about 4 s up to the 124 s ladder. Ladder tests stay unit tests; the long soak runs 20 times with `-Pkcoap.soak=true`, every night in CI (`nightly.yml`, since 0.2.0).
 - **B1 (PeerLink)** has to move the new endpoint seams. `ExchangeConformanceTest` must cover Q-Block, or regressions slip through.
 - **Mobile.** Carrier-grade NAT can expire bindings (sometimes about 30 s) before the server's 28 s and 60 s 4.08s. Q-Block2 is safe because the client drives it; Q-Block1 relies on resending the last block, which is done for idempotent methods only.
 - **ETag replacement** removes 2.03 validation by application ETag on Q-Block2 responses.
@@ -365,7 +365,7 @@ public class QBlockServerConfig(
 - **Done.** Every module builds for `jvm` and is meant to be consumed on Android. JCA crypto. Post-quantum via `kcoap-crypto-bc`. UDP and TCP on ktor-network. WebSocket on any ktor engine (`KtorWebSocketConnector(client)` accepts OkHttp). Q-Block will be common code with no Android-specific part.
 - **Missing, by priority:**
   1. Proof that an Android build consumes it and that it stays within the API level (kmp-4).
-  2. Emulator runs and a crypto capability report per API level (kmp-x4, C2).
+  2. Emulator runs and a crypto capability report per API level (kmp-x4, C2). Done in PL-2; a physical device is open.
   3. Lifecycle (E9): network changes, socket rebind, Doze, re-observe, Q-Block body expiry and restart.
   4. Android Keystore keys (E7).
   5. DTLS for `coaps` (E1, last by the owner's decision).
@@ -624,7 +624,9 @@ public class QBlockServerConfig(
   Echo; the request for the whole body after a changed representation is repeated on the ladder; the
   capability cache lives in the endpoint (`QBlockCapabilities`), shared by its clients, instead of a
   listener per client. Two more deviations: an Empty ACK, 2.31, 4.08 or block counts as an answer, so a
-  4.02 after one is returned and leaves the capability as it is (item 2 of 1.4 forgot it on any 4.02); and
+  4.02 after one is returned and leaves the capability as it is (item 2 of 1.4 forgot it on any 4.02; an
+  Empty ACK alone does not count any more since 0.2.0, see *Separate probe* in
+  [ADR 0006](adr/0006-q-block.md)); and
   `QBlockClientConfig.withMessageSecurity` has no effect until QB-5, since OSCORE accepts one response per
   request (`OscoreQBlockClientTest`). Tests: `QBlockClientReliableTest` (300-block bodies on a connection),
   PROBE-mode silence tests for the probe invalidation, MESSAGE_TOO_LARGE, and against libcoap a 300-block
@@ -785,7 +787,8 @@ public class QBlockServerConfig(
   (`kSoakBodiesBothWaysAt10PercentLoss`) at 10 % loss on both sides, 3 runs in `scripts/test interop` and 20
   with `-Pkcoap.soak=true` (`Soak`, [testing.md](testing.md#nightly-soak)); not scheduled in CI, since
   `ci.yml` cancels a run in progress on the same ref and a `schedule` there would run every job, so it needs a
-  workflow of its own (left to the next owner of the CI files). L6 runs under the default
+  workflow of its own (left to the next owner of the CI files; `nightly.yml` since 0.2.0, whose soaks also
+  assert completed bodies at 3 runs). L6 runs under the default
   `AmplificationPolicy.Q_BLOCK_BURSTS` too: libcoap 4.3.5b repeats its registration with Echo. L9 found a
   client deviation, pinned as `upstreamLibcoapWritesOneBlockForABodyWhoseGapsSpanTwoSetsL3`, and the K5 and K6
   deviations got `upstream…` tests of their own. `QBlockStressTest` (3) runs Q-Block bodies with `Stress` on
@@ -804,7 +807,7 @@ public class QBlockServerConfig(
   only when every block reached libcoap and kcoap served one body on the right tokens
   (`servedBodyViolations`, which the L3 pin asserts too). `QBlockStressTest`'s notification case checks that
   the bodies went in Q-Block2 and that it ran on at least one notification. No document says the soak runs
-  nightly: it runs 20 times with `-Pkcoap.soak=true`, not yet scheduled in CI.
+  nightly: it runs 20 times with `-Pkcoap.soak=true`, not yet scheduled in CI (it is since 0.2.0).
 
 **Amendment to B1.**
 - Move `ResponseMode`, the inbox and `BodyLease` behind `PeerLink`: `DatagramLink` owns the lease; on `ConnectionLink` it does nothing.
@@ -881,6 +884,11 @@ both flavors; compiling, dexing and shrinking them needs the Android SDK, so the
 - An emulator on GitHub Linux with KVM.
 - An app that runs a CoAP GET, an OSCORE GET and an EDHOC handshake over UDP to a loopback server, and prints the capability report.
 - Accept: green at minSdk and at the latest API level.
+
+**Amendment (PL-2).** Done in December 2026 on GitHub's runners with KVM, with more than a smoke test: kcoap's JVM and
+common tests run in an app on emulators at API levels 26, 29, 33 and 36, then the sample as R8 shrank it. The report per
+level is in the job's log, and [platforms.md](platforms.md#algorithms-and-edhoc-suites-per-target) has what it says. How
+to run it is in [testing.md](testing.md#on-an-android-device). It has not run on a physical device.
 
 **PL-3: early Swift safety.**
 - `@Throws` on the public suspend entry points.

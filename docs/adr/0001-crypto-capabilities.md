@@ -17,6 +17,10 @@ offered cipher suites the backend could not run.
 - Software backends probe once per instance and memoize the answer. Hardware and secure-element backends
   answer statically and are never probed, since a probe could create a persistent key or prompt for a
   biometric.
+- An answer is proven by use, on a random key and nonce, since platforms offer algorithms by name that fail
+  when they run (Android before 10, for ChaCha20/Poly1305). When a platform call fails later, the default
+  backend asks the same way whether the algorithm runs at all, and remembers no only if two attempts in a row
+  fail.
 - The contract is checked, not trusted: `supports(x)` is false exactly when the operation would throw
   `UnsupportedAlgorithmException`, and the crypto conformance suite tests this for every backend.
 - Protocols ask before they commit: EDHOC offers and selects only runnable suites

@@ -32,3 +32,9 @@
 
 /apple-touch-icon.png
   Cache-Control: public, max-age=86400
+
+# The previews of other branches are at <branch>.rc.kcoap.dev. Search engines shall not list them: Cloudflare
+# adds this header only on workers.dev. The rule names the host, so kcoap.dev never sends the header.
+
+https://:preview.rc.kcoap.dev/*
+  X-Robots-Tag: noindex

@@ -1,18 +1,29 @@
 # Checks that every commit of a pull request is signed off by its author (Developer Certificate of
 # Origin 1.1, CONTRIBUTING.md).
 #
-# It runs on pull_request_target, so this workflow, scripts/check-dco and .github/dco-baseline all come
-# from the base branch, never from the pull request: a pull request cannot change the check that
-# judges it. The job checks out the base, fetches the pull request's commits only as data, and runs no
-# code from them; its token can only read. The SHAs reach the scripts through environment variables,
-# never through expressions inside a script.
+# It runs on pull_request. GitHub blocks pull_request_target in public repositories unless a setting allows it, and this
+# check shall not depend on a setting. The job checks out the base commit, so scripts/check-dco and .github/dco-baseline
+# come from there and a change to them counts only once it has merged. The pull request's commits are fetched as data
+# and nothing in them is run; the token can only read. The SHAs reach the scripts through environment variables, never
+# through expressions inside a script.
 #
-# A pull request into a branch that does not have this workflow yet, such as the one that adds it, is
-# not checked.
+# This file itself is taken from the pull request, which can therefore change or replace the check that judges it. A
+# step that fails when it does would not help: the same pull request could remove the step. What remains is that such a
+# change shows in the diff, so whoever merges reads every change under .github/workflows/, new files included: a job of
+# the same name in another workflow would satisfy the ruleset too.
+#
+# Dependabot signs off with another address than it commits with. Its pull requests pass because GitHub is asked which
+# of their commits it made for Dependabot (scripts/dependabot-commits). That step runs only when Dependabot itself
+# opened the pull request, from a branch of this repository. GitHub fills in who opened it, by an account number that
+# nobody can take, unlike the author of a commit or the name of a branch.
+#
+# GitHub starts no pull_request workflow while the pull request conflicts with its base, and waits for a maintainer's
+# approval when somebody contributes for the first time. The ruleset on main requires this job by its name, so it stays
+# "Sign-off on every commit".
 name: DCO
 
 on:
-  pull_request_target:
+  pull_request:
 
 permissions:
   contents: read
@@ -21,8 +32,9 @@ jobs:
   dco:
     name: Sign-off on every commit
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
@@ -33,8 +45,23 @@ jobs:
         run: git fetch --no-tags origin "$HEAD_SHA"
       - name: Test the sign-off check
         run: scripts/check-dco-test
+      - name: Ask GitHub which commits it made for Dependabot
+        if: >-
+          github.event.pull_request.user.id == 49699333
+          && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/dependabot-commits "$GITHUB_REPOSITORY" "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/dependabot-commits"
       - name: Check the pull request's commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: scripts/check-dco "$BASE_SHA" "$HEAD_SHA"
+        # Without the option unless it is needed: the script of an older base does not know it.
+        run: |
+          options=()
+          if [ -f "$RUNNER_TEMP/dependabot-commits" ]; then
+            options=(--dependabot "$RUNNER_TEMP/dependabot-commits")
+          fi
+          scripts/check-dco "${options[@]}" "$BASE_SHA" "$HEAD_SHA"

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Prints the SHAs of the commits in a range that GitHub made for Dependabot, for scripts/check-dco --dependabot.
+#
+#   scripts/dependabot-commits <owner/repository> <base-sha> <head-sha>
+#
+# An author's name and address prove nothing: anybody can commit as "dependabot[bot]". What proves it is GitHub's own
+# signature. GitHub signs the commits it makes itself, and the signature covers the author. So this asks GitHub's API
+# about each commit that claims to be Dependabot's, by its SHA, and prints those for which GitHub says that the
+# signature is valid, that Dependabot's account is the author and that its own account, web-flow, is the committer.
+# Nobody else can sign for that committer: GitHub calls a signature valid only when the committer's address belongs to
+# the account that holds the key. Accounts are compared by their number, since a name can change hands.
+#
+# One gap is left, and the caller closes it: whoever uses GitHub's API to commit may name another author. So the DCO
+# workflow runs this only for a pull request that Dependabot itself opened, from a branch of this repository, where
+# only people who may write to the repository can add commits.
+#
+# Exit status: 0 also when there is no such commit, 1 when GitHub does not answer or not with JSON, 2 for invalid
+# arguments. Needs git, jq and gh with a token that can read the repository (GH_TOKEN).
+set -euo pipefail
+
+dependabot_address='49699333+dependabot[bot]@users.noreply.github.com'
+dependabot_id=49699333
+web_flow_id=19864447
+
+if [ "$#" -ne 3 ] || ! [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+  echo "usage: scripts/dependabot-commits <owner/repository> <base-sha> <head-sha>" >&2
+  exit 2
+fi
+repository=$1
+
+commits=$(git rev-list --reverse --end-of-options "$3" "^$2" --) || exit 2
+while IFS= read -r commit; do
+  [ -n "$commit" ] || continue
+  [ "$(git log -1 --format=%ae "$commit")" = "$dependabot_address" ] || continue
+  answer=$(gh api "repos/$repository/commits/$commit")
+  if jq -e --arg sha "$commit" --argjson author "$dependabot_id" --argjson committer "$web_flow_id" '
+    .sha == $sha and .author.id == $author and .committer.id == $committer
+      and .commit.verification.verified == true and .commit.verification.reason == "valid"
+    ' <<<"$answer" >/dev/null; then
+    printf '%s\n' "$commit"
+  elif jq -e 'type == "object"' <<<"$answer" >/dev/null; then
+    jq -r --arg sha "$commit" '"\($sha) claims to be Dependabot'\''s, and GitHub does not confirm it: signature "
+      + "\(.commit.verification.reason), author \(.author.login), committer \(.committer.login)"' <<<"$answer" >&2
+  else
+    echo "dependabot-commits: no usable answer from GitHub about $commit" >&2
+    exit 1
+  fi
+done <<<"$commits"

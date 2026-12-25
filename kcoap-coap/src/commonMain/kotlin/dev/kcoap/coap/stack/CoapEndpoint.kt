@@ -3,9 +3,11 @@ package dev.kcoap.coap.stack
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.CoapScheme
@@ -25,8 +27,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -50,9 +50,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The endpoint runs its coroutines in [scope] and inherits its dispatcher. It starts receiving and
  * accepting once a [dev.kcoap.coap.server.CoapServer] is attached or the first request or ping goes out,
  * so a server's resources are in place before the first request arrives, whichever of a server and a
- * [dev.kcoap.coap.client.CoapClient] sharing the endpoint is created first. On Android or iOS pass a scope
- * such as `lifecycleScope + Dispatchers.Default` to keep the receive loop, timers and handlers off the main
- * thread.
+ * [dev.kcoap.coap.client.CoapClient] sharing the endpoint is created first. On Android or iOS pass a scope on
+ * `Dispatchers.Default`, to keep the receive loop, timers and handlers off the main thread, that lives as long as the
+ * application: with an Activity's `lifecycleScope` the endpoint would close whenever the screen is rotated.
  *
  * **Lifecycle.** An endpoint ends exactly once, in one terminal transition, whichever way it ends: [close],
  * cancelling [scope], or a datagram transport whose receive fails. Then open exchanges fail, observations
@@ -105,8 +105,18 @@ public class CoapEndpoint private constructor(
     internal val lock = Mutex()
     private val exchanges = HashMap<ExchangeKey, ClientExchange>()
 
-    /** How many of [exchanges] each peer has, for [CoapEndpointConfig.maxExchangesPerPeer]; under [lock]. */
+    /**
+     * How many of [exchanges] each peer has, for [CoapEndpointConfig.maxExchangesPerPeer], without those in
+     * [reservedPlaces]; under [lock].
+     */
     private val exchangesPerPeer = HashMap<Endpoint, Int>()
+
+    /**
+     * The peers with an exchange of message security beyond the bounds: one a peer, for the request it sends while it
+     * protects another one, such as EDHOC message_3 on its own. The other one and those beside it have taken their
+     * places already and wait for it, so without a place of its own it might never go out. Under [lock].
+     */
+    private val reservedPlaces = HashSet<Endpoint>()
 
     /** The size of [exchanges], written under [lock] and read without it by [stats]. */
     @Volatile
@@ -153,6 +163,9 @@ public class CoapEndpoint private constructor(
      * them, and forgotten for a peer when its DTLS session ends or its connection closes.
      */
     internal val qBlockCapabilities = QBlockCapabilities()
+
+    /** What tells the requests of this endpoint's clients for one thing apart at the server (RFC 9175 §3.5.2). */
+    internal val requestTags = RequestTags()
 
     /** What the clients learned about [peer] goes with its session or connection. */
     private suspend fun forgetPeer(peer: Endpoint) {
@@ -274,6 +287,10 @@ public class CoapEndpoint private constructor(
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
      *   whose granted [BodyLease] towards [peer] holds the slot (RFC 9177 §7.2).
+     * @param echo an Echo value for the request. It goes only over the security association it came
+     *   from (RFC 9175 §2.3), so without it where that was replaced; [ClientExchange.sentEcho] says what went out.
+     * @param isForSecurity whether [request] serves message security while another request waits for it
+     *   ([reservedPlaces]): it sends one while it protects another, or an outer block of a response is missing.
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
      *   transport for [peer], with [CoapException.Reason.CONNECTION_CLOSED] when its connection cannot be
      *   opened, with [CoapException.Reason.SECURITY] when [security] fails to protect the request, which is then
@@ -291,6 +308,8 @@ public class CoapEndpoint private constructor(
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS,
+        isForSecurity: Boolean = false,
+        echo: BoundEcho? = null,
     ): ClientExchange {
         attach()
         // On a connection the exchange is counted before it is registered, so its idle Release (RFC 8323 §5.5)
@@ -303,17 +322,38 @@ public class CoapEndpoint private constructor(
                 // Checked under the lock that the terminal transition takes, so no exchange is added after they
                 // were all failed: it fails at once instead of waiting for a response that never comes.
                 ensureOpen()
-                refusal = exchangeBound(peer, token)
-                if (refusal == null) register(link, token, mode, recognizedOptions) else null
+                val takesReserved = isForSecurity && peer !in reservedPlaces
+                refusal = if (takesReserved) null else exchangeBound(peer, token)
+                if (refusal == null) {
+                    register(link, token, mode, recognizedOptions, awaitsProtection = security != null, takesReserved)
+                } else {
+                    null
+                }
             } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }
             throw e
         }
         try {
-            val plain = link.address(request, exchange.token, confirmable)
-            val protected = security?.let { protect(it, plain, peer) }
-            exchange.protectedRequest = protected
+            val addressed = link.address(request, exchange.token, confirmable)
+            var plain = addressed
+            // The application's own value goes before one that nobody asked for.
+            if (echo != null && echo.link == link && !(echo.isOptional && request.options.echo != null)) {
+                // This saves protecting the request twice where the answer is known.
+                val now = scopeNow(security, addressed, peer)
+                if (now == null || now === echo.scope) plain = addressed.withEcho(echo.value)
+            }
+            var protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
+            if (echo != null && plain !== addressed && !echo.belongsTo(link, protected.scope)) {
+                // Another context than the one that was named, if any was: what it protected is not sent.
+                protected?.let { exchangeEnded(it, peer) }
+                plain = addressed
+                protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
+            }
+            exchange.sentEcho = plain.options.echo
+            exchange.install(protected)
+            // The exchange may have ended while the request was being protected, when there was nothing to tell yet.
+            if (!exchange.isOpen) protected?.let { exchangeEnded(it, peer) }
             val wire = protected?.message?.toBuilder()?.apply {
                 type = plain.type
                 messageId = plain.messageId
@@ -322,13 +362,31 @@ public class CoapEndpoint private constructor(
             exchange.request = wire
             link.sendRequest(wire, pacing, exchange) { exchange.delivery = it }
             log.with("peer" to peer, "token" to exchange.key.token).debug {
-                "Request ${plain.code} ${plain.options.path}" + if (link.capabilities.hasMessageTypes) " as ${plain.type}" else ""
+                // The path of a protected request is encrypted on the wire (RFC 8613 §4.1).
+                (if (protected == null) "Request ${plain.code} ${plain.options.path}" else "Protected request ${plain.code}") +
+                    if (link.capabilities.hasMessageTypes) " as ${plain.type}" else ""
             }
         } catch (e: Throwable) {
             withContext(NonCancellable) { exchange.cancel() }
             throw e
         }
         return exchange
+    }
+
+    /**
+     * What names the context that [security] would protect [request] with now ([ClientMessageSecurity.cacheScope]).
+     * Null, for no name, also when it fails to say: it is asked again to protect the request, and says then what is
+     * wrong.
+     */
+    internal suspend fun scopeNow(security: ClientMessageSecurity?, request: CoapMessage, peer: Endpoint): CacheScope? {
+        if (security == null) return CacheScope.Unprotected
+        return try {
+            security.cacheScope(request, peer)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            log.debug { "Message security did not name its context for $peer: ${e.message}" }
+            null
+        }
     }
 
     /**
@@ -342,11 +400,22 @@ public class CoapEndpoint private constructor(
         security: ClientMessageSecurity,
         request: CoapMessage,
         peer: Endpoint,
-    ): ProtectedRequest? {
+        maxMessageSize: Int,
+    ): ProtectedRequest? = translatingFailures(request, peer) { security.protectRequest(request, peer, maxMessageSize) }
+
+    /** [ClientMessageSecurity.prepareBody] for the body of [request], with failures like those of [openExchange]. */
+    internal suspend fun prepareBody(
+        security: ClientMessageSecurity,
+        request: CoapMessage,
+        peer: Endpoint,
+        mayWait: Boolean,
+    ): Boolean = translatingFailures(request, peer) { security.prepareBody(request, peer, mayWait) }
+
+    private suspend inline fun <T> translatingFailures(request: CoapMessage, peer: Endpoint, block: () -> T): T {
         try {
-            return security.protectRequest(request, peer)
-        } catch (e: Exception) {
-            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+            return block()
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Message security did not protect ${request.code} to $peer: ${e.message}" }
             throw CoapException(
                 "Message security could not protect ${request.code} to $peer: ${e.message}",
@@ -363,7 +432,7 @@ public class CoapEndpoint private constructor(
     private fun exchangeBound(peer: Endpoint, token: ByteArray?): EndpointEvent.LimitReached.Limit? = when {
         token != null && ExchangeKey(peer, token.toHex()) in exchanges -> null
         (exchangesPerPeer[peer] ?: 0) >= config.maxExchangesPerPeer -> EndpointEvent.LimitReached.Limit.EXCHANGES_PER_PEER
-        exchanges.size >= config.maxExchanges -> EndpointEvent.LimitReached.Limit.EXCHANGES
+        exchanges.size - reservedPlaces.size >= config.maxExchanges -> EndpointEvent.LimitReached.Limit.EXCHANGES
         else -> null
     }
 
@@ -376,15 +445,19 @@ public class CoapEndpoint private constructor(
         token: ByteArray?,
         mode: ResponseMode,
         recognizedOptions: Set<Int>,
+        awaitsProtection: Boolean,
+        takesReserved: Boolean,
     ): ClientExchange {
         val peer = link.peer
         val chosen = token ?: allocateToken(peer)
         val logger = log.with("peer" to peer, "token" to chosen.toHex())
-        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, logger)
+        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, awaitsProtection, logger)
         val previous = exchanges.put(exchange.key, exchange)
         if (previous == null) {
-            exchangesPerPeer[peer] = (exchangesPerPeer[peer] ?: 0) + 1
+            exchange.hasReservedPlace = takesReserved
+            if (takesReserved) reservedPlaces += peer else exchangesPerPeer[peer] = (exchangesPerPeer[peer] ?: 0) + 1
         } else if (previous !== exchange) {
+            exchange.hasReservedPlace = previous.hasReservedPlace
             previous.markReplaced()
         }
         exchangeCount = exchanges.size
@@ -395,6 +468,10 @@ public class CoapEndpoint private constructor(
     private fun unregister(exchange: ClientExchange) {
         exchanges.remove(exchange.key)
         exchangeCount = exchanges.size
+        if (exchange.hasReservedPlace) {
+            reservedPlaces -= exchange.peer
+            return
+        }
         val remaining = (exchangesPerPeer[exchange.peer] ?: 1) - 1
         if (remaining > 0) exchangesPerPeer[exchange.peer] = remaining else exchangesPerPeer.remove(exchange.peer)
     }
@@ -425,19 +502,15 @@ public class CoapEndpoint private constructor(
      * reliable peer (RFC 8323 §5.4) a Ping on its connection, opened if needed: true if the Pong came
      * within [ReliableTransportConfig.pingTimeout], false if not or if the connection failed.
      *
+     * To a reliable peer, [custody] asks it to answer only once it has processed every request it received before the
+     * Ping (RFC 8323 §5.4.1); datagram pings ignore it.
+     *
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
      *   transport for [peer], or like [closeCause] once the endpoint is closed, also when it closes while the
      *   ping waits for its connection or its answer, whatever the transport.
      */
     @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun ping(peer: Endpoint): Boolean = ping(peer, custody = false)
-
-    /**
-     * Like [ping]. To a reliable peer, [custody] asks it to answer only once it has processed every
-     * request it received before the Ping (RFC 8323 §5.4.1); datagram pings ignore it.
-     */
-    @Throws(KcoapException::class, CancellationException::class)
-    public suspend fun ping(peer: Endpoint, custody: Boolean): Boolean {
+    public suspend fun ping(peer: Endpoint, custody: Boolean = false): Boolean {
         attach()
         lock.withLock { ensureOpen() }
         val link = try {
@@ -472,6 +545,22 @@ public class CoapEndpoint private constructor(
     }
 
     /**
+     * Waits until the request of [exchange], which wants no response ([ResponseMode.Unwanted]), was acknowledged, or
+     * went out where nothing acknowledges it, and returns the response if one came before that.
+     */
+    internal suspend fun awaitArrival(exchange: ClientExchange, timeout: Duration): CoapMessage? {
+        try {
+            val end = withTimeoutOrNull(timeout) { exchange.receiveCatching() }
+                ?: throw exchange.responseTimeout(timeout)
+            end.exceptionOrNull()?.let { throw it }
+            return end.getOrNull()
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { exchange.cancel() }
+            throw e
+        }
+    }
+
+    /**
      * The exchange ends: its token is free again, and its link no longer counts it. Cleanup, so it runs to the
      * end in a cancelled coroutine too.
      */
@@ -482,7 +571,19 @@ public class CoapEndpoint private constructor(
             exchange.isForgotten = true
             (exchanges[exchange.key] === exchange).also { if (it) unregister(exchange) }
         }
-        if (first) exchange.link.exchangeClosed(exchange.key.token.takeIf { registered })
+        if (!first) return@withContext
+        exchange.link.exchangeClosed(exchange.key.token.takeIf { registered })
+        exchange.protectedRequest?.let { exchangeEnded(it, exchange.peer) }
+    }
+
+    /** Tells the security layer that [request] gets no further response ([ProtectedRequest.onExchangeEnded]). */
+    private suspend fun exchangeEnded(request: ProtectedRequest, peer: Endpoint): Unit = withContext(NonCancellable) {
+        try {
+            request.onExchangeEnded()
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            log.error(e) { "The security layer failed as an exchange with $peer ended" }
+        }
     }
 
     /**
@@ -557,7 +658,8 @@ public class CoapEndpoint private constructor(
 
     /**
      * Launches [block] in the endpoint's scope as a failure boundary: an exception is logged and handed to
-     * [onFailure], and never escapes to the scope's exception handler.
+     * [onFailure], and never escapes to the scope's exception handler. A cancellation that is not this coroutine's
+     * own is such an exception, and an error of JavaScript becomes one ([failureOf]).
      */
     internal fun launchGuarded(
         name: String,
@@ -566,15 +668,13 @@ public class CoapEndpoint private constructor(
     ): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.error(e) { "Failed to $name" }
             try {
                 withContext(NonCancellable) { onFailure(e) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Cleaning up after a failure to $name failed" }
             }
         }
@@ -617,6 +717,7 @@ public class CoapEndpoint private constructor(
             if (closeCause != null) return@withContext
             closeCause = cause
             exchangesPerPeer.clear()
+            reservedPlaces.clear()
             exchangeCount = 0
             exchanges.values.toList().also { exchanges.clear() }
         }
@@ -637,10 +738,9 @@ public class CoapEndpoint private constructor(
     private suspend fun closingStep(name: String, step: suspend () -> Unit) {
         try {
             step()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.error(e) { "Failed to $name while closing" }
+        } catch (thrown: Throwable) {
+            // Under [shutdown]'s NonCancellable a CancellationException is the step's own, and ends only the step.
+            log.error(thrown.asException()) { "Failed to $name while closing" }
         }
     }
 
@@ -674,7 +774,13 @@ public class CoapEndpoint private constructor(
             if (link.capabilities.hasReset) {
                 request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
             } else {
-                request.respond(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
+                try {
+                    request.refuse(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
+                } catch (thrown: Throwable) {
+                    val e = failureOf(thrown)
+                    // Only a peer whose CSM allows no message at all does not take this one (RFC 8323 §5.3.1).
+                    log.debug { "Could not answer a request from ${request.peer} with 5.01: ${e.message}" }
+                }
             }
             return
         }
@@ -683,19 +789,27 @@ public class CoapEndpoint private constructor(
 
     /**
      * Runs [handler] on [request] in a coroutine of its own, while fewer than
-     * [CoapEndpointConfig.maxConcurrentRequests] run; otherwise the request is refused at once, so neither
-     * the receive loop nor the reader of a connection ever waits for a handler.
+     * [CoapEndpointConfig.maxConcurrentRequests] run, and fewer than
+     * [CoapEndpointConfig.maxConcurrentRequestsPerConnection] for its connection; otherwise the request is refused
+     * at once, so neither the receive loop nor the reader of a connection ever waits for a handler. Nor does a reader
+     * wait to send the refusal ([ConnectionDriver.refuse]).
      */
     private suspend fun launchHandler(handler: RequestHandler, request: InboundRequest) {
-        if (!handlerPermits.tryAcquire()) return refuseOverloaded(request)
+        if (!handlerPermits.tryAcquire()) {
+            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS)
+        }
+        val linkPermits = request.link.handlerPermits
+        if (linkPermits?.tryAcquire() == false) {
+            handlerPermits.release()
+            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS_PER_CONNECTION)
+        }
         var ran = false
         val job = scope.launch(handler.context + CoroutineName("coap-request")) {
             ran = true
             try {
                 handler.handle(request)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
                 log.error(e) { "Request handler failed on ${request.message} from ${request.peer}" }
             } finally {
                 withContext(NonCancellable) { answerAbandoned(request) }
@@ -704,6 +818,7 @@ public class CoapEndpoint private constructor(
         // Also when the coroutine never ran, cancelled with its server before it started.
         job.invokeOnCompletion {
             handlerPermits.release()
+            linkPermits?.release()
             if (!ran) launchGuarded("answer a request whose handler never ran") { answerAbandoned(request) }
         }
     }
@@ -720,9 +835,8 @@ public class CoapEndpoint private constructor(
         log.debug { "Answering an abandoned request from ${request.peer} with 5.03" }
         try {
             request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Could not answer an abandoned request from ${request.peer}: ${e.message}" }
         }
     }
@@ -733,17 +847,16 @@ public class CoapEndpoint private constructor(
      * 2 even for the smallest request (§11.3), and a duplicate of the request gets the same answer from the
      * deduplication cache. A Non-confirmable request is dropped.
      */
-    private suspend fun refuseOverloaded(request: InboundRequest) {
-        emit(EndpointEvent.LimitReached(request.peer, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS))
-        log.debug { "Refused a request from ${request.peer}: ${config.maxConcurrentRequests} handlers are running" }
+    private suspend fun refuseOverloaded(request: InboundRequest, limit: EndpointEvent.LimitReached.Limit) {
+        emit(EndpointEvent.LimitReached(request.peer, limit))
+        log.debug { "Refused a request from ${request.peer}: too many handlers are running ($limit)" }
         // No handler ran, so a duplicate may be processed again (RFC 7252 §4.5).
         request.isRepeatable = true
         if (!request.isConfirmable) return request.leaveUnanswered()
         try {
-            request.respond(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+            request.refuse(CoapMessage.response(request.message, CoapCode.SERVICE_UNAVAILABLE) { options { maxAge(OVERLOAD_MAX_AGE) } })
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.debug { "Could not refuse a request from ${request.peer}: ${e.message}" }
         }
     }
@@ -801,6 +914,11 @@ public class CoapEndpoint private constructor(
                     acknowledgeConfirmable(link, message)
                     exchange.acceptUnverified(inspection.response, inspection.reason, reservation)
                 }
+                is ClientExchange.Inspection.Fragment -> {
+                    acknowledgeConfirmable(link, message)
+                    exchange.reassemble(inspection.first)
+                    true
+                }
                 ClientExchange.Inspection.Dropped -> true
             }
         } catch (e: Throwable) {
@@ -846,8 +964,9 @@ public class CoapEndpoint private constructor(
     private fun emit(event: EndpointEvent) {
         try {
             config.eventListener.onEvent(event)
-        } catch (e: Exception) {
-            log.error(e) { "Event listener failed on $event" }
+        } catch (thrown: Throwable) {
+            // The name only: an event may carry the path of a protected request.
+            log.error(thrown.asException()) { "Event listener failed on ${event::class.simpleName}" }
         }
     }
 

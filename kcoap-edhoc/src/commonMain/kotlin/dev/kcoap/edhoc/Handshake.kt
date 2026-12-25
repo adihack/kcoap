@@ -45,9 +45,9 @@ internal object Handshake {
         throw EdhocException.unspecified("Decryption of $what failed", e)
     }
 
-    /** Whether [credential] holds the kind of key [kind] needs in [suite]. */
+    /** Whether [credential] holds the kind of key [kind] needs in [suite], and does not forbid that use of it. */
     fun isUsable(credential: AuthenticationCredential, kind: AuthenticationKind, suite: CipherSuite): Boolean =
-        when (kind) {
+        credential.permits(kind) && when (kind) {
             AuthenticationKind.SIGNATURE -> credential.canVerify(suite.signature)
             AuthenticationKind.STATIC_DH -> {
                 val exchange = suite.keyExchange
@@ -77,7 +77,13 @@ internal object Handshake {
             }
         }
         return candidates.filter { isUsable(it, kind, suite) }.ifEmpty {
-            throw EdhocException.authenticationFailed("Peer credential does not fit cipher suite ${suite.value}")
+            throw EdhocException.authenticationFailed(
+                if (candidates.none { it.permits(kind) }) {
+                    "The keyUsage, key_ops or alg of the peer credential do not allow $kind"
+                } else {
+                    "Peer credential does not fit cipher suite ${suite.value}"
+                },
+            )
         }
     }
 

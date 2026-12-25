@@ -48,17 +48,19 @@ internal object OscoreProtection {
     /** RFC 8613 §8.1. */
     suspend fun protectRequest(context: SecurityContext, request: CoapMessage): Pair<CoapMessage, RequestBinding> {
         val split = splitRequestOptions(request.options)
+        val plaintext = plaintext(context, request.code, split.inner, request.payload)
         val sequence = context.takeSequenceNumber()
+        context.isUsed = true
         val piv = encodePartialIv(sequence)
         val senderId = context.senderId
         val nonce = context.nonce(senderId, piv)
         val aad = additionalData(context, requestKid = senderId, requestPiv = piv)
-        val ciphertext = context.senderAead.encrypt(nonce, plaintext(request.code, split.inner, request.payload), aad)
+        val ciphertext = context.senderAead.encrypt(nonce, plaintext, aad)
 
         val optionValue = OscoreOptionValue(
             partialIv = piv,
             kid = senderId,
-            kidContext = if (context.parameters.includeIdContext) context.idContext else null,
+            kidContext = if (context.includeIdContext) context.idContext else null,
         )
         val isObserve = request.options.observe != null
         val protected = request.toBuilder().apply {
@@ -86,6 +88,13 @@ internal object OscoreProtection {
         if (request.payloadSize == 0) throw OscoreException(OscoreError.DECODE_FAILED, "request without ciphertext")
 
         val context = findContext(kid, optionValue.kidContext) ?: throw OscoreException(OscoreError.CONTEXT_NOT_FOUND)
+        // A repository may answer every 'kid' with its one context. The nonce below has room for an ID (§5.2), and a 'kid'
+        // that is none can be longer, from anybody.
+        if (!context.recipientId.contentEquals(kid)) {
+            throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "$context is not the context of this kid")
+        }
+        // §7.2.1: this context processes no more messages, so to the client it is gone and a new one is due.
+        if (context.isExhausted) throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "sequence numbers of $context exhausted")
         val sequence = piv.readUnsigned()
         if (context.isReplay(sequence)) throw OscoreException(OscoreError.REPLAY)
 
@@ -114,6 +123,7 @@ internal object OscoreProtection {
         val context = binding.context
         val isNotification = response.options.observe != null
         val split = splitResponseOptions(response.options, isNotification)
+        val plaintext = plaintext(context, response.code, split.inner, response.payload)
 
         val piv: ByteArray?
         val nonce: ByteArray
@@ -121,11 +131,13 @@ internal object OscoreProtection {
             piv = encodePartialIv(context.takeSequenceNumber())
             nonce = context.nonce(context.senderId, piv)
         } else {
+            // §7.2.1 stops the context, not only its Partial IVs, also for a request it verified before.
+            if (context.isExhausted) throw OscoreException(OscoreError.SEQUENCE_EXHAUSTED)
             piv = null
             nonce = binding.requestNonce
         }
         val aad = additionalData(context, binding.requestKid, binding.requestPiv)
-        val ciphertext = context.senderAead.encrypt(nonce, plaintext(response.code, split.inner, response.payload), aad)
+        val ciphertext = context.senderAead.encrypt(nonce, plaintext, aad)
         return response.toBuilder().apply {
             // §4.2 and §4.1.3.5: the Outer Code is 2.04 Changed, or 2.05 Content for notifications.
             code = if (isNotification) CoapCode.CONTENT else CoapCode.CHANGED
@@ -154,11 +166,22 @@ internal object OscoreProtection {
             throw OscoreException(OscoreError.DECRYPTION_FAILED, cause = e)
         }
 
-    /** §5.3: the Code, the Inner options, and the payload behind a marker. */
-    private fun plaintext(code: CoapCode, inner: OptionSet, payload: ByteArray): ByteArray {
+    /**
+     * §5.3: the Code, the Inner options, and the payload behind a marker.
+     *
+     * Built and measured before a sequence number is taken, so a message that is too long for the AEAD of
+     * [context] uses none up.
+     */
+    private fun plaintext(context: SecurityContext, code: CoapCode, inner: OptionSet, payload: ByteArray): ByteArray {
         val out = ByteArrayBuilder(16 + payload.size).append(code.value)
         OptionCodec.write(inner, payload, out)
-        return out.toByteArray()
+        val plaintext = out.toByteArray()
+        val algorithm = context.aeadAlgorithm
+        if (plaintext.size > algorithm.maxPlaintextLength) {
+            val detail = "$algorithm takes ${algorithm.maxPlaintextLength} bytes, not the ${plaintext.size} of this message"
+            throw OscoreException(OscoreError.MESSAGE_TOO_LARGE, detail)
+        }
+        return plaintext
     }
 
     private class Plaintext(val code: CoapCode, val options: OptionSet, val payload: ByteArray)
@@ -197,7 +220,7 @@ internal object OscoreProtection {
         val aadArray = CborWriter()
             .writeArrayHeader(5)
             .writeInt(OSCORE_VERSION)
-            .writeArrayHeader(1).writeInt(context.parameters.aeadAlgorithm.coseId)
+            .writeArrayHeader(1).writeInt(context.aeadAlgorithm.coseId)
             .writeBytes(requestKid)
             .writeBytes(requestPiv)
             .writeBytes(ByteArray(0))
@@ -254,8 +277,12 @@ internal object OscoreProtection {
         return SplitOptions(inner.build(), outer.build())
     }
 
+    /**
+     * §4.1.3.7: a message that has an OSCORE option already is not protected again. Leaving the option out would
+     * hand the other layer's ciphertext to the receiver as a verified payload.
+     */
     private fun placeByClass(option: CoapOption, inner: OptionSet.Builder, outer: OptionSet.Builder) {
-        if (option.number == CoapOptions.OSCORE.number) return
+        if (option.number == CoapOptions.OSCORE.number) throw OscoreException(OscoreError.ALREADY_PROTECTED)
         if (OscoreClass.E in CoapOptions.oscoreClasses(option.number)) inner.add(option) else outer.add(option)
     }
 

@@ -290,7 +290,11 @@ final class dev.kcoap.edhoc/EdhocInitiator { // dev.kcoap.edhoc/EdhocInitiator|n
     final val session // dev.kcoap.edhoc/EdhocInitiator.session|{}session[0]
         final fun <get-session>(): dev.kcoap.edhoc/EdhocSession? // dev.kcoap.edhoc/EdhocInitiator.session.<get-session>|<get-session>(){}[0]
 
+    final var peerConnectionIdentifier // dev.kcoap.edhoc/EdhocInitiator.peerConnectionIdentifier|{}peerConnectionIdentifier[0]
+        final fun <get-peerConnectionIdentifier>(): dev.kcoap.edhoc/ConnectionIdentifier? // dev.kcoap.edhoc/EdhocInitiator.peerConnectionIdentifier.<get-peerConnectionIdentifier>|<get-peerConnectionIdentifier>(){}[0]
+
     final fun abort(kotlin/String): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocInitiator.abort|abort(kotlin.String){}[0]
+    final fun complete() // dev.kcoap.edhoc/EdhocInitiator.complete|complete(){}[0]
     final suspend fun createMessage1(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocInitiator.createMessage1|createMessage1(){}[0]
     final suspend fun createMessage3(): dev.kcoap.edhoc/Message3 // dev.kcoap.edhoc/EdhocInitiator.createMessage3|createMessage3(){}[0]
     final suspend fun processMessage2(kotlin/ByteArray) // dev.kcoap.edhoc/EdhocInitiator.processMessage2|processMessage2(kotlin.ByteArray){}[0]
@@ -317,6 +321,7 @@ final class dev.kcoap.edhoc/EdhocInitiatorConfig { // dev.kcoap.edhoc/EdhocIniti
     final val method // dev.kcoap.edhoc/EdhocInitiatorConfig.method|{}method[0]
         final fun <get-method>(): dev.kcoap.edhoc/EdhocMethod // dev.kcoap.edhoc/EdhocInitiatorConfig.method.<get-method>|<get-method>(){}[0]
 
+    final fun withConnectionIdentifiers(dev.kcoap.edhoc/ConnectionIdentifierProvider): dev.kcoap.edhoc/EdhocInitiatorConfig // dev.kcoap.edhoc/EdhocInitiatorConfig.withConnectionIdentifiers|withConnectionIdentifiers(dev.kcoap.edhoc.ConnectionIdentifierProvider){}[0]
     final suspend fun supportedBy(dev.kcoap.crypto/CryptoBackend): dev.kcoap.edhoc/EdhocInitiatorConfig // dev.kcoap.edhoc/EdhocInitiatorConfig.supportedBy|supportedBy(dev.kcoap.crypto.CryptoBackend){}[0]
 }
 
@@ -346,6 +351,7 @@ final class dev.kcoap.edhoc/EdhocResponder { // dev.kcoap.edhoc/EdhocResponder|n
         final fun <get-session>(): dev.kcoap.edhoc/EdhocSession? // dev.kcoap.edhoc/EdhocResponder.session.<get-session>|<get-session>(){}[0]
 
     final fun abort(kotlin/String): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocResponder.abort|abort(kotlin.String){}[0]
+    final fun complete() // dev.kcoap.edhoc/EdhocResponder.complete|complete(){}[0]
     final suspend fun createMessage2(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocResponder.createMessage2|createMessage2(){}[0]
     final suspend fun createMessage4(): kotlin/ByteArray // dev.kcoap.edhoc/EdhocResponder.createMessage4|createMessage4(){}[0]
     final suspend fun processMessage1(kotlin/ByteArray) // dev.kcoap.edhoc/EdhocResponder.processMessage1|processMessage1(kotlin.ByteArray){}[0]
@@ -446,7 +452,7 @@ final class dev.kcoap.edhoc/Message3 { // dev.kcoap.edhoc/Message3|null[0]
 }
 
 final class dev.kcoap.edhoc/TrustedCredentials : dev.kcoap.edhoc/CredentialResolver { // dev.kcoap.edhoc/TrustedCredentials|null[0]
-    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?){}[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/ByteArray>> = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?;kotlin.collections.List<kotlin.collections.List<kotlin.ByteArray>>){}[0]
 
     final suspend fun resolve(dev.kcoap.edhoc/CredentialIdentifier): kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential> // dev.kcoap.edhoc/TrustedCredentials.resolve|resolve(dev.kcoap.edhoc.CredentialIdentifier){}[0]
 }

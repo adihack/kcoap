@@ -1,6 +1,5 @@
 package dev.kcoap.crypto.backend
 
-import dev.kcoap.crypto.UnsupportedAlgorithmException
 import kotlin.coroutines.cancellation.CancellationException
 
 // How failures of the platform's cryptography leave the backend, the same way on every platform.
@@ -11,21 +10,8 @@ import kotlin.coroutines.cancellation.CancellationException
 // docs/adr/0001-crypto-capabilities.md). Platforms do not report failures
 // that way: JCA, CommonCrypto and OpenSSL throw their own exception types, and a WebCrypto rejection is
 // not a Kotlin exception at all (a DOMException on JS, a bare Throwable on Wasm). These helpers map
-// both, without knowing which platform they run on.
-
-/**
- * Runs [block], a call into the platform whose only input is the algorithm: generating a key pair, or
- * importing a symmetric key whose length the backend has checked. Any byte string of the right length
- * is a valid symmetric key, so such a call can only fail because the platform lacks the algorithm or
- * key size (Chromium has no 192-bit AES, WebCrypto no ChaCha20/Poly1305), and any failure is reported
- * as [UnsupportedAlgorithmException].
- */
-internal inline fun <T> capabilityCall(algorithm: String, block: () -> T): T = try {
-    block()
-} catch (e: Throwable) {
-    if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
-    throw UnsupportedAlgorithmException(algorithm)
-}
+// both, without knowing which platform they run on. Whether a failure means that the platform lacks the
+// algorithm is not theirs to say: DefaultCryptoBackend finds out by trying it.
 
 /**
  * Runs [block], a call into the platform on caller or peer input, so that every failure leaves as an

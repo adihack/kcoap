@@ -19,12 +19,21 @@ internal class MessageLimits(
      * SZX 7 means BERT; on datagrams it is reserved (RFC 7959 §2.2).
      */
     val isReliable: Boolean,
+    /** MAX_UNFRAGMENTED_SIZE for messages that message security protects ([CoapEndpointConfig.maxUnfragmentedSize]). */
+    private val maxUnfragmentedSize: Int = CoapEndpointConfig.DEFAULT_MAX_UNFRAGMENTED_SIZE,
 ) {
+    /** How large a message to this peer may get that message security protects. */
+    val maxProtectedSize: Int get() = minOf(maxMessageSize, maxUnfragmentedSize)
+
     /** The encoded size of [message]. */
     fun size(message: CoapMessage): Int = codec.encode(message).size
 
     /** Whether [message] fits with [reserve] bytes to spare for message security. */
-    fun fits(message: CoapMessage, reserve: Int): Boolean = size(message) + reserve <= maxMessageSize
+    fun fits(message: CoapMessage, reserve: Int): Boolean {
+        val ceiling = ceiling(reserve)
+        // A payload that is too large alone need not be encoded to find out.
+        return message.payloadSize <= ceiling && size(message) + reserve <= ceiling
+    }
 
     /**
      * Payload bytes that fit next to [header] (its payload is ignored) and [reserve]: the header, token,
@@ -32,8 +41,11 @@ internal class MessageLimits(
      */
     fun payloadRoom(header: CoapMessage, reserve: Int): Int {
         val bare = size(header.toBuilder().apply { payload = ByteArray(0) }.build())
-        return maxMessageSize - reserve - bare - 1 - (if (isReliable) LENGTH_GROWTH else 0)
+        return ceiling(reserve) - reserve - bare - 1 - (if (isReliable) LENGTH_GROWTH else 0)
     }
+
+    /** How large a message may get: one that message security protects, which has a [reserve], at most [maxProtectedSize]. */
+    private fun ceiling(reserve: Int): Int = if (reserve > 0) maxProtectedSize else maxMessageSize
 
     override fun toString(): String = "MessageLimits(maxMessageSize=$maxMessageSize, bert=$allowsBert)"
 

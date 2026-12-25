@@ -75,7 +75,11 @@ Findings SEC-3 and SEC-4 of the architecture review (WP-SEC2 in
 - For an unverified response the stack does nothing a response would cause: no Echo retry (RFC 9175 §2.3,
   RFC 8613 Appendix B.1.2 challenges are protected and still retried once), no Block1 restart or Block2
   follow-up, no Q-Block step, fallback or capability change, no end of an established observation, no
-  emission to its collectors. A request that has no verified response yet ends.
+  emission to its collectors. A request that has no verified response yet ends. One exception: when this client
+  itself has replaced the context of a block-wise call under way (a new EDHOC handshake), an unverified error to a later
+  request in the old one may mean that the server dropped that too. The call then begins again from block 0 in the new
+  context, once for each such change, unless the last block of a POST or PATCH went out. A forger gains no more than
+  that a GET, FETCH, PUT or iPATCH may run twice, which CoAP allows them to at any time (RFC 7252 §5.1).
 - **How the application sees it: an exception, not a response.** The request fails with
   `CoapException(Reason.UNVERIFIED_RESPONSE)`, whose new `response` property holds the unverified response as
   it came. An established observation drops unverified responses (a real server sends no unprotected
@@ -91,13 +95,23 @@ Findings SEC-3 and SEC-4 of the architecture review (WP-SEC2 in
   `ClientContextResolver` returns null, and `PeerSecurity` when no protection is installed for the peer,
   before anything is sent. `allowUnprotected = true` on either restores plaintext for such requests;
   `PeerSecurity.unprotectedPaths` (the EDHOC resource) stays. There is no setting in the core:
-  `ClientMessageSecurity.protectRequest` returning null is an explicit choice of the security layer.
+  `ClientMessageSecurity.protectRequest` returning null is an explicit choice of the security layer. It counts for a
+  whole call: one that began protected fails with `SECURITY` when the layer returns null for a later block, since the
+  application may remove a protection while a body is under way (2026-12-25).
 - **The Q-Block probe follows the same rule.** A client in `QBlockMode.PROBE` with `withMessageSecurity` probes
   before a request to a server it knows nothing about, the EDHOC request included. A probe the security layer
   refuses to send (`MessageSecurityException`, as `PeerSecurity` before `install`) finds nothing and keeps
   nothing: that request goes with RFC 7959 under its own protection, so the EDHOC request goes in the clear
   and any other fails closed, and the first request after `install` probes. Discovery before the handshake
   (`/.well-known/core`) is not in `unprotectedPaths`, so it takes a plain client or an extended set.
+- **A Reset proves nothing either.** OSCORE does not protect message types and Message IDs, so whoever sees a
+  datagram can send the Reset to it. The request it answers ends with `Reason.RESET`, as ever, and the
+  application decides. Q-Block is the one place where the stack itself acted on a Reset: "a server without
+  Q-Block did not process this" (ADR 0006) sent the request again with RFC 7959, under a new Partial IV, so a
+  forged Reset made the handler of a POST run twice. A protected POST or PATCH now ends with `Reason.RESET`
+  there too; GET, FETCH, PUT, DELETE and iPATCH still go again, since they may run twice (RFC 7252 §5.1, RFC
+  8132). A Reset teaches the client nothing for long: like a probe without a verified answer it leaves the
+  server's support unknown, for a minute at most.
 
 ## Alternatives considered
 
@@ -141,3 +155,8 @@ caller:
   that cause. The SPI itself, `ClientMessageSecurity.protectRequest`, still throws it.
 - The Q-Block probe skips on `SECURITY` where it skipped on the raw `MessageSecurityException`, with the same
   effect: it finds and keeps nothing, and the request goes with RFC 7959 under its own protection.
+
+## As built (0.2.0)
+
+[0019](0019-revocation.md) extends this record to observations: the policy is asked again before each notification, and an
+observation whose security context is gone ends.

@@ -2,34 +2,97 @@
 
 A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/release.yml`:
 
-1. **Test**: the whole CI workflow (unit tests on every target, coverage floor, interop with libcoap and
-   libedhoc, the Apple targets, the API reference). Nothing is published if any of it fails.
-2. **Release notes**, in parallel with the tests: the `notes` job takes the version's summary from
-   [CHANGELOG.md](../CHANGELOG.md) ([below](#release-notes)). If CHANGELOG.md has no section for the version,
-   the job fails, and nothing is published.
-3. **Publish** on a macOS runner, because only macOS can build the iOS and macOS artifacts; the same
-   host builds the JVM, Linux, JS and Wasm ones. The version is the tag without its `v`.
-   - to **GitHub Packages** always, with the workflow's own token;
-   - to **Maven Central** when its secrets are configured. `publishToMavenCentral` uploads a deployment and
-     stops: `KcoapPublishing.kt` leaves automatic release off. Publish it by hand as soon as the `publish`
-     job ends: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the
-     `dev.kcoap` deployment is validated and lists every module and `kcoap-bom`, then press *Publish*. That
-     cannot be undone. The artifacts reach Maven Central about 30 minutes later.
-4. **GitHub Release** whose body is that summary, followed by the notes GitHub generates from the merged
+1. **Tag check and release notes** (`notes`): `scripts/check-release-tag` checks that the tag exists on GitHub, looks
+   like a version and points at the commit of this run, and the job takes the version's summary from
+   [CHANGELOG.md](../CHANGELOG.md) ([below](#release-notes)). If either is missing, the run stops here.
+2. **Test** (`test`): the whole CI workflow (unit tests on every target, coverage floors, interop with libcoap and
+   libedhoc, the Apple targets, the API reference). Nothing is published if any of it fails, or if a cross-test
+   did not run ([testing](testing.md#4-live-interop-with-libcoap-and-libedhoc)).
+3. **Publish**, in two jobs on macOS runners, because only macOS can build the iOS and macOS artifacts; the same host
+   builds the JVM, Linux, JS and Wasm ones. The version is the tag without its `v`.
+   - **Maven Central** (`publish-central`) first, when its secrets are configured. `publishToMavenCentral` uploads a
+     deployment and stops: `KcoapPublishing.kt` leaves automatic release off. Publish it by hand once the whole run
+     is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
+     deployment is validated and lists every module and `kcoap-bom`, then press *Publish*. That cannot be undone. The
+     artifacts reach Maven Central about 30 minutes later.
+   - **GitHub Packages** (`publish-github-packages`) after it, with the workflow's own token. There every artifact is
+     public as soon as it is uploaded, so this comes last.
+   - **Build provenance** (`attest`) for the files of the Central deployment ([below](#build-provenance)).
+4. **GitHub Release** (`release`) whose body is that summary, followed by the notes GitHub generates from the merged
    pull requests. A version with a `-` (`0.2.0-rc1`) is marked as a pre-release. The release is created when
-   the upload ends, before the Central deployment is published, so the Maven Central coordinates its body
+   the uploads end, before the Central deployment is published, so the Maven Central coordinates its body
    gives resolve only after that step.
-5. **API reference** (Dokka) deployed to GitHub Pages, through the `github-pages` environment, which must
-   allow `v*` tags ([after the release](#after-the-release)).
-
-A release can also be started by hand (Actions → Release → Run workflow) with a version number, without
-the `v`; that creates the tag through the GitHub Release step, and the release notes come from CHANGELOG.md
-in the same way.
+5. **API reference** (`docs-build` runs Dokka, `docs` deploys) on GitHub Pages, through the `github-pages` environment,
+   which must allow `v*` tags ([after the release](#after-the-release)).
 
 ```bash
 git tag v0.2.0
 git push origin v0.2.0
 ```
+
+### Before you tag
+
+1. CI is green on `main`, and so are the last runs of *Nightly* and *Known vulnerabilities*.
+2. In CHANGELOG.md, `## Unreleased` is renamed to `## <version> - <date>`, with the day of the tag, and a new
+   `## Unreleased` stands above it. The entry opens with a summary ([release notes](#release-notes)). Compare it with
+   what the API really changed: `git diff v<last version> -- '*/api/*'`. Every removed or changed line there is in the
+   entry, with a migration note ([versioning](versioning.md#how-the-build-enforces-it)).
+3. The documents name the new version as the latest: the install instructions, "The latest release is" in SECURITY.md
+   and in [getting started](getting-started.md), and the placeholders in the issue templates. This lists the
+   candidates; what tells of the past stays:
+
+   ```bash
+   git grep -n -F '<last version>' -- '*.md' .github samples ':!CHANGELOG.md' ':!web'
+   ```
+
+   `scripts/check-status` compares SECURITY.md, README.md, getting started and kcoap-bom's README with the changelog,
+   and nothing else. Sentences about what the new version will bring go, such as "until it is out". The website waits
+   until [after the release](#after-the-release).
+4. If `release.yml` or `build-logic` changed since the last release, there was a release candidate (`v0.2.0-rc1`). It
+   needs an entry of its own in CHANGELOG.md, `## 0.2.0-rc1 - <date>`. Tag it on the branch of the pull request that
+   does the points above, before it is merged, so that `main` does not tell people to install a version that is not on
+   Maven Central yet.
+5. All of that is merged into `main` by a pull request, and the release's tag goes on that merge.
+6. **For 0.2.0:** read what [Adoptium](https://adoptium.net/news/) says about the security incident for which it took
+   `api.adoptium.net` offline in December 2026, and whether builds of Temurin 21 are affected. The release is built with
+   one ([the JDK](#the-jdk)); the page of its run names which. Until that is answered, do not press *Publish* in the
+   Central Portal.
+
+What comes later is under [After the release](#after-the-release).
+
+Each job has a token with only the permissions it needs: the tests can read the repository and nothing else,
+`publish-github-packages` can write packages, `attest` can sign provenance, `release` can write the GitHub Release, and
+`docs` can deploy Pages. A job that may sign or deploy runs no code of the build. The two jobs that publish compile
+everything themselves and restore no Gradle cache. [Supply chain](#supply-chain) has the rest.
+
+### When a release fails half way
+
+Use **Re-run failed jobs** on the run's page. It keeps the jobs that passed and goes on from the one that failed:
+
+| Failed job | What is out there | What the new attempt does |
+|---|---|---|
+| `notes`, `test` | nothing | runs again. A test that is wrong needs a new commit, and so the tag moved to it: delete the tag and push it again (an administrator, [below](#release-notes)) |
+| `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
+| `publish-github-packages` | some of the artifacts | uploads the ones that are missing and skips the ones that are complete (`GitHubPackages.kt`): GitHub Packages takes a file of a released version once, and answers a second upload with an error |
+| `attest`, `release`, `docs-build`, `docs` | everything | runs again; none publishes artifacts |
+
+An upload that breaks off in the middle of one artifact leaves it with only a part of its files, for example a jar
+without its POM. Gradle uploads all files of an artifact or none, and GitHub Packages refuses those it already has, so
+the next attempt fails and names the artifact: delete that version of that package on GitHub, as an administrator, and
+re-run the job.
+
+*Re-run all jobs* works too, but uploads a second Central deployment: publish one and drop the other. Once a version is
+published in the Central Portal it is final; what is wrong with it is fixed in the next version.
+
+The workflow in this form (since 0.2.0) is still to be seen on GitHub: rehearse it with a release candidate before the
+first release that uses it. Push `v0.2.0-rc1`, let it pass, use *Re-run all jobs* once, and check that
+`publish-github-packages` skips every artifact (`SKIPPED` in its log) and that `docs` deploys again. Then drop both
+Central deployments. The candidate stays on GitHub Packages, and GitHub Pages shows its API reference until the release.
+
+GitHub re-runs a run for 30 days. After that, or when a tag's run never started, start the workflow by hand (Actions →
+Release → *Run workflow*): choose the tag, not a branch, under *Use workflow from*, and give the version without the
+`v`. A run by hand never creates the tag. The ruleset on `v*` tags lets only administrators do that, so the workflow's
+token could not, and the `notes` job fails for a version without a tag before anything is tested or published.
 
 ## Release notes
 
@@ -37,7 +100,7 @@ The body of the GitHub Release comes from CHANGELOG.md, so the version's entry m
 tagged, written before the tag is pushed: the `notes` job reads CHANGELOG.md at that commit. How it finds the
 summary:
 
-- The version is the tag without its `v`: `v0.1.0` gives `0.1.0`. A manual run turns its version input into
+- The version is the tag without its `v`: `v0.1.0` gives `0.1.0`. A run by hand turns its version input into
   the tag `v<version>` first, so both ways find the same entry. An input with a leading `v` (`v0.1.0`) fails
   the job before anything else, since it would become the tag `vv0.1.0`.
 - The entry's heading is `## <version>`, alone or followed by a space, as in `## 0.1.0 - 2026-11-06`. The match
@@ -55,7 +118,7 @@ summary:
   artifact), and `generate_release_notes` stays on, so GitHub's list of merged pull requests follows it. The run's
   summary page shows the body as soon as the `notes` job ends, before anything is published.
 - No section for the version: the job fails with an error that names the version, so the artifacts are not
-  published and no GitHub Release is created (nor, in a manual run, the tag). Delete a tag pushed without the
+  published and no GitHub Release is created. Delete a tag pushed without the
   entry (`git push --delete origin v<version>`), add the entry, and tag the commit that has it. A ruleset
   protects `v*` tags, so delete the tag as an administrator, a bypass actor of that ruleset. An entry with no
   summary above its first `### ` heading only warns: its body is the link alone.
@@ -72,9 +135,8 @@ D2. Pull request #1 brought it to `main` the same day, and 0.1.0 was tagged on t
 
 ### The 0.1.0 checklist
 
-What had to be true before 0.1.0 was tagged, kept as the record of the first release. A later release repeats
-the items that are not one-off: CI green on `main`, the CHANGELOG entry, the POMs, the ABI dumps against the
-entry, and the install instructions.
+What had to be true before 0.1.0 was tagged, kept as the record of the first release. What a later release repeats is
+under [Before you tag](#before-you-tag).
 
 - **done:** the freeze list above merged, and pull request #1 brought it to `main` on 2026-11-06; the release
   workflow ran the whole CI workflow again on the tagged commit, and it passed;
@@ -120,24 +182,99 @@ entry, and the install instructions.
   `dev.kcoap:kcoap-bom:<version>` resolves from Maven Central. **Done for 0.1.0:** the release workflow
   (run 42298365400) uploaded deployment `743641f4-0507-4572-855f-4e769e22fd10`, the owner published it on
   2026-11-06, and 0.1.0 is on Maven Central.
+- Check one file from there as a user would ([build provenance](#build-provenance)).
 - Set `kcoap.version` in `gradle.properties` to the next version with `-SNAPSHOT`, as
   [versioning](versioning.md#version-numbers) asks between releases. **Done for 0.1.0:** 0.2.0-SNAPSHOT.
 - Bring the website to the release once the artifacts are on Maven Central:
   [web/README.md](../web/README.md#with-each-release) lists the places. **Done for 0.1.0** on 2026-11-07.
+- Add the release to the milestones in the [roadmap](roadmap.md).
 - Check that the API reference is online at https://adihack.github.io/kcoap/. **Done for 0.1.0:** the `docs`
   job of run 42298365400 failed at first, because the `github-pages` environment allowed deployments from `main`
   only, and a release runs on its `v*` tag. The owner added a rule for tags matching `v*` beside `main`
   (Settings → Environments → `github-pages` → *Deployment branches and tags*), and the job, run again, deployed
   the reference from `v0.1.0`. Every later release deploys its reference by itself.
 
+## Supply chain
+
+What kcoap builds with is fixed, and how each part is kept current:
+
+| What | Fixed by | Updated by |
+|---|---|---|
+| Actions in the workflows | commit SHA, with the version beside it | Dependabot, weekly, seven days after their release |
+| Libraries and Gradle plugins | exact versions in `gradle/libs.versions.toml`; the build fails for a version range | Dependabot, the same way |
+| JDK of the build | the JDK 21 of GitHub's runner image ([below](#the-jdk)); **not pinned** | GitHub, with each new image |
+| Gradle | version and SHA-256 of the distribution (`gradle-wrapper.properties`); `setup-gradle` checks the wrapper's jar | Dependabot |
+| npm packages of the tests | `kotlin-js-store/yarn.lock` and `kotlin-js-store/wasm/yarn.lock` | by hand, with Kotlin or `npm-ws` (`./gradlew kotlinUpgradeYarnLock`) |
+| Base image of the interop peers | digest | Dependabot |
+| libcoap, libedhoc | commit | by hand, together with the cross-tests |
+| ktlint, actionlint | SHA-256 in `scripts/lint`, digest in `checks.yml` | by hand |
+| RFCs, NIST's and Wycheproof's vectors | commits in `tools/`; the generated files are committed and compared every week | by hand |
+
+Known vulnerabilities in what ships are looked for every day ([SECURITY.md](../SECURITY.md)).
+
+**No dependency verification.** Gradle can compare every download with checksums in
+`gradle/verification-metadata.xml`. kcoap does not, on purpose. Dependabot does not write that file (looked up in its
+source in December 2026), so every one of its pull requests would fail until somebody regenerates the file, and the
+Apple targets need a Mac for that. What it would buy is little here: the checksums come from the first download,
+so they prove that a file did not change since, and Maven Central does not let anybody change a released file. The
+Kotlin/Native compiler, Node.js and Yarn are what a release takes from other servers. This changes when Dependabot
+writes the file, or when kcoap takes a library from a repository that allows changes.
+
+**No lock files either.** They would record transitive versions, but those follow from the exact versions in the catalog:
+no library kcoap uses asks for a range, and the build fails when one does.
+
+**No SBOM is published.** What a kcoap artifact depends on is in its POM and its Gradle module metadata, with
+versions, which is what SBOM tools read for the application that uses it. No third-party code is copied into kcoap's
+artifacts ([third-party material](third-party.md)). The one thing no such tool sees is the OpenSSL inside
+cryptography-kotlin's Linux klib: an SBOM of a Linux executable with `kcoap-crypto-default` has to name it by hand.
+
+### The JDK
+
+The artifacts are built by the JDK 21 that GitHub's macOS image holds, Eclipse Temurin, on the runner `macos-latest`.
+[`.github/actions/image-jdk`](../.github/actions/image-jdk/action.yml) selects it and writes its version and the image's
+to the page of the run. `setup-java` is not used there: for a Mac it asks `api.adoptium.net`, and when that was taken
+offline on 2026-12-25, during an investigation of a security incident, no macOS job could run.
+
+That makes a release independent of the API on its day, and not of Adoptium: GitHub takes the image's JDK from the same
+place when it builds the image. No code of the JDK goes into kcoap's artifacts, but it runs the compiler that writes
+them, so a bad one could change them. The version moves with the image, which is why the run's page records it.
+
+### Build provenance
+
+The `attest` job has GitHub sign a statement that this workflow built these files, at which commit and tag. It covers the
+jars, klibs, POMs and module files of the Maven Central deployment, not the sources and javadoc jars, and not what
+is on GitHub Packages, which another job compiles again. Anybody can check a file with the GitHub CLI:
+
+```bash
+curl -O https://repo1.maven.org/maven2/dev/kcoap/kcoap-coap-jvm/<version>/kcoap-coap-jvm-<version>.jar
+gh attestation verify kcoap-coap-jvm-<version>.jar --repo adihack/kcoap \
+    --signer-workflow adihack/kcoap/.github/workflows/release.yml
+```
+
+It holds from the first release after 0.1.0. The signature (`.asc`) says that the holder of kcoap's key published the
+file; the provenance says what it was made from.
+
+### Repository settings
+
+The workflows cannot set these, so the owner does, under Settings:
+
+| Setting | Why |
+|---|---|
+| Rules → Rulesets → `main` → required checks: every job of CI, "Sign-off on every commit", "Website", "Style, documents, scripts and workflows" and the "CodeQL" jobs. Not "Known vulnerabilities" or "Test vectors", which can fail for reasons outside a pull request | a required check is known by its job's name: after a job is renamed, pull requests wait for the old name for ever |
+| Advanced Security → Dependabot alerts: on | GitHub then warns about vulnerable actions and npm packages, which `check-vulnerabilities` does not look at |
+| Advanced Security → private vulnerability reporting: on | SECURITY.md sends people there |
+| Advanced Security → code scanning: advanced setup (`codeql.yml`), not the default one | GitHub refuses the results of the workflow while the default setup is on |
+| Actions → General: read-only workflow token, and "Require actions to be pinned to a full-length commit SHA" | a new workflow without `permissions` can then do no harm, and a tag cannot slip in |
+| Pages → source "GitHub Actions"; environment `github-pages` allows `main` and `v*` tags | the `docs` job deploys from a tag |
+
 ## What is published
 
 Every module whose build applies a tier plugin (`kcoap.kmp-library`, `kcoap.kmp-jvm-native-library`,
 `kcoap.kmp-jvm-library`), except the modules that apply `kcoap.unpublished` first. Today that is
 kcoap-dtls, whose SPIs have no engine yet; it joins the published set, with its ABI dumps, when the
-engine lands (roadmap E1). kcoap-swift-smoke, the Swift smoke test of the macOS CI job, is never published:
-it applies `kcoap.unpublished` and the Kotlin plugin, not a tier plugin. An unpublished module is still built
-and tested, but has no Maven publication, no API reference page and no ABI dumps.
+engine lands (roadmap E1). kcoap-swift-smoke, the Swift smoke test of the macOS CI job, and kcoap-load, the load
+generator, are never published: they apply `kcoap.unpublished` and the Kotlin plugin, not a tier plugin. An
+unpublished module is still built and tested, but has no Maven publication, no API reference page and no ABI dumps.
 
 And `kcoap-bom`, the bill of materials, which applies `kcoap.bom`: a Java platform, published with the same
 coordinates scheme and POM, whose constraints are the multiplatform and JVM artifacts of every published module,
@@ -203,7 +340,7 @@ reference job fails ([after the release](#after-the-release)).
   `MAVEN_CENTRAL_PASSWORD` repository secrets ([Secrets](#secrets)), set on 2026-11-06.
 - **Signing key: done.** The `SIGNING_KEY`, `SIGNING_KEY_ID` and `SIGNING_PASSWORD` secrets hold the release
   key below, set on 2026-11-06. 0.1.0 was signed with it (its `.asc` files on Maven Central name the key ID
-  `4A7E491069FAEAB3`), so the three secrets work. If they change, a wrong passphrase fails the publish step,
+  `4A7E491069FAEAB3`), so the three secrets work. If they change, a wrong passphrase fails the upload,
   and nothing is published.
 
 ### The release signing key

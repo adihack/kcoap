@@ -10,17 +10,25 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs run npm packages, Docker builds from other projects' sources, sample builds and Chrome: none of them gets
+# a token that can write.
+permissions:
+  contents: read
+
 jobs:
   unit:
     name: Unit tests (JVM, Linux native, JS, Wasm), build checks and coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # Every common test on the JVM, as Kotlin/Native (the runtime iOS also uses) and on Node.js as
       # JavaScript and as Wasm, with WebCrypto underneath as in browsers. Then the build checks:
       # checkKotlinAbi compares the public API with the committed dumps (run ./gradlew updateKotlinAbi
@@ -31,11 +39,16 @@ jobs:
       # convention plugins.
       - name: Unit tests, ABI, common-only, server-engine and Android API checks, build-logic tests
         run: scripts/test unit
-      - run: ./gradlew --console=plain koverXmlReport koverVerify -Pkcoap.tests=unit
+      - name: Tests of the summary scripts and of the release's tag check
+        run: |
+          scripts/summary-test
+          scripts/check-release-tag-test
+      # --continue: every module below its floor is named, and every module gets into the table.
+      - run: ./gradlew --console=plain koverXmlReport koverVerify -Pkcoap.tests=unit --continue
       - name: Coverage summary
         if: always()
         run: scripts/coverage-summary >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: unit-reports
@@ -46,16 +59,24 @@ jobs:
   interop:
     name: Interop with libcoap and libedhoc (Docker)
     runs-on: ubuntu-latest
+    # Three times a normal run: where loss recovery is broken, the Q-Block soaks go on to their tenth run, and should
+    # get to say so (docs/testing.md, "Nightly soak").
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
-      # Builds the pinned libcoap and libedhoc images, then runs every cross-test in both roles.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # Builds the pinned images of the peers in interop/, then runs every cross-test in both roles. It fails when an
+      # image does not build and when a cross-test did not run (-Pkcoap.interop=required).
       - run: scripts/test interop
-      - uses: actions/upload-artifact@v7
+      # The check of that check: without its image, a cross-test must fail and not skip itself.
+      - run: scripts/test interop-strict
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: interop-logs
@@ -66,13 +87,13 @@ jobs:
   apple:
     name: Native tests (macOS and iOS simulator)
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+          persist-credentials: false
+      - uses: ./.github/actions/image-jdk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # The same common tests against CryptoKit and CommonCrypto, and checkKotlinAbi with the Apple
       # klibs built by the macOS toolchain rather than cross-compiled on Linux.
       - run: scripts/test apple
@@ -87,46 +108,55 @@ jobs:
         run: |
           xcrun swiftc --version
           scripts/test swift
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: apple-reports
           path: '**/build/reports/tests/'
 
   browser:
-    name: WebSocket client in headless Chrome
+    name: Tests in headless Chrome and Firefox
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # kcoap-transport-ktor-websocket's js tests in the runner's Chrome, against a KtorWebSocketListener
       # on the JVM (BrowserAgainstJvmListenerTest): the browser's WebSocket requests the subprotocol coap,
-      # and the connector reads it back from the negotiated protocol (RFC 8323 §4.1).
+      # and the connector reads it back from the negotiated protocol (RFC 8323 §4.1). Then the js and wasmJs tests of
+      # every other module, compiled as they run on Node.js, in Chrome and again in Firefox, whose WebCrypto differs.
       - run: google-chrome --version
       - run: scripts/test browser google-chrome
-      - uses: actions/upload-artifact@v7
+      - run: firefox --version
+      - run: scripts/browser-tests firefox
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: browser-reports
           path: |
             kcoap-transport-ktor-websocket/build/reports/tests/
-            kcoap-transport-ktor-websocket/build/browser/*.txt
-            kcoap-transport-ktor-websocket/build/browser/*.log
+            kcoap-*/build/browser/*.txt
+            kcoap-*/build/browser/*.log
 
   js-consumer:
     name: Browser consumer (production bundle, size budget, headless Chrome)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: google-chrome --version
       # kcoap from this commit into ~/.m2, where samples/js-consumer, a build of its own, finds it through kcoap-bom.
       # Its build compiles the page to a production webpack bundle and fails when the bundle exceeds the budget in
@@ -135,7 +165,7 @@ jobs:
       # Chrome, where the page reads lights with OSCORE over the browser's WebSocket (BrowserSmokeTest).
       - run: ./gradlew --console=plain publishToMavenLocal
       - run: ./gradlew --console=plain -p samples/js-consumer build -Pkcoap.browser=google-chrome
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: js-consumer
@@ -148,15 +178,18 @@ jobs:
   docs:
     name: API reference
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew --console=plain dokkaGenerate
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-reference
           path: build/dokka/html/
@@ -164,13 +197,16 @@ jobs:
   android:
     name: Android consumer (AGP, minSdk 26, R8, lint)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # The runner's preinstalled Android SDK; AGP downloads a platform or build tools it lacks.
       - name: Android SDK
         run: |
@@ -180,10 +216,11 @@ jobs:
       # unit job's checkAndroidApi already checks the jvm jars against API level 26 without the SDK; this
       # checks what only the Android toolchain sees: resolution for Android, compilation, D8, R8 on both
       # release variants with no rules of the app's own, and lint. The sample's unit tests run its tour on
-      # the JVM in both flavors (AGP 9 tests the debug build type).
-      - run: ./gradlew --console=plain publishToMavenLocal
-      - run: ./gradlew --console=plain -p samples/android-consumer assembleRelease lint test
-      - uses: actions/upload-artifact@v7
+      # the JVM in both flavors (AGP 9 tests the debug build type). jvmTestJar and :device-tests make kcoap's own
+      # tests an app, which the android-device job runs.
+      - run: ./gradlew --console=plain publishToMavenLocal jvmTestJar
+      - run: ./gradlew --console=plain -p samples/android-consumer :app:assembleRelease :app:lint :app:test :device-tests:assembleDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: android-consumer
@@ -191,17 +228,63 @@ jobs:
             samples/android-consumer/app/build/reports/
             samples/android-consumer/app/build/outputs/apk/
             samples/android-consumer/app/build/outputs/mapping/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apks
+          # The paths in the artifact begin at the directory they share, samples/android-consumer.
+          path: |
+            samples/android-consumer/app/build/outputs/apk/*/release/*.apk
+            samples/android-consumer/device-tests/build/outputs/apk/debug/*.apk
+
+  android-device:
+    name: Android emulator, API level ${{ matrix.level }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest that kcoap runs on; the first with ALPN, TLS 1.3 and ChaCha20/Poly1305; one whose X25519 has another
+        # name than the JDK's; and the newest.
+        level: [26, 29, 33, 36]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apks
+          path: samples/android-consumer
+      # The runner has KVM, and its user may not open it.
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # kcoap's jvm and common tests and those of samples/android-consumer/device-tests, on the device, then both flavors
+      # of the sample as R8 shrank them. The log has the capability report of the device's cryptography.
+      - run: scripts/android-emulator ${{ matrix.level }} scripts/android-device-tests
+        env:
+          KCOAP_EMULATOR_MEMORY: 3072
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-device-${{ matrix.level }}
+          path: build/android/
 
   jvm-consumer:
     name: JVM consumer (kcoap-bom from Maven Local, CoAP, OSCORE and EDHOC on loopback)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # kcoap from this commit into ~/.m2, where samples/jvm-consumer, a build of its own, takes it through
       # kcoap-bom alone. build fails when a module it names is missing from the BOM (resolution) and when any kcoap
       # module on its runtime classpath has a version the BOM does not set (verifyKcoapFromBom); run compiles and
@@ -213,7 +296,7 @@ jobs:
       - run: ./gradlew --console=plain publishToMavenLocal
       - run: ./gradlew --console=plain -p samples/jvm-consumer build run
       - run: ./gradlew --console=plain -p samples/jvm-consumer/pom-only build run
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: jvm-consumer

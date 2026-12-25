@@ -1,15 +1,23 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.cbor.CborWriter
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.common.constantTimeEquals
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.Hkdf
+import dev.kcoap.crypto.UnsupportedAlgorithmException
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -19,15 +27,15 @@ import kotlinx.coroutines.sync.withLock
  * Replay Window).
  *
  * Thread safe: sequence numbers are handed out and the replay window updated under a lock (§7.2, §7.4).
- * The derived Sender and Recipient Keys and the Common IV never leave the object. The input parameters,
- * Master Secret included, stay inside the module for re-deriving the context and are not reachable from
- * here; `toString()` shows only identifiers.
+ * The derived Sender and Recipient Keys and the Common IV never leave the object, which does not keep the Master
+ * Secret and Salt they came from; `toString()` shows only identifiers.
  *
  * Use one instance per set of keys and share it. Two live instances derived from the same parameters
  * hand out the same sequence numbers, so their nonces repeat (see [derive]).
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class SecurityContext private constructor(
-    internal val parameters: SecurityContextParameters,
+    parameters: SecurityContextParameters,
     internal val commonIv: ByteArray,
     internal val senderAead: Aead,
     internal val recipientAead: Aead,
@@ -45,22 +53,74 @@ public class SecurityContext private constructor(
 
     /** Numbers below this limit are durable in [sequenceStore]; only those may be handed out. */
     private var persistedLimit: Long = nextSequenceNumber
+
+    /** The limit last given to [sequenceStore], which has it or not when that write failed or was cancelled. */
+    private var writtenLimit: Long = nextSequenceNumber
     private val replayWindow = ReplayWindow(parameters.replayWindowSize)
+
+    /**
+     * Whether every Sender Sequence Number is used. RFC 8613 §7.2.1: from then on the endpoint processes no more
+     * messages with this context, a response that would reuse its request's nonce included. Read without
+     * [senderLock], which is held while [sequenceStore] writes, so that no request waits for storage.
+     */
+    @Volatile
+    internal var isExhausted: Boolean = nextSequenceNumber > MAX_SEQUENCE_NUMBER
+        private set
+
+    /** How many observations of the peer a server holds that were registered under this context. */
+    private val observations = AtomicInt(0)
+
+    /**
+     * Whether a server of this process has an observation that the peer registered under this context. A bounded
+     * [MutableSecurityContextRepository] should not evict such a context: its client would hear nothing more, and
+     * nobody would tell it.
+     */
+    public val isObserved: Boolean get() = observations.load() > 0
+
+    /**
+     * Whether the context was used since [InMemoryContextRepository] last cleared this: a request of the peer was
+     * accepted, an observation of the peer ended, or this side sent a request. A mark that is set while it is cleared
+     * may get lost, which costs the context one round of the eviction.
+     */
+    @Volatile
+    internal var isUsed: Boolean = false
+
+    /** An observation registered under this context was added. */
+    internal fun observationAdded() {
+        observations.addAndFetch(1)
+    }
+
+    /** An observation registered under this context ended: until then the context was in use. */
+    internal fun observationRemoved() {
+        isUsed = true
+        observations.addAndFetch(-1)
+    }
 
     /** The name the context is persisted and logged under: its identifiers, never a secret. */
     public val name: String = parameters.name
 
     /** The AEAD algorithm that protects messages (RFC 8613 §3.1). */
-    public val aeadAlgorithm: AeadAlgorithm get() = parameters.aeadAlgorithm
+    public val aeadAlgorithm: AeadAlgorithm = parameters.aeadAlgorithm
+
+    // Copies of what is no secret. The parameters are not kept, since they hold the Master Secret.
+    private val sender = parameters.senderId
+    private val recipient = parameters.recipientId
+    private val contextId = parameters.idContext
+
+    /** Whether requests carry the ID Context ([SecurityContextParameters.includeIdContext]). */
+    internal val includeIdContext: Boolean = parameters.includeIdContext
+
+    /** [SecurityContextParameters.replayWindowSize]. */
+    internal val replayWindowSize: Int = parameters.replayWindowSize
 
     /** This endpoint's Sender ID (RFC 8613 §3.1), a copy. */
-    public val senderId: ByteArray get() = parameters.senderId
+    public val senderId: ByteArray get() = sender.copyOf()
 
     /** The peer's Sender ID, which selects this context for its requests (§3.1), a copy. */
-    public val recipientId: ByteArray get() = parameters.recipientId
+    public val recipientId: ByteArray get() = recipient.copyOf()
 
     /** The ID Context, or null when none is used (§3.1), a copy. */
-    public val idContext: ByteArray? get() = parameters.idContext
+    public val idContext: ByteArray? get() = contextId?.copyOf()
 
     /**
      * Who the peer of this context is, for authorization: the identity of every request this context verifies
@@ -73,6 +133,12 @@ public class SecurityContext private constructor(
      */
     public val identity: SecurityIdentity = identity ?: OscoreIdentity(parameters.recipientId, parameters.idContext)
 
+    /**
+     * Whose responses a response cache may serve to requests under this context: this object's own. Not those of [identity],
+     * which on a client names the server, so that two contexts with one server, allowed different things there, share it.
+     */
+    internal val cacheScope: CacheScope = CacheScope()
+
     /** The next Sender Sequence Number this context will use. */
     public suspend fun peekSequenceNumber(): Long = senderLock.withLock { nextSequenceNumber }
 
@@ -82,16 +148,28 @@ public class SecurityContext private constructor(
      * The new limit is committed only after [SequenceNumberStore.store] returned. If the write throws or
      * is cancelled, nothing changes here and the next call writes again, so no number is ever handed out
      * at or above a limit that is not durable.
+     *
+     * A store that holds another value than this context wrote has another context under the same name. One of the same
+     * keys has reserved the next numbers itself (§7.2); one of other keys would find its limit replaced by a lower one and
+     * use numbers again after a restart. So this context stops there.
      */
     internal suspend fun takeSequenceNumber(): Long = senderLock.withLock {
         val number = nextSequenceNumber
         if (number > MAX_SEQUENCE_NUMBER) throw OscoreException(OscoreError.SEQUENCE_EXHAUSTED)
         if (number >= persistedLimit) {
+            val stored = sequenceStore.load(name)
+            check(stored == persistedLimit || stored == writtenLimit) {
+                "$sequenceStore holds $stored for $name, where this context stored $persistedLimit: another context " +
+                    "uses it under this name, or it does not keep what it is given. Contexts with the same IDs need " +
+                    "a store each from the start. An empty one would repeat nonces with these keys: it needs new ones"
+            }
             val limit = minOf(number + persistInterval, MAX_SEQUENCE_NUMBER + 1)
+            writtenLimit = limit
             sequenceStore.store(name, limit)
             persistedLimit = limit
         }
         nextSequenceNumber = number + 1
+        if (number == MAX_SEQUENCE_NUMBER) isExhausted = true
         number
     }
 
@@ -121,7 +199,7 @@ public class SecurityContext private constructor(
      * Appendix B.1.2). Checking and updating the replay window is atomic.
      */
     internal suspend fun admit(sequence: Long, echo: ByteArray?): Admission = recipientLock.withLock {
-        when {
+        val admission = when {
             isFresh -> if (replayWindow.accept(sequence)) Admission.Accepted else Admission.Replay
             echo != null && pendingEcho?.let { constantTimeEquals(it, echo) } == true -> {
                 replayWindow.initializeAt(sequence)
@@ -134,6 +212,9 @@ public class SecurityContext private constructor(
                 Admission.Challenge(outstanding.copyOf())
             }
         }
+        // Not for a replay or a challenge, which anybody causes who recorded a request.
+        if (admission == Admission.Accepted) isUsed = true
+        admission
     }
 
     /**
@@ -181,13 +262,23 @@ public class SecurityContext private constructor(
          * - Keys that are new in this process run, such as EDHOC output, use
          *   [EphemeralSequenceNumberStore].
          *
-         * At most one live context may exist per store and context [name][SecurityContextParameters.name].
+         * At most one live context may exist per store and context [name][SecurityContextParameters.name]. The name is
+         * made of the IDs alone, so a client whose servers all gave it the same ones needs a store, such as a directory,
+         * for each server, and that from the start: in an empty store a context begins at 0 again, so one that moves there
+         * needs new keys.
+         *
          * Deriving again from the same store, after a restart or within the process, is a restore: it is
          * safe only once the previous context for these parameters is discarded and no call is still
          * running on it. A context still in use goes on handing out numbers from the block it reserved, and
          * the new one reserves the next block, which the old one reaches later: the same nonce under the
-         * same Sender Key. Two derivations that run at the same time both find no value and both start at
-         * 0. The library does not detect either case.
+         * same Sender Key. A context therefore reads the store before it reserves a block, and fails with an
+         * `IllegalStateException` as the cause when another one has written there. Two derivations that run at the same
+         * time may both find no value and both start at 0, which nothing detects in time.
+         *
+         * A [crypto] without the AEAD of [parameters] is refused before anything else happens.
+         *
+         * The context keeps nothing of the Master Secret and Salt, and [parameters] stay as they are, for the caller to
+         * derive from again after a restart or to [destroy][SecurityContextParameters.destroy].
          *
          * The store is read, and a new context recorded, before any key exists, so a failing store leaves
          * no key material behind. When the backend cannot build the AEAD, the derived keys and the Common
@@ -201,12 +292,15 @@ public class SecurityContext private constructor(
          *   for a context restored from [sequenceStore] and for any store but the ephemeral one.
          * @param identity who the peer of the context is, for authorization ([SecurityContext.identity]); null
          *   for its [OscoreIdentity].
-         * @throws IllegalArgumentException when [persistInterval] is out of range, or [sequenceStore]
-         *   returns a value outside 0 to 2^40. Exceptions of [sequenceStore] and of [crypto] reach the
-         *   caller unchanged. When the first write for a new context throws after it became durable, the
-         *   next derivation counts as a restore. `@Throws` lists [KcoapException] and `CancellationException`, as
-         *   on kcoap's other entry points, so Swift calls it with `try`; the exceptions named here are not in that
-         *   list, and on Apple platforms they end the process, as a failed precondition does.
+         * @throws OscoreException with [OscoreError.CONTEXT_NOT_DERIVED] when there is no context, whose cause says why:
+         *   whatever [sequenceStore] or [crypto] threw, its own timeout included; an [UnsupportedAlgorithmException] when
+         *   [crypto] does not [support][CryptoBackend.supports] the AEAD, such as ChaCha20-Poly1305 on Android 8; or an
+         *   `IllegalStateException` when [sequenceStore] returned a value outside 0 to 2^40. When the first write for a
+         *   new context threw after it became durable, the next derivation counts as a restore. The cancellation of the
+         *   caller passes as it is.
+         * @throws IllegalArgumentException when [persistInterval] is out of range, and `IllegalStateException` when
+         *   [parameters] are destroyed. Neither is in the `@Throws` list, so on Apple platforms they end the process, as a
+         *   failed precondition does.
          */
         @Throws(KcoapException::class, CancellationException::class)
         public suspend fun derive(
@@ -218,9 +312,31 @@ public class SecurityContext private constructor(
             identity: SecurityIdentity? = null,
         ): SecurityContext {
             require(persistInterval in 1..MAX_SEQUENCE_NUMBER + 1) { "persistInterval must be in 1..2^40" }
+            parameters.checkNotDestroyed()
+            return try {
+                build(parameters, crypto, sequenceStore, persistInterval, freshness, identity)
+            } catch (thrown: Throwable) {
+                if (thrown is CancellationException && !currentCoroutineContext().isActive) throw thrown
+                val failure = thrown.asException()
+                throw OscoreException(OscoreError.CONTEXT_NOT_DERIVED, failure.message, failure)
+            }
+        }
+
+        /** [derive] without the translation of what the store and the backend throw. */
+        private suspend fun build(
+            parameters: SecurityContextParameters,
+            crypto: CryptoBackend,
+            sequenceStore: SequenceNumberStore,
+            persistInterval: Long,
+            freshness: FreshnessPolicy,
+            identity: SecurityIdentity?,
+        ): SecurityContext {
+            // A platform's AEAD may be missed only when it is first used, which is each message then.
+            val algorithm = parameters.aeadAlgorithm
+            if (!crypto.supports(algorithm)) throw UnsupportedAlgorithmException(algorithm.name)
             val name = parameters.name
             val restored = sequenceStore.load(name)
-            require(restored == null || restored in 0..MAX_SEQUENCE_NUMBER + 1) {
+            check(restored == null || restored in 0..MAX_SEQUENCE_NUMBER + 1) {
                 "$sequenceStore returned $restored for $name, outside 0..2^40"
             }
             // Recorded, so that deriving this context again from the same store counts as a restore.
@@ -232,7 +348,6 @@ public class SecurityContext private constructor(
             }
 
             val keys = deriveKeys(parameters, crypto)
-            val algorithm = parameters.aeadAlgorithm
             val senderAead: Aead
             val recipientAead: Aead
             try {

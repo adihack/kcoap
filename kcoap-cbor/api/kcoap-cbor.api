@@ -1,7 +1,9 @@
 public final class dev/kcoap/cbor/Cbor {
 	public static final field INSTANCE Ldev/kcoap/cbor/Cbor;
-	public final fun decode ([B)Ldev/kcoap/cbor/CborValue;
-	public final fun decodeSequence ([B)Ljava/util/List;
+	public final fun decode ([BLdev/kcoap/cbor/CborStrictness;I)Ldev/kcoap/cbor/CborValue;
+	public static synthetic fun decode$default (Ldev/kcoap/cbor/Cbor;[BLdev/kcoap/cbor/CborStrictness;IILjava/lang/Object;)Ldev/kcoap/cbor/CborValue;
+	public final fun decodeSequence ([BLdev/kcoap/cbor/CborStrictness;I)Ljava/util/List;
+	public static synthetic fun decodeSequence$default (Ldev/kcoap/cbor/Cbor;[BLdev/kcoap/cbor/CborStrictness;IILjava/lang/Object;)Ljava/util/List;
 	public final fun encode (Ldev/kcoap/cbor/CborValue;)[B
 	public final fun encodeSequence (Ljava/util/List;)[B
 }
@@ -70,6 +72,7 @@ public final class dev/kcoap/cbor/CborMap : dev/kcoap/cbor/CborValue {
 	public final fun get (Ljava/lang/String;)Ldev/kcoap/cbor/CborValue;
 	public final fun getEntries ()Ljava/util/List;
 	public final fun getSize ()I
+	public final fun hasDuplicateKeys ()Z
 	public fun hashCode ()I
 	public final fun sortedDeterministically ()Ldev/kcoap/cbor/CborMap;
 	public fun toString ()Ljava/lang/String;
@@ -83,8 +86,8 @@ public final class dev/kcoap/cbor/CborNull : dev/kcoap/cbor/CborValue {
 }
 
 public final class dev/kcoap/cbor/CborReader {
-	public fun <init> ([BIII)V
-	public synthetic fun <init> ([BIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> ([BIIILdev/kcoap/cbor/CborStrictness;I)V
+	public synthetic fun <init> ([BIIILdev/kcoap/cbor/CborStrictness;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getPosition ()I
 	public final fun getRemaining ()I
 	public final fun isAtEnd ()Z
@@ -112,6 +115,15 @@ public final class dev/kcoap/cbor/CborSimple : dev/kcoap/cbor/CborValue {
 	public final fun getValue ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/cbor/CborStrictness : java/lang/Enum {
+	public static final field DETERMINISTIC Ldev/kcoap/cbor/CborStrictness;
+	public static final field LENIENT Ldev/kcoap/cbor/CborStrictness;
+	public static final field STRICT Ldev/kcoap/cbor/CborStrictness;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/cbor/CborStrictness;
+	public static fun values ()[Ldev/kcoap/cbor/CborStrictness;
 }
 
 public final class dev/kcoap/cbor/CborTag : dev/kcoap/cbor/CborValue {

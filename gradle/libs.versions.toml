@@ -4,7 +4,7 @@ coroutines = "1.11.0"
 kover = "0.9.11"
 cryptography = "0.6.0"
 bouncycastle = "1.86"
-ktor = "3.6.1"
+ktor = "3.6.3"
 maven-publish = "0.37.0"
 dokka = "2.2.0"
 # npm `ws`, the WebSocket server of kcoap-transport-ktor-websocket's Node.js tests: the version
@@ -15,6 +15,10 @@ npm-ws = "8.20.1"
 # samples/android-consumer builds an app with it as minSdk.
 android-minSdk = "26"
 animal-sniffer = "1.28"
+# Android's TLS provider, built for a JVM: for kcoap-transport-ktor's jvmTest only.
+conscrypt = "2.5.2"
+# For the metrics example of docs/operating.md, which kcoap-edhoc-oscore's jvmTest compiles and runs.
+micrometer = "1.18.1"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -24,12 +28,18 @@ dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", vers
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
+cryptography-provider-jdk = { module = "dev.whyoleg.cryptography:cryptography-provider-jdk", version.ref = "cryptography" }
 cryptography-provider-optimal = { module = "dev.whyoleg.cryptography:cryptography-provider-optimal", version.ref = "cryptography" }
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
+# For NativeTlsUnavailableTest only: kcoap's TLS is the platform's (ADR 0018).
 ktor-network-tls = { module = "io.ktor:ktor-network-tls", version.ref = "ktor" }
+conscrypt = { module = "org.conscrypt:conscrypt-openjdk-uber", version.ref = "conscrypt" }
+micrometer-core = { module = "io.micrometer:micrometer-core", version.ref = "micrometer" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
+# The engine docs/platforms.md names for coaps+ws on Android, for kcoap-transport-ktor-websocket's jvmTest.
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
 ktor-server-websockets = { module = "io.ktor:ktor-server-websockets", version.ref = "ktor" }

@@ -13,18 +13,16 @@ import java.util.Collections
  * ([requests]), the responses after verification ([responses]), the unprotected errors it handed on unverified
  * ([unverified]), and the reason for each response it refused ([rejected]). Safe to use from any coroutine.
  */
-internal class RecordingClientSecurity(private val oscore: OscoreClient) : ClientMessageSecurity {
+internal class RecordingClientSecurity(private val oscore: OscoreClient) : ClientMessageSecurity by oscore {
     val requests: MutableList<CoapMessage> = Collections.synchronizedList(mutableListOf())
     val responses: MutableList<CoapMessage> = Collections.synchronizedList(mutableListOf())
     val unverified: MutableList<CoapMessage> = Collections.synchronizedList(mutableListOf())
     val rejected: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         requests += request
-        val protected = oscore.protectRequest(request, peer) ?: return null
-        return object : ProtectedRequest {
-            override val message: CoapMessage get() = protected.message
-
+        val protected = oscore.protectRequest(request, peer, maxMessageSize) ?: return null
+        return object : ProtectedRequest by protected {
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification = try {
                 protected.unprotectResponse(response).also { verification ->
                     when (verification) {

@@ -19,8 +19,10 @@ import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.KemAlgorithm
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
@@ -52,8 +54,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.net.DatagramSocket
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.createTempDirectory
+import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -137,8 +146,7 @@ class GettingStartedExamplesTest {
         client.close()
     }
 
-    suspend fun credential(subject: String, kid: Byte): LocalCredential {
-        val keys = crypto.generateKeyPair(KeyType.ED25519)
+    fun credential(subject: String, kid: Byte, keys: KeyPair): LocalCredential {
         val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
         return LocalCredential(
             AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
@@ -162,8 +170,20 @@ class GettingStartedExamplesTest {
         credentialResolver = TrustedCredentials(crypto, listOf(client.credential)),
     )
 
+    /** The key pair in [file], made when there is none. Whoever reads the file can pretend to be this side. */
+    suspend fun storedKeys(file: Path): KeyPair {
+        if (!Files.exists(file)) {
+            val made = crypto.generateKeyPair(KeyType.ED25519)
+            val both = (made.privateKey as SoftwarePrivateKey).encoded() + made.publicKey // 32 bytes each
+            val ownerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+            Files.write(Files.createFile(file, ownerOnly), both)
+        }
+        val stored = Files.readAllBytes(file)
+        return crypto.importKeyPair(KeyType.ED25519, stored.copyOfRange(0, 32), stored.copyOfRange(32, 64))
+    }
+
     suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig, port: Int): CoapServer {
-        val contexts = InMemoryContextRepository() // one context per handshake: bound it in production
+        val contexts = InMemoryContextRepository() // one context per handshake, 20 000 at most
         val edhoc = EdhocServer(config, crypto, contexts)
         val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
         return CoapServer(KtorUdpTransport.bind("0.0.0.0", port), scope, CoapServerConfig(security = security)) {
@@ -178,12 +198,12 @@ class GettingStartedExamplesTest {
     }
 
     suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig, port: Int) {
-        val security = PeerSecurity()
-        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+        val peers = PeerSecurity()
+        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
         val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
-        security.install(client, server, protection)
+        peers.install(client, server, protection)
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()
     }
@@ -197,8 +217,8 @@ class GettingStartedExamplesTest {
     // ---------------------------------------------------------------- what the document says in words
 
     // "Pass postQuantum wherever crypto goes above, list CipherSuite.SUITE_PQC_1 in the configurations, give each
-    // side an ML-DSA-44 credential", and "take run() rather than runCombined()": credential, the two
-    // configurations, edhocServer and edhocClient so changed.
+    // side an ML-DSA-44 credential", and "takes run()": credential, the two configurations, edhocServer and
+    // edhocClient so changed.
 
     suspend fun postQuantumCredential(subject: String, kid: Byte): LocalCredential {
         val keys = postQuantum.generateKeyPair(KeyType.ML_DSA_44)
@@ -244,14 +264,14 @@ class GettingStartedExamplesTest {
 
     /** As edhocClient, with run(); [wire] only records what the client's endpoint sends and receives. */
     suspend fun postQuantumClient(scope: CoroutineScope, config: EdhocInitiatorConfig, port: Int, wire: MessageInterceptor) {
-        val security = PeerSecurity()
+        val peers = PeerSecurity()
         val client = CoapClient(
-            KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security },
+            KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers },
             CoapEndpointConfig { interceptors = listOf(wire) },
         )
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         val session = EdhocClientHandshake.over(client, server, config, postQuantum).run()
-        security.install(client, server, OscoreClient(session.oscore))
+        peers.install(client, server, OscoreClient(session.oscore))
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()
     }
@@ -306,11 +326,21 @@ class GettingStartedExamplesTest {
         assertEquals(listOf("on", "on"), output, "the server's replay window accepts both")
     }
 
+    @OptIn(ExperimentalPathApi::class)
     @Test
     fun anEdhocHandshakeGivesTheClientOscoreAndTheServerTheClientsCredential() = onLoopback { scope ->
         val port = freePort()
-        val clientCredential = credential("client", 0x0c)
-        val serverCredential = credential("server", 0x05)
+        val directory = createTempDirectory("kcoap-keys")
+        val files = listOf("client.key", "server.key").map(directory::resolve)
+        val made = files.map { storedKeys(it) }
+        val (clientKeys, serverKeys) = files.map { storedKeys(it) } // read again, as after a restart
+        assertContentEquals(made[0].publicKey, clientKeys.publicKey)
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(files[0])))
+        directory.deleteRecursively()
+        val clientCredential = credential("client", 0x0c, clientKeys)
+        val serverCredential = credential("server", 0x05, serverKeys)
+        val known = AuthenticationCredential.ccs(clientCredential.credential.encoded)
+        assertEquals("client", known.claimsSet?.subject, "what the other side gets")
         val server = edhocServer(scope, responderConfig(serverCredential, clientCredential), port)
         edhocClient(scope, initiatorConfig(clientCredential, serverCredential), port)
         server.close()

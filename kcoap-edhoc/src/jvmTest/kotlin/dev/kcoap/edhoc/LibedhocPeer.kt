@@ -103,7 +103,8 @@ internal class LibedhocPeer private constructor(
     }
 
     companion object {
-        const val IMAGE = "kcoap/libedhoc:0363bd3"
+        /** The image to run; `KCOAP_LIBEDHOC_IMAGE` selects another libedhoc build. */
+        val IMAGE: String = System.getenv("KCOAP_LIBEDHOC_IMAGE") ?: "kcoap/libedhoc:0363bd3"
         private const val END = "\u0000end"
 
         private fun bytes(hex: String): ByteArray = if (hex == "-") ByteArray(0) else hex.hexToBytes()

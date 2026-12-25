@@ -1,7 +1,9 @@
 package dev.kcoap.coap.server
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
+import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.stack.CoapException
@@ -14,6 +16,7 @@ import dev.kcoap.coap.stack.ExchangeKey
 import dev.kcoap.coap.stack.NotificationPolicy
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.PeerLink
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
@@ -21,20 +24,23 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * The lists of observers of a server's resources (RFC 7641 §4.1): one entry per client endpoint and token, which
  * only requests of the message-security identity that registered it replace or cancel (ADR 0008).
  *
  * Changes take one [Mutex], never held across a suspension; events are reported after it is released.
- * Readers ([changed], [count], [removed]) take no lock: they read a snapshot of one resource's observers,
+ * Readers ([changed], [recheck], [count], [removed]) take no lock: they read a snapshot of one resource's observers,
  * replaced on every change of that resource, so notifying the observers of a resource touches only them.
  * Once [close]d, after the server stopped, it takes no new observers. It keeps at most
  * [CoapServerConfig.maxObservers], [CoapServerConfig.maxObserversPerPeer] per client endpoint and
- * [CoapServerConfig.maxObserversPerResource] per resource.
+ * [CoapServerConfig.maxObserversPerResource] per resource, and with message security as many again that nothing
+ * verified.
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class ObservationRegistry(private val server: CoapServer) {
@@ -59,15 +65,69 @@ internal class ObservationRegistry(private val server: CoapServer) {
          * one per pair, and only its own identity may replace it (ADR 0008).
          */
         IDENTITY_CONFLICT,
+
+        /** The client deregistered while the registration was still being answered ([Pending]). */
+        DEREGISTERED,
+
+        /** The connection or DTLS session of the registration ended before it was answered. */
+        LINK_ENDED,
+
+        /** The resource left the server's tree while the registration was still being answered. */
+        REMOVED,
+    }
+
+    /**
+     * A registration being answered: from before its handler runs, as a deregistration may come any time after, until
+     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it.
+     */
+    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?) {
+        /** Under the registry's lock. */
+        var isDeregistered = false
     }
 
     private val lock = Mutex()
 
+    /** The registrations being answered, one per request in progress; under [lock]. */
+    private val pending = ArrayList<Pending>()
+
     /** The one entry per client endpoint and token (RFC 7641 §4.1), of whichever identity registered it. */
     private val byKey = HashMap<ExchangeKey, ServerObservation>()
 
-    /** How many of [byKey] each client endpoint has; under [lock]. */
-    private val perPeer = HashMap<Endpoint, Int>()
+    /** How many of [byKey] there are, and how many each client endpoint has, for the bounds; under [lock]. */
+    private class Share {
+        private val perPeer = HashMap<Endpoint, Int>()
+        var size = 0
+            private set
+
+        fun of(peer: Endpoint): Int = perPeer[peer] ?: 0
+
+        fun add(peer: Endpoint) {
+            perPeer[peer] = of(peer) + 1
+            size++
+        }
+
+        fun remove(peer: Endpoint) {
+            if (of(peer) > 1) perPeer[peer] = of(peer) - 1 else perPeer.remove(peer)
+            size--
+        }
+
+        fun clear() {
+            perPeer.clear()
+            size = 0
+        }
+    }
+
+    private val verified = Share()
+
+    /**
+     * With message security, the observers that nothing verified. Anyone can register them from any address, also from
+     * that of a verified client, which would then get an answer without Observe and never hear of a change.
+     */
+    private val strangers = if (server.config.security == null) verified else Share()
+
+    private fun shareOf(observation: ServerObservation): Share =
+        if (server.isStranger(observation.unprotected, observation.link)) strangers else verified
+
     private var isClosed = false
 
     /** The size of [byKey], written under [lock] and read without it by [CoapServer.stats]. */
@@ -85,82 +145,135 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * new one now uses. A registration of another identity on that endpoint and token neither replaces the entry
      * nor adds one ([Registration.IDENTITY_CONFLICT]), so a client that message security did not authenticate
      * cannot take over an authenticated one's observation, nor have notifications sent to it on its token
-     * (ADR 0008).
+     * (ADR 0008). Nor is one added that the client took back while it was [answered][pending], nor one whose connection
+     * or DTLS session is over ([Registration.LINK_ENDED]): it would stay until the resource next changes, and each new
+     * connection of a client is a new peer, so clients that come and go would fill the lists. Nor is one of a resource
+     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]).
      */
-    suspend fun register(observation: ServerObservation): Registration {
+    suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
         val previous = lock.withLock {
             if (isClosed) return Registration.CLOSED
+            // Under the lock that [sessionEnded] takes to look for observations, once the link says that it has ended:
+            // either this sees the end, or [sessionEnded] comes later and finds the observation. Before anything is
+            // replaced, since a client that is back at the same address may have registered on its next connection.
+            if (observation.link.hasEnded) return Registration.LINK_ENDED
+            if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             if (previous != null && previous.identity != observation.identity) return Registration.IDENTITY_CONFLICT
-            if (previous == null && byKey.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
+            val share = shareOf(observation)
             // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
-            if (previous == null && (perPeer[observation.peer] ?: 0) >= config.maxObserversPerPeer) return Registration.TOO_MANY_FOR_PEER
-            if (previous?.resource !== observation.resource && observersOf(observation.resource).size >= config.maxObserversPerResource) {
+            if (previous == null && share.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
+            if (previous == null && share.of(observation.peer) >= config.maxObserversPerPeer) {
+                return Registration.TOO_MANY_FOR_PEER
+            }
+            if (previous?.resource !== observation.resource &&
+                observersOf(observation.resource).count { shareOf(it) === share } >= config.maxObserversPerResource
+            ) {
                 return Registration.TOO_MANY_FOR_RESOURCE
             }
             byKey[observation.key] = observation
             size = byKey.size
-            if (previous == null) perPeer[observation.peer] = (perPeer[observation.peer] ?: 0) + 1
-            previous?.let(::unindex)
+            share.add(observation.peer)
+            previous?.let {
+                shareOf(it).remove(it.peer)
+                unindex(it)
+            }
             index(observation)
             previous
         }
+        observation.announce { onObservationAdded() }
         previous?.let {
             it.deactivate()
-            server.qBlock.stop(it)
+            it.announce { onObservationRemoved() }
+            server.qBlockOf(it.unprotected, it.link).stop(it)
         }
-        server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.resource.path))
+        server.endpoint.report(EndpointEvent.ObserverAdded(observation.peer, observation.path))
+        // Only now that [removed] finds the observation: CoapResource.remove detaches the resource first and then looks
+        // here for its observers, so whichever comes second sees the other, without a lock they would share.
+        if (observation.resource.root !== server.root) {
+            remove(observation, ObserverRemoved.Reason.RESOURCE_REMOVED)
+            return Registration.REMOVED
+        }
         return Registration.ADDED
+    }
+
+    /** A registration by [peer] on [token] is about to be answered; [end] it whatever comes of it. */
+    suspend fun begin(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?): Pending =
+        Pending(ExchangeKey(peer, token.toHex()), identity).also { lock.withLock { pending += it } }
+
+    /** [registration] was answered, or not. */
+    suspend fun end(registration: Pending) {
+        withContext(NonCancellable) { lock.withLock { pending -= registration } }
     }
 
     /**
      * RFC 7641 §3.6 deregistration, by a request of the registration's [identity] only: a GET with Observe 1
-     * from another identity, or none, cancels nothing (ADR 0008).
+     * from another identity, or none, cancels nothing (ADR 0008). It may overtake the registration, whose handler
+     * still runs, and then keeps it from being added: on a connection the client has no other way to end it, since
+     * there is no Reset (RFC 8323 §7.4).
      */
     suspend fun remove(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?, reason: ObserverRemoved.Reason) {
+        val key = ExchangeKey(peer, token.toHex())
         val observation = lock.withLock {
-            byKey[ExchangeKey(peer, token.toHex())]?.takeIf { it.identity == identity }
+            for (registration in pending) if (registration.key == key && registration.identity == identity) registration.isDeregistered = true
+            byKey[key]?.takeIf { it.identity == identity }
         } ?: return
         remove(observation, reason)
     }
 
-    /** Removes [observation], once, and reports it as [EndpointEvent.ObserverRemoved] with [reason] and [detail]. */
-    suspend fun remove(observation: ServerObservation, reason: ObserverRemoved.Reason, detail: String? = null) {
+    /**
+     * Removes [observation], once, and reports it as [EndpointEvent.ObserverRemoved] with [reason] and [detail]. Returns
+     * whether this call did: not when it was removed before, or replaced by another registration.
+     */
+    suspend fun remove(
+        observation: ServerObservation,
+        reason: ObserverRemoved.Reason,
+        detail: String? = null,
+    ): Boolean {
         val removed = lock.withLock {
             val registered = byKey[observation.key] === observation
             if (registered) {
                 byKey.remove(observation.key)
                 size = byKey.size
-                val remaining = (perPeer[observation.peer] ?: 1) - 1
-                if (remaining > 0) perPeer[observation.peer] = remaining else perPeer.remove(observation.peer)
+                shareOf(observation).remove(observation.peer)
                 unindex(observation)
             }
             registered
         }
         observation.deactivate()
+        // Before anything suspends: a caller cancelled in between would leave the security context in use for good.
+        if (removed) observation.announce { onObservationRemoved() }
         // RFC 9177 §4.5: the rest of a Q-Block2 notification body would only be answered with Resets. After
         // deactivate, so that a body the server installs meanwhile is either stopped here or never installed.
-        server.qBlock.stop(observation)
-        if (!removed) return
-        server.endpoint.report(ObserverRemoved(observation.peer, observation.resource.path, reason, detail))
+        server.qBlockOf(observation.unprotected, observation.link).stop(observation)
+        if (removed) server.endpoint.report(ObserverRemoved(observation.peer, observation.path, reason, detail))
+        return removed
     }
 
     fun changed(resource: ObservableResource) {
         observersOf(resource).forEach { it.schedule() }
     }
 
+    /** Every observation is asked now whether it may go on ([CoapServer.recheckObservations]). */
+    fun recheck() {
+        for (observers in byResource.load().values) observers.forEach { it.recheck() }
+    }
+
     fun count(resource: ObservableResource): Int = observersOf(resource).size
 
     /** How many observers [peer] has, for tests. */
-    internal suspend fun count(peer: Endpoint): Int = lock.withLock { perPeer[peer] ?: 0 }
+    internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }
 
     /** RFC 7641 §3.2: a removed resource sends 4.04 to its observers and forgets them. */
     fun removed(resource: ObservableResource) {
         observersOf(resource).forEach { it.end() }
     }
 
-    /** RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it. */
+    /**
+     * RFC 7252 §9.1.1, RFC 8323 §7.4: observations bound to an ended DTLS session or closed connection end with it.
+     * Those still being registered are not listed yet; [register] sees that their link is over.
+     */
     suspend fun sessionEnded(peer: Endpoint) {
         val bound = lock.withLock { byKey.values.filter { it.peer == peer } }
         bound.forEach { remove(it, ObserverRemoved.Reason.SESSION_ENDED) }
@@ -171,11 +284,14 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val dropped = lock.withLock {
             isClosed = true
             byResource.store(emptyMap())
-            perPeer.clear()
+            for (share in setOf(verified, strangers)) share.clear()
             size = 0
             byKey.values.toList().also { byKey.clear() }
         }
-        dropped.forEach { it.deactivate() }
+        dropped.forEach {
+            it.deactivate()
+            it.announce { onObservationRemoved() }
+        }
     }
 
     private fun observersOf(resource: ObservableResource): List<ServerObservation> = byResource.load()[resource].orEmpty()
@@ -208,7 +324,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
                 val reason = if (ended) ObserverRemoved.Reason.SESSION_ENDED else ObserverRemoved.Reason.FAILED
                 reason to outcome.cause.message
             }
-            is DeliveryOutcome.Delivered, DeliveryOutcome.Released -> null
+            is DeliveryOutcome.Delivered, DeliveryOutcome.Released, DeliveryOutcome.Sent -> null
         }
     }
 }
@@ -225,6 +341,12 @@ internal class ObservationRegistry(private val server: CoapServer) {
  * and the client eventually sees the latest (§4.5). Whether a notification goes Confirmable or
  * Non-confirmable is the link's [NotificationPolicy]: a connection has no message types and writes each one
  * as it is.
+ *
+ * A retransmission repeats the notification as it was, its Observe value included, although RFC 7641 §4.4 wants the value
+ * that is current by then. The value stands for the state it was given to: while that is the latest, the old value
+ * misleads no client (the RFC's second implementation note keeps it too), and once it is not, the notification with the
+ * new state takes the retransmission's place. If that one is not ready yet, the old state must not look like the newest.
+ * A new value would also need a new Partial IV under OSCORE, on a message whose copy the client drops by its Message ID.
  *
  * Changes are coalesced by the resource's [ObservableResource.changeCount], read before each run of the handler,
  * for the registration response and every notification: a change counted by then is in what the handler
@@ -266,6 +388,11 @@ internal class ServerObservation(
     val operationKey: OperationKey,
     registeredAt: Duration,
     /**
+     * The handler's 2.xx response to the registration, whose Content-Format the notifications keep ([keepsFormat]): the
+     * one from before a 2.03, which has none, took its place because the client named its ETag (RFC 7252 §5.10.6.2).
+     */
+    registered: CoapResponse,
+    /**
      * For a registration that carried Q-Block1 or Q-Block2 (RFC 9177 §4.5): the most bytes a block of its
      * notification bodies takes; null for a registration without Q-Block.
      */
@@ -281,6 +408,9 @@ internal class ServerObservation(
 
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())
+
+    /** The resource's path when the client registered: a resource that was removed since does not know it any more. */
+    val path: String = request.options.uriPath.joinToString("/", prefix = "/")
     private val mutex = Mutex()
 
     @Volatile
@@ -325,12 +455,14 @@ internal class ServerObservation(
 
     /**
      * Whether each notification goes Confirmable (RFC 7641 §4.5, §7): interspersed Confirmable ones on a datagram
-     * link, more of them to a client that neither message nor channel security authenticated; under [mutex].
+     * link, by time and by number, and more of them to a client that neither message nor channel security
+     * authenticated; under [mutex].
      */
     private val policy: NotificationPolicy = link.notificationPolicy(
         registeredAt,
         isAuthenticated = identity != null || link.peerIdentity != PeerIdentity.None,
         confirmableInterval = server.config.confirmableNotificationInterval,
+        maxNonConfirmable = server.config.maxNonConfirmableNotifications,
     )
 
     /**
@@ -371,16 +503,29 @@ internal class ServerObservation(
     fun schedule() {
         if (!isActive || scheduled) return
         scheduled = true
-        server.endpoint.launchGuarded("notify ${resource.path}", onFailure = ::failed) { notifyNow() }
+        server.endpoint.launchGuarded("notify $path", onFailure = ::failed) { notifyNow() }
+    }
+
+    /** Whether the observation is to be asked for without a change ([recheck]). */
+    @Volatile
+    private var recheckDue = false
+
+    /**
+     * Ends the observation if its client may not have the state any more, without waiting for the next change
+     * ([CoapServer.endIfRevoked]); otherwise it goes on, and the client hears nothing of it.
+     */
+    fun recheck() {
+        recheckDue = true
+        schedule()
     }
 
     /** Sends a final 4.04 notification and removes the observer (RFC 7641 §3.2). */
     fun end() {
-        server.endpoint.launchGuarded("send the removal notice of ${resource.path}", onFailure = ::failed) {
+        server.endpoint.launchGuarded("send the removal notice of $path", onFailure = ::failed) {
             mutex.withLock {
                 if (!isActive) return@withLock
-                server.observations.remove(this@ServerObservation, ObserverRemoved.Reason.RESOURCE_REMOVED)
-                server.sendRemovalNotice(this@ServerObservation)
+                val notFound = CoapResponse(CoapCode.NOT_FOUND)
+                server.end(this@ServerObservation, notFound, ObserverRemoved.Reason.RESOURCE_REMOVED)
             }
         }
     }
@@ -395,6 +540,18 @@ internal class ServerObservation(
     }
 
     /**
+     * Tells message security, if it protects the observation, that it was added or ended. [event] does not suspend, so
+     * no exception from it is a cancellation of this coroutine.
+     */
+    fun announce(event: UnprotectedRequest.() -> Unit) {
+        try {
+            unprotected?.event()
+        } catch (thrown: Throwable) {
+            server.log.error(thrown.asException()) { "Message security failed to take note of an observer of $path" }
+        }
+    }
+
+    /**
      * The Q-Block2 [body] of this observation is settled: a change meanwhile sends the next notification
      * (RFC 9177 §4.5). Taken under [mutex], so a change that found the body outstanding is not missed.
      */
@@ -403,8 +560,11 @@ internal class ServerObservation(
         if (changed) schedule()
     }
 
-    /** Whether a notification is due: a change counted after the latest handler run, or one to send again. */
-    private fun hasNews(): Boolean = resendDue || resource.changeCount != notifiedChanges
+    /**
+     * Whether there is something to do: a change counted after the latest handler run, one to send again, or a
+     * [recheck].
+     */
+    private fun hasNews(): Boolean = recheckDue || resendDue || resource.changeCount != notifiedChanges
 
     /**
      * A bound of the endpoint refused the latest notification, or a block of its Q-Block2 body, with [error]
@@ -420,8 +580,8 @@ internal class ServerObservation(
         val wait = server.endpoint.parameters.ackTimeout * (1 shl minOf(refusals, MAX_BACKOFF_DOUBLINGS))
         refusals++
         retryAt = now + wait
-        server.log.debug { "Notification of ${resource.path} to $peer not sent, again in $wait: ${error.message}" }
-        server.endpoint.launchGuarded("notify ${resource.path} again") {
+        server.log.debug { "Notification to $peer not sent, again in $wait: ${error.message}" }
+        server.endpoint.launchGuarded("notify $path again") {
             delay(wait)
             schedule()
         }
@@ -434,6 +594,11 @@ internal class ServerObservation(
         if (!registrationSent) return@withLock
         // A change that is already in the latest notification, coalesced although it started this coroutine.
         if (!hasNews()) return@withLock
+        if (recheckDue) {
+            // Ahead of everything a notification waits for below: a withdrawn right waits for none of it.
+            recheckDue = false
+            if (server.endIfRevoked(this) || !hasNews()) return@withLock
+        }
         val now = server.endpoint.now()
         // A refused notification waits for its back-off; the retry then sends the latest state.
         if (retryAt?.let { now < it } == true) return@withLock
@@ -456,12 +621,14 @@ internal class ServerObservation(
         try {
             val notification = server.notification(this, type)
             if (notification == null) {
-                // A Q-Block2 body went out (or the observation ended meanwhile), unless its first block was refused.
+                // A Q-Block2 body went out, unless its first block was refused, or the observation ended.
                 if (refusals != refusedBefore) return@withLock
                 if (latest !== body) policy.sent(confirmable, now)
                 refusals = 0
                 return@withLock
             }
+            // Protecting it may take a while as well, and the observation may be over since.
+            if (!isActive) return@withLock
             if (current != null && link.supersede(current, notification)) return@withLock
             // RFC 7641 §4.5.1: a Non-confirmable notification holds the client's NSTART slot this long.
             val slotHold = if (confirmable) null else server.config.nonConfirmableNotificationInterval
@@ -475,10 +642,35 @@ internal class ServerObservation(
         }
     }
 
-    override fun toString(): String = "ServerObservation(${resource.path}, $peer, token=${key.token})"
+    /**
+     * The Content-Format of the registration's response, [NO_FORMAT] when it had none; null until a representation
+     * came, as a 2.03 is none. Under [mutex].
+     */
+    private var format: Int? = formatOf(registered)
+
+    /**
+     * Whether [response], a 2.xx, may follow the registration's: "the Content-Format specified in a 2.xx notification
+     * MUST be the same as the one used in the initial response" (RFC 7641 §4.2). A response without one is in another
+     * format than any response with one. A 2.03 may always: it stands for a representation the client has (§3.2). The
+     * caller holds [mutex], since the first representation after a registration answered with 2.03 decides.
+     */
+    fun keepsFormat(response: CoapResponse): Boolean {
+        val next = formatOf(response) ?: return true
+        val expected = format ?: next.also { format = it }
+        return next == expected
+    }
+
+    private fun formatOf(response: CoapResponse): Int? =
+        if (response.code == CoapCode.VALID) null else response.contentFormat ?: NO_FORMAT
+
+    /** For log lines, and so without the path, which message security may have hidden on the wire. */
+    override fun toString(): String = "ServerObservation($peer, token=${key.token})"
 
     private companion object {
         /** The back-off of a refused notification grows to ACK_TIMEOUT × 2⁵, about a minute, and no further. */
         const val MAX_BACKOFF_DOUBLINGS = 5
+
+        /** Below every Content-Format number (RFC 7252 §12.3). */
+        const val NO_FORMAT = -1
     }
 }
