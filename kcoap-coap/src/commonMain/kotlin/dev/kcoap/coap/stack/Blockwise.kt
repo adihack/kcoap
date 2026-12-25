@@ -84,13 +84,6 @@ internal object Blockwise {
     fun withLongestToken(request: CoapMessage): CoapMessage =
         request.toBuilder().apply { token = ByteArray(CoapMessage.MAX_TOKEN_LENGTH) }.build()
 
-    /** The [length] bytes of [body] from [offset], and whether more follow. Null if beyond the end. */
-    fun slice(body: ByteArray, offset: Long, length: Int): Pair<ByteArray, Boolean>? {
-        if (offset > body.size || (offset == body.size.toLong() && offset > 0)) return null
-        val end = minOf(body.size.toLong(), offset + length).toInt()
-        return body.copyOfRange(offset.toInt(), end) to (end < body.size)
-    }
-
     /**
      * RFC 7959 §2.2: a block number has 20 bits, so [bodySize] bytes fit only blocks large enough, and 16 MiB is the
      * most in blocks of 16 bytes. The peer may choose the size (§2.3, §2.9.3), so a body that no longer fits is a

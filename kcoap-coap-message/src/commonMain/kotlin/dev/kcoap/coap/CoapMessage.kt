@@ -10,16 +10,25 @@ import dev.kcoap.common.toHex
  * not exist on the wire: the reliable codec ignores them when encoding and sets `CON` and 0 when
  * decoding.
  */
-public class CoapMessage(
+public class CoapMessage private constructor(
     public val type: CoapMessageType,
     public val code: CoapCode,
     public val messageId: Int,
-    token: ByteArray,
+    /** Shared with the messages and responses this one was derived from or into, so never changed and never handed out. */
+    private val tokenBytes: ByteArray,
     public val options: OptionSet,
-    payload: ByteArray,
+    /** Shared like [tokenBytes]: a message is derived several times on its way, and its payload may be a whole body. */
+    internal val payloadBytes: ByteArray,
+    @Suppress("UNUSED_PARAMETER") areShared: Unit,
 ) {
-    private val tokenBytes = token.copyOf()
-    private val payloadBytes = payload.copyOf()
+    public constructor(
+        type: CoapMessageType,
+        code: CoapCode,
+        messageId: Int,
+        token: ByteArray,
+        options: OptionSet,
+        payload: ByteArray,
+    ) : this(type, code, messageId, token.copyOf(), options, payload.copyOf(), Unit)
 
     init {
         require(messageId in 0..0xFFFF) { "Message ID out of range: $messageId" }
@@ -88,7 +97,20 @@ public class CoapMessage(
         public var code: CoapCode = source?.code ?: CoapCode.EMPTY
         public var messageId: Int = source?.messageId ?: 0
         public var token: ByteArray = source?.token ?: ByteArray(0)
-        public var payload: ByteArray = source?.payload ?: ByteArray(0)
+
+        /** The source's own payload until somebody asks for it, who may change what he gets, or sets another. */
+        private var shared: ByteArray? = source?.payloadBytes
+        private var own: ByteArray = NO_BYTES
+        public var payload: ByteArray
+            get() {
+                shared?.let { own = it.copyOf() }
+                shared = null
+                return own
+            }
+            set(value) {
+                own = value
+                shared = null
+            }
         private val options: OptionSet.Builder = source?.options?.toBuilder() ?: OptionSet.Builder()
 
         public constructor() : this(null)
@@ -103,12 +125,24 @@ public class CoapMessage(
 
         public fun payload(text: String): Builder = apply { payload = text.encodeToByteArray() }
 
-        public fun build(): CoapMessage = CoapMessage(type, code, messageId, token, options.build(), payload)
+        public fun build(): CoapMessage = sharing(type, code, messageId, token.copyOf(), options.build(), shared ?: own.copyOf())
     }
 
     public companion object {
         /** RFC 7252 §3: tokens are 0 to 8 bytes. */
         public const val MAX_TOKEN_LENGTH: Int = 8
+
+        private val NO_BYTES = ByteArray(0)
+
+        /** A message that keeps [token] and [payload] themselves: for arrays that nobody changes or hands out from now on. */
+        internal fun sharing(
+            type: CoapMessageType,
+            code: CoapCode,
+            messageId: Int,
+            token: ByteArray,
+            options: OptionSet,
+            payload: ByteArray,
+        ): CoapMessage = CoapMessage(type, code, messageId, token, options, payload, Unit)
 
         public fun build(block: Builder.() -> Unit): CoapMessage = Builder().apply(block).build()
 

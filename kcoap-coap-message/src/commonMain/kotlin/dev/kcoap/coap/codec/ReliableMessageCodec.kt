@@ -21,7 +21,7 @@ public class ReliableMessageCodec private constructor(private val webSocket: Boo
     override fun encode(message: CoapMessage): ByteArray {
         val token = message.token
         val body = ByteArrayBuilder(16 + message.payloadSize)
-        OptionCodec.write(message.options, message.payload, body)
+        OptionCodec.write(message.options, message.payloadBytes, body)
         val bodyBytes = body.toByteArray()
 
         val out = ByteArrayBuilder(6 + token.size + bodyBytes.size)
@@ -79,7 +79,7 @@ internal class FrameHeader(
         if (code.isEmpty && (token.isNotEmpty() || !rest.options.isEmpty() || rest.payload.isNotEmpty())) {
             throw CoapFormatException("Empty message with content")
         }
-        return CoapMessage(CoapMessageType.CON, code, 0, token, rest.options, rest.payload)
+        return CoapMessage.sharing(CoapMessageType.CON, code, 0, token, rest.options, rest.payload)
     }
 
     companion object {

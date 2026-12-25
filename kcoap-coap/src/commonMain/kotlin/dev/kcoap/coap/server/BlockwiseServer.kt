@@ -244,7 +244,7 @@ internal class BlockwiseServer(
         val from = if (requested == null || requested.number == 0L || isPart) {
             requested
         } else {
-            BlockOption(0, false, requested.sizeExponent).takeIf { response.payload.size > it.size }
+            BlockOption(0, false, requested.sizeExponent).takeIf { response.payloadSize > it.size }
         }
         val cut = cut(token, from, response, reserve, limits)
         cut.representation?.let { whole -> locked { representations.put(key, Representation(whole), now) }?.let(onEvicted) }
@@ -258,28 +258,36 @@ internal class BlockwiseServer(
         // RFC 7252 §5.9.1.3: a 2.03 has no payload, so Block2 and Size2 would describe a body that is not there.
         if (response.code == CoapCode.VALID && response.payloadSize == 0) return Cut(response)
         if (requested == null && Blockwise.fits(response.toMessage(token), limits, reserve)) return Cut(response)
-        val body = response.payload
+        val total = response.payloadSize
         val needsETag = response.options.etags.isEmpty()
         // The largest header a block can have: an ETag of 8 bytes, a 3-byte Block2 and Size2.
         val header = response.withOptions {
             if (needsETag) etag(ByteArray(8))
             block2(BlockOption(BlockOption.MAX_NUMBER, true, 6))
-            size2(body.size.toLong())
+            size2(total.toLong())
         }
         val limit = minOf(config.maxBlockSize, requested?.size ?: Blockwise.MAX_BLOCK_SIZE)
         val bertWanted = config.maxBlockSize == Blockwise.MAX_BLOCK_SIZE && (requested == null || requested.isBert)
         val sizing = (if (bertWanted) Blockwise.bertSizing(limits, header.toMessage(token), reserve) else null)
             ?: Blockwise.fittingBlockSize(limits, header.toMessage(token), reserve, limit)?.let(BlockSizing::of)
             ?: return Cut(CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, "Response options do not fit a message"))
-        val isMultiBlock = body.size > sizing.chunk
-        val full = if (needsETag && isMultiBlock) response.withOptions { etag(entityTags.of(body, response.contentFormat)) } else response
+        val isMultiBlock = total > sizing.chunk
+        val full = if (needsETag && isMultiBlock) {
+            // The one place that takes all of the body, and once per representation: the kept one has its ETag.
+            val tag = entityTags.of(response.payload, response.contentFormat)
+            response.withOptions { etag(tag) }
+        } else {
+            response
+        }
         // A request for a larger block than fits is answered from the same offset in smaller blocks.
         val offset = if (requested == null) 0 else requested.offset / sizing.unit * sizing.unit
-        val (slice, more) = Blockwise.slice(body, offset, sizing.length(offset, body.size))
-            ?: return Cut(CoapResponse.error(CoapCode.BAD_OPTION, "Block ${requested?.number} is beyond the end of the body"))
+        if (offset > 0 && offset >= total) {
+            return Cut(CoapResponse.error(CoapCode.BAD_OPTION, "Block ${requested?.number} is beyond the end of the body"))
+        }
+        val end = minOf(total.toLong(), offset + sizing.length(offset, total)).toInt()
         val options = full.options.toBuilder().apply {
-            block2(sizing.option(offset, more))
-            size2(body.size.toLong())
+            block2(sizing.option(offset, end < total))
+            size2(total.toLong())
         }.build()
         // Later blocks are plain responses: a notification's Observe stays with its first block, and so does the Block1
         // that acknowledges the end of an upload (RFC 7959 §2.3, Figures 10 and 11).
@@ -291,7 +299,7 @@ internal class BlockwiseServer(
         } else {
             null
         }
-        return Cut(CoapResponse(full.code, options, slice), representation)
+        return Cut(CoapResponse(full.code, options, full.payloadSlice(offset.toInt(), end)), representation)
     }
 
     /** Drops every transfer of [peer], whose endpoint is gone. */

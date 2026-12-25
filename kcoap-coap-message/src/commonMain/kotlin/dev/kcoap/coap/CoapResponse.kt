@@ -10,12 +10,18 @@ import kotlin.time.Duration.Companion.seconds
  *
  * A server resource returns one; a client receives one. Immutable.
  */
-public class CoapResponse(
+public class CoapResponse private constructor(
     public val code: CoapCode,
-    public val options: OptionSet = OptionSet.EMPTY,
-    payload: ByteArray = ByteArray(0),
+    public val options: OptionSet,
+    /** Shared with the responses and messages derived from this one, so never changed and never handed out. */
+    private val body: ByteArray,
+    @Suppress("UNUSED_PARAMETER") isShared: Unit,
 ) {
-    private val body = payload.copyOf()
+    public constructor(
+        code: CoapCode,
+        options: OptionSet = OptionSet.EMPTY,
+        payload: ByteArray = ByteArray(0),
+    ) : this(code, options, payload.copyOf(), Unit)
 
     init {
         require(code.isResponse) { "$code is not a response code" }
@@ -47,14 +53,19 @@ public class CoapResponse(
 
     /** A copy with [block] applied to its options. */
     public fun withOptions(block: OptionSet.Builder.() -> Unit): CoapResponse =
-        CoapResponse(code, options.toBuilder().apply(block).build(), body)
+        CoapResponse(code, options.toBuilder().apply(block).build(), body, Unit)
+
+    /** The bytes of the body from [start] until [end], for a server that sends it in blocks and would copy all of it for each. */
+    @InternalKcoapApi
+    public fun payloadSlice(start: Int, end: Int): ByteArray = body.copyOfRange(start, end)
 
     /**
      * This response as a message with [token], for the stack to send: the type and Message ID are placeholders
      * that the messaging layer replaces (RFC 7252 §4), and a reliable transport has neither (RFC 8323 §3.2).
      */
     @InternalKcoapApi
-    public fun toMessage(token: ByteArray): CoapMessage = CoapMessage(CoapMessageType.CON, code, 0, token, options, body)
+    public fun toMessage(token: ByteArray): CoapMessage =
+        CoapMessage.sharing(CoapMessageType.CON, code, 0, token.copyOf(), options, body)
 
     override fun equals(other: Any?): Boolean =
         other is CoapResponse && code == other.code && options == other.options && body.contentEquals(other.body)
@@ -124,7 +135,7 @@ public class CoapResponse(
          *   or an Empty message.
          */
         public fun from(message: CoapMessage): CoapResponse =
-            CoapResponse(message.code, message.options, message.payload)
+            CoapResponse(message.code, message.options, message.payloadBytes, Unit)
 
         /** RFC 7252 §5.10.5: Max-Age is an unsigned integer of up to 4 bytes. */
         private const val MAX_AGE_LIMIT: Long = 0xFFFF_FFFFL
