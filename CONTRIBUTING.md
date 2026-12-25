@@ -69,7 +69,8 @@ tests included.
 | unit tests on the JVM, Linux native, JS and Wasm | nothing else |
 | interop tests against libcoap and libedhoc | Docker |
 | the Apple targets (iOS, macOS) | a Mac with Xcode |
-| the Android sample app | the Android SDK |
+| the Android sample app and the tests on Android | the Android SDK, and a device or, for the emulator, KVM |
+| the tests in a browser | Chrome, Chromium or Firefox |
 
 ```bash
 git clone https://github.com/adihack/kcoap.git
@@ -86,6 +87,8 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | `scripts/test coverage` | unit and interop tests, the coverage reports and the coverage floors |
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
+| `scripts/test browser` | the js and Wasm tests in a headless browser |
+| `scripts/android-emulator 26 scripts/test android` | kcoap's JVM and common tests and the sample app on an Android emulator |
 | `scripts/test all` | unit, interop and coverage |
 | `scripts/check-status` | whether the documents agree about what is implemented, in a second and without Gradle |
 | `scripts/lint` | the formatting of the Kotlin files, in seconds and without Gradle ([code style](docs/code-style.md#checked-by-a-machine)) |

@@ -76,5 +76,6 @@ nothing is planned. Browsers have `coaps+ws` only.
   the reason as its cause.
 - `coaps+ws` is not part of this: the WebSocket connector uses its ktor engine's TLS (docs/platforms.md).
 - Android runs this code with its own provider, Conscrypt, whose engine reports its states in other ways than the JDK's.
-  The tests run on both, with Conscrypt built for a JVM, and `checkAndroidApi` keeps the calls within API level 26; no
-  test has run on a device.
+  The tests run on both, with Conscrypt built for a JVM, and on Android emulators with the system's own, whose
+  versions differ from each other too: 8.0 never takes a record that is too long, 8.1 throws for a close_notify, and
+  neither sends one. `checkAndroidApi` keeps the calls within API level 26.

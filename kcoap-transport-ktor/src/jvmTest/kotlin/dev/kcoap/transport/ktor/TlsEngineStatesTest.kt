@@ -1,6 +1,7 @@
 package dev.kcoap.transport.ktor
 
 import java.io.IOException
+import java.io.EOFException
 import java.nio.ByteBuffer
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLEngineResult
@@ -24,7 +25,8 @@ import kotlinx.coroutines.channels.Channel
 class TlsEngineStatesTest {
     /**
      * An engine whose [wraps] come one after the other, each with the status that the engine has from then on, and break
-     * when there are none. It unwraps [unwraps], and then fails with [failure].
+     * when there are none. It unwraps [unwraps], and then fails with [failure], or with the last of them again and again
+     * when [isStuck]. With [repeatsFailure] it first throws [failure] once more when it is asked to wrap.
      */
     private class ScriptedEngine(
         private var status: HandshakeStatus,
@@ -32,6 +34,8 @@ class TlsEngineStatesTest {
         private val unwraps: List<SSLEngineResult> = emptyList(),
         private val failure: SSLException = SSLException("nothing to unwrap"),
         version: String = "TLSv1.3",
+        private val isStuck: Boolean = false,
+        private var repeatsFailure: Boolean = false,
     ) : SSLEngine() {
         private val session = object : SSLSession by tlsContext(null, null).createSSLEngine().session {
             override fun getProtocol() = version
@@ -43,6 +47,7 @@ class TlsEngineStatesTest {
             private set
 
         override fun wrap(sources: Array<out ByteBuffer>?, offset: Int, length: Int, destination: ByteBuffer): SSLEngineResult {
+            if (repeatsFailure) throw failure.also { repeatsFailure = false }
             check(wraps.isNotEmpty()) { "broken" }
             val (result, next) = wraps[minOf(asked++, wraps.lastIndex)]
             sources!![offset].apply { position(position() + result.bytesConsumed()) }
@@ -51,8 +56,14 @@ class TlsEngineStatesTest {
             return result
         }
 
-        override fun unwrap(source: ByteBuffer?, destinations: Array<out ByteBuffer>?, offset: Int, length: Int): SSLEngineResult =
-            if (received.hasNext()) received.next() else throw failure
+        override fun unwrap(source: ByteBuffer?, destinations: Array<out ByteBuffer>?, offset: Int, length: Int): SSLEngineResult = when {
+            received.hasNext() -> received.next()
+            !isStuck -> throw failure
+            // A test cannot end a loop that never suspends, so this does.
+            stuck++ < 1000 -> unwraps.last()
+            else -> throw AssertionError("asked again and again")
+        }
+        private var stuck = 0
 
         override fun getHandshakeStatus(): HandshakeStatus = status
         override fun getSession(): SSLSession = session
@@ -84,6 +95,23 @@ class TlsEngineStatesTest {
     private fun streamOf(engine: SSLEngine) = TlsStream(MemoryPipe(Channel<ByteArray>().apply { close() }, sent), engine)
 
     private fun wrote(status: Status, handshake: HandshakeStatus, bytes: Int = 0) = SSLEngineResult(status, handshake, 0, bytes)
+
+    /**
+     * Android 8.1 throws for the peer's close_notify (RFC 8446 §6.1). It is no cut: the engine sees records only, and
+     * not that the connection has ended.
+     */
+    @Test
+    fun aCloseNotifyThatIsThrownIsTheEndOfTheStream() = real {
+        val thrown = SSLException(EOFException("Read error"))
+        val stream = streamOf(ScriptedEngine(HandshakeStatus.NOT_HANDSHAKING, failure = thrown))
+        stream.handshake(5.seconds)
+        repeat(2) { assertEquals(-1, stream.read(ByteArray(1), 0, 1)) }
+        assertTrue(sent.isEmpty)
+
+        val early = streamOf(ScriptedEngine(HandshakeStatus.NEED_UNWRAP, failure = thrown))
+        val error = assertFailsWith<SSLHandshakeException> { early.handshake(5.seconds) }
+        assertEquals("The peer ended the connection during the TLS handshake", error.message)
+    }
 
     /** Every Android: after the peer's last flight, one wrap without bytes says that the handshake is over. */
     @Test
@@ -168,6 +196,49 @@ class TlsEngineStatesTest {
             assertContentEquals(ByteArray(7) { ALERT }, sent.receive(), version)
             assertTrue(sent.isEmpty, "$version: one alert")
         }
+    }
+
+    /**
+     * Android 8.0: about a record of 65535 bytes, more than RFC 8446 §5.2 allows, the engine says that all is well, and
+     * takes nothing of it, however often it is asked. Anybody on the path can send one, and would keep a thread busy for
+     * good.
+     */
+    @Test
+    fun aRecordThatTheEngineNeverTakesFailsTheStream() = real {
+        val engine = ScriptedEngine(
+            HandshakeStatus.NOT_HANDSHAKING,
+            wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING) to HandshakeStatus.NOT_HANDSHAKING,
+            unwraps = listOf(wrote(Status.OK, HandshakeStatus.NOT_HANDSHAKING)),
+            isStuck = true,
+        )
+        val stream = streamOf(engine).apply { handshake(5.seconds) }
+        repeat(2) {
+            val error = assertFailsWith<SSLException> { stream.read(ByteArray(1), 0, 1) }
+            assertEquals("The peer sent a TLS record that is refused", error.message)
+        }
+    }
+
+    /** In the handshake such an engine gets what the peer sends next, and with it the handshake its end or its timeout. */
+    @Test
+    fun anEngineThatTakesNothingInTheHandshakeWaitsForMore() = real {
+        val nothing = wrote(Status.OK, HandshakeStatus.NEED_UNWRAP)
+        val engine = ScriptedEngine(HandshakeStatus.NEED_UNWRAP, unwraps = listOf(nothing), isStuck = true)
+        val error = assertFailsWith<SSLHandshakeException> { streamOf(engine).handshake(5.seconds) }
+        assertEquals("The peer ended the connection during the TLS handshake", error.message)
+    }
+
+    /** Android 8.0: asked for its alert, the engine first throws once more what it failed of. The alert comes after that. */
+    @Test
+    fun anAlertThatComesAfterTheFailureWasRepeatedGoesOut() = real {
+        val engine = ScriptedEngine(
+            HandshakeStatus.NEED_UNWRAP,
+            wrote(Status.OK, HandshakeStatus.NEED_UNWRAP, 7) to HandshakeStatus.NEED_UNWRAP,
+            wrote(Status.OK, HandshakeStatus.NEED_UNWRAP) to HandshakeStatus.NEED_UNWRAP,
+            failure = SSLHandshakeException("refused"),
+            repeatsFailure = true,
+        )
+        assertEquals("refused", assertFailsWith<IOException> { streamOf(engine).handshake(5.seconds) }.message)
+        assertContentEquals(ByteArray(7) { ALERT }, sent.receive())
     }
 
     /** The JDK's, when a writer meanwhile sent what the result announced: nothing is wrong, and reading goes on. */

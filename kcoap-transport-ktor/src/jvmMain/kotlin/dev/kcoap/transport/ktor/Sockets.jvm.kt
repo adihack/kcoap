@@ -30,6 +30,7 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -65,13 +66,21 @@ internal actual suspend fun connectTcp(
     peer: Endpoint.Tcp,
     selector: SelectorManager,
     onReleased: () -> Unit,
-): ByteStreamConnection = KtorTcpConnection(
-    // Small messages, often a request at a time: Nagle's algorithm would only add latency.
-    asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } },
-    peer,
-    selector,
-    onReleased,
-)
+): ByteStreamConnection {
+    var opened: Socket? = null
+    try {
+        // Not on the caller's thread: an app's is often Android's main thread, which may not even begin to connect.
+        val socket = withContext(Dispatchers.IO) {
+            // Small messages, often a request at a time: Nagle's algorithm would only add latency.
+            asFailure { aSocket(selector).tcp().connect(address.toKtor()) { noDelay = true } }.also { opened = it }
+        }
+        return KtorTcpConnection(socket, peer, selector, onReleased)
+    } catch (e: CancellationException) {
+        // The caller was cancelled while the connection was on its way back to its thread.
+        opened?.close()
+        throw e
+    }
+}
 
 /** With the interface by its index, which the JDK takes as it is; it would look a name up among the interfaces. */
 private fun SocketAddress.toKtor() = InetSocketAddress(if (ip.scopeId == 0) ip.literal else "${ip.literal}%${ip.scopeId}", port)

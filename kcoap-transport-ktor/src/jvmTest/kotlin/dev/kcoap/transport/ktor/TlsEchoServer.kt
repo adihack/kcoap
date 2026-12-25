@@ -10,6 +10,7 @@ import java.util.Collections
 import javax.net.ssl.ExtendedSSLSession
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SNIHostName
+import javax.net.ssl.SNIServerName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -26,9 +27,9 @@ import kotlin.concurrent.thread
 class TlsEchoServer(
     chain: List<X509Certificate>,
     key: PrivateKey,
-    protocols: Array<String> = arrayOf("TLSv1.2", "TLSv1.3"),
+    protocols: Array<String> = TlsHere.versions.toTypedArray(),
     atPort: Int = 0,
-    applicationProtocols: List<String> = listOf("coap"),
+    private val applicationProtocols: List<String> = listOf("coap"),
     clientAnchor: X509Certificate? = null,
     private val conversation: (SSLSocket) -> Unit = { echo(it.inputStream, it.outputStream) },
 ) : AutoCloseable {
@@ -65,7 +66,6 @@ class TlsEchoServer(
         server = context.serverSocketFactory.createServerSocket(atPort, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
         server.enabledProtocols = protocols
         server.needClientAuth = clientAnchor != null
-        server.sslParameters = server.sslParameters.apply { this.applicationProtocols = applicationProtocols.toTypedArray() }
         thread(isDaemon = true, name = "tls-echo-accept") {
             while (!server.isClosed) {
                 val socket = try {
@@ -84,12 +84,16 @@ class TlsEchoServer(
     private fun serve(socket: SSLSocket) {
         socket.use {
             try {
+                // Here and not on the server socket, which on Android passes no protocols on.
+                if (TlsHere.hasAlpn) socket.sslParameters = socket.sslParameters.apply { applicationProtocols = this@TlsEchoServer.applicationProtocols.toTypedArray() }
                 socket.startHandshake()
-                val names = (socket.session as ExtendedSSLSession).requestedServerNames
-                serverNames += names.filterIsInstance<SNIHostName>().firstOrNull()?.asciiName
+                // Android 8.0 says null for none, whatever its own annotations say.
+                val names: List<SNIServerName>? = (socket.session as ExtendedSSLSession).requestedServerNames
+                serverNames += names.orEmpty().filterIsInstance<SNIHostName>().firstOrNull()?.asciiName
                 cipherSuites += socket.session.cipherSuite
                 versions += socket.session.protocol
-                negotiated += socket.applicationProtocol
+                // Conscrypt says null for none.
+                negotiated += if (TlsHere.hasAlpn) socket.applicationProtocol.orEmpty() else ""
                 conversation(socket)
             } catch (e: Exception) {
                 // A refused handshake or a client that went away: most tests look at the client's side.

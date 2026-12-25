@@ -66,6 +66,7 @@ class HostAwareTrustTest {
     /** On the JVM, Android's class does not exist, so the connector keeps the two-argument check. */
     @Test
     fun theJvmHasNoHostAwareCheck() {
+        assumeJdk("Android has it")
         assertEquals("android.net.http.X509TrustManagerExtensions", HostAwareTrust.ANDROID_EXTENSIONS)
         assertNull(HostAwareTrust.find(anchors))
         val counting = Counting(anchors)

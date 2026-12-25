@@ -32,7 +32,8 @@ import kotlinx.coroutines.withTimeout
 class StalledTcpPeerTest {
     private fun usedMemory(): Long {
         val runtime = Runtime.getRuntime()
-        System.gc()
+        // Android's System.gc() alone does nothing.
+        runtime.gc()
         return runtime.totalMemory() - runtime.freeMemory()
     }
 

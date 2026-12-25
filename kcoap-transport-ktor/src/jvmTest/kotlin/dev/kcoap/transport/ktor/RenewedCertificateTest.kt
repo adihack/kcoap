@@ -40,14 +40,14 @@ class RenewedCertificateTest {
             val authority = TestCertificates.authority("kcoap test CA")
             fun issue(name: String) = TestCertificates.issue(authority, name, dnsNames = listOf("localhost"))
             val keys = RenewableKeyManager(issue("first").identity().keyManager)
-            val listener = KtorTlsListener.bind(TlsServerConfig(TlsIdentity(keys)), "127.0.0.1")
+            val listener = KtorTlsListener.bind(serverConfig(TlsIdentity(keys)), "127.0.0.1")
             val server = CoapServer(listOf(listener), scope) {
                 resource("hello") { get { CoapResponse.content("Hello") } }
             }
             val uri = "coaps+tcp://localhost:${listener.localEndpoint.port}/hello"
             val seen = mutableListOf<String>()
             val lookAtIt = CertificatePinner { _, chain -> seen.add(chain[0].subjectX500Principal.name) }
-            val config = TlsClientConfig(TlsTrust.Anchors(listOf(authority.certificate)), lookAtIt)
+            val config = clientConfig(TlsTrust.Anchors(listOf(authority.certificate)), lookAtIt)
             fun client() = CoapClient(listOf(KtorTlsConnector(config)), scope)
             val early = client()
             assertEquals("Hello", early.get(uri).payloadAsText())

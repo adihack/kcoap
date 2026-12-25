@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /** The TLS that the jvm code finds where it runs. */
 internal enum class PlatformTls {
+    /** The platform's own: the JDK's on a JVM, and on an Android device what that has. */
     JDK {
         override suspend fun <T> asPlatformWhile(block: suspend () -> T): T = block()
     },
@@ -28,6 +29,9 @@ internal enum class PlatformTls {
         }
     }, ;
 
+    /** Whether it is Conscrypt, whose engine reports its states in other ways than the JDK's. */
+    val isConscrypt: Boolean get() = this == ANDROID || TlsHere.androidLevel != null
+
     /**
      * Runs [block] on this platform: until it ends, everybody who asks for an `SSLContext` or a trust manager gets this
      * one's. They belong together: Conscrypt's engine names the key exchange of TLS 1.3 to the trust manager in a way
@@ -45,12 +49,15 @@ internal enum class PlatformTls {
         }
     }
 
-    private companion object {
+    internal companion object {
+        /** Those that a test can run on here; a device has none but its own. */
+        val here: List<PlatformTls> = if (TlsHere.androidLevel == null) entries else listOf(JDK)
+
         /** An Error too: a native library that is not there or does not load is an UnsatisfiedLinkError. */
         private val conscrypt: Result<Provider> by lazy { runCatching { TlsOnly(Conscrypt.newProviderBuilder().provideTrustManager(true).build()) } }
 
         /** Skips the test where Conscrypt has no native library, which it has where kcoap's CI runs these tests. */
-        fun runningConscrypt(): Provider = conscrypt.getOrElse { failure ->
+        private fun runningConscrypt(): Provider = conscrypt.getOrElse { failure ->
             val system = "${System.getProperty("os.name")} ${System.getProperty("os.arch")}"
             if (system == "Linux amd64") throw AssertionError("Conscrypt has to run on $system", failure)
             assumeTrue(false, "Conscrypt's native library does not load on $system: $failure")

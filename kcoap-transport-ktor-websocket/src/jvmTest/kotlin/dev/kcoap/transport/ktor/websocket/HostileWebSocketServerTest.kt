@@ -42,17 +42,33 @@ class HostileWebSocketServerTest {
         subprotocol: String = CoapScheme.WEBSOCKET_SUBPROTOCOL,
         client: suspend (KtorWebSocketConnector, Endpoint) -> Unit,
     ) = runBlocking(Dispatchers.IO) {
-        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             // A small buffer, so that a server that does not read is felt soon.
             server.receiveBufferSize = 4096
             var accepted: Socket? = null
-            thread(isDaemon = true) { server.accept().also { accepted = it }.run { answerHandshake(this, subprotocol); behave(this) } }
+            serving {
+                server.accept().also { accepted = it }.run {
+                    answerHandshake(this, subprotocol)
+                    behave(this)
+                }
+            }
             val connector = KtorWebSocketConnector()
             try {
                 withTimeout(20.seconds) { client(connector, Endpoint.WebSocket.of("127.0.0.1", server.localPort)) }
             } finally {
                 accepted?.close()
                 connector.close()
+            }
+        }
+    }
+
+    /** The server's side, which ends when the test closes its sockets; on Android, what a thread throws ends the process. */
+    private fun serving(block: () -> Unit) {
+        thread(isDaemon = true) {
+            try {
+                block()
+            } catch (_: SocketException) {
+                // The client is done, and so is the server.
             }
         }
     }
@@ -140,7 +156,7 @@ class HostileWebSocketServerTest {
     private fun Socket.seesTheEnd(): Boolean {
         soTimeout = 10_000
         return try {
-            getInputStream().readAllBytes()
+            getInputStream().readBytes()
             true
         } catch (_: SocketTimeoutException) {
             false
@@ -186,9 +202,9 @@ class HostileWebSocketServerTest {
     /** A server that takes the TCP connection and never answers the handshake keeps nothing of a client that gave up. */
     @Test
     fun aHandshakeThatIsGivenUpEndsTheConnection() = runBlocking(Dispatchers.IO) {
-        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val ended = CompletableDeferred<Boolean>()
-            thread(isDaemon = true) { server.accept().use { ended.complete(it.seesTheEnd()) } }
+            serving { server.accept().use { ended.complete(it.seesTheEnd()) } }
             val connector = KtorWebSocketConnector()
             try {
                 assertNull(withTimeoutOrNull(500.milliseconds) { connector.connect(Endpoint.WebSocket.of("127.0.0.1", server.localPort)) })
@@ -208,13 +224,14 @@ class HostileWebSocketServerTest {
         val connector = KtorWebSocketConnector()
         try {
             repeat(300) { round ->
-                ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+                ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
                     val received = CompletableDeferred<Int>()
-                    thread(isDaemon = true) {
+                    serving {
                         server.accept().use { socket ->
                             answerHandshake(socket, CoapScheme.WEBSOCKET_SUBPROTOCOL)
                             // A masked frame has a header of 6 bytes; the Close carries its code of two.
-                            received.complete(socket.getInputStream().readNBytes(6 + 20 + 6 + 2).size)
+                            val input = socket.getInputStream()
+                            received.complete((1..6 + 20 + 6 + 2).takeWhile { input.read() >= 0 }.size)
                         }
                     }
                     val client = connector.connect(Endpoint.WebSocket.of("127.0.0.1", server.localPort)) as MessageConnection

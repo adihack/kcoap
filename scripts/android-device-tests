@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Runs kcoap's own tests on the Android device or emulator that adb sees (ANDROID_SERIAL chooses among several), and then
+# the sample app as R8 leaves it. The apps have to be built: `scripts/test android` builds them and calls this.
+#
+#   scripts/android-device-tests [part of a test's name],...
+#
+# With a part of a name, or several with commas between, as `KtorTls` or `CapabilityReportTest#lines`, only those tests
+# run, and not the sample. Everything the tests report goes to build/android/<API level>/tests.txt, and the log of the
+# device to logcat.txt beside it.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+only="${1:-}"
+adb="${ANDROID_HOME:+$ANDROID_HOME/platform-tools/}adb"
+outputs=samples/android-consumer
+level="$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')"
+reports="build/android/$level"
+mkdir -p "$reports"
+
+failed=0
+
+device_tests() {
+    "$adb" install -r -t "$outputs/device-tests/build/outputs/apk/debug/device-tests-debug.apk" >/dev/null
+    # While the tests run, since the device keeps only the end of its log.
+    "$adb" logcat -c >/dev/null 2>&1 || true
+    "$adb" logcat >"$reports/logcat.txt" &
+    local logcat=$!
+    "$adb" shell am instrument -r -w ${only:+-e tests "$only"} dev.kcoap.devicetests/.DeviceTests | tr -d '\r' >"$reports/tests.txt" || true
+    sleep 1
+    kill "$logcat" 2>/dev/null || true
+    # The capability reports of the crypto backends, which the tests print.
+    sed -n "s/^.*System.out *: \(kcoap-crypto capabilities\)/[API level $level] \1/p" "$reports/logcat.txt" | sort -u
+    # Failures with their stack traces: am writes the keys of a test in the order of their names, and the code last.
+    awk '
+        /^INSTRUMENTATION_STATUS: /      { key = $2; sub(/=.*/, "", key); value = $0; sub(/^[^=]*=/, "", value); test[key] = value; next }
+        /^INSTRUMENTATION_STATUS_CODE: / {
+            if ($2 == -2) printf "FAILED %s.%s\n%s\n", test["class"], test["test"], test["stack"]
+            if ($2 == -3 || $2 == -4) printf "skipped %s.%s: %s\n", test["class"], test["test"], test["stack"]
+            if ($2 == 1) last = test["class"] "." test["test"]
+            delete test; key = ""; next
+        }
+        /^INSTRUMENTATION_RESULT: /      { ended = 1; sub(/^INSTRUMENTATION_RESULT: [a-zA-Z]*=/, "") }
+        ended && !/^INSTRUMENTATION_/    { if (length) print; next }
+        key != ""                        { test[key] = test[key] "\n" $0 }
+        /^INSTRUMENTATION_CODE: /        { if ($2 != -1) print "The last test that began: " last }
+    ' "$reports/tests.txt"
+    if ! grep -qx 'INSTRUMENTATION_CODE: -1' "$reports/tests.txt"; then
+        echo "The tests failed on API level $level; see $reports" >&2
+        failed=1
+    fi
+}
+
+# The sample as an app gets kcoap, shrunk by R8: MainActivity writes what its tour found to the log.
+sample() {
+    local flavor=$1 package=$2
+    "$adb" install -r "$outputs/app/build/outputs/apk/$flavor/release/app-$flavor-release.apk" >/dev/null
+    "$adb" logcat -c >/dev/null 2>&1 || true
+    "$adb" shell am start -W -n "$package/dev.kcoap.sample.android.MainActivity" >/dev/null
+    local report=
+    for _ in {1..60}; do
+        report="$("$adb" logcat -d -v raw -s kcoap:I | tr -d '\r')"
+        if grep -qE '^OSCORE GET|kcoap failed' <<<"$report"; then break; fi
+        sleep 1
+    done
+    "$adb" shell am force-stop "$package"
+    echo "== The sample app, $flavor, shrunk by R8, on API level $level"
+    sed '/^-----/d; /^$/d' <<<"$report" | tee "$reports/sample-$flavor.txt"
+    if ! grep -qE '^OSCORE GET .*: 2\.05 Content Hello under OSCORE' <<<"$report"; then
+        echo "The sample app ($flavor) did not get through its tour on API level $level" >&2
+        failed=1
+    fi
+}
+
+device_tests
+if [[ -z $only ]]; then
+    sample classical dev.kcoap.sample.android
+    sample postQuantum dev.kcoap.sample.android.pq
+fi
+exit "$failed"

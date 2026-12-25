@@ -89,8 +89,7 @@ name the host of the URI by its subjectAltName (RFC 9525 §6, IP literals by the
 (`CertificatePinner.publicKeySha256`, RFC 7469 §2.4). The connection reports that path, end-entity first and trust
 anchor last, as its `PeerIdentity.Certificate`. On Android, `TlsTrust.Platform` is checked with the host through
 `android.net.http.X509TrustManagerExtensions`, so the app's network security configuration applies per domain,
-`<pin-set>` included; without the host, a configuration with a `<domain-config>` would refuse every chain. That path has
-not run on Android yet.
+`<pin-set>` included; without the host, a configuration with a `<domain-config>` would refuse every chain.
 
 **The listener shows a certificate**, and asks clients for theirs if `TlsClientCertificates` says so. Handlers and
 access policies see it as `peerIdentity`. Handshakes run beside each other, 128 at a time and for 10 seconds each by
@@ -107,7 +106,7 @@ On both sides:
   cut the connection. A fatal alert is named in the exception, and a renegotiation ends the connection.
 - **Closing** a connection sends close_notify after what was written, and then closes the TCP connection as above, so a
   peer that does not read holds it for about 6 seconds at most. Closing the connector or the listener leaves its
-  connections open. Android 8.0 and 8.1 have no close_notify ([platforms](../docs/platforms.md#clients)).
+  connections open. Android 8.0 and 8.1 send no close_notify ([platforms](../docs/platforms.md#clients)).
 - **Certificates only**: no PreSharedKey or RawPublicKey mode.
 - **The JVM and Android only.** On Linux native and Apple platforms there is no TLS yet: servers there terminate it at a
   reverse proxy in front of `KtorTcpListener`, which keeps the scheme `coap+tcp`
@@ -133,12 +132,13 @@ names, mostly on virtual time; `EndpointOverRealSocketsTest` a CoAP client and s
 targets `PosixSocketTest` fills the process's descriptors up to the selector's limit, and
 `UpstreamKtorNativeSocketsTest` pins why kcoap does not use ktor's native sockets, so that a fix is noticed.
 
-The TLS tests are on the JVM, with certificates the test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
+The TLS tests are on the JVM and on [Android emulators](../docs/testing.md#on-an-android-device), with certificates the
+test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
 that stalls, client certificates and resumed sessions. It runs for every pair of the JDK's TLS and Android's, which is
 Conscrypt built for a JVM (2.5.2, a test dependency; skipped where its native library does not load, and required on
 Linux x86-64). `AndroidTlsTest` has the connector and the listener on it, and that certificates are not checked on the
-caller's thread, and `TlsEngineStatesTest` what other versions of its engine say. `KtorTlsConnectorTest` has the
+caller's thread, and `TlsEngineStatesTest` what older versions of its engine say. `KtorTlsConnectorTest` has the
 connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and RSA, the validated path, untrusted,
 expired and misnamed certificates, the pinner, client certificates, the ALPN rule (on port 5684 itself when the
 test can listen there, and on a platform without ALPN), and what the ClientHello offers.

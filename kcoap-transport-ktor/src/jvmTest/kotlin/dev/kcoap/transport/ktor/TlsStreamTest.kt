@@ -34,7 +34,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
 
     private val authority = TestCertificates.authority("kcoap test CA")
     private val identity = TestCertificates.issue(authority, "server", dnsNames = listOf("device.example")).identity()
-    private val versions = listOf("TLSv1.2", "TLSv1.3")
+    private val versions = TlsHere.versions
 
     private val trust = TlsTrust.Anchors(listOf(authority.certificate))
 
@@ -88,7 +88,8 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             client.pipe.pieces = 1
             server.pipe.pieces = 1
             shakeHands(client, server)
-            val message = ByteArray(40_000) { (it * 7).toByte() }
+            // Two records: an emulator needs a while for so many reads.
+            val message = ByteArray(17_000) { (it * 7).toByte() }
             client.stream.write(message)
             assertContentEquals(message, server.readExactly(message.size))
             server.stream.write(message)
@@ -115,12 +116,12 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
         client.stream.write(byteArrayOf(1, 2))
         client.stream.close()
         assertContentEquals(byteArrayOf(1, 2), server.readExactly(2))
-        repeat(2) { assertEquals(-1, server.readOne()) }
+        repeat(2) { assertEnds { server.readOne() } }
         // The other direction is still open in TLS 1.3, and one more message must not make the engine talk for ever.
         runCatching { server.stream.write(byteArrayOf(3)) }
         server.stream.close()
         server.stream.close()
-        assertEquals(-1, client.readOne())
+        assertEquals(-1, client.readOne(), "closed by this side")
         assertFailsWith<IOException> { client.stream.write(byteArrayOf(1)) }
     }
 
@@ -152,12 +153,12 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
 
     @Test
     fun bytesThatAreNoTlsFailTheHandshake() = real {
-        val (client, server) = sides("TLSv1.3")
+        val (client, server) = sides(versions.last())
         client.pipe.write("GET / HTTP/1.1\r\n\r\n".encodeToByteArray())
         assertFailsWith<SSLException> { server.stream.handshake(5.seconds) }
         // The alert went out, and the client had its time to close before the server did. Android's engine has none for this.
-        assertEquals(if (serverTls == PlatformTls.ANDROID) 0 else 1, server.pipe.written.size)
-        val (silent, waiting) = sides("TLSv1.3")
+        assertEquals(if (serverTls.isConscrypt) 0 else 1, server.pipe.written.size)
+        val (silent, waiting) = sides(versions.last())
         silent.pipe.close()
         val error = assertFailsWith<SSLHandshakeException> { waiting.stream.handshake(5.seconds) }
         assertEquals("The peer ended the connection during the TLS handshake", error.message)
@@ -172,7 +173,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
 
     @Test
     fun aHandshakeThatStallsRunsOutOfTime() = real {
-        val (_, server) = sides("TLSv1.3")
+        val (_, server) = sides(versions.last())
         val error = assertFailsWith<SSLException> { server.stream.handshake(200.milliseconds) }
         assertEquals("The TLS handshake took more than 200ms", error.message)
     }
@@ -185,13 +186,13 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
     fun rfc8446Section4_6_3NewKeysAreAnsweredAndARenegotiationIsRefused() = connected { version, client, server ->
         for ((asking, asked) in listOf(client to server, server to client)) {
             // Android's engine cannot ask. When it is asked, it answers with what it sends next, as the RFC has it too.
-            if (tlsOf(asking, client) == PlatformTls.ANDROID) continue
+            if (tlsOf(asking, client).isConscrypt) continue
             asking.engine.beginHandshake()
             if (version == "TLSv1.3") {
                 asking.stream.write(byteArrayOf(5))
                 val before = asked.pipe.written.size
                 assertContentEquals(byteArrayOf(5), asked.readExactly(1))
-                if (tlsOf(asked, client) == PlatformTls.JDK) assertEquals(before + 1, asked.pipe.written.size, "answered at once")
+                if (!tlsOf(asked, client).isConscrypt) assertEquals(before + 1, asked.pipe.written.size, "answered at once")
                 asked.stream.write(byteArrayOf(6))
                 assertContentEquals(byteArrayOf(6), asking.readExactly(1))
             } else {
@@ -224,7 +225,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
     fun aServerThatCannotSignRefusesTheHandshake() = real {
         val up = Channel<ByteArray>(Channel.UNLIMITED)
         val server = serverTls.asPlatform { tlsContext(null, null) }.serverEngine(TlsClientCertificates.NotRequested, Alpn.Platform)
-        val (client, _) = sides("TLSv1.3")
+        val (client, _) = sides(versions.last())
         coroutineScope {
             launch { assertFailsWith<SSLException> { client.stream.handshake(300.milliseconds) } }
             up.send(client.awaitHello())
@@ -253,7 +254,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
             assertIs<SSLException>(ofServer, version)
             // In TLS 1.3 the client is done before the server has looked at what it sent.
             val alert = ofClient ?: assertFailsWith<SSLException>(version) { stranger.readOne() }
-            assertTrue(alert.mentions("alert"), "$version: ${alert.message}")
+            assertTrue(alert.mentions("alert") || alert.isAlert("certificate_required"), "$version: ${alert.message}")
         }
     }
 
@@ -263,6 +264,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
      */
     @Test
     fun rfc8446Section4_4_2AWriteThatFailsSaysWhyThePeerRefusedTheClient() = real {
+        assumeTls13()
         val required = TlsClientCertificates.Required(trust)
         for (isRead in listOf(true, false)) {
             val refusing = serverContext(required).serverEngine(required, Alpn.Platform)
@@ -308,7 +310,7 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
     @Test
     fun rfc5246Section7_3ASessionIsResumed() = real {
         // As a server Android's TLS resumes no session of TLS 1.3 here, which costs a handshake and nothing else.
-        for (version in if (serverTls == PlatformTls.ANDROID) listOf("TLSv1.2") else versions) {
+        for (version in if (serverTls.isConscrypt) versions.take(1) else versions) {
             var checks = 0
             val clients = clientContext(pinner = { _, _ -> true.also { checks++ } })
             val servers = serverContext()
@@ -323,10 +325,11 @@ abstract class TlsStreamChecks internal constructor(private val clientTls: Platf
                 server.stream.write(byteArrayOf(1))
                 assertContentEquals(byteArrayOf(1), client.readExactly(1))
                 client.stream.close()
-                assertEquals(-1, server.readOne(), version)
+                assertEnds(version) { server.readOne() }
                 server.stream.close()
             }
-            assertEquals(1, checks, "$version, resumed")
+            // Android 8.1 and 9 resume none between two engines, which costs a handshake too.
+            assertEquals(if (TlsHere.androidLevel in 27..28) 2 else 1, checks, "$version, resumed")
         }
     }
 

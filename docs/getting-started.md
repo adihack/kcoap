@@ -100,7 +100,7 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 | Platform | Modules | What to know |
 |---|---|---|
 | **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; supply durable sequence-number stores for keys that outlive the process ([sample application](../samples/jvm-consumer/README.md)) |
-| **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). Which algorithms exist depends on the device's providers, and EDHOC offers only what runs |
+| **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for Ed25519, X25519 and post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). **No Android has Ed25519, and X25519 is there for kcoap only on the newest**, so with `DefaultCryptoBackend` EDHOC runs suites 2, 3 and 24 (and 5 from Android 10 on) with P-256 and P-384 credentials. For the Ed25519 and X25519 keys of the examples below, pass `BouncyCastleCryptoBackend(DefaultCryptoBackend())` ([per API level](platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
 | **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
 | **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.3 MB minified, 340 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
@@ -293,7 +293,8 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
 
 ## Post-quantum EDHOC
 
-On the JVM and Android, `kcoap-crypto-bc` adds ML-KEM and ML-DSA to the platform's classical cryptography, and
+On the JVM and Android, `kcoap-crypto-bc` adds ML-KEM and ML-DSA to the platform's classical cryptography (and on
+Android the X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks), and
 EDHOC then also runs suite -24 (ML-KEM-512, ML-DSA-44; libedhoc's private suite of draft-ietf-lake-pqsuites):
 
 ```kotlin

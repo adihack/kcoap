@@ -30,10 +30,11 @@ class AndroidTlsTest {
      */
     @Test
     fun certificatesAreCheckedOnAnotherThreadThanTheCallers() = real {
-        for (tls in PlatformTls.entries) for (version in listOf("TLSv1.2", "TLSv1.3")) {
+        for (tls in PlatformTls.here) for (version in TlsHere.versions) {
             TlsEchoServer(listOf(server.certificate), server.keys.private, arrayOf(version)).use { echo ->
                 var checkedOn: Thread? = null
-                val connector = KtorTlsConnector(TlsClientConfig(trust, pinner = { _, _ -> true.also { checkedOn = Thread.currentThread() } }))
+                val pinner = CertificatePinner { _, _ -> true.also { checkedOn = Thread.currentThread() } }
+                val connector = KtorTlsConnector(clientConfig(trust, pinner))
                 Executors.newSingleThreadExecutor { Thread(it, "main thread of an app") }.asCoroutineDispatcher().use { main ->
                     withContext(main) {
                         val caller = Thread.currentThread()
@@ -55,10 +56,10 @@ class AndroidTlsTest {
     /** RFC 8323 §9.1 in both roles: who the peer is, bytes, and an end that is no cut. */
     @Test
     fun rfc8323Section9_1AndroidIsClientAndServer() = real {
-        for (ofClient in PlatformTls.entries) for (ofServer in PlatformTls.entries) {
-            val config = TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))
+        for (ofClient in PlatformTls.here) for (ofServer in PlatformTls.here) {
+            val config = serverConfig(server.identity(), TlsClientCertificates.Required(trust))
             val listener = ofServer.asPlatformWhile { KtorTlsListener.bind(config, "127.0.0.1") }
-            val connector = KtorTlsConnector(TlsClientConfig(trust, identity = device.identity()))
+            val connector = KtorTlsConnector(clientConfig(trust, identity = device.identity()))
             coroutineScope {
                 val connecting = async { ofClient.asPlatformWhile { connector.connect(Endpoint.Tcp("127.0.0.1", listener.localEndpoint.port, usesTls = true)) } }
                 val accepted = assertIs<ByteStreamConnection>(listener.accept())
@@ -70,7 +71,7 @@ class AndroidTlsTest {
                 accepted.write(byteArrayOf(9))
                 assertContentEquals(byteArrayOf(9), client.readExactly(1))
                 client.close()
-                assertEquals(-1, accepted.read(ByteArray(1), 0, 1), "$ofClient client, $ofServer server")
+                assertEnds(accepted, "$ofClient client, $ofServer server")
                 accepted.close()
             }
             connector.close()
@@ -84,8 +85,8 @@ class AndroidTlsTest {
      */
     @Test
     fun aResumedSessionOnAndroidsServerKeepsTheIdentityOfThePeer() = real {
-        val config = TlsServerConfig(server.identity(), TlsClientCertificates.Required(trust))
-        val listener = PlatformTls.ANDROID.asPlatformWhile { KtorTlsListener.bind(config, "127.0.0.1") }
+        val config = serverConfig(server.identity(), TlsClientCertificates.Required(trust))
+        val listener = PlatformTls.here.last().asPlatformWhile { KtorTlsListener.bind(config, "127.0.0.1") }
         val port = listener.localEndpoint.port
         var checks = 0
         val context = tlsContext(device.identity(), ServerCertificateCheck(trust.trustManager(), "127.0.0.1", { _, _ -> true.also { checks++ } }))
@@ -93,7 +94,7 @@ class AndroidTlsTest {
             (context.socketFactory.createSocket(Socket("127.0.0.1", port), "localhost", port, true) as SSLSocket).use { client ->
                 client.soTimeout = 10_000
                 client.enabledProtocols = arrayOf("TLSv1.2")
-                client.sslParameters = client.sslParameters.apply { applicationProtocols = arrayOf("coap") }
+                if (TlsHere.hasAlpn) client.sslParameters = client.sslParameters.apply { applicationProtocols = arrayOf("coap") }
                 client.startHandshake()
                 val accepted = assertNotNull(listener.accept())
                 accepted.close()

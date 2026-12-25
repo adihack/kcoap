@@ -20,10 +20,15 @@
 #   scripts/test swift      the Swift smoke test: links kcoap-swift-smoke's macOS framework, compiles
 #                           its Swift script against it with xcrun swiftc, and runs it (macOS only)
 #   scripts/test browser [command]
-#                           kcoap-transport-ktor-websocket's js tests in a headless browser against a
-#                           JVM WebSocket listener; command is google-chrome (the default), chromium or
-#                           firefox (on Ubuntu /snap/bin/firefox), and Gradle flags may follow it or
-#                           replace it
+#                           the js and wasmJs tests of every module that browsers use, in a headless
+#                           browser (scripts/browser-tests), and before them the js tests of
+#                           kcoap-transport-ktor-websocket against a JVM WebSocket listener; command is
+#                           google-chrome (the default), chromium or firefox (on Ubuntu
+#                           /snap/bin/firefox), and Gradle flags may follow it or replace it
+#   scripts/test android [part of a name]
+#                           kcoap's jvm and common tests, and the sample app, on the Android device or
+#                           emulator that adb sees; needs the Android SDK (ANDROID_HOME). With an emulator
+#                           of its own:  scripts/android-emulator 26 scripts/test android
 #   scripts/test images     only build the pinned images of the interop peers
 #   scripts/test all        unit, interop and coverage
 #
@@ -149,11 +154,29 @@ browser() {
     rm -f "$report"
     say "WebSocket js tests in $command against a JVM listener"
     gradle :kcoap-transport-ktor-websocket:jvmTest --tests '*BrowserAgainstJvmListenerTest' \
-        "-Pkcoap.browser=$command" "$@"
+        jsTestTestDevelopmentExecutableCompileSync wasmJsTestTestDevelopmentExecutableCompileSync "-Pkcoap.browser=$command" "$@"
     if ! grep -q 'JsWebSocketSubprotocolTest' "$report" 2>/dev/null; then
         echo "No browser results in $report: BrowserAgainstJvmListenerTest did not run." >&2
         return 1
     fi
+    say "The js and wasmJs tests of the other modules in $command"
+    scripts/browser-tests "$command"
+}
+
+android() {
+    # The part of a test's name comes first when given; anything starting with '-' is already a Gradle flag.
+    local only=
+    if [[ $# -gt 0 && $1 != -* ]]; then
+        only=$1
+        shift
+    fi
+    say "kcoap and its tests as Android apps"
+    # What Android takes of a publication: the jvm artifacts, and the modules' metadata that lead to them.
+    gradle publishJvmPublicationToMavenLocal publishKotlinMultiplatformPublicationToMavenLocal \
+        :kcoap-bom:publishToMavenLocal jvmTestJar "$@"
+    gradle -p samples/android-consumer :device-tests:assembleDebug :app:assembleRelease "$@"
+    say "On the device"
+    scripts/android-device-tests "$only"
 }
 
 # The results directories the summary counts, as patterns: before a clean build there is nothing to match. A suite
@@ -184,7 +207,8 @@ case "$suite" in
     coverage) coverage "$@" ;;
     apple) results=('*/build/test-results/'{macosArm64Test,iosSimulatorArm64Test}); apple "$@" ;;
     swift) trap - EXIT; swift_smoke "$@" ;;
-    browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest); browser "$@" ;;
+    browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest '*/build/test-results/'{js,wasmJs}BrowserTest); browser "$@" ;;
+    android) trap - EXIT; android "$@" ;;
     images) trap - EXIT; build_images ;;
     all) unit "$@"; interop "$@"; coverage "$@"; results=('*/build/test-results/*') ;;
     *) trap - EXIT; sed -n '2,/^set -/{/^#/p;}' "$0"; exit 2 ;;

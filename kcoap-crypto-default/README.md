@@ -5,7 +5,7 @@ The default `CryptoBackend`, on [cryptography-kotlin](https://github.com/whyoleg
 
 | Target | Provider |
 |---|---|
-| `jvm` (servers, Android) | JCA (the JDK's own providers) |
+| `jvm` (servers, Android) | JCA (the JDK's own providers, or the device's, which [lack Ed25519, and X25519 before Android 16](../docs/platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | iOS, macOS | CryptoKit and CommonCrypto |
 | `linuxX64` | OpenSSL 3 (prebuilt, linked in) |
 | `js`, `wasmJs` (browsers, Node.js) | WebCrypto |
@@ -21,8 +21,8 @@ if (!crypto.supports(AeadAlgorithm.CHACHA20_POLY1305)) { /* offer another AEAD *
 
 SHA-256, SHA-384, SHAKE256 (common code), HMAC, AES-CCM (common code on the provider's AES block),
 AES-GCM, ChaCha20/Poly1305, X25519, X448, Ed25519, and ECDH and ECDSA on P-256 and P-384, with raw key
-encodings as `KeyType` documents them. Post-quantum algorithms are in `kcoap-crypto-bc`, which wraps this
-backend: `BouncyCastleCryptoBackend(DefaultCryptoBackend())`.
+encodings as `KeyType` documents them. Post-quantum algorithms, and what Android's providers lack of the above, are in
+`kcoap-crypto-bc`, which wraps this backend: `BouncyCastleCryptoBackend(DefaultCryptoBackend())`.
 
 Private keys are `SoftwarePrivateKey`s, raw key material in memory. The provider takes and hands out private
 keys as byte arrays, and the backend wipes each such copy once the provider is done with it; the provider's

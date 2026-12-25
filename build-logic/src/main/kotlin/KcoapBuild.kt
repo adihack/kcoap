@@ -4,7 +4,9 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.jvm.tasks.Jar
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.the
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
@@ -150,6 +152,7 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
     }
     configureInteropTests(selection)
     configureFuzzTests()
+    registerJvmTestJar(multiplatform)
 
     // A failed test shows its assertion message, its cause and its stack in the build log, on every target (the
     // JVM's Test and the native, JS and Wasm test tasks), so a CI log says why it failed without the reports.
@@ -167,6 +170,20 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
     if (!pluginManager.hasPlugin(UNPUBLISHED_PLUGIN)) {
         pluginManager.apply("kcoap.publishing")
         multiplatform.validateAbi()
+    }
+}
+
+/**
+ * `jvmTestJar`: the module's compiled jvm and common tests as `build/libs/<module>-<version>-tests.jar`, which
+ * samples/android-consumer/device-tests runs on an Android device. Never published.
+ */
+private fun Project.registerJvmTestJar(multiplatform: KotlinMultiplatformExtension) {
+    val tests = multiplatform.jvm().compilations.getByName("test").output.allOutputs
+    tasks.register<Jar>("jvmTestJar") {
+        group = "build"
+        description = "The compiled jvm and common tests, for samples/android-consumer/device-tests."
+        archiveClassifier.set("tests")
+        from(tests)
     }
 }
 
@@ -194,9 +211,9 @@ private fun KotlinMultiplatformExtension.validateAbi() {
 
 /**
  * Browsers for applications and Node.js for both applications and the tests. The common tests run on
- * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers; a browser run
- * would need a headless browser on every machine that runs `check`, so `jsBrowserTest` and
- * `wasmJsBrowserTest` are off.
+ * Node (`jsNodeTest`, `wasmJsNodeTest`), which has the same WebCrypto API as browsers. `jsBrowserTest` and
+ * `wasmJsBrowserTest` are off: they would need a headless browser on every machine that runs `check`, and
+ * Karma, which is no longer developed. `scripts/test browser` runs the same compiled tests in a browser instead.
  */
 private fun KotlinJsTargetDsl.webEnvironments() {
     browser {

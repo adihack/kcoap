@@ -1,0 +1,22 @@
+# Tests of the jvm test jars that do not run on a device: a class, or class#method, and why. The interop tests, which
+# need Docker, are left out by their names when the app is built.
+dev.kcoap.cbor.CborAllocationTest measures allocations with java.lang.management, which Android does not have
+dev.kcoap.edhoc.MessageAllocationTest measures allocations with java.lang.management, which Android does not have
+dev.kcoap.edhoc.oscore.RequestAllocationTest measures allocations with java.lang.management, which Android does not have
+dev.kcoap.crypto.ConsumerRulesTest reads the class files that R8 gets, and a DEX file has none
+dev.kcoap.transport.ktor.websocket.BrowserAgainstJvmListenerTest starts a browser
+dev.kcoap.coap.WriteOnlyOptionsTest runs the Kotlin compiler
+dev.kcoap.edhoc.oscore.OperatingExamplesTest#theMetricsCountRequestsRefusalsAndWhatTheServerHolds needs Micrometer, a library for servers
+dev.kcoap.edhoc.oscore.OperatingExamplesTest#requestsUnderOscoreTakeThreeQuartersOfTheEntriesFor247Seconds needs Micrometer
+dev.kcoap.crypto.MissingEngineTest takes engines away by the names that the JDK's providers have
+dev.kcoap.crypto.EcdsaSignatureCodecJcaTest needs the JDK's SHA256withECDSAinP1363Format
+dev.kcoap.crypto.x509.PkixDifferentialTest compares with the JDK's PKIX, of which Android has another implementation
+dev.kcoap.crypto.testsuite.CapabilityInvariantTest breaks a backend that has every classical algorithm
+dev.kcoap.edhoc.CipherSuiteTest#aSuiteNeedsEveryOneOfItsAlgorithms expects the suites of a JDK; PlatformAlgorithmsTest has Android's
+dev.kcoap.edhoc.CipherSuiteTest#whatASuiteNeedsDependsOnTheMethod expects the suites of a JDK
+dev.kcoap.edhoc.oscore.OscoreFromEdhocTest#rfc9528AppendixA1EverySuiteGivesItsApplicationAlgorithms expects the suites of a JDK
+dev.kcoap.edhoc.SuiteNegotiationTest#isSupportedByIsTrueExactlyWhenALoopbackHandshakeSucceeds has peers with Ed25519 keys
+dev.kcoap.edhoc.Rfc9529InvalidTracesTest#invalidPlaintext2 has peers with X25519 keys
+dev.kcoap.transport.ktor.AndroidTlsStreamTest brings Conscrypt for a JVM; TlsStreamTest runs on the device's own
+dev.kcoap.transport.ktor.AndroidClientTlsStreamTest brings Conscrypt for a JVM
+dev.kcoap.transport.ktor.AndroidServerTlsStreamTest brings Conscrypt for a JVM

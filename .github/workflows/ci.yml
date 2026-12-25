@@ -115,9 +115,9 @@ jobs:
           path: '**/build/reports/tests/'
 
   browser:
-    name: WebSocket client in headless Chrome
+    name: Tests in headless Chrome and Firefox
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,17 +129,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # kcoap-transport-ktor-websocket's js tests in the runner's Chrome, against a KtorWebSocketListener
       # on the JVM (BrowserAgainstJvmListenerTest): the browser's WebSocket requests the subprotocol coap,
-      # and the connector reads it back from the negotiated protocol (RFC 8323 §4.1).
+      # and the connector reads it back from the negotiated protocol (RFC 8323 §4.1). Then the js and wasmJs tests of
+      # every other module, compiled as they run on Node.js, in Chrome and again in Firefox, whose WebCrypto differs.
       - run: google-chrome --version
       - run: scripts/test browser google-chrome
+      - run: firefox --version
+      - run: scripts/browser-tests firefox
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: browser-reports
           path: |
             kcoap-transport-ktor-websocket/build/reports/tests/
-            kcoap-transport-ktor-websocket/build/browser/*.txt
-            kcoap-transport-ktor-websocket/build/browser/*.log
+            kcoap-*/build/browser/*.txt
+            kcoap-*/build/browser/*.log
 
   js-consumer:
     name: Browser consumer (production bundle, size budget, headless Chrome)
@@ -213,9 +216,10 @@ jobs:
       # unit job's checkAndroidApi already checks the jvm jars against API level 26 without the SDK; this
       # checks what only the Android toolchain sees: resolution for Android, compilation, D8, R8 on both
       # release variants with no rules of the app's own, and lint. The sample's unit tests run its tour on
-      # the JVM in both flavors (AGP 9 tests the debug build type).
-      - run: ./gradlew --console=plain publishToMavenLocal
-      - run: ./gradlew --console=plain -p samples/android-consumer assembleRelease lint test
+      # the JVM in both flavors (AGP 9 tests the debug build type). jvmTestJar and :device-tests make kcoap's own
+      # tests an app, which the android-device job runs.
+      - run: ./gradlew --console=plain publishToMavenLocal jvmTestJar
+      - run: ./gradlew --console=plain -p samples/android-consumer :app:assembleRelease :app:lint :app:test :device-tests:assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -224,6 +228,49 @@ jobs:
             samples/android-consumer/app/build/reports/
             samples/android-consumer/app/build/outputs/apk/
             samples/android-consumer/app/build/outputs/mapping/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apks
+          # The paths in the artifact begin at the directory they share, samples/android-consumer.
+          path: |
+            samples/android-consumer/app/build/outputs/apk/*/release/*.apk
+            samples/android-consumer/device-tests/build/outputs/apk/debug/*.apk
+
+  android-device:
+    name: Android emulator, API level ${{ matrix.level }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest that kcoap runs on; the first with ALPN, TLS 1.3 and ChaCha20/Poly1305; one whose X25519 has another
+        # name than the JDK's; and the newest.
+        level: [26, 29, 33, 36]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apks
+          path: samples/android-consumer
+      # The runner has KVM, and its user may not open it.
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # kcoap's jvm and common tests and those of samples/android-consumer/device-tests, on the device, then both flavors
+      # of the sample as R8 shrank them. The log has the capability report of the device's cryptography.
+      - run: scripts/android-emulator ${{ matrix.level }} scripts/android-device-tests
+        env:
+          KCOAP_EMULATOR_MEMORY: 3072
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-device-${{ matrix.level }}
+          path: build/android/
 
   jvm-consumer:
     name: JVM consumer (kcoap-bom from Maven Local, CoAP, OSCORE and EDHOC on loopback)
