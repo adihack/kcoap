@@ -137,7 +137,8 @@ both in the configuration and when a Responder receives such a message_1.
   throws, which it must not, is logged at WARN; the secrets are wiped all the same, and the handshake
   completes or aborts with an `EdhocException` as it would have. What remains after message_3 is PRK_4e3m, for
   message_4: a profile without message_4 calls `complete()`, which wipes it. PRK_out and PRK_exporter live in the
-  `EdhocSession`, whose owner calls `destroy()`. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
+  `EdhocSession`, whose owner calls `destroy()`; kcoap-edhoc-oscore does so after a handshake over CoAP,
+  unless `keepsSessionKeys` is set. A destroyed `EdhocSession` or `SoftwarePrivateKey` throws
   `IllegalStateException` instead of handing out the wiped bytes. Logging: DEBUG for protocol steps,
   TRACE for message bytes through `Logger.payload`; keys, PRKs and plaintexts are never logged.
 

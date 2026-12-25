@@ -37,15 +37,15 @@ under load and against peers that somebody else wrote.
 | Package | What it is about | State |
 |---|---|---|
 | **P1** Real platforms | Android emulators from API level 26 to 36, the browser modules in real browsers, both in CI | in work |
-| **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | in work |
+| **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | code merged, the numbers in work |
 | **P3** Independent peers | EDHOC over CoAP against aiocoap and Californium, the OSCORE test specification, a bad network | merged |
 | **P4** Open CoAP requirements | Content-Format on FETCH and PATCH, Echo per security association, No-Response, URIs, deregistration, the RFCs' example messages | merged |
 | **P5** Open OSCORE and EDHOC requirements | Outer Block-wise ([ADR 0022](adr/0022-outer-blocks.md)), connection identifiers, algorithms of keys, replaced contexts | merged |
 | **P6** X.509 path validation | A validator in common code for the profile of RFC 7925 §4.4 | merged |
 | **P7** CI and operations | Lint, CodeQL, known vulnerabilities, provenance, [a guide for operators](operating.md) | merged |
 | **P8** Deeper tests | Stress on real threads, fuzzing of what was not fuzzed, published vectors, changes to the code that a test must notice | merged |
-| **API** | What a review of the public API asks for | merged but for two points about keys of EDHOC and OSCORE |
-| **Review** | The packages V2-K to V2-R read together, and what that found fixed | first part merged |
+| **API** | What a review of the public API asks for | merged |
+| **Review** | The packages V2-K to V2-R read together, and what that found fixed | merged |
 
 ## Before the release
 

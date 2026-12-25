@@ -942,6 +942,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 >   store's and the backend's exceptions) is not a `KcoapException`, so from Swift those still end the process when
 >   it is called directly. `EdhocClientHandshake.run`/`runCombined` translate them into an `EdhocException` with
 >   error code 1 and the failure as cause, as `EdhocServer` already did, so the handshake does not inherit the gap.
+>   *Since 0.2.0 `derive` closes it: the failure is the cause of an `OscoreException` with `CONTEXT_NOT_DERIVED`.*
 > - **Plugged-in failures.** `PeerSecurity.install(client, uri, protection)` resolves through the client's
 >   translation (`resolvePeer`, `@InternalKcoapApi` in kcoap-coap, which `CoapClient` uses too), so a resolver's
 >   runtime failure, a platform DNS exception or its own `withTimeout` included, is `CoapException(UNRESOLVED_HOST)`
