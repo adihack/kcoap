@@ -288,33 +288,27 @@ Central Portal deployment is published and the artifacts are on Maven Central
 - The install steps on `/` and `/start/` and in the six platform guides: the BOM in the Kotlin DSL and the
   version in the version catalogs, and the troubleshooting entries that name the version.
 - The footer's status line on every page, and its copy in TEMPLATE.md.
-- `/releases/`: the lede, the fact tiles, the static note about the latest release, and the badges of the
-  Maven Central and GitHub Packages cards. A release with a checklist of its own gets a record like "What
-  0.1.0 needed".
+- `/releases/`: the lede, the fact tiles, the static note about the latest release, the sentence on "Unreleased", and
+  the badges of the Maven Central, GitHub Packages and API reference cards. A release with a checklist of its own gets
+  a record like "What 0.1.0 needed".
 - On the home page, the hero's status line and the release card.
-- The red boxes "Do not use 0.1.0 in production" on `/`, `/start/`, `/releases/` and in the six guides, and the two links
-  "to try out only" that lead to them. They go when the site names 0.2.0.
+- The day of the release: on `/`, `/start/` and `/releases/`.
+- The versions of kcoap's libraries that an application names itself: `io.ktor:ktor-server-cio` in the guides for the
+  JVM, Linux and browsers, Bouncy Castle and kotlinx-coroutines-test in the JVM guide
+  ([libs.versions.toml](../gradle/libs.versions.toml)).
 - The meta descriptions of `/start/`, `/start/jvm/` and `/releases/`, and the `lastmod` dates in
   `sitemap.xml`.
+- What the guides say about the code: the "Changed (breaking)" entries of the [changelog](../CHANGELOG.md), and the
+  exceptions that "Troubleshooting" quotes.
 
-For 0.2.0 also, which the search below does not find:
-
-- `/start/apple/` and the module table on `/start/` say that `kcoap-transport-ktor` runs on ktor-network's sockets.
-  On Apple and Linux native the sockets are kcoap's own, and only the selector is ktor's.
-- The answers to "configure an EndpointResolver" on `/start/jvm/` and `/start/linux/` can name
-  `CoapClientConfig { resolver = DnsEndpointResolver() }`.
-- The first server on `/start/browser/` has to list the page of the Gradle plugin's development server, or it answers it
-  with 403: `KtorWebSocketListener.start(CIO, "127.0.0.1", 8080, allowedOrigins = listOf("http://localhost:8081"))`,
-  with the port that the development server prints (8081 while the CoAP server has 8080).
-
-`grep -rn -e '0\.1\.0' -e SNAPSHOT web/public web/TEMPLATE.md` lists the places. Run `scripts/check-site` and
-commit. This was done for 0.1.0 on 7 November 2026.
+`grep -rn -F -e '<last version>' -e '<its day>' web/public web/TEMPLATE.md` lists most of the places; the records of
+0.1.0 stay. Run `scripts/check-site` and commit.
 
 ## Facts with a date
 
 Some pages state the project's state on a given day. Update them when it changes:
 
-- The release: 0.1.0, released on 6 November 2026, on Maven Central and GitHub Packages
+- The release: 0.2.0, released on 25 December 2026, on Maven Central and GitHub Packages
   ([with each release](#with-each-release)).
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
@@ -325,4 +319,4 @@ Some pages state the project's state on a given day. Update them when it changes
 - The state of the work packages that the pages describe: TLS, the browser topology through libcoap's proxy,
   the Swift smoke test (passing in CI since its first run on 6 November 2026), the runs on Android
   (emulators, no physical phone).
-- The `lastmod` dates in `sitemap.xml`: 7 November 2026 for every page.
+- The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.
