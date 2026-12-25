@@ -2,7 +2,10 @@
 
 Post-quantum `CryptoBackend` for the JVM and Android: ML-KEM (FIPS 203) and ML-DSA (FIPS 204) on Bouncy
 Castle's lightweight API (`bcprov-jdk18on`), for the EDHOC PQ cipher suites of draft-ietf-lake-pqsuites.
-libedhoc's private suite -24 uses ML-KEM-512 for the ephemeral key exchange and ML-DSA-44 for signatures.
+libedhoc's private suite -24 uses ML-KEM-512 for the ephemeral key exchange and ML-DSA-44 for signatures. It also
+supplies X25519, Ed25519 and ChaCha20/Poly1305 where the classical backend lacks them, which is the case on Android
+([platforms](../docs/platforms.md#capabilities-per-target)): with it EDHOC runs its cipher suites 0 to 6 on every
+API level.
 
 ```kotlin
 val crypto = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())   // kcoap-crypto-default
@@ -19,6 +22,10 @@ sent.destroy()                                                              // o
 delegates everything else (hashes, HMAC, AEADs, X25519, P-256/384, Ed25519, ECDSA) to `classical`. Its `supports`
 members answer yes for ML-KEM and ML-DSA without probing and pass every other question to `classical`
 ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)), so EDHOC offers suite -24 with it.
+
+X25519 (RFC 7748), Ed25519 (RFC 8032) and ChaCha20/Poly1305 (RFC 8439) are `classical`'s wherever it says that it
+supports them, which the backend asks once per instance, and Bouncy Castle's otherwise. So a key in hardware stays there,
+and on a JDK, whose providers have all three, nothing changes.
 
 The module does not choose the classical backend, and depends only on `kcoap-crypto` (with `kcoap-common`) and
 Bouncy Castle. Most applications pass `DefaultCryptoBackend()` and declare both modules:
@@ -38,6 +45,7 @@ another backend) passes that one instead and leaves out kcoap-crypto-default, an
 |---|---|---|
 | ML-KEM: KeyGen, Encaps, Decaps with implicit rejection | 512, 768, 1024 | FIPS 203 Algorithms 19-21 |
 | ML-DSA: KeyGen, Sign (hedged by default, deterministic on request), Verify | 44, 65, 87 | FIPS 204 Algorithms 1-3 |
+| Where `classical` lacks them: key agreement; signatures; AEAD | X25519; Ed25519; ChaCha20/Poly1305 | RFC 7748 §5, §6.1; RFC 8032 §5.1; RFC 8439 §2.8 |
 
 - ML-DSA is pure ML-DSA (not HashML-DSA) with an empty context string, as COSE uses it
   (draft-ietf-cose-dilithium, ids -48/-49/-50).
@@ -78,6 +86,9 @@ The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/REA
   questions to the classical backend);
 - the hostile-input suite (`BouncyCastleHostileInputTest`): Wycheproof cases, boundary lengths and unusable keys reach
   the classical backend unchanged;
+- both suites again around a classical backend without X25519, Ed25519 and ChaCha20/Poly1305
+  (`ClassicalGapsConformanceTest`, `ClassicalGapsHostileInputTest`), and a comparison with the JDK's
+  (`ClassicalGapsTest`);
 - NIST ACVP known-answer vectors (`MlKemKnownAnswerTest`, `MlDsaKnownAnswerTest`; github.com/usnistgov/ACVP-Server,
   `gen-val/json-files`, commit 975de31e), a few cases per parameter set, which the suite holds and replays
   through the public backend with scripted randomness:

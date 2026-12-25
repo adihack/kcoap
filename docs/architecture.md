@@ -52,8 +52,9 @@ the web, JVM_LIBRARY the JVM ([platforms](platforms.md#modules-per-target)).
 
 Protocol modules depend on SPIs, never on a backend or transport: applications choose
 `kcoap-crypto-default` or a backend of their own, and `kcoap-transport-ktor` or their own transport.
-`kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA to whatever
-classical backend the application passes, `BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
+`kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA, and on Android the
+X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks, to whatever classical backend the application passes,
+`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
 `kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suites, which check
 the `supports` contract, NIST's ACVP vectors and hostile input, Wycheproof's cases among it, on each target the
 backend builds for, so no main code depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
