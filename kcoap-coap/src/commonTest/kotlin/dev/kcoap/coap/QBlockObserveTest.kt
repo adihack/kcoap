@@ -7,7 +7,6 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -1073,7 +1072,7 @@ class QBlockObserveTest {
 
     /** Message security that protects nothing: its client takes `withMessageSecurity`, but every request goes plain. */
     private val protectsNothing = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 
     /**

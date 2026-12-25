@@ -21,7 +21,7 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * What the stack tells a client's message security beyond the messages: how large one may be, and that the exchange
- * of a request ended, whatever ended it. A layer that knows neither keeps working (the defaults of the SPI).
+ * of a request ended, whatever ended it.
  */
 class SecurityHooksTest {
     /** Leaves messages as they are and records the hooks; [onProtect] runs before a request counts as protected. */
@@ -30,9 +30,11 @@ class SecurityHooksTest {
         val ended = mutableListOf<String>()
         var failure: Exception? = null
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = error("the stack gives the limit")
-
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
             limits += maxMessageSize
             onProtect()
             return object : ProtectedRequest {
@@ -100,23 +102,6 @@ class SecurityHooksTest {
         delay(1.seconds)
         request.cancelAndJoin()
         assertTrue(security.ended.isEmpty())
-        client.close()
-    }
-
-    /** An implementation of 0.1.0 knows neither hook. */
-    @Test
-    fun anImplementationWithoutTheHooksWorksAsBefore() = runTest {
-        val old = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
-                override val message = request
-
-                override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
-            }
-        }
-        val fixture = StackFixture(this)
-        val server = fixture.server { resource("hello") { get { CoapResponse.content("Hello") } } }
-        val client = fixture.client(CoapClientConfig { security = old })
-        assertEquals("Hello", client.get("${fixture.uri(server)}/hello").payloadAsText())
         client.close()
     }
 }

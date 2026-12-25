@@ -8,7 +8,8 @@ that exports kcoap-coap, kcoap-coap-message and kcoap-common.
 when any of them fails:
 
 1. A `CoapClientConfig` built with explicit values through `CoapClientConfig.Builder`, since Swift does not see
-   Kotlin's default arguments.
+   Kotlin's default arguments. `security` is among them: Kotlin cannot read it from the builder
+   ([ADR 0012](../docs/adr/0012-configuration-shapes.md)), and the check shows that Swift can still set it.
 2. A request nobody answers: `try await client.request(request:)` throws an `NSError` of domain
    `KotlinException` whose `userInfo["KotlinException"]` is a `CoapException`, a `KcoapException`, with reason
    `RESPONSE_TIMEOUT`, instead of ending the process.

@@ -6,6 +6,7 @@ import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOption
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ReliableFixture
+import dev.kcoap.coap.SimpleProtected
 import dev.kcoap.coap.StackFixture
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
@@ -64,7 +65,11 @@ class ExchangeModesTest {
     private class ReplayRefusing(private val verify: (CoapMessage) -> ResponseVerification) : ClientMessageSecurity {
         val verified = mutableListOf<Int>()
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message: CoapMessage = request
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {

@@ -178,12 +178,12 @@ class GettingStartedExamplesTest {
     }
 
     suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig, port: Int) {
-        val security = PeerSecurity()
-        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+        val peers = PeerSecurity()
+        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
         val (session, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
-        security.install(client, server, protection)
+        peers.install(client, server, protection)
         session.edhoc.destroy() // the OSCORE context has its own keys
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()
@@ -245,14 +245,14 @@ class GettingStartedExamplesTest {
 
     /** As edhocClient, with run(); [wire] only records what the client's endpoint sends and receives. */
     suspend fun postQuantumClient(scope: CoroutineScope, config: EdhocInitiatorConfig, port: Int, wire: MessageInterceptor) {
-        val security = PeerSecurity()
+        val peers = PeerSecurity()
         val client = CoapClient(
-            KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security },
+            KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers },
             CoapEndpointConfig { interceptors = listOf(wire) },
         )
         val server = CoapUri.parse("coap://127.0.0.1:$port")
         val session = EdhocClientHandshake.over(client, server, config, postQuantum).run()
-        security.install(client, server, OscoreClient(session.oscore))
+        peers.install(client, server, OscoreClient(session.oscore))
         session.edhoc.destroy() // the OSCORE context has its own keys
         println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
         client.close()

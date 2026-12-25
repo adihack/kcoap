@@ -41,4 +41,8 @@ tasks.withType<Test>().configureEach {
     // -Pkcoap.soak=true makes the interop soaks (L9 and the K soak) run 20 times instead of 3: the nightly soak
     // of docs/testing.md.
     systemProperty("kcoap.soak", providers.gradleProperty("kcoap.soak").orElse("false").get())
+    // The compiler that builds kcoap, for WriteOnlyOptionsTest: snippets that must not compile.
+    val kotlinCompiler: FileCollection = configurations.getByName("kotlinCompilerClasspath")
+    inputs.files(kotlinCompiler).withNormalizer(ClasspathNormalizer::class).withPropertyName("kotlinCompiler")
+    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dkcoap.kotlinCompiler=${kotlinCompiler.asPath}") }
 }

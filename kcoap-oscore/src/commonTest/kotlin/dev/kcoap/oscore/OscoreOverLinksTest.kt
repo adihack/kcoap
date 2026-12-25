@@ -272,6 +272,31 @@ abstract class OscoreOverLinksTest {
         assertEquals(1, setup.seen.size, "the resource ran once")
     }
 
+    /** The same behind a decorator, such as an audit log: one that delegates passes the challenge on. */
+    @Test
+    fun rfc8613AppendixB1_2ADecoratedServerStillChallenges() = runTest {
+        val answered = mutableListOf<CoapCode>()
+        val setup = setup(restoredContext(serverParameters, crypto), decorate = { inner ->
+            object : ServerMessageSecurity {
+                override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
+                    val verified = inner.unprotectRequest(request, peer) ?: return null
+                    return object : UnprotectedRequest by verified {
+                        override suspend fun protectResponse(response: CoapMessage): CoapMessage {
+                            answered += response.code
+                            return verified.protectResponse(response)
+                        }
+                    }
+                }
+            }
+        })
+        val client = protectedClient(setup)
+
+        assertEquals("on", client.get(setup.uri("/lights")).payloadAsText())
+
+        assertEquals(listOf(CoapCode.UNAUTHORIZED, CoapCode.CONTENT), answered)
+        assertEquals(1, setup.seen.size, "the resource ran once")
+    }
+
     /**
      * RFC 8613 §7.2.1: a server that used its last Sender Sequence Number, here on a notification, sends nothing
      * protected any more, and answers requests like a server without the context, so that the client gets a new one.
@@ -364,9 +389,8 @@ abstract class OscoreOverLinksTest {
     }
 
     /**
-     * A decorator of 0.1.0 that wraps the verified request does not know [UnprotectedRequest.isCurrent], whose default
-     * then says yes. [OscoreServer] itself refuses to protect a notification under a removed context, so nothing goes
-     * out.
+     * A decorator may answer [UnprotectedRequest.isCurrent] itself instead of asking the layer it wraps. [OscoreServer]
+     * then refuses to protect a notification under a removed context, so nothing goes out.
      */
     @Test
     fun aDecoratorThatDoesNotPassTheQuestionOnStillSendsNothing() = runTest {
@@ -374,10 +398,8 @@ abstract class OscoreOverLinksTest {
             object : ServerMessageSecurity {
                 override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
                     val verified = inner.unprotectRequest(request, peer) ?: return null
-                    return object : UnprotectedRequest {
-                        override val message get() = verified.message
-                        override val identity get() = verified.identity
-                        override suspend fun protectResponse(response: CoapMessage) = verified.protectResponse(response)
+                    return object : UnprotectedRequest by verified {
+                        override suspend fun isCurrent(): Boolean = true
                     }
                 }
             }
@@ -508,7 +530,11 @@ abstract class OscoreOverLinksTest {
 
     /** A client that puts [option] inside a request it protects, where it does not belong: [OscoreClient] never does. */
     private class PutsInside(private val context: SecurityContext, private val option: CoapOption) : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest {
             val kid = context.senderId
             val piv = OscoreProtection.encodePartialIv(context.takeSequenceNumber())
             val nonce = context.nonce(kid, piv)
@@ -525,6 +551,8 @@ abstract class OscoreOverLinksTest {
 
                 override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
                     ResponseVerification.Verified(OscoreProtection.unprotectResponse(binding, response).first)
+
+                override suspend fun onExchangeEnded() {}
             }
         }
     }

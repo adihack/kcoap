@@ -25,6 +25,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * used and is never handed out again (RFC 8613 §7.2.1), and a replay window either accepted the message or
  * is unchanged.
  *
+ * **Implementing it.** A member has a default only where forgetting it is safe, which is so for the two `cacheScope`s:
+ * nothing is cached then. Everything else is abstract, so that a decorator, for an audit log or metrics, cannot leave
+ * out what the layer it wraps relies on, such as [UnprotectedRequest.challenge]. The shortest correct decorator is
+ * `object : UnprotectedRequest by verified { override ... }`.
+ *
  * **Errors.** The four operations list [MessageSecurityException] and `CancellationException` in `@Throws`: the
  * overrides, kcoap-oscore's OSCORE protection and verification among them, inherit that list, which Kotlin/Native
  * requires to stay the same down the hierarchy. [MessageSecurityException] is a signal between the layers, not a
@@ -34,6 +39,11 @@ import kotlin.coroutines.cancellation.CancellationException
 public interface ClientMessageSecurity {
     /**
      * Protects [request] for [peer], or returns null to send it unprotected.
+     *
+     * [maxMessageSize] is the size in bytes, header, token and options included, of the largest message the link to
+     * [peer] carries unfragmented (the datagram size, RFC 7252 §4.6, or the peer's Max-Message-Size, RFC 8323 §5.3.1).
+     * A layer that sends something of its own along with the request needs it, as EDHOC + OSCORE does (RFC 9668 §3.2.2
+     * step 3.1); any other leaves it aside, and a decorator passes it on.
      *
      * Null is plaintext on the wire, so an implementation returns it only where its configuration says so
      * explicitly, such as the EDHOC resource or an opt-in like kcoap-oscore's `allowUnprotected`. One that is
@@ -51,20 +61,7 @@ public interface ClientMessageSecurity {
      * @throws MessageSecurityException when the request must be protected and cannot be.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
-    public suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest?
-
-    /**
-     * [protectRequest] with the limit of the link to [peer]: [maxMessageSize] is the size in bytes, header, token
-     * and options included, of the largest message it carries unfragmented (the datagram size, RFC 7252 §4.6, or the
-     * peer's Max-Message-Size, RFC 8323 §5.3.1). The stack calls this one. The default leaves the limit out, which
-     * suits an implementation that sends nothing of its own along with the request; EDHOC + OSCORE needs it
-     * (RFC 9668 §3.2.2 step 3.1). A decorator passes it on.
-     *
-     * @throws MessageSecurityException when the request must be protected and cannot be.
-     */
-    @Throws(MessageSecurityException::class, CancellationException::class)
-    public suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
-        protectRequest(request, peer)
+    public suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest?
 
     /**
      * The scope [request] to [peer] would be protected in now, so that a client with a response cache (kcoap-coap's
@@ -123,9 +120,10 @@ public interface ProtectedRequest {
      * failed or timed out, its caller was cancelled, or it was never sent. The stack calls it whatever ended the
      * exchange, also when the caller is cancelled, which does not interrupt it; a second call must change nothing.
      * It is for a layer whose other requests wait for the answer to this one, as EDHOC + OSCORE's do (RFC 9668
-     * §3.2.1). A decorator that wraps the request passes the call on. An exception is logged and changes nothing.
+     * §3.2.1); any other does nothing. A decorator passes the call on: without it those requests wait until the layer
+     * gives up on this one, after MAX_TRANSMIT_WAIT (93 s). An exception is logged and changes nothing.
      */
-    public suspend fun onExchangeEnded() {}
+    public suspend fun onExchangeEnded()
 }
 
 public interface ServerMessageSecurity {
@@ -155,11 +153,14 @@ public interface UnprotectedRequest {
 
     /**
      * A response the security layer requires instead of processing the request, such as OSCORE's
-     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo). When it
-     * is set, the stack does not pass the request to a resource; it sends [protectResponse] of this
-     * message, with the type and Message ID it would give any response.
+     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo), or null to process
+     * the request. When it is set, the stack does not pass the request to a resource; it sends [protectResponse]
+     * of this message, with the type and Message ID it would give any response.
+     *
+     * A decorator passes it on. One that answers null instead has the request processed, which may be a recorded one
+     * that somebody sends again after a restart.
      */
-    public val challenge: CoapMessage? get() = null
+    public val challenge: CoapMessage?
 
     /**
      * Protects a response to this request. The stack keeps this object for an observation and calls it
@@ -177,23 +178,22 @@ public interface UnprotectedRequest {
      * context (RFC 8613 §8.3). An exception ends the observation too.
      *
      * An implementation whose contexts can be withdrawn also refuses in [protectResponse], for a context that goes
-     * while the notification is prepared. The default suits one whose contexts cannot be. A decorator passes the
-     * call on.
+     * while the notification is prepared. One whose contexts cannot be answers true. A decorator passes the call on.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
-    public suspend fun isCurrent(): Boolean = true
+    public suspend fun isCurrent(): Boolean
 
     /**
      * The server added an observation that this request registered; [onObservationRemoved] follows once for each call,
      * whatever ends the observation. A layer with a bounded store of contexts keeps this request's context until then,
      * since its client may be silent for as long as it observes. The two come from different coroutines, so that of an
      * observation that ends at once may come first: count them. Must return quickly and not throw; an exception is
-     * logged and changes nothing. A decorator passes the call on.
+     * logged and changes nothing. A decorator passes both calls on; a layer without such a store does nothing.
      */
-    public fun onObservationAdded() {}
+    public fun onObservationAdded()
 
     /** An observation announced by [onObservationAdded] ended. */
-    public fun onObservationRemoved() {}
+    public fun onObservationRemoved()
 }
 
 /**

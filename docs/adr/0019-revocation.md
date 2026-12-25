@@ -14,8 +14,8 @@ what it was already subscribed to. In the other direction, `InMemoryContextRepos
 
 ## Decision
 
-- **The server asks, before each notification.** `UnprotectedRequest.isCurrent()`, a new member that is true by default,
-  says whether the security context of a registration is still in force. `OscoreServer` looks the context up in its
+- **The server asks, before each notification.** `UnprotectedRequest.isCurrent()`, a new member of the SPI, says
+  whether the security context of a registration is still in force. `OscoreServer` looks the context up in its
   repository again. Every repository can answer that, so no implementation gets a new duty. Two lookups decide, by what
   the request carried and by the context's own IDs, since a repository may know only one of the two. The result must be
   the same instance: a context derived again under the same IDs replaces the old one, whose sequence numbers must not

@@ -124,12 +124,16 @@ class ResponseCacheRandomTest {
 
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = scopeOf(current)
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest? {
             // As when it waits for a key store or another request, so that the context may have changed since the lookup.
             if (random.nextInt(4) == 0) delay(random.nextInt(2000).milliseconds)
             val used = current
             if (used.role == '-') return null
-            return object : ProtectedRequest {
+            return object : SimpleProtected {
                 override val message = request.toBuilder().options { oscore(byteArrayOf(used.role.code.toByte())) }.build()
                 override val cacheScope: CacheScope? get() = scopeOf(used)
 
@@ -142,7 +146,7 @@ class ResponseCacheRandomTest {
     private object ServerLayer : ServerMessageSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val role = request.options.oscore ?: return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity = Role(role.single().toInt().toChar())
 

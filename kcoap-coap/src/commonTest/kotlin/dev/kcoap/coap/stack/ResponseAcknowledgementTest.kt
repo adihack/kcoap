@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOption
+import dev.kcoap.coap.SimpleProtected
 import dev.kcoap.coap.StackFixture
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
@@ -39,7 +40,11 @@ class ResponseAcknowledgementTest {
 
     /** Message security that sends requests as they are and verifies responses with [verify]. */
     private fun verifying(verify: suspend (CoapMessage) -> CoapMessage) = object : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message: CoapMessage = request
 
             override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(verify(response))
@@ -201,7 +206,11 @@ class ResponseAcknowledgementTest {
         // A bug in the message security: it hands on a request as the unverified response, which no
         // CoapException can carry, so ending the exchange with it fails.
         val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest = object : SimpleProtected {
                 override val message: CoapMessage = request
 
                 override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Unverified(get(), "broken")

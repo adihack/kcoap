@@ -38,7 +38,7 @@ runtime failures in one place, and a mistake of the caller still surfaces as `Il
 ```kotlin
 try {
     val (session, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
-    security.install(client, server, protection)
+    peers.install(client, server, protection)
     session.edhoc.destroy() // the OSCORE context has its own keys
     client.get("coap://192.0.2.1/lights")
 } catch (e: KcoapException) {

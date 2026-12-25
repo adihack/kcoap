@@ -121,7 +121,7 @@ public class OscoreClient(
     public constructor(context: SecurityContext, loggerFactory: LoggerFactory = LoggerFactory.Global) :
         this(ClientContextResolver { _, _ -> context }, loggerFactory)
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         val context = contexts.contextFor(peer, request) ?: return noContext(request, peer)
         val (protected, binding) = try {
             OscoreProtection.protectRequest(context, request)
@@ -201,6 +201,9 @@ public class OscoreClient(
             }
             return ResponseVerification.Verified(lock.withLock { checkFreshness(decrypted, piv) })
         }
+
+        /** Nothing waits for the end of an exchange: every request has a Partial IV of its own. */
+        override suspend fun onExchangeEnded() {}
 
         /**
          * §7.4: one response per request, except for the requests that take several (see [OscoreClient]).

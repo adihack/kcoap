@@ -52,10 +52,14 @@ class ResponseCacheSecurityTest {
 
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = lookup()
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest? {
             protecting(request)
             val used = (if (next.isEmpty()) context else next.removeFirst()) ?: return null
-            return object : ProtectedRequest {
+            return object : SimpleProtected {
                 override val message = request.toBuilder().options { oscore(byteArrayOf(used.role.code.toByte())) }.build()
 
                 override val cacheScope: CacheScope? get() = used.scope
@@ -76,7 +80,7 @@ class ResponseCacheSecurityTest {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             val role = (request.options.oscore ?: return null).single().toInt().toChar()
             if (role == UNKNOWN) throw MessageSecurityException("No context", CoapCode.UNAUTHORIZED, "No context")
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity = Role(role)
 
@@ -195,8 +199,8 @@ class ResponseCacheSecurityTest {
         val plain = object : ClientMessageSecurity {
             val layer = ClientLayer(admin)
 
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
-                layer.protectRequest(request, peer)
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) =
+                layer.protectRequest(request, peer, maxMessageSize)
         }
         val setup = setup(configure = { security = plain })
 

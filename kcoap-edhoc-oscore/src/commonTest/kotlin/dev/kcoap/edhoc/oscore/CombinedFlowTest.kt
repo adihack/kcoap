@@ -445,11 +445,17 @@ class CombinedFlowTest {
 
     /** Marks a request instead of protecting it, and takes any response with an OSCORE option for verified. */
     private object Toy : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : ProtectedRequest {
             override val message = request.toBuilder().options { oscore(byteArrayOf(0x09, 0x01, 0x05)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification =
                 if (response.options.oscore != null) ResponseVerification.Verified(response) else ResponseVerification.Unverified(response, "toy")
+
+            override suspend fun onExchangeEnded() {}
         }
     }
 
@@ -470,7 +476,7 @@ class CombinedFlowTest {
             Endpoint.WebSocket("ws://192.0.2.7/.well-known/coap") to ReliableMessageCodec.WebSocket,
         )
         for ((address, codec) in framings) {
-            val expected = Toy.protectRequest(request(1000), address).message.toBuilder().apply {
+            val expected = Toy.protectRequest(request(1000), address, maxMessageSize = 1152).message.toBuilder().apply {
                 payload = message3 + payload
                 options { edhoc() }
             }.build()
@@ -649,8 +655,8 @@ class CombinedFlowTest {
     fun aRequestThatGoesUnprotectedCarriesNothing() = runTest {
         var isProtecting = false
         val sometimes = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? =
-                if (isProtecting) Toy.protectRequest(request, peer) else null
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) =
+                if (isProtecting) Toy.protectRequest(request, peer, maxMessageSize) else null
         }
         val security = CombinedRequestSecurity(sometimes, message3)
         assertNull(security.protectRequest(request(), peer))

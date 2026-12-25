@@ -560,13 +560,11 @@ public final class dev/kcoap/coap/security/CacheScope$Companion {
 
 public abstract interface class dev/kcoap/coap/security/ClientMessageSecurity {
 	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/coap/security/ClientMessageSecurity$DefaultImpls {
 	public static fun cacheScope (Ldev/kcoap/coap/security/ClientMessageSecurity;Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static fun protectRequest (Ldev/kcoap/coap/security/ClientMessageSecurity;Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/coap/security/MessageSecurityException : java/lang/Exception {
@@ -581,13 +579,12 @@ public final class dev/kcoap/coap/security/MessageSecurityException : java/lang/
 public abstract interface class dev/kcoap/coap/security/ProtectedRequest {
 	public fun getCacheScope ()Ldev/kcoap/coap/security/CacheScope;
 	public abstract fun getMessage ()Ldev/kcoap/coap/CoapMessage;
-	public fun onExchangeEnded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun onExchangeEnded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun unprotectResponse (Ldev/kcoap/coap/CoapMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/coap/security/ProtectedRequest$DefaultImpls {
 	public static fun getCacheScope (Ldev/kcoap/coap/security/ProtectedRequest;)Ldev/kcoap/coap/security/CacheScope;
-	public static fun onExchangeEnded (Ldev/kcoap/coap/security/ProtectedRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract class dev/kcoap/coap/security/ResponseVerification {
@@ -616,19 +613,12 @@ public abstract interface class dev/kcoap/coap/security/ServerMessageSecurity {
 }
 
 public abstract interface class dev/kcoap/coap/security/UnprotectedRequest {
-	public fun getChallenge ()Ldev/kcoap/coap/CoapMessage;
+	public abstract fun getChallenge ()Ldev/kcoap/coap/CoapMessage;
 	public abstract fun getIdentity ()Ldev/kcoap/coap/security/SecurityIdentity;
 	public abstract fun getMessage ()Ldev/kcoap/coap/CoapMessage;
-	public fun isCurrent (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun onObservationAdded ()V
-	public fun onObservationRemoved ()V
+	public abstract fun isCurrent (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun onObservationAdded ()V
+	public abstract fun onObservationRemoved ()V
 	public abstract fun protectResponse (Ldev/kcoap/coap/CoapMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-}
-
-public final class dev/kcoap/coap/security/UnprotectedRequest$DefaultImpls {
-	public static fun getChallenge (Ldev/kcoap/coap/security/UnprotectedRequest;)Ldev/kcoap/coap/CoapMessage;
-	public static fun isCurrent (Ldev/kcoap/coap/security/UnprotectedRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static fun onObservationAdded (Ldev/kcoap/coap/security/UnprotectedRequest;)V
-	public static fun onObservationRemoved (Ldev/kcoap/coap/security/UnprotectedRequest;)V
 }
 

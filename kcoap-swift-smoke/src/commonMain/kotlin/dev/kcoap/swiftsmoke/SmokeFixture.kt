@@ -1,11 +1,14 @@
 package dev.kcoap.swiftsmoke
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.transport.Endpoint
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +29,11 @@ public object SmokeFixture {
 
     /** [CoapClientConfig.requestTimeout] in whole milliseconds, or -1 when it is not set. */
     public fun requestTimeoutMilliseconds(config: CoapClientConfig): Long = config.requestTimeout?.inWholeMilliseconds ?: -1
+
+    /** Message security that leaves every request as it is, to set [CoapClientConfig.Builder.security] with. */
+    public val plainSecurity: ClientMessageSecurity = object : ClientMessageSecurity {
+        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
+    }
 
     /** A Confirmable GET of [uri]. */
     public fun getRequest(uri: CoapUri): CoapRequest = CoapRequest.Builder(CoapCode.GET, uri).build()

@@ -96,7 +96,11 @@ class CancellationCleanupTest {
         val fixture = StackFixture(this)
         val protecting = CompletableDeferred<Unit>()
         val gated = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest? {
                 protecting.complete(Unit)
                 awaitCancellation()
             }

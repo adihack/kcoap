@@ -282,7 +282,6 @@ class RequestFreshnessTest {
         val fixture = StackFixture(this)
         val server = fixture.server(secured) {
             freshness = RequestFreshness(30.seconds)
-            assertEquals(30.seconds, freshness?.within)
             resource("inherits") {
                 post { CoapResponse.changed() }
                 resource("own") {

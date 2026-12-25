@@ -79,6 +79,7 @@ class RevocationTest {
 
         private inner class Unprotected(private val kid: Int, override val message: CoapMessage) : UnprotectedRequest {
             override val identity: SecurityIdentity = Kid(kid)
+            override val challenge: CoapMessage? get() = null
             private var responses = 0
 
             override suspend fun protectResponse(response: CoapMessage): CoapMessage {

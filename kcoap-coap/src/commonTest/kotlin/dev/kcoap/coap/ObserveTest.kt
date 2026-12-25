@@ -8,7 +8,6 @@ import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
-import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
@@ -616,7 +615,7 @@ class ObserveTest {
     @Test
     fun rfc7641Section7AnAuthenticatedClientGetsNonConfirmableNotificationsOnly() = runTest {
         val identified = object : ServerMessageSecurity {
-            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) = object : UnprotectedRequest {
+            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) = object : SimpleUnprotected {
                 override val message: CoapMessage = request
                 override val identity = object : SecurityIdentity {
                     override val description: String = "authenticated"
