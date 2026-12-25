@@ -125,28 +125,41 @@ internal class FrameHeader(
  * endpoint announces in its CSM (RFC 8323 §5.3.1).
  */
 public class ReliableStreamDecoder(public val maxMessageSize: Long = DEFAULT_MAX_MESSAGE_SIZE) {
+    /** The [pending] bytes, and room for more. */
     private var buffer = ByteArray(0)
+    private var pending = 0
 
     /** Bytes received but not yet part of a complete message. */
-    public val pendingBytes: Int get() = buffer.size
+    public val pendingBytes: Int get() = pending
 
     /** @throws CoapFormatException on malformed input or a message larger than [maxMessageSize]. */
     public fun feed(bytes: ByteArray): List<CoapMessage> {
-        buffer += bytes
+        append(bytes)
         val messages = mutableListOf<CoapMessage>()
         var offset = 0
         while (true) {
-            val header = FrameHeader.parse(buffer, offset, buffer.size, webSocket = false) ?: break
+            val header = FrameHeader.parse(buffer, offset, pending, webSocket = false) ?: break
             val end = header.bodyStart + header.bodyLength
             if (end - offset > maxMessageSize) {
                 throw CoapFormatException("Message of ${end - offset} bytes exceeds the limit of $maxMessageSize")
             }
-            if (end > buffer.size) break
+            if (end > pending) break
             messages += header.decode(buffer, end.toInt())
             offset = end.toInt()
         }
-        buffer = buffer.copyOfRange(offset, buffer.size)
+        buffer.copyInto(buffer, 0, offset, pending)
+        pending -= offset
+        // A connection without a message under way keeps nothing: a server has thousands of them.
+        if (pending == 0) buffer = ByteArray(0)
         return messages
+    }
+
+    /** Grows by doubling, or a peer that sends a large message byte by byte would have it copied for each of them. */
+    private fun append(bytes: ByteArray) {
+        val size = pending + bytes.size
+        if (size > buffer.size) buffer = buffer.copyOf(maxOf(size, minOf(buffer.size * 2L, Int.MAX_VALUE / 2L).toInt()))
+        bytes.copyInto(buffer, pending)
+        pending = size
     }
 
     public companion object {

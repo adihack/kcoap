@@ -78,6 +78,23 @@ class ReliableMessageCodecTest {
     }
 
     @Test
+    fun aStreamDecoderTakesMessagesByteByByteAndKeepsNothingOnceTheyAreWhole() {
+        val messages = listOf(request(300), request(0), request(20))
+        val stream = messages.fold(ByteArray(0)) { bytes, message -> bytes + ReliableMessageCodec.Tcp.encode(message) }
+        val decoder = ReliableStreamDecoder()
+        val received = mutableListOf<CoapMessage>()
+        var pending = 0
+        for (byte in stream) {
+            val whole = decoder.feed(byteArrayOf(byte))
+            pending = if (whole.isEmpty()) pending + 1 else 0
+            assertEquals(pending, decoder.pendingBytes)
+            received += whole
+        }
+        assertEquals(messages.map { it.copyForReliable() }, received)
+        assertEquals(messages.map { it.copyForReliable() }, decoder.feed(stream), "All at once, after the buffer was let go")
+    }
+
+    @Test
     fun streamDecoderEnforcesTheSizeLimit() {
         val decoder = ReliableStreamDecoder(maxMessageSize = 100)
         assertFailsWith<CoapFormatException> { decoder.feed(ReliableMessageCodec.Tcp.encode(request(200)).copyOf(6)) }
