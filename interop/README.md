@@ -2,7 +2,8 @@
 
 libcoap and libedhoc are the **reference oracles**: libcoap for CoAP, DTLS and OSCORE (its maintainers
 include RFC authors, e.g. Jon Shallow for RFC 8768 and RFC 9177), libedhoc for EDHOC (our own
-implementation, already verified against RFC 9529). Everything else fills gaps they leave.
+implementation, already verified against RFC 9529). Everything else fills gaps they leave: aiocoap and Eclipse
+Californium run EDHOC over CoAP and the EDHOC + OSCORE request (RFC 9668), which neither oracle has.
 
 Protocol logic is common Kotlin code, so all of this runs on the `jvm` target. Platform crypto
 differences are caught separately by running the RFC vectors on every target in CI.
@@ -240,8 +241,8 @@ interop/libcoap/coap.sh coap-server -p 5683 -d 10 -v 7
 interop/libcoap/coap.sh coap-client -v 6 -s 10 coap://127.0.0.1:5683/time
 ```
 
-`KCOAP_LIBCOAP_IMAGE` points the tests of every module and this script at another libcoap build, and
-`KCOAP_LIBEDHOC_IMAGE` the EDHOC tests at another libedhoc build. A test task that runs interop tests is never up to
+`KCOAP_LIBCOAP_IMAGE` points the tests of every module and this script at another libcoap build;
+`KCOAP_LIBEDHOC_IMAGE`, `KCOAP_AIOCOAP_IMAGE` and `KCOAP_CALIFORNIUM_IMAGE` do it for the other peers. A test task that runs interop tests is never up to
 date or served from the Gradle build cache, because Docker and its images are invisible to Gradle.
 
 ## Layer 1: byte-exact differential tests (deterministic)
@@ -324,6 +325,20 @@ server over real UDP (ktor-network):
   - A second challenge to one request adds a second Echo option, which it then refuses to encrypt ("Option number 252 is
     not defined as repeatable"). So the first request to a restarted server fails, and the next one works
     (`upstreamLibcoapClientCannotAnswerASecondChallenge`).
+
+`kcoap-oscore/src/jvmTest/.../OscoreTestSpecInteropTest.kt` runs the OSCORE interop test specification of the CoRE WG
+([test-spec5](https://core-wg.github.io/oscore/test-spec5.html)) as libcoap's `examples/oscore_testcases.sh` has it,
+cases 0 to 17 with the contexts A to G of `examples/interop`. The image has libcoap's `oscore-interop-server`, which
+kcoap's client talks to, and `coap-client` runs the script's requests against the same resources on a kcoap server:
+
+| Cases | What they show |
+|---|---|
+| 0, 1, 3, 4, 5, 8–11 | no OSCORE; GET; Uri-Query and ETag; Accept and Max-Age; Observe of a resource that is not observable; POST; PUT with If-Match and If-None-Match (4.12); DELETE |
+| 2 | an ID Context, sent as `kid context` |
+| 6, 7 | an observation that the server ends with 5.00, and one that the client cancels |
+| 12, 13, 15 | 4.01 "Security context not found", 4.00 "Decryption failed", 4.01 "Replay detected" (RFC 8613 §8.2), unprotected, which kcoap's client reports as unverified |
+| 14 | a response that does not verify is dropped (§8.4) |
+| 16, 17 | OSCORE to a server without it gets 4.02; a request without OSCORE to a resource that requires it gets 4.01 |
 
 `kcoap-oscore/src/jvmTest/.../ReliableOscoreInteropTest.kt` runs the same exchanges on connections (RFC
 8323), since OSCORE sits above the link the endpoint picks for the scheme (ADR 0005), both ways over
@@ -423,6 +438,107 @@ current behaviour (so it fails, and gets flipped, once libedhoc is fixed):
 
 No deviation from RFC 9528 or draft-ietf-lake-pqsuites-02 was found on kcoap's side.
 
+### EDHOC over CoAP and the EDHOC + OSCORE request against aiocoap and Californium
+
+libedhoc checks EDHOC's messages and libcoap has no EDHOC, so two more peers run what lies between: EDHOC over
+`/.well-known/edhoc` (RFC 9528 Appendix A.2), the EDHOC + OSCORE request that carries message_3 with the first
+protected request (RFC 9668), and OSCORE with the context that comes out of it (Appendix A.1). kcoap is the client
+and the server against each. The tests are in `kcoap-edhoc-oscore/src/jvmTest/.../interop/`.
+
+| | aiocoap 0.4.18 with lakers 0.6.2 (Python, Rust) | Eclipse Californium, branch `edhoc` at `fbc0c39` (Java) |
+|---|---|---|
+| Methods | 3 | 0, 1, 2, 3 |
+| Suites | 2 | 0, 1, 2, 3 |
+| Credentials | CCS by `kid` and by value | CCS by `kid` and by value, `x5t`, `x5chain` |
+| Flow | sequential with message_4, and combined | sequential with and without message_4, and combined |
+| Suite negotiation (error code 2) | none | both roles |
+| Image | [aiocoap/](aiocoap/Dockerfile): wheels pinned by hash | [californium/](californium/Dockerfile): the source by commit, its libraries by SHA-256 |
+
+```bash
+docker build -t kcoap/aiocoap:0.4.18 interop/aiocoap
+docker build -t kcoap/californium:fbc0c39 interop/californium
+./gradlew :kcoap-edhoc-oscore:jvmTest --tests '*EdhocInteropTest'
+```
+
+Each image has a small program on the peer's own API (`aiocoap/peer/`, `californium/peer/Peer.java`) that is a server, or
+a client that runs a list of steps and prints one line for each; the comment at its head has the arguments. The test
+makes the keys and credentials, fresh for each test, and writes them to a directory the container mounts. When a test
+fails, what the peer printed is in its message.
+
+| Test class | What runs, with kcoap as client and as server |
+|---|---|
+| `AiocoapEdhocInteropTest` (10) | The combined request, then GET, a body of several blocks each way, Observe and a separate response under the derived context; the sequential flow with message_4; credentials by value; a client whose credential kcoap does not know |
+| `CaliforniumEdhocInteropTest` (13) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
+
+Deviations found, all on the peers' side, each pinned by the `upstream…` test named:
+
+1. **aiocoap's client runs EDHOC for every request.** The context it derives serves one request, and the next starts with a
+   new message_1, unless the program keeps the context by hand, as the peer's `--keep-context` does. It costs round trips
+   and is not wrong on the wire (`upstreamAiocoapClientRunsEdhocForEveryRequest`).
+2. **aiocoap's server ends a failed handshake without an EDHOC error message**, which the Responder MUST send when a
+   processing step fails (RFC 9528 §5.2.3, §5.4.3; Appendix A.2.3 says how CoAP carries it). A client it does not know
+   gets a plain 4.00 (`upstreamAiocoapServerAnswersAClientItDoesNotKnowWithoutAnEdhocError`), and a message_1 with a
+   suite it does not have a plain 5.00 instead of error code 2 with SUITES_R (§6.3), so a client cannot negotiate with
+   it (`upstreamAiocoapServerDoesNotNameItsSuites`). kcoap reports the failure with the response's code.
+3. **Californium's client drops the notifications of a server that follows RFC 8613.** By §4.1.3.5.2 the Inner Observe
+   value of a notification MUST be empty, and the client orders notifications by their Partial IVs. Californium takes
+   the empty value for sequence number 0 and discards every notification after the first as old (`OptionJuggle.merge`,
+   `ObserveNotificationOrderer`). Its own server writes a number into the inner option, against the same sentence, so
+   the two do not notice. aiocoap's server leaves it empty as kcoap's does, and Californium drops its notifications too,
+   as a run of the two images against each other showed (`upstreamCaliforniumClientDropsNotificationsWhoseInnerObserveIsEmpty`).
+
+Read in aiocoap's source and not pinned: its server takes the one-byte C_R of an EDHOC + OSCORE request only from -24 to
+22, so its own C_R 23, a valid one-byte identifier (RFC 9528 §3.3.2), would fail. It chooses C_R itself.
+
+No independent peer has suites 5, 6 or 25, the reverse message flow (Appendix A.2.2) or post-quantum EDHOC over CoAP.
+Californium's EDHOC is on a branch that its author rebases now and then. The image fetches the commit by its hash, so it
+stays what it is, but GitHub may drop a commit that no branch holds; the image must then move to a newer one.
+
+### CoAP and OSCORE against aiocoap
+
+`AiocoapInteropTest` (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`, 8 tests) has aiocoap as the second independent peer
+for what libcoap checks above: kcoap as client and as server, over UDP and over TCP (RFC 8323), each without OSCORE and
+under OSCORE with a provisioned context. Every run has GET (over UDP also NON), POST, a 3000-byte body each way in blocks,
+Observe, a separate response, 4.04 and `/.well-known/core`. No deviation was found on either side.
+
+### An impaired path
+
+`ImpairedPathInteropTest` (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`) puts a relay (`ImpairedPath`) between kcoap
+and a peer. It loses 15 % of the datagrams, sends 15 % twice, holds 15 % back for 60 ms so that later ones overtake
+them, and delays each by up to 20 ms, in both directions. At most 4 of any 10 datagrams that follow each other get lost,
+so an exchange that is alone on the path never runs out of retransmissions. The seed that each test names fixes what
+happens to the n-th datagram. Which message that is depends on both programs' timing, so a run is nearly the same as the
+one before, and not always. Every test asserts that the path did lose and duplicate datagrams, and where several messages
+are under way at once, that some overtook others.
+
+| Tests | Peer | What runs |
+|---|---|---|
+| `kcoapClientAgainstAiocoap`, `aiocoapClientAgainstKcoap`, each also `…UnderOscore` | aiocoap | GET, Block-wise both ways, Observe, a separate response, and POSTs that are counted: each runs once although its request arrives twice (RFC 7252 §4.5) |
+| `rfc9668CombinedRequestAs{Client,Server}AgainstAiocoap` | aiocoap | EDHOC and the EDHOC + OSCORE request: one session each, whatever arrives twice |
+| `kcoapClientAgainstLibcoap`, `libcoapClientAgainstKcoap`, each also `…UnderOscore` | libcoap | twelve GETs at once, Block-wise both ways, Observe; POSTs that are counted with kcoap as the server |
+
+With aiocoap everything succeeds at the first attempt. libcoap 4.3.5b does not get through a message that comes twice,
+which happens whenever a response is lost, so its tests repeat what broke. Four tests make one fault each on purpose and
+pin what libcoap does:
+
+- **Its server runs a duplicated Confirmable request again** (`upstreamLibcoapServerRunsADuplicatedRequestAgain`), where
+  RFC 7252 §4.5 has it processed once and the answer repeated, unless the request is idempotent. It knows duplicates only
+  of requests it proxies. A second copy of the last block of an upload becomes a body of its own, which replaces the
+  one just stored, and the client has been told 2.04.
+- **Under OSCORE it takes the copy for a replay** and answers 4.01 "Replay detected", unprotected, so a request whose
+  response was lost fails, although it was served (`upstreamLibcoapServerTakesARetransmissionUnderOscoreForAReplay`).
+  kcoap's client reports it as `UNVERIFIED_RESPONSE`, with the response: whether the request ran is then unknown.
+- **After a start its server answers only one of several first requests** under OSCORE
+  (`upstreamLibcoapServerNeverAnswersARequestWithAnOlderEcho`). It remembers the last Echo value it gave out. A request
+  with an earlier one gets an Empty ACK, which announces a response (RFC 7252 §5.2.2), and nothing after it. A client
+  should send its first request alone.
+- **`coap-client` ends when a response under OSCORE arrives twice** (`upstreamLibcoapClientEndsWhenAResponseUnderOscoreComesTwice`),
+  with "Security Context association not found" and status 0, also in the middle of an upload. The same happens
+  with aiocoap as the server.
+
+`coap-client` also prints notifications as they arrive, older ones and copies included, and leaves their order (RFC 7641
+§3.4) to the reader; the test reads it from the Observe values.
+
 ### The browser topology through libcoap's proxy
 
 A browser has only WebSockets, so it reaches devices on UDP through a gateway. `BrowserTopologyInteropTest`
@@ -494,12 +610,7 @@ What the runs showed about libcoap 4.3.5b's proxy (details and source lines in A
 
 ### Planned
 
-1. **OSCORE interop spec** (core-wg test-spec5) using libcoap's `examples/oscore_testcases.sh`: kcoap
-   server against the libcoap client, kcoap client against the libcoap server.
-2. **Our libcoap + libedhoc application** as peer: EDHOC over CoAP (`/.well-known/edhoc`), sequential
-   flow and RFC 9668 combined request, then OSCORE traffic on the derived context.
-3. Loss, duplication and reordering injected between the peers (CoAP retransmission, EDHOC
-   deduplication per RFC 9528 §7, OSCORE replay window, DTLS flight retransmission and record replay).
+Loss, duplication and reordering for DTLS (flight retransmission and record replay), with the DTLS engine.
 
 ### DTLS and TLS against libcoap (planned, with the DTLS engine)
 
@@ -528,9 +639,9 @@ configuration in kcoap's connectors (WP-T1) and, for `coaps`, kcoap's DTLS.
 
 | Partner | Fills which gap |
 |---|---|
-| uoscore-uedhoc (C) | EDHOC suites 1 and 3, until libedhoc implements them |
-| aiocoap (Python) | A second opinion on the RFC 9668 combined flow |
-| lakers (Rust) | A second EDHOC opinion (method 3, suite 2 only) |
+| Eclipse Californium (Java, running) | EDHOC over CoAP and RFC 9668 with every method, EDHOC suites 1 and 3 |
+| aiocoap (Python) with lakers (Rust), running | A second opinion on both (method 3, suite 2 only), and on CoAP and OSCORE under loss |
+| uoscore-uedhoc (C) | EDHOC suites 0 to 3; not needed while Californium has them |
 | EDHOC-Fuzzer (Java) | Protocol state fuzzing of the kcoap Initiator and Responder |
 | DTLS-Fuzzer, TLS-Attacker (Java) | State-machine learning and malformed-message tests of the kcoap DTLS client and server, once the engine exists |
 
@@ -539,11 +650,10 @@ Nobody implements suites 5, 6 or 25.
 ## Gaps on the oracle side
 
 - **libedhoc lacks suite 3**, which RFC 9528 §8 makes mandatory, and suite 1. Both differ from suites 2
-  and 0 only in EDHOC MAC length and EDHOC AEAD tag length (AES-CCM-16-128-128). Adding them to libedhoc
-  makes it compliant and removes the need for uoscore here.
+  and 0 only in EDHOC MAC length and EDHOC AEAD tag length (AES-CCM-16-128-128). Californium has both.
 - **libedhoc deviations** from RFC 9528 (Responder suite selection, critical EAD without a callback):
   see "EDHOC against libedhoc" above.
-- **libcoap has no EDHOC**; our application glue provides `/.well-known/edhoc` and the combined request.
+- **libcoap has no EDHOC**; aiocoap and Californium provide `/.well-known/edhoc` and the combined request.
 - **libcoap's forward-proxy** reaches only the default port of its own host, drops OSCORE requests that use
   Proxy-Uri, forwards a deregistration on a new token and corrupts request bodies of several blocks: see "The
   browser topology through libcoap's proxy" and ADR 0009.
@@ -552,6 +662,7 @@ Nobody implements suites 5, 6 or 25.
 
 ## Layout
 
-One container image per peer, pinned to a release or commit: `interop/libcoap/` (libcoap v4.3.5b) and
-`interop/libedhoc/` (libedhoc 0363bd3, with the `edhoc_peer` line-protocol peer in `peer/`). Planned:
+One container image per peer, pinned to a release or commit: `interop/libcoap/` (libcoap v4.3.5b),
+`interop/libedhoc/` (libedhoc 0363bd3, with the `edhoc_peer` line-protocol peer in `peer/`), `interop/aiocoap/` (aiocoap
+0.4.18 with lakers 0.6.2) and `interop/californium/` (Californium's EDHOC at `fbc0c39`), each with its peer in `peer/`. Planned:
 `interop/libcoap-oracle/` (scripts and configs for the byte-exact OSCORE runs).

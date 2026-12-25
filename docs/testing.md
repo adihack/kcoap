@@ -115,7 +115,9 @@ every night. Gradle never reuses the result of a run with `kcoap.fuzz`, since it
 Containers built from `interop/` run the reference implementations, and JVM tests talk to them over real
 sockets, with kcoap in each role: CoAP client and server against libcoap, over UDP, TCP, WebSockets and TLS
 (`coaps+ws` as a client only), OSCORE client and server against libcoap, EDHOC Initiator and Responder against
-libedhoc, post-quantum suite included. See `interop/README.md`.
+libedhoc, post-quantum suite included. EDHOC over CoAP and the EDHOC + OSCORE request (RFC 9668), which neither has,
+run against aiocoap and Eclipse Californium. `ImpairedPathInteropTest` puts a relay between the peers that loses,
+duplicates, delays and reorders datagrams, drawn from a seed. See `interop/README.md`.
 
 Whether a missing Docker or image counts is a Gradle property:
 
@@ -129,7 +131,8 @@ Whether a missing Docker or image counts is a Gradle property:
 A test task that contains cross-tests is never up to date and never comes from the build cache: Gradle cannot see
 Docker or what an image holds. Unit runs (`-Pkcoap.tests=unit`), and modules without cross-tests, keep both.
 
-`KCOAP_LIBCOAP_IMAGE` and `KCOAP_LIBEDHOC_IMAGE` run the tests against other images than the pinned ones.
+`KCOAP_LIBCOAP_IMAGE`, `KCOAP_LIBEDHOC_IMAGE`, `KCOAP_AIOCOAP_IMAGE` and `KCOAP_CALIFORNIUM_IMAGE` run the tests against
+other images than the pinned ones.
 
 They need Docker's host network, so Linux, and one port: the browser-topology test (WP-I1) puts its device on
 UDP port 5683 of a loopback address of its own, 127.a.b.c, since libcoap's proxy forwards only there, so
@@ -149,7 +152,7 @@ the job's summary page:
 | `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
-| `scripts/test images` | only builds the libcoap and libedhoc images | Docker |
+| `scripts/test images` | only builds the images of the interop peers | Docker |
 | `scripts/test all` | unit, interop, coverage | Docker |
 
 Extra arguments go to Gradle: `scripts/test interop --tests '*Oscore*'`.

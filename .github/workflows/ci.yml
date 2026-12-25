@@ -71,7 +71,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # Builds the pinned libcoap and libedhoc images, then runs every cross-test in both roles. It fails when an
+      # Builds the pinned images of the peers in interop/, then runs every cross-test in both roles. It fails when an
       # image does not build and when a cross-test did not run (-Pkcoap.interop=required).
       - run: scripts/test interop
       # The check of that check: without its image, a cross-test must fail and not skip itself.

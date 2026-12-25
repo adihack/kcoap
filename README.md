@@ -43,7 +43,8 @@ maintainers include RFC authors, and libedhoc. 0.1.0 is its first release
   the framing figures of RFC 8323.
 - **Live interop in both roles.** CI runs kcoap as client and as server against libcoap 4.3.5b (UDP,
   TCP, WebSockets, OSCORE, Q-Block), and as Initiator and as Responder against libedhoc, for every suite
-  and method both implement. The upstream deviations found on the way are listed in
+  and method both implement. EDHOC over CoAP with the combined request of RFC 9668 runs against Eclipse
+  Californium and aiocoap. The upstream deviations found on the way are listed in
   [interop](interop/README.md) and pinned by tests where they can be.
 - **Post-quantum EDHOC.** The KEM-based key exchange of draft-ietf-lake-pqsuites, as libedhoc's
   private suite -24 (ML-KEM-512, ML-DSA-44), runs on the JVM and Android, on ML-KEM and ML-DSA checked
@@ -299,7 +300,7 @@ test suite is one command:
 
 ```bash
 scripts/test unit       # unit tests on every target this machine builds, then the build checks
-scripts/test interop    # libcoap and libedhoc cross-tests in both roles; builds Docker images
+scripts/test interop    # cross-tests with independent peers in both roles; builds Docker images
 scripts/test coverage   # unit and interop tests with the coverage reports and the coverage floors
 scripts/test apple      # the common tests against CryptoKit and CommonCrypto (macOS only)
 scripts/test swift      # the Swift smoke test against the KcoapSmoke framework (macOS only)

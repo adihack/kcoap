@@ -279,5 +279,10 @@ the first request after it probes.
   context has an observation refuses the next handshake (`EdhocOverLinksTest`). Garbage, message_1 and message_3 with a byte
   changed and somebody else's message_3 are logged at DEBUG (`EdhocOscoreTest.whatAnAttackerSendsIsLoggedAtDebug`).
 
-Not yet: the reverse message flow (A.2.2), and live interop of the combined flow with another implementation
-(planned with libedhoc and aiocoap).
+- Live against two independent implementations, as client and as server ([interop](../interop/README.md)): aiocoap with
+  lakers (method 3, suite 2) and Eclipse Californium (methods 0 to 3, suites 0 to 3), with EDHOC over
+  `/.well-known/edhoc`, the EDHOC + OSCORE request and OSCORE under the derived context (`AiocoapEdhocInteropTest`,
+  `CaliforniumEdhocInteropTest`). `ImpairedPathInteropTest` repeats it with aiocoap over a path that loses, duplicates and
+  reorders datagrams.
+
+Not yet: the reverse message flow (A.2.2).
