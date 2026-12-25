@@ -315,13 +315,13 @@ class CertificateHandshakeTest {
         assertEquals(listOf(gateway.credential), trusted.resolve(gateway.identifier))
 
         // And a server with many clients, which looks at the names itself.
-        val revokedSerialNumbers = setOf("4d02")
+        val revokedSerialNumbers = setOf("4D:02")
         val devices = X509PathValidator(
             crypto = crypto,
             trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
             identity = ExpectedIdentity { certificate ->
                 certificate.subjectCommonName.orEmpty().startsWith("device-") &&
-                    certificate.serialNumber.toHex() !in revokedSerialNumbers
+                    revokedSerialNumbers.none { certificate.hasSerialNumber(it) }
             },
             purposes = setOf(KeyPurpose.CLIENT_AUTH),
             clock = clock,

@@ -185,7 +185,7 @@ val devices = X509PathValidator(
     trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
     identity = ExpectedIdentity { certificate ->
         certificate.subjectCommonName.orEmpty().startsWith("device-") &&
-            certificate.serialNumber.toHex() !in revokedSerialNumbers
+            revokedSerialNumbers.none { certificate.hasSerialNumber(it) }
     },
     purposes = setOf(KeyPurpose.CLIENT_AUTH),
 )

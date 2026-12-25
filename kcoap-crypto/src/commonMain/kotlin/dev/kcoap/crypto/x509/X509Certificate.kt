@@ -1,6 +1,7 @@
 package dev.kcoap.crypto.x509
 
 import dev.kcoap.common.hexToBytes
+import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import kotlin.time.Instant
@@ -50,9 +51,24 @@ public class X509Certificate private constructor(
 
     /**
      * The serial number, unique among the certificates of one issuer: a big-endian number in the fewest bytes, with a
-     * leading zero byte when its highest bit is set.
+     * leading zero byte when its highest bit is set. To look for one from a list, use [hasSerialNumber].
      */
     public val serialNumber: ByteArray get() = serialNumberBytes.copyOf()
+
+    /**
+     * Whether the serial number is [hex], written as any tool writes it: in upper or lower case, with or without colons
+     * and leading zeros. For refusing certificates that are known to be revoked, where a comparison of texts that
+     * differ only in their form would go on trusting them.
+     *
+     * @throws IllegalArgumentException when [hex] is no hexadecimal number.
+     */
+    public fun hasSerialNumber(hex: String): Boolean {
+        val digits = hex.replace(":", "")
+        require(digits.isNotEmpty() && digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "Not a serial number in hex: $hex"
+        }
+        return serialNumberBytes.toHex().trimStart('0').equals(digits.trimStart('0'), ignoreCase = true)
+    }
 
     /**
      * The subject's commonName (OID 2.5.4.3), when it is a UTF8, printable or IA5 string. Null when the subject has

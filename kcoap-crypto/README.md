@@ -107,17 +107,18 @@ when (val answer = validator.validate(chain)) {
 ```
 
 > **There is no revocation check.** No OCSP and no CRL: a certificate whose key was stolen is trusted until it expires
-> (RFC 7925 §4.4.3 leaves revocation to software updates). Issue short-lived certificates, or refuse known serial numbers in
-> an `ExpectedIdentity { certificate -> ... }`; not hashes of certificates, since an ECDSA signature can be turned into
-> a second valid one by anybody. **There is no RSA** either, neither keys nor signatures.
+> (RFC 7925 §4.4.3 leaves revocation to software updates). Issue short-lived certificates, or refuse the serial numbers
+> you know with `X509Certificate.hasSerialNumber` in an `ExpectedIdentity { certificate -> ... }`; not hashes of
+> certificates, since an ECDSA signature can be turned into a second valid one by anybody. **There is no RSA** either,
+> neither keys nor signatures.
 
 - **It follows RFC 5280 §6 in the profile of RFC 7925 §4.4**: ECDSA on P-256 with SHA-256 and on P-384 with SHA-384,
   Ed25519, and ML-DSA where the backend has it; validity on a `Clock` you can inject; basicConstraints with
   pathLenConstraint; keyUsage; extendedKeyUsage; names from the device up to the anchor.
 - **What it does not understand, it refuses**: unknown critical extensions, and name constraints, policy constraints
   and inhibitAnyPolicy even when they are not critical. It also refuses ECDSA with the hash of another curve:
-  OpenSSL signs with SHA-256 by default, so pass it `-sha384` for an authority with a P-384 key. A chain must be complete, in order and without extra
-  certificates; the trust anchor may come along at its end.
+  OpenSSL signs with SHA-256 by default, so pass it `-sha384` for an authority with a P-384 key. A chain must be
+  complete, in order and without extra certificates; the trust anchor may come along at its end.
 - **The identity cannot be forgotten.** A valid chain only says that an authority knows the peer, not that it is the
   one you meant to talk to. `dnsName`, `uri`, `ipAddress` and `commonName` compare names, `anyOf` allows several, and
   a lambda decides on the certificate. `ExpectedIdentity.NotChecked` accepts every peer of the authority, and says so
@@ -131,9 +132,9 @@ when (val answer = validator.validate(chain)) {
   certificates of 16 kB, and no signature is verified until everything else about the chain is right.
 
 `X509Certificate.parse` reads the DER of a certificate (RFC 5280 §4.1), and `SubjectPublicKeyInfo.decode` that of a raw
-public key (RFC 7250 §3). They recognize Ed25519, X25519, X448, P-256, P-384 and ML-DSA-44/65/87 keys, and hand out P-256 and
-P-384 keys uncompressed. Whatever the bytes, they return or throw `CertificateFormatException`, so DER from
-a peer never surfaces as an `IllegalArgumentException`.
+public key (RFC 7250 §3). They recognize Ed25519, X25519, X448, P-256, P-384 and ML-DSA-44/65/87 keys, and hand out
+P-256 and P-384 keys uncompressed. Whatever the bytes, they return or throw `CertificateFormatException`, so DER from a
+peer never surfaces as an `IllegalArgumentException`.
 
 Every field is read in the one encoding DER has for it, and an extension kcoap knows must be well-formed even when it
 is not critical: two programs that read the same bytes differently are how a check is passed with a certificate it was

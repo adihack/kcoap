@@ -54,6 +54,22 @@ class CertificateFieldsTest {
         parse { extensions += extension(oidHex, valueHex.hexToBytes()) }
 
     @Test
+    fun aSerialNumberIsFoundHoweverAToolWritesIt() {
+        val certificate = parse { serialNumber = "0203008d0a".hexToBytes() }
+        for (same in listOf("8D0A", "8d0a", "8d:0a", "00:8D:0a", "008d0a", "08d0a")) {
+            assertTrue(certificate.hasSerialNumber(same), same)
+        }
+        for (other in listOf("8d0b", "8d", "0a", "8d0a00", "18d0a", "0", "8:d:0")) {
+            assertFalse(certificate.hasSerialNumber(other), other)
+        }
+        // Whoever compares with one of these has a list that would let everybody pass.
+        for (none in listOf("", ":", "0x8d0a", "8d 0a", "-8d0a", "8d0a\n", "\u0668")) {
+            assertFailsWith<IllegalArgumentException>(none) { certificate.hasSerialNumber(none) }
+        }
+        assertTrue(parse { serialNumber = "020100".hexToBytes() }.hasSerialNumber("00"))
+    }
+
+    @Test
     fun theFieldsAreRead() {
         val certificate = parse {
             serialNumber = "02020080".hexToBytes()
