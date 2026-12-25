@@ -193,12 +193,22 @@ class CertificateFieldsTest {
         val otherName = sequence(oid("2a03"), tlv(0xA0, tlv(0x0C, byteArrayOf(65)))).also { it[0] = 0xA0.toByte() }
         assertEquals(0, assertIs<SubjectAlternativeName.Other>(names(otherName).single()).number)
         assertEquals(4, assertIs<SubjectAlternativeName.Other>(names(tlv(0xA4, TestCertificates.name("x"))).single()).number)
+        assertEquals(8, assertIs<SubjectAlternativeName.Other>(names(tlv(0x88, byteArrayOf(0x2A, 3))).single()).number)
         for ((case, wrong) in mapOf(
             "a NUL, which ends the name for some" to dnsName("device.example\u0000.attacker.example"),
             "a space" to dnsName(" "),
             "a line break" to uri("coap://a\nb"),
             "no name" to dnsName(""),
             "no URI" to uri(""),
+            "a relative URI" to uri("device.example"),
+            "a URI without a scheme" to uri("://device.example"),
+            "a scheme that is none" to uri("7a:b"),
+            "an otherName that is no DER" to tlv(0xA0, "device".encodeToByteArray()),
+            "an otherName without content" to tlv(0xA0, ByteArray(0)),
+            "a directoryName that is no name" to tlv(0xA4, sequence(sequence())),
+            "two directoryNames in one" to tlv(0xA4, TestCertificates.name("x") + TestCertificates.name("y")),
+            "a registeredID that is none" to tlv(0x88, byteArrayOf(-1)),
+            "an rfc822Name with a line break" to tlv(0x81, "a\nb".encodeToByteArray()),
             "not ASCII" to dnsName("gerät.example"),
             "an address of 5 bytes" to tlv(0x87, ByteArray(5)),
             "a constructed string" to tlv(0xA2, dnsName("a")),
@@ -221,7 +231,10 @@ class CertificateFieldsTest {
         refused("a fourth field") { extensions += sequence(oid("2a03"), tlv(4, ByteArray(0)), tlv(5, ByteArray(0))) }
         refused("something behind the value") { extensions += extension("551d13", "30000500".hexToBytes()) }
         refused("no purposes") { extensions += extendedKeyUsage() }
-        refused("a second list of extensions") { afterExtensions = tlv(0xA3, sequence(extension("2a03", ByteArray(0)))) }
+        refused("a second list of extensions") {
+            extensions += extension("2a03", ByteArray(0))
+            afterExtensions = tlv(0xA3, sequence(extension("2a04", ByteArray(0))))
+        }
         refused("unique identifiers behind them") {
             extensions += extension("2a03", ByteArray(0))
             afterExtensions = "81020001".hexToBytes()

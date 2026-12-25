@@ -68,12 +68,7 @@ internal class DerReader(private val data: ByteArray, private var position: Int 
      */
     fun readObjectIdentifier(): String {
         val content = read(OBJECT_IDENTIFIER).content()
-        ensure(content.isNotEmpty() && content.last() >= 0) { "Incomplete object identifier" }
-        var startsArc = true
-        for (byte in content) {
-            ensure(!startsArc || byte != ARC_PADDING) { "Non-minimal object identifier" }
-            startsArc = byte >= 0
-        }
+        checkObjectIdentifier(content)
         return content.toHex()
     }
 
@@ -132,6 +127,16 @@ internal class DerReader(private val data: ByteArray, private var position: Int 
         const val GENERALIZED_TIME = 0x18
         const val SEQUENCE = 0x30
         const val SET = 0x31
+
+        /** Fails unless [content] is that of an OBJECT IDENTIFIER, also of one with an IMPLICIT tag. */
+        fun checkObjectIdentifier(content: ByteArray) {
+            ensure(content.isNotEmpty() && content.last() >= 0) { "Incomplete object identifier" }
+            var startsArc = true
+            for (byte in content) {
+                ensure(!startsArc || byte != ARC_PADDING) { "Non-minimal object identifier" }
+                startsArc = byte >= 0
+            }
+        }
 
         private const val TRUE: Byte = -1
         private const val ARC_PADDING: Byte = -128

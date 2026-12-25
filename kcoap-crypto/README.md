@@ -107,7 +107,7 @@ when (val answer = validator.validate(chain)) {
 ```
 
 > **There is no revocation check.** No OCSP and no CRL: a certificate whose key was stolen is trusted until it expires
-> (RFC 7925 §4.4.3 explains why devices do without). Issue short-lived certificates, or refuse known serial numbers in
+> (RFC 7925 §4.4.3 leaves revocation to software updates). Issue short-lived certificates, or refuse known serial numbers in
 > an `ExpectedIdentity { certificate -> ... }`; not hashes of certificates, since an ECDSA signature can be turned into
 > a second valid one by anybody. **There is no RSA** either, neither keys nor signatures.
 
@@ -115,7 +115,8 @@ when (val answer = validator.validate(chain)) {
   Ed25519, and ML-DSA where the backend has it; validity on a `Clock` you can inject; basicConstraints with
   pathLenConstraint; keyUsage; extendedKeyUsage; names from the device up to the anchor.
 - **What it does not understand, it refuses**: unknown critical extensions, and name constraints, policy constraints
-  and inhibitAnyPolicy even when they are not critical. A chain must be complete, in order and without extra
+  and inhibitAnyPolicy even when they are not critical. It also refuses ECDSA with the hash of another curve:
+  OpenSSL signs with SHA-256 by default, so pass it `-sha384` for an authority with a P-384 key. A chain must be complete, in order and without extra
   certificates; the trust anchor may come along at its end.
 - **The identity cannot be forgotten.** A valid chain only says that an authority knows the peer, not that it is the
   one you meant to talk to. `dnsName`, `uri`, `ipAddress` and `commonName` compare names, `anyOf` allows several, and
@@ -149,7 +150,7 @@ the application pinned it.
 | `X509CertificateTest`, `SubjectPublicKeyInfoTest` | the Ed25519 certificates of RFC 9529 §2, every recognized key algorithm, compressed keys, malformed and unsupported input, and 4 000 mutated certificates and keys each that parse or throw `CertificateFormatException` |
 | `CertificateFieldsTest`, `ExpectedIdentityTest` | every field and extension in the one encoding DER has for it, and dozens of others that are refused; which names match |
 | `X509PathValidatorTest` | chains signed in the test: each rule of RFC 5280 §6 and each refusal, path lengths, edges of the validity, anchors of the same name, how many signatures an untrusted chain costs; the certificates of RFC 9529 §2 under their root |
-| `OpensslFixturesTest` | 29 chains made by OpenSSL 3.5, with the verdict of `openssl verify -x509_strict` on each (`tools/regen-x509-fixtures.sh`), and 4 000 damaged ones that are all refused |
+| `OpensslFixturesTest` | 30 chains made by OpenSSL 3.5, with the verdict of `openssl verify -x509_strict` on each (`tools/regen-x509-fixtures.sh`), and 4 000 damaged ones that are all refused |
 | `PkixDifferentialTest` (JVM) | the JDK's PKIX validation over chains with odd contents and correct signatures: none is trusted that the JDK refuses, and the fields are read alike; ML-DSA chains with Bouncy Castle |
 | `KeccakTest`, `BackendDefaultsTest`, `ProbeTest` | FIPS 202 and SP 800-185 known answers; a backend with only the symmetric primitives; the default `supports` probes; key handles and KEM results |
 | `PostQuantumKeyEncodingsTest` | the seed, expanded-key and `tr` lengths against FIPS 203 Tables 2 and 3 and FIPS 204 Tables 1 and 2, and none for the classical types |

@@ -34,7 +34,8 @@ import kotlin.time.Instant
  *   one is issued by one of the [trustAnchors], or is one of them, sent along. No certificate appears twice, and there
  *   are at most [maxChainLength].
  * - Every signature verifies: ECDSA on P-256 with SHA-256 or on P-384 with SHA-384, Ed25519, and ML-DSA where the
- *   backend has it. No RSA, no SHA-1, and no other pair of curve and hash.
+ *   backend has it. No RSA, no SHA-1, and no other pair of curve and hash: OpenSSL signs with SHA-256 unless told
+ *   otherwise, so an authority with a P-384 key needs its option `-sha384`.
  * - The clock is within the validity of every certificate and of the trust anchor.
  * - Every issuer, the trust anchor too, is an authority (basicConstraints) whose key may sign certificates (keyUsage,
  *   if it has one), and no pathLenConstraint is exceeded. The end entity is not an authority.
@@ -99,10 +100,10 @@ public class X509PathValidator(
         val now = clock.now()
         path.forEachIndexed { index, certificate -> checkCertificate(certificate, "Certificate $index", now) }
         for (index in 1..path.lastIndex) {
-            checkIssuer(path[index], "Certificate $index")
             if (path[index].subject != path[index - 1].issuer) {
                 refuse(CertificateRefusal.CHAIN, "Certificate $index is not the issuer of the one before it")
             }
+            checkIssuer(path[index], "Certificate $index")
         }
         checkEndEntity(endEntity)
         verifySignatures(path, now)
@@ -274,6 +275,14 @@ public class X509PathValidator(
         val algorithm = certificate.signature.algorithm
             ?: refuse(CertificateRefusal.UNSUPPORTED, "Certificate $index has a signature kcoap does not verify")
         if (algorithm.keyType != issuer.keyType) {
+            if (algorithm.keyType in SIGNATURE_OR_KEY_AGREEMENT && issuer.keyType in SIGNATURE_OR_KEY_AGREEMENT) {
+                // Valid, and what OpenSSL does with a P-384 key unless told otherwise, so say what helps.
+                refuse(
+                    CertificateRefusal.UNSUPPORTED,
+                    "Certificate $index is signed by a ${issuer.keyType} key with the hash of $algorithm: " +
+                        "kcoap verifies only P-256 with SHA-256 and P-384 with SHA-384",
+                )
+            }
             refuse(CertificateRefusal.SIGNATURE, "The issuer of certificate $index has no key for $algorithm")
         }
         val value = certificate.signature.value

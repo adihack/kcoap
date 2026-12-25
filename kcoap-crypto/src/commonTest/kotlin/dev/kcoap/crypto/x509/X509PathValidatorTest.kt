@@ -209,7 +209,9 @@ class X509PathValidatorTest {
             "ECDSA with parameters" to
                 Case(unsupported, "does not verify") { signatureAlgorithm = "300c06082a8648ce3d0403020500".hexToBytes() },
             "an algorithm of another key" to
-                Case(CertificateRefusal.SIGNATURE, "no key for ES384") { signatureAlgorithm = algorithm("2a8648ce3d040303") },
+                Case(CertificateRefusal.SIGNATURE, "no key for EDDSA") { signatureAlgorithm = algorithm("2b6570") },
+            "the hash of another curve" to
+                Case(unsupported, "P-384 with SHA-384") { signatureAlgorithm = algorithm("2a8648ce3d040303") },
             "an issuer without a name" to Case(unsupported, "no issuer") { issuer = sequence() },
             "unique identifiers" to Case(unsupported, "unique") { uniqueIdentifiers = "81020001".hexToBytes() },
             "an RSA key" to Case(unreadable, "public key algorithm") {
@@ -455,7 +457,9 @@ class X509PathValidatorTest {
         validator(root).refuses(CertificateRefusal.CHAIN, chain, "5 certificates, more than 4")
         validator(root, maxChainLength = 5).accepts(chain)
         // RFC 7925 §4.4.4: at least three, and here with the trust anchor on top.
-        val three = root.authority("A").let { a -> a.authority("B").let { b -> listOf(b.issue("device", root.keys), b.certificate, a.certificate) } }
+        val upper = root.authority("Upper")
+        val lower = upper.authority("Lower")
+        val three = listOf(lower.issue("device", root.keys), lower.certificate, upper.certificate)
         validator(root).accepts(three + root.certificate)
         assertFailsWith<IllegalArgumentException> { validator(root, maxChainLength = 0) }
         assertFailsWith<IllegalArgumentException> { validator() }

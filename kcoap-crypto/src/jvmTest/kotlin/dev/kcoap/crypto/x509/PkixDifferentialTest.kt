@@ -1,6 +1,7 @@
 package dev.kcoap.crypto.x509
 
 import dev.kcoap.common.hexToBytes
+import dev.kcoap.common.toHex
 import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyPair
@@ -24,12 +25,12 @@ import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.cert.CertPathValidator
 import java.security.cert.CertificateFactory
+import java.security.cert.CertificateParsingException
 import java.security.cert.PKIXParameters
 import java.security.cert.TrustAnchor
 import java.util.Date
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -224,6 +225,7 @@ class PkixDifferentialTest {
         val signedData = fields.signedData()
         var read = 0
         var trusted = 0
+        val disagreements = mutableListOf<String>()
         repeat(DAMAGED) { round ->
             val damaged = if (round % 4 == 0) {
                 ByteMutator.mutate(signedData, random)
@@ -242,34 +244,44 @@ class PkixDifferentialTest {
             val jdk = try {
                 jdkCertificate(der)
             } catch (e: GeneralSecurityException) {
-                assertTrue(!isTrusted, "round $round: the JDK cannot read what kcoap trusts: ${e.message}")
+                if (isTrusted) disagreements += "$round: the JDK cannot read what kcoap trusts: ${e.message}"
                 return@repeat
             }
-            assertSame(certificate, jdk, "round $round")
+            disagreements += differences(certificate, jdk).map { "$round: $it" }
             if (isTrusted) {
                 trusted++
-                assertTrue(isTrustedByJdk(listOf(der), root.certificate), "round $round: only kcoap trusts it")
+                if (!isTrustedByJdk(listOf(der), root.certificate)) disagreements += "$round: only kcoap trusts it"
             }
         }
+        assertEquals(emptyList(), disagreements)
         assertTrue(read > DAMAGED / 20 && trusted > DAMAGED / 40, "$read of $DAMAGED were read and $trusted trusted")
     }
 
-    private fun assertSame(certificate: X509Certificate, jdk: JdkCertificate, message: String) {
-        assertEquals(jdk.version, certificate.version, message)
-        assertEquals(jdk.serialNumber, BigInteger(certificate.serialNumber), message)
-        assertEquals(jdk.notBefore.toInstant().toKotlinInstant(), certificate.notBefore, message)
-        assertEquals(jdk.notAfter.toInstant().toKotlinInstant(), certificate.notAfter, message)
-        assertEquals(jdk.basicConstraints >= 0, certificate.isCertificateAuthority, message)
-        assertEquals(
-            jdk.keyUsage?.let { bits -> KeyUsage.entries.filter { bits[it.ordinal] }.toSet() }, certificate.keyUsage, message,
+    /** What the two read differently, if anything. */
+    private fun differences(certificate: X509Certificate, jdk: JdkCertificate): List<String> {
+        val fields = mutableListOf(
+            Triple("version", certificate.version, jdk.version),
+            Triple("serial number", BigInteger(certificate.serialNumber), jdk.serialNumber),
+            Triple("notBefore", certificate.notBefore, jdk.notBefore.toInstant().toKotlinInstant()),
+            Triple("notAfter", certificate.notAfter, jdk.notAfter.toInstant().toKotlinInstant()),
+            Triple("authority", certificate.isCertificateAuthority, jdk.basicConstraints >= 0),
+            Triple(
+                "keyUsage", certificate.keyUsage,
+                jdk.keyUsage?.let { bits -> KeyUsage.entries.filter { bits[it.ordinal] }.toSet() },
+            ),
+            Triple("purposes", certificate.extendedKeyUsage?.map { "$it" }?.toSet(), jdk.extendedKeyUsage?.toSet()),
+            Triple("signed data", certificate.signature.signedData.toHex(), jdk.tbsCertificate.toHex()),
         )
-        assertEquals(jdk.extendedKeyUsage?.toSet(), certificate.extendedKeyUsage?.map { it.toString() }?.toSet(), message)
-        assertEquals(
-            jdk.subjectAlternativeNames?.filter { it[0] == 2 }?.map { it[1] }.orEmpty(),
-            certificate.subjectAlternativeNames.filterIsInstance<SubjectAlternativeName.DnsName>().map { it.name },
-            message,
-        )
-        assertContentEquals(jdk.tbsCertificate, certificate.signature.signedData, message)
+        val names = certificate.subjectAlternativeNames
+        try {
+            val dnsNames = jdk.subjectAlternativeNames?.filter { it[0] == 2 }?.map { it[1] }.orEmpty()
+            fields += Triple("DNS names", names.filterIsInstance<SubjectAlternativeName.DnsName>().map { it.name }, dnsNames)
+        } catch (e: CertificateParsingException) {
+            // The JDK knows the schema of the kinds that kcoap passes on unread, and looks at the host in a URI.
+            val isReadFurther = names.any { it is SubjectAlternativeName.Other || it is SubjectAlternativeName.Uri }
+            fields += Triple("alternative names $names", isReadFurther, true)
+        }
+        return fields.filter { (_, kcoap, other) -> kcoap != other }.map { (name, kcoap, other) -> "$name: $kcoap, not $other" }
     }
 
     /** ML-DSA (RFC 9881), which the JDK has only since version 24, with Bouncy Castle and what OpenSSL signed. */

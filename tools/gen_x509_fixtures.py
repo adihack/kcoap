@@ -49,18 +49,22 @@ def fresh(suffix: str) -> str:
 
 class Key:
     def __init__(self, kind: str):
-        self.private, self.public = fresh(".key"), fresh(".pub")
+        self.kind, self.private, self.public = kind, fresh(".key"), fresh(".pub")
         options = ["-algorithm", "EC", "-pkeyopt", f"ec_paramgen_curve:{kind}"] if kind.startswith("P-") else ["-algorithm", kind]
         openssl("genpkey", *options, "-out", self.private)
         openssl("pkey", "-in", self.private, "-pubout", "-out", self.public)
 
 
 class Certificate:
-    """A certificate for `key` with `extensions`, issued by `issuer` (itself when there is none)."""
+    """A certificate for `key` with `extensions`, issued by `issuer` (itself when there is none).
+
+    A P-384 key signs with SHA-384 unless `digest` says otherwise. OpenSSL's own default is SHA-256 for every curve.
+    """
 
     def __init__(self, name, key, extensions, issuer=None, start=FROM, end=UNTIL, digest=None):
         self.name, self.key, self.file = name, key, fresh(".pem")
-        self.expires = end
+        if digest is None and (issuer.key if issuer else key).kind == "P-384":
+            digest = "sha384"
         config = fresh(".cnf")
         Path(config).write_text(f"[ext]\n{extensions}")
         by = ["-CA", issuer.file, "-CAkey", issuer.key.private, "-force_pubkey", key.public] if issuer else ["-key", key.private]
@@ -174,6 +178,8 @@ case("a policy", r, [d, a])
 
 r, a, d = world("P-256", "P-256", "P-256", digest="sha384")
 case("P-256 with SHA-384", r, [d, a], "UNSUPPORTED", openssl_trusts=True)
+r, a, d = world("P-384", "P-256", "P-256", digest="sha256")
+case("P-384 with SHA-256", r, [d, a], "UNSUPPORTED", openssl_trusts=True)
 r, a, d = world("RSA", "P-256", "P-256")
 rsa_device = Certificate("/CN=device", Key("RSA"), DEVICE, authority)
 case("an RSA key", root, [rsa_device, authority], "UNREADABLE", openssl_trusts=True)
