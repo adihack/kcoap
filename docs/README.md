@@ -68,7 +68,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | Page | What you find there |
 |---|---|
 | [RFC compliance](rfc-compliance.md) | Every RFC kcoap implements, section by section, with its status and the vectors and tests behind it |
-| [Interop](../interop/README.md) | The libcoap and libedhoc cross-tests in both roles, how they run, and the upstream deviations they found |
+| [Interop](../interop/README.md) | The cross-tests with libcoap, libedhoc, aiocoap and Californium in both roles, how they run, and the upstream deviations they found |
 | [Testing: live interop](testing.md#4-live-interop-with-libcoap-and-libedhoc) | How the interop suite fits with the vector, differential and fuzz tests |
 
 ## Reference

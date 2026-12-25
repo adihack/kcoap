@@ -8,8 +8,9 @@
 #                           committed ABI dumps, checkAndroidApi on every jvm jar (Android minSdk),
 #                           checkAndroidApiDependencies on the libraries behind them (against a baseline)
 #                           and verifyBomConstraints (kcoap-bom constrains exactly the published modules)
-#   scripts/test interop    the cross-tests against libcoap and libedhoc (builds their Docker images); fails
-#                           when Docker is missing, an image does not build or a cross-test is skipped
+#   scripts/test interop    the cross-tests against libcoap, libedhoc, aiocoap and Californium (builds their
+#                           Docker images); fails when Docker is missing, an image does not build or a
+#                           cross-test is skipped
 #   scripts/test interop-strict
 #                           checks that promise: a cross-test without its image must fail
 #   scripts/test coverage   unit and interop tests with the Kover reports and the coverage floors; without
@@ -23,7 +24,7 @@
 #                           JVM WebSocket listener; command is google-chrome (the default), chromium or
 #                           firefox (on Ubuntu /snap/bin/firefox), and Gradle flags may follow it or
 #                           replace it
-#   scripts/test images     only build the pinned libcoap and libedhoc images
+#   scripts/test images     only build the pinned images of the interop peers
 #   scripts/test all        unit, interop and coverage
 #
 # Extra arguments go to Gradle, e.g.  scripts/test interop --tests '*Oscore*'
@@ -37,6 +38,8 @@ shift || true
 
 LIBCOAP_IMAGE="kcoap/libcoap:v4.3.5b"
 LIBEDHOC_IMAGE="kcoap/libedhoc:0363bd3"
+AIOCOAP_IMAGE="kcoap/aiocoap:0.4.18"
+CALIFORNIUM_IMAGE="kcoap/californium:fbc0c39"
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
@@ -55,6 +58,10 @@ build_images() {
     docker build -q -t "$LIBCOAP_IMAGE" interop/libcoap
     say "Building $LIBEDHOC_IMAGE (first build takes a few minutes)"
     docker build -q -t "$LIBEDHOC_IMAGE" interop/libedhoc
+    say "Building $AIOCOAP_IMAGE"
+    docker build -q -t "$AIOCOAP_IMAGE" interop/aiocoap
+    say "Building $CALIFORNIUM_IMAGE"
+    docker build -q -t "$CALIFORNIUM_IMAGE" interop/californium
 }
 
 # Unit tests of every target the host can build; Kotlin's allTests skips what it cannot run here. The
@@ -76,7 +83,7 @@ interop() {
     require_tests=--require-tests
     forget_jvm_results
     build_images
-    say "Interop tests against libcoap and libedhoc"
+    say "Interop tests against libcoap, libedhoc, aiocoap and Californium"
     gradle jvmTest -Pkcoap.tests=interop -Pkcoap.interop=required --continue "$@"
 }
 
