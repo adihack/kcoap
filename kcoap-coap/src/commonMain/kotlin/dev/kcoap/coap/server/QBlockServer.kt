@@ -730,8 +730,8 @@ internal class QBlockServer(
                     is QBlockRequest -> {
                         val block = body.block(action.num, action.more, target.token, body.observeFor(target))
                         val isSent = respond(target, block, blockOwner(body, action.num, target))
-                        // The rest of a registration's body would be protected with the same context.
-                        if (!isSent && endsWithItsContext(body, action.num)) return answered
+                        // The rest of the body would be protected with the same context.
+                        if (!isSent && endsWithItsContext(body, target, action.num)) return answered
                         if (isSent) target to block.code else null
                     }
                     is NotificationBody -> {
@@ -953,11 +953,22 @@ internal class QBlockServer(
     }
 
     /**
-     * Whether block [num] of [body], the response to a registration, was not sent because the security context of its
-     * observation is gone, which ends the observation and stops the body.
+     * Whether block [num] of [body] was not sent to [target] because the security context of that request is gone,
+     * which stops the body and ends its observation, if it has one.
      */
-    private suspend fun endsWithItsContext(body: ServedBody, num: Long): Boolean {
-        val observation = body.observation ?: return false
+    private suspend fun endsWithItsContext(body: ServedBody, target: QBlockRequest, num: Long): Boolean {
+        val observation = body.observation
+        if (observation == null) {
+            val isGone = try {
+                target.unprotected?.isCurrent() == false
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
+                log.warn { "Could not ask whether the security context of $body is in force: ${e.message}" }
+                true
+            }
+            if (isGone) locked { stop(body, endpoint.now()) }
+            return isGone
+        }
         return try {
             server.endIfContextGone(observation)
         } catch (thrown: Throwable) {

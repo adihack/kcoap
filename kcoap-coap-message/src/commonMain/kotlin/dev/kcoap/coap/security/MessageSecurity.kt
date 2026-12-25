@@ -230,10 +230,12 @@ public interface UnprotectedRequest {
      * Whether the security context that verified this request is still in force. The stack asks before it prepares a
      * notification for an observation this request registered, and after [protectResponse] failed for one. When it is
      * not, the observation ends and nothing more is sent for it, not even an error, which would need the withdrawn
-     * context (RFC 8613 §8.3). An exception ends the observation too.
+     * context (RFC 8613 §8.3). An exception ends the observation too. The stack also asks after
+     * [protectResponse] failed for a block of a Q-Block body, whose rest stops then.
      *
-     * An implementation whose contexts can be withdrawn also refuses in [protectResponse], for a context that goes
-     * while the notification is prepared. One whose contexts cannot be answers true. A decorator passes the call on.
+     * An implementation whose contexts can be withdrawn also refuses in [protectResponse], for every response after the
+     * first, for a context that goes while the notification is prepared or the body is under way. One whose contexts
+     * cannot be answers true. A decorator passes the call on.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun isCurrent(): Boolean
