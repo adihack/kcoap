@@ -54,6 +54,7 @@ under load and against peers that somebody else wrote.
 
 - One CI run of the release's commit without a failure, cross-tests included.
 - The ABI dumps compared with those of `v0.1.0`, and a migration note in the changelog for every line that is gone.
+  Done on 2026-12-25; a later change of the dumps needs the same.
 - A release candidate, since the release workflow changed and has not run yet
   ([before you tag](releasing.md#before-you-tag)).
 
