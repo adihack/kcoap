@@ -269,6 +269,10 @@ the certificate there ([which, and how](platforms.md#terminating-tls-in-front-of
   does not read the PROXY protocol. Where a `KtorWebSocketListener` is mounted in your own ktor application, ktor's
   `XForwardedHeaders` plugin gives it the address from the HTTP header; install it only if no request can come past the
   proxy.
+- A `coap+ws` server that strangers reach needs a proxy without TLS too. Set a send timeout in it, because ktor's CIO
+  engine keeps the socket of a client that never reads, outside `maxConnections`. On native targets also limit its
+  connections: one that never becomes a WebSocket does not count, and about a thousand sockets end the process
+  ([sockets](platforms.md#udp-and-tcp-sockets-per-target)).
 - For [web pages](guide-client-server.md#web-pages) that the proxy serves under the same name, it has to pass the browser's
   `Host` on, or the pages are refused until `allowedOrigins` has their origin.
 - The limits per connection still count per client, as long as the proxy opens one connection for each. For one that
