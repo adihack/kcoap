@@ -240,6 +240,7 @@ public final class dev/kcoap/edhoc/EdhocInitiatorConfig {
 	public final fun getInitialCipherSuite ()Ldev/kcoap/edhoc/CipherSuite;
 	public final fun getMethod ()Ldev/kcoap/edhoc/EdhocMethod;
 	public final fun supportedBy (Ldev/kcoap/crypto/CryptoBackend;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun withConnectionIdentifiers (Ldev/kcoap/edhoc/ConnectionIdentifierProvider;)Ldev/kcoap/edhoc/EdhocInitiatorConfig;
 }
 
 public final class dev/kcoap/edhoc/EdhocMessage : java/lang/Enum {

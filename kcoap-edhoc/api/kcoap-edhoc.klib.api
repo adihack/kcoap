@@ -321,6 +321,7 @@ final class dev.kcoap.edhoc/EdhocInitiatorConfig { // dev.kcoap.edhoc/EdhocIniti
     final val method // dev.kcoap.edhoc/EdhocInitiatorConfig.method|{}method[0]
         final fun <get-method>(): dev.kcoap.edhoc/EdhocMethod // dev.kcoap.edhoc/EdhocInitiatorConfig.method.<get-method>|<get-method>(){}[0]
 
+    final fun withConnectionIdentifiers(dev.kcoap.edhoc/ConnectionIdentifierProvider): dev.kcoap.edhoc/EdhocInitiatorConfig // dev.kcoap.edhoc/EdhocInitiatorConfig.withConnectionIdentifiers|withConnectionIdentifiers(dev.kcoap.edhoc.ConnectionIdentifierProvider){}[0]
     final suspend fun supportedBy(dev.kcoap.crypto/CryptoBackend): dev.kcoap.edhoc/EdhocInitiatorConfig // dev.kcoap.edhoc/EdhocInitiatorConfig.supportedBy|supportedBy(dev.kcoap.crypto.CryptoBackend){}[0]
 }
 

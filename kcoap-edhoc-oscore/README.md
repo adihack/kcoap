@@ -7,7 +7,7 @@ EDHOC as the key establishment for OSCORE, over CoAP:
 | RFC 9528 App. A.1 | OSCORE context from an EDHOC session: exporter-derived Master Secret and Salt, application AEAD and HKDF, Sender/Recipient IDs from C_R/C_I (Table 14) | `EdhocSession.oscoreParameters()`, `oscoreContext()` |
 | RFC 9528 App. A.2 | EDHOC over CoAP, forward flow: POST to `/.well-known/edhoc`, `true`/C_R prefixes, Content-Formats 64/65, error responses (A.2.3), in the application model of kcoap-coap-message (`CoapRequest`, `CoapResponse`) | `EdhocOverCoap`, `EdhocServer.handle()`, `EdhocResource`, `EdhocClientHandshake.run()` |
 | RFC 9668 §3 | EDHOC + OSCORE combined request: message_3 on the first OSCORE request, the EDHOC option, one at a time, the sequential flow when it does not fit, server processing order and errors | `CombinedRequestSecurity`, `CombinedRequestServer`, `EdhocClientHandshake.runCombined()` |
-| RFC 9668 §4 | Connection identifiers usable as OSCORE IDs: C_R unique among sessions and Recipient IDs, never C_I, also under concurrent handshakes | `EdhocServer` |
+| RFC 9668 §4 | Connection identifiers usable as OSCORE IDs: C_R and C_I unique among the sessions and Recipient IDs of their side, C_R never C_I, also under concurrent handshakes | `EdhocServer`, `ClientContexts` |
 | RFC 9528 §9.7, App. A.2 | Pending server sessions bound to the peer that sent message_1, bounded in total and per peer, the oldest evicted past a grace period, expired after MAX_TRANSMIT_WAIT, secrets wiped; a verified address (Echo) before message_2 when the server is busy | `EdhocServer`, `EdhocServerEvent` |
 
 ## Server
@@ -103,7 +103,7 @@ Both `EdhocServer` and `EdhocClientHandshake` take a `sequenceStore` for the con
 default each context gets its own `EphemeralSequenceNumberStore`, which fits keys that are new with every
 session. Pass a durable store to resume a context after a restart (`oscoreParameters` explains how). The
 store keys its limits by context name, the Sender and Recipient ID pair, which is unique only among the
-contexts of one server: a client gives each server it talks to its own durable store (or one that puts a
+contexts of one repository: a client gives each server it talks to its own durable store (or one that puts a
 name of the server in front of the context names, used again for the restore), and a server does not
 share its store with contexts outside its repository.
 
@@ -181,6 +181,14 @@ the others for up to 93 s.
 For a client with a response cache it passes both `cacheScope` members on as well; without them nothing is cached. Every
 session has a scope of its own, so what the client kept under one is not served under the next.
 
+**One C_I per session.** The server's kid towards this client is C_I, so the client must not give the same one to two
+servers (RFC 9668 §4.1.1). `PeerSecurity.contexts`, a `ClientContexts`, holds the contexts of the installed protections
+and the C_I of the handshakes in progress, and the handshakes of `EdhocClientHandshake.over` ask it before they choose.
+Random identifiers get longer than one byte when all 48 of those are taken; a `ConnectionIdentifierProvider` of your own
+is asked again up to 16 times, and when it has nothing else the run fails before anything is sent. A client without
+`PeerSecurity`, or with one wrapped in a `ClientMessageSecurity` of its own, makes a `ClientContexts`, passes it to every
+handshake as `contexts`, and removes the contexts it no longer uses from its `repository`.
+
 `EdhocClientHandshake` takes a `suspend (CoapRequest) -> CoapResponse` function, the shape of
 `CoapClient.request`, which `over` passes; any other carrier, or a test double such as
 `{ edhocServer.handle(it.payload, peer) }`, fits as well. `runCombined()` returns a `CombinedHandshake`,
@@ -208,7 +216,8 @@ example above, on the server the `EdhocSessionListener`; a server without a list
 destroys the session itself.
 
 `PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go
-to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. A request to a
+to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. After a new handshake,
+`install` replaces the old protection and drops its context, whose C_I is free again. A request to a
 server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
 of `PeerSecurity`) instead of going out in plaintext, except
 for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain CoAP
@@ -256,6 +265,9 @@ the first request after it probes.
   honest client then completes through CoAP with one round trip more; an Echo value that is altered, expired, of
   another server or sent to another address is refused; nothing is asked over connections and DTLS; the check works
   together with the CoAP server's own (`AmplificationPolicy.ALL_RESPONSES`).
+- C_I (`ClientContextsTest`): not that of another context, with or without an ID Context, nor of a session in progress;
+  one at a time through the cipher suite negotiation; free again after a run that failed, was cancelled or whose context
+  was replaced; longer ones when the short ones are used up; and a repository that fails or that somebody else writes to.
 - Errors from the client (`InitiatorErrorsTest`): 20 attempts with a wrong trust anchor leave no session on the
   server; message_4 that does not decrypt, a C_R equal to C_I and a context that cannot be derived are reported; a
   report that fails or hangs changes nothing; nothing is sent in reply to an error or after cancellation.
