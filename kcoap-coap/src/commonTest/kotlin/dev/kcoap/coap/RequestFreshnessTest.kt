@@ -453,6 +453,50 @@ class RequestFreshnessTest {
         assertEquals(2, answers)
     }
 
+    /** The same with Q-Block1 (RFC 9177 §4.3), whose server answers each block of a body it is done with as it answered that. */
+    @Test
+    fun aQBlockUploadToAHandlerThatAsksForItsEchoItselfGoesAgainToo() = runTest {
+        for (isConfirmable in listOf(true, false)) {
+            val fixture = StackFixture(this)
+            val bodies = mutableListOf<ByteArray>()
+            var answers = 0
+            val server = fixture.server(CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = true))) {
+                resource("asks") {
+                    post {
+                        answers++
+                        if (options.echo.contentEquals(byteArrayOf(7))) {
+                            bodies += payload
+                            CoapResponse.changed()
+                        } else {
+                            CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(7)) }
+                        }
+                    }
+                }
+                resource("never") {
+                    post { CoapResponse.error(CoapCode.UNAUTHORIZED).withOptions { echo(byteArrayOf(answers++.toByte())) } }
+                }
+            }
+            val client = fixture.client(
+                CoapClientConfig {
+                    preferredBlockSize = 64
+                    qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED)
+                },
+            )
+            val body = ByteArray(200) { it.toByte() }
+            suspend fun post(path: String) = client.post(fixture.uri(server, path), body) {
+                this.isConfirmable = isConfirmable
+            }
+
+            assertEquals(CoapCode.CHANGED, post("/asks").code, "confirmable=$isConfirmable")
+            assertContentEquals(body, bodies.single())
+            assertEquals(2, answers)
+
+            answers = 0
+            assertEquals(CoapCode.UNAUTHORIZED, post("/never").code)
+            assertEquals(2, answers, "one that takes no value gets the body twice")
+        }
+    }
+
     /** RFC 7959 §2.9.3: a 4.13 that names a block size is a hint for the whole upload, also when all blocks go again. */
     @Test
     fun anUploadThatGoesAgainWithTheValueKeepsTheBlockSizeOfTheServer() = runTest {

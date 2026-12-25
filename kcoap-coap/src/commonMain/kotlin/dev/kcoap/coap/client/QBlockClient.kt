@@ -83,7 +83,8 @@ import kotlinx.coroutines.withContext
  * the answer, since a server that rejects Q-Block had said so to the first.
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
- * has that request sent again once with the Echo value, which every later message of the body carries too.
+ * has that request sent again once with the Echo value, which every later message of the body carries too. An upload
+ * whose resource asks itself starts over with the value once ([QBlock1Sender]).
  *
  * **Unverified answers.** Under message security, everything above happens for verified responses only. An
  * error that came without message security ([ExchangeEvent.Unverified], RFC 8613 §8.2) steers nothing: a body
@@ -322,6 +323,10 @@ internal class QBlockClient(private val client: CoapClient) {
         }.build()
         private var sender: QBlock1Sender? = null
         private var generation = 0
+
+        /** Whether the upload may still start over in smaller blocks, and with an Echo value: once each. */
+        private var mayShrink = true
+        private var maySendAgain = true
         private var requestTag = ByteArray(0)
 
         /** Whether follow-ups say all the request does: not when its body was uploaded with Q-Block1 (§4.7). */
@@ -363,7 +368,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 val upload = uploadBlockSize()
                 val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
                 if (mode == BodyMode.NON || upload != null) prepare(request, leased.takeIf { mode == BodyMode.NON })
-                if (upload != null) startUpload(upload, mayRestart = true) else startDownload()
+                if (upload != null) startUpload(upload) else startDownload()
                 while (true) {
                     outcome?.let { return it }
                     val deadline = nextDeadline()
@@ -426,7 +431,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 ?: throw CoapException("Request options leave no room for a Q-Block1 block", CoapException.Reason.MESSAGE_TOO_LARGE)
         }
 
-        private suspend fun startUpload(blockSize: Int, mayRestart: Boolean) {
+        private suspend fun startUpload(blockSize: Int) {
             Blockwise.checkNumbered(body.size.toLong(), blockSize)
             generation++
             requestTag = nextRequestTag()
@@ -438,8 +443,9 @@ internal class QBlockClient(private val client: CoapClient) {
                 timing = timing,
                 nonTimeoutRandom = nonTimeoutRandom(),
                 resendsLastBlock = method in REPEATABLE_WITH_BODY,
-                mayRestart = mayRestart,
+                mayRestart = mayShrink,
                 allowsBert = limits.allowsBert,
+                maySendAgain = maySendAgain,
             )
             this.sender = sender
             logger.debug { "Q-Block1 ${method} of ${body.size} bytes in ${sender.count} blocks of $blockSize, $mode" }
@@ -455,8 +461,9 @@ internal class QBlockClient(private val client: CoapClient) {
                     is QBlockAction.Deliver -> onUploadResponse(checkNotNull(action.ref), action.message)
                     is QBlockAction.Fail -> fail(action.reason, action.diagnostic)
                     is QBlockAction.Restart -> {
-                        logger.debug { "4.13: the upload starts again with blocks of ${action.blockSize} bytes" }
-                        startUpload(action.blockSize, mayRestart = false)
+                        logger.debug { "The upload starts again with blocks of ${action.blockSize} bytes" }
+                        if (action.blockSize < sender.blockSize) mayShrink = false else maySendAgain = false
+                        startUpload(action.blockSize)
                     }
                     is QBlockAction.Drop -> logger.debug { "Dropped a response: ${action.reason}" }
                     else -> Unit

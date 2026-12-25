@@ -40,7 +40,10 @@ import kotlin.time.Duration
  * - A 4.01 with Echo (RFC 9175 §2.3) to a block sent before the first such challenge has that block sent
  *   again, once per challenge: a server that checks freshness challenges every block of the burst that was
  *   already on its way. The driver adds the Echo value to the copy and every later block. A 4.01 with Echo to
- *   a block that carried Echo ends the body and is delivered, so a server that keeps asking cannot loop.
+ *   a block that carried Echo comes from a resource that asks itself, once the server had the whole body: it answers
+ *   every copy of a block with that 4.01 (§4.3). So the upload starts over once, with the value on every block and a new
+ *   Request-Tag; if blocks are still unsent or it did already, the 4.01 ends the body and is delivered, and a server that
+ *   keeps asking cannot loop.
  * - A 4.13 whose Q-Block1 or Block1 names a smaller block size restarts the upload once, with that size and a
  *   new Request-Tag ([QBlockAction.Restart], RFC 7959 §2.9.3).
  * - Tokens: once a 2.31 confirms blocks, their requests are released, except the one that carried the latest
@@ -66,6 +69,7 @@ import kotlin.time.Duration
  *   (RFC 8323 §6).
  * @param maxTokens how many requests a Non-confirmable body holds at most before a set waits for the server;
  *   at least two sets' worth, so a set always fits next to the one a 2.31 or a 4.08 answers.
+ * @param maySendAgain whether a 4.01 with Echo to a block that had a value may start the upload over.
  */
 internal class QBlock1Sender(
     val size1: Int,
@@ -77,6 +81,7 @@ internal class QBlock1Sender(
     private val mayRestart: Boolean = true,
     private val allowsBert: Boolean = false,
     private val maxTokens: Int = defaultMaxTokens(timing),
+    private val maySendAgain: Boolean = true,
 ) {
     init {
         require(size1 >= 0) { "Negative body size: $size1" }
@@ -207,6 +212,9 @@ internal class QBlock1Sender(
             }
             response.code == CoapCode.UNAUTHORIZED && options.echo != null && sequence < (echoFrom ?: numbers.size) ->
                 onEchoChallenge(now, sequence, num)
+            // Not processed, so this is safe for POST as well (RFC 9175 §2.3).
+            response.code == CoapCode.UNAUTHORIZED && options.echo != null && maySendAgain && !hasUnsent ->
+                finish(sequence = null) + QBlockAction.Restart(blockSize)
             else -> {
                 val smaller = if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && mayRestart) smallerSize(response) else null
                 if (smaller != null) {
