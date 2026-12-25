@@ -119,7 +119,8 @@ below does not:
   `CoapEndpointConfig.interceptors`), so the caller cannot change it afterwards.
 - **Transfer types hand over.** On the hot paths, a value that only carries bytes from one layer to the next does
   not copy: the receiver owns the arrays afterwards and the sender must not reuse them. Transport events and
-  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`), codec and parse results, the
+  connections (`DatagramEvent`, `MessageConnection`; the rule is on `Transport.kt`, with `DatagramTransport.send` as the
+  exception, whose datagram is sent again and must stay as it is), codec and parse results, the
   backend SPI's results (`KemEncapsulation`) and DTLS effects are such types, and their KDoc says it.
 - **Secrets come from functions, public bytes from properties.** `SecurityContextParameters.masterSecret()` is a
   function, so every copy of a secret shows at its call site; `senderId` is a property. Derived keys and the Common
