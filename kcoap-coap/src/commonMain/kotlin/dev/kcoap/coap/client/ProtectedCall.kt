@@ -32,6 +32,10 @@ internal class ProtectedCall : AbstractCoroutineContextElement(ProtectedCall) {
     @Volatile
     private var first: ProtectedRequest? = null
 
+    /** Whether the call began again: then nothing of it may go unprotected, although it is in no context for now. */
+    @Volatile
+    private var isBegunAgain = false
+
     /** The context that the layer would choose by now for the latest request. */
     @Volatile
     private var scopeNow: suspend () -> CacheScope? = { null }
@@ -50,7 +54,13 @@ internal class ProtectedCall : AbstractCoroutineContextElement(ProtectedCall) {
             maxMessageSize: Int,
         ): ProtectedRequest? {
             scopeNow = { security.cacheScope(request, peer) }
-            val before = first ?: return security.protectRequest(request, peer, maxMessageSize).also { first = it }
+            val before = first
+            if (before == null) {
+                val protected = security.protectRequest(request, peer, maxMessageSize)
+                if (protected == null && isBegunAgain) throw protectionIsGone(peer)
+                first = protected
+                return protected
+            }
             val another = before.protectAnother(request, peer, maxMessageSize, security, isLaterPart(request))
             if (another.scope !== before.scope) first = another
             return another
@@ -67,6 +77,7 @@ internal class ProtectedCall : AbstractCoroutineContextElement(ProtectedCall) {
     suspend fun beginsAgainAfter(failure: CoapException): Boolean {
         val isUnknown = failure.reason == CoapException.Reason.UNVERIFIED_RESPONSE && isReplaced()
         if (!isUnknown && !failure.isContextGone) return false
+        isBegunAgain = true
         first = null
         return true
     }

@@ -70,7 +70,7 @@ internal suspend fun ProtectedRequest.protectAnother(
 }
 
 /** Why a request that belongs to a protected one is not sent. */
-private fun protectionIsGone(peer: Endpoint): MessageSecurityException =
+internal fun protectionIsGone(peer: Endpoint): MessageSecurityException =
     MessageSecurityException("The protection for $peer was removed; what began under it does not go on without")
 
 /** Tells a request that was not sent for want of its context ([protectAnother]) from other failures of the layer. */

@@ -5,6 +5,7 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.security.CacheScope
+import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
@@ -42,6 +43,20 @@ class ProtectedToTheEndTest {
         ): ProtectedRequest? = if (left-- > 0) context.protectRequest(request, peer, maxMessageSize) else null
     }
 
+    /** Has another context for the second request, which cannot stand in for the first one, and none for the third. */
+    private class ReplacedAndRemoved : SimpleClientSecurity {
+        private val contexts = ArrayDeque(List(2) { ClientSide(protectsInSameContext = false) })
+
+        override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? =
+            contexts.firstOrNull()?.scope ?: CacheScope.Unprotected
+
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest? = contexts.removeFirstOrNull()?.protectRequest(request, peer, maxMessageSize)
+    }
+
     private class Large : ObservableResource("large") {
         var state = 'a'
 
@@ -66,13 +81,14 @@ class ProtectedToTheEndTest {
 
     private suspend fun TestScope.failsProtected(
         qBlock: QBlockClientConfig = QBlockClientConfig(),
+        security: ClientMessageSecurity = Removed(left = 2),
         call: suspend CoapClient.(String) -> CoapResponse,
     ) {
         val fixture = StackFixture(this)
         val server = fixture.secureServer()
         val client = fixture.client(
             CoapClientConfig {
-                security = Removed(left = 2)
+                this.security = security
                 this.qBlock = qBlock
             },
         )
@@ -96,6 +112,16 @@ class ProtectedToTheEndTest {
     fun theRestOfAQBlockUploadIsNotSentInPlaintext() = runTest {
         val qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, withMessageSecurity = true)
         failsProtected(qBlock) { put(it, ByteArray(SIZE), ContentFormat.OCTET_STREAM) }
+    }
+
+    @Test
+    fun anUploadThatBeginsAgainInANewContextDoesNotDoSoInPlaintext() = runTest {
+        failsProtected(security = ReplacedAndRemoved()) { put(it, ByteArray(SIZE), ContentFormat.OCTET_STREAM) }
+    }
+
+    @Test
+    fun aDownloadThatBeginsAgainInANewContextDoesNotDoSoInPlaintext() = runTest {
+        failsProtected(security = ReplacedAndRemoved()) { get(it) }
     }
 
     @Test
