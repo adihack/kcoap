@@ -8,7 +8,8 @@ import javax.management.ObjectName
 
 /** What this process holds: the heap that survives a collection, threads and open descriptors. */
 class Vitals private constructor(val heap: Long, val threads: Int, val descriptors: Long) {
-    override fun toString(): String = "heap %.1f MB, %d threads, %d descriptors".format(heap / 1e6, threads, descriptors)
+    override fun toString(): String =
+        "heap %.1f MB, %d threads, %d descriptors".format(heap / 1e6, threads, descriptors)
 
     companion object {
         private val system = ManagementFactory.getOperatingSystemMXBean()

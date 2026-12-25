@@ -46,8 +46,16 @@ import kotlinx.io.readByteArray
 
 internal actual fun openSelector(): SelectorManager = SelectorManager(Dispatchers.IO)
 
-internal actual suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager, receiveBufferSize: Int?): UdpSocket =
-    KtorUdpSocket(aSocket(selector).udp().bind(address.toKtor()) { receiveBufferSize?.let { this.receiveBufferSize = it } })
+internal actual suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket {
+    val socket = aSocket(selector).udp().bind(address.toKtor()) {
+        receiveBufferSize?.let { this.receiveBufferSize = it }
+    }
+    return KtorUdpSocket(socket)
+}
 
 internal actual suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket =
     // The JDK sets SO_REUSEADDR where it lets a listener restart, and not on Windows, where it lets others in.

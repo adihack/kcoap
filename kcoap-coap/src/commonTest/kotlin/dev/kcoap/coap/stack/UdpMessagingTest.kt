@@ -921,7 +921,7 @@ class UdpMessagingTest {
         assertEquals(listOf(2), messaging.takeEffects().delivered())
     }
 
-    /** RFC 7252 §4.8.2, RFC 8613 §7.4: after MAX_TRANSMIT_SPAN only a replay can come, which message security refuses. */
+    /** RFC 7252 §4.8.2, RFC 8613 §7.4: after MAX_TRANSMIT_SPAN only a replay comes, which message security refuses. */
     @Test
     fun rfc8613Section7_4AVerifiedRequestMayBeForgottenOnceItsClientSendsItNoMore() {
         val messaging = messaging(maxDeduplicationEntries = 4)

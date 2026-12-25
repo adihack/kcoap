@@ -40,11 +40,13 @@ class LoadProgramTest {
 
     @Test
     fun theProxyLosesAndRepeatsWhatItIsToldTo() {
-        fun arriving(loss: Double, duplicates: Double): Int = DatagramSocket(0, InetAddress.getLoopbackAddress()).use { target ->
+        val loopback = InetAddress.getLoopbackAddress()
+        fun arriving(loss: Double, duplicates: Double): Int = DatagramSocket(0, loopback).use { target ->
             target.soTimeout = 500
             val proxy = LossyProxy(InetSocketAddress("127.0.0.1", target.localPort), loss, duplicates)
             try {
-                DatagramSocket().use { it.send(DatagramPacket(byteArrayOf(1), 1, InetSocketAddress("127.0.0.1", proxy.port))) }
+                val there = InetSocketAddress(loopback, proxy.port)
+                DatagramSocket().use { it.send(DatagramPacket(byteArrayOf(1), 1, there)) }
                 generateSequence {
                     try {
                         DatagramPacket(ByteArray(10), 10).also(target::receive)
@@ -67,14 +69,16 @@ class LoadProgramTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val selector = SelectorManager(Dispatchers.IO)
         val keys = Keys.create()
-        val server = LoadServer.start(scope, selector, keys, tally, CoapEndpointConfig { loggerFactory = tally.loggers("server") })
+        val serverConfig = CoapEndpointConfig { loggerFactory = tally.loggers("server") }
+        val server = LoadServer.start(scope, selector, keys, tally, serverConfig)
         val devices = DeviceFactory(
-            scope, selector, keys, tally.loggers("client"), CoapEndpointConfig { loggerFactory = tally.loggers("client") }, 30.seconds,
+            scope, selector, keys, tally.loggers("client"),
+            CoapEndpointConfig { loggerFactory = tally.loggers("client") }, 30.seconds,
         ) { way -> listOf(server.udpPort, server.udpPort, server.tcpPort, server.webSocketPort)[way.ordinal] }
         try {
             val work = Work(server, tally, 1.minutes)
             var number = 0
-            for (way in Way.entries) for (protection in Protection.entries) {
+            for ((way, protection) in Way.entries.flatMap { way -> Protection.entries.map { way to it } }) {
                 val context = if (protection == Protection.OSCORE) {
                     keys.oscorePair(number++).also { server.contexts.add(it.second) }.first
                 } else {

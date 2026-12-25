@@ -34,13 +34,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A state that changes every [period]: eight bytes that count the changes, then the body of that count. */
-class Ticker(val index: Int, private val size: Int, val period: Duration, override val notificationType: CoapMessageType) :
+class Ticker(
+    val index: Int,
+    private val size: Int,
+    val period: Duration,
+    override val notificationType: CoapMessageType,
+) :
     ObservableResource("$index") {
     val state = AtomicLong()
 
     override suspend fun handleGet(context: RequestContext): CoapResponse {
         val count = state.get()
-        val body = ByteBuffer.allocate(COUNT_BYTES + size).putLong(count).put(Bodies.of(seedOf(index, count), size)).array()
+        val body = ByteBuffer.allocate(COUNT_BYTES + size)
+            .putLong(count).put(Bodies.of(seedOf(index, count), size)).array()
         return CoapResponse.content(body)
     }
 
@@ -123,9 +129,12 @@ class LoadServer private constructor(
             receiveBufferSize: Int? = null,
         ): LoadServer {
             val loggers = endpointConfig.loggerFactory
-            val udp = KtorUdpTransport.bind(host, port, selector = selector, loggerFactory = loggers, receiveBufferSize = receiveBufferSize)
+            val udp = KtorUdpTransport.bind(
+                host, port, selector = selector, loggerFactory = loggers, receiveBufferSize = receiveBufferSize,
+            )
             val tcp = KtorTcpListener.bind(host, port, selector, loggers)
-            val webSocket = KtorWebSocketListener.start(CIO, host, if (port == 0) 0 else port + 1, loggerFactory = loggers)
+            val webSocketPort = if (port == 0) 0 else port + 1
+            val webSocket = KtorWebSocketListener.start(CIO, host, webSocketPort, loggerFactory = loggers)
             val contexts = InMemoryContextRepository(maxContexts)
             val edhoc = EdhocServer(keys.responder, keys.crypto, contexts, loggerFactory = loggers)
             val posts = Posts()
@@ -165,7 +174,8 @@ class LoadServer private constructor(
                 }
             }
             return LoadServer(
-                server, udp.localEndpoint.port, tcp.localEndpoint.port, java.net.URI(checkNotNull(webSocket.localEndpoint).uri).port,
+                server, udp.localEndpoint.port, tcp.localEndpoint.port,
+                java.net.URI(checkNotNull(webSocket.localEndpoint).uri).port,
                 tickers, contexts, edhoc, posts,
             )
         }
@@ -178,7 +188,8 @@ class LoadServer private constructor(
                     CoapResponse.content(Bodies.of(number("s"), number("n").toInt()))
                 }
                 put {
-                    val problem = Bodies.problem(payload, number("s"), number("n").toInt()) ?: return@put CoapResponse.changed()
+                    val problem = Bodies.problem(payload, number("s"), number("n").toInt())
+                        ?: return@put CoapResponse.changed()
                     tally.problem("server got a wrong body", "PUT from $peer: $problem")
                     CoapResponse.error(CoapCode.BAD_REQUEST, problem)
                 }
@@ -188,6 +199,7 @@ class LoadServer private constructor(
         private fun RequestContext.numberOrNull(name: String): Long? =
             query.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.toLong()
 
-        private fun RequestContext.number(name: String): Long = checkNotNull(numberOrNull(name)) { "No $name in the query" }
+        private fun RequestContext.number(name: String): Long =
+            checkNotNull(numberOrNull(name)) { "No $name in the query" }
     }
 }

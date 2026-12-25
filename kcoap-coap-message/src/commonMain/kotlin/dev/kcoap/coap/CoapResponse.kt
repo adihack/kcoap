@@ -55,7 +55,7 @@ public class CoapResponse private constructor(
     public fun withOptions(block: OptionSet.Builder.() -> Unit): CoapResponse =
         CoapResponse(code, options.toBuilder().apply(block).build(), body, Unit)
 
-    /** The bytes of the body from [start] until [end], for a server that sends it in blocks and would copy all of it for each. */
+    /** The bytes of the body from [start] until [end], so that a server need not copy all of it for each block. */
     @InternalKcoapApi
     public fun payloadSlice(start: Int, end: Int): ByteArray = body.copyOfRange(start, end)
 

@@ -91,7 +91,7 @@ class ReliableMessageCodecTest {
             received += whole
         }
         assertEquals(messages.map { it.copyForReliable() }, received)
-        assertEquals(messages.map { it.copyForReliable() }, decoder.feed(stream), "All at once, after the buffer was let go")
+        assertEquals(messages.map { it.copyForReliable() }, decoder.feed(stream), "All at once, without the old buffer")
     }
 
     @Test

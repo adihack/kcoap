@@ -42,15 +42,28 @@ class Keys private constructor(
         val clientId = ByteBuffer.allocate(4).putInt(number).array()
         val serverId = byteArrayOf(0x73)
         suspend fun derive(sender: ByteArray, recipient: ByteArray) = SecurityContext.derive(
-            SecurityContextParameters(masterSecret = ByteArray(16) { (it * 7 + number).toByte() }, senderId = sender, recipientId = recipient),
+            SecurityContextParameters(
+                masterSecret = ByteArray(16) { (it * 7 + number).toByte() },
+                senderId = sender,
+                recipientId = recipient,
+            ),
             crypto,
             EphemeralSequenceNumberStore(),
         )
         return derive(clientId, serverId) to derive(serverId, clientId)
     }
 
-    /** Runs EDHOC over [client] with [server] and has [security] use its result, message_3 going with the first request if [combined]. */
-    suspend fun handshake(client: CoapClient, server: CoapUri, security: PeerSecurity, combined: Boolean, loggers: LoggerFactory) {
+    /**
+     * Runs EDHOC over [client] with [server] and has [security] use its result; message_3 goes with the first request
+     * if [combined].
+     */
+    suspend fun handshake(
+        client: CoapClient,
+        server: CoapUri,
+        security: PeerSecurity,
+        combined: Boolean,
+        loggers: LoggerFactory,
+    ) {
         val handshake = EdhocClientHandshake.over(client, server, initiator, crypto, loggerFactory = loggers)
         val (session, protection) = if (combined) {
             handshake.runCombined().let { it.session to (it.security as ClientMessageSecurity) }

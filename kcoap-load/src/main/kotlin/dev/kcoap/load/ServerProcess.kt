@@ -15,7 +15,11 @@ import kotlinx.coroutines.cancel
 /** What a process used since it started: CPU time and allocated bytes of all its threads, and its collections. */
 class Usage(val cpuNanos: Long, val allocatedBytes: Long, val collectionMillis: Long) {
     operator fun minus(other: Usage): Usage =
-        Usage(cpuNanos - other.cpuNanos, allocatedBytes - other.allocatedBytes, collectionMillis - other.collectionMillis)
+        Usage(
+            cpuNanos - other.cpuNanos,
+            allocatedBytes - other.allocatedBytes,
+            collectionMillis - other.collectionMillis,
+        )
 
     companion object {
         private val system = ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean
@@ -38,7 +42,8 @@ class Usage(val cpuNanos: Long, val allocatedBytes: Long, val collectionMillis: 
 
 /**
  * The server in a process of its own, whose CPU time, allocations and heap are then its own too. It prints its ports,
- * and answers each line on its standard input: `usage`, `vitals`, `stats`, `counts`, `histogram`; the end of the input ends it.
+ * and answers each line on its standard input: `usage`, `vitals`, `stats`, `counts`, `histogram`; the end of the
+ * input ends it.
  */
 class ServerProcess(options: Options) {
     private val host = options.text("host", "127.0.0.1")
@@ -83,8 +88,12 @@ class ServerProcess(options: Options) {
             when (readlnOrNull() ?: break) {
                 "usage" -> Usage.now().let { println("${it.cpuNanos} ${it.allocatedBytes} ${it.collectionMillis}") }
                 "vitals" -> Vitals.now().let { println("${it.heap} ${it.threads} ${it.descriptors}") }
-                "stats" -> println("${server.server.endpoint.stats()} ${server.server.stats()} problems=${tally.problemCount}")
-                "counts" -> println("${tally.describe().replace("\n", ";")}; dropped by the kernel ${Vitals.droppedAt(server.udpPort)}")
+                "stats" ->
+                    println("${server.server.endpoint.stats()} ${server.server.stats()} problems=${tally.problemCount}")
+                "counts" -> {
+                    val dropped = Vitals.droppedAt(server.udpPort)
+                    println("${tally.describe().replace("\n", ";")}; dropped by the kernel $dropped")
+                }
                 "histogram" -> println(Vitals.histogram().lines().take(30).joinToString("|"))
                 else -> println("?")
             }
@@ -117,7 +126,10 @@ class RemoteServer(heap: String, arguments: List<String>, jvm: List<String> = em
         }
     }
 
-    fun usage(): Usage = ask("usage").split(' ').map { it.toLong() }.let { (cpu, allocated, collections) -> Usage(cpu, allocated, collections) }
+    fun usage(): Usage {
+        val (cpu, allocated, collections) = ask("usage").split(' ').map { it.toLong() }
+        return Usage(cpu, allocated, collections)
+    }
 
     override fun close() {
         output.close()

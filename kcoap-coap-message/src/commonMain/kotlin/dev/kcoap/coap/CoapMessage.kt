@@ -14,7 +14,7 @@ public class CoapMessage private constructor(
     public val type: CoapMessageType,
     public val code: CoapCode,
     public val messageId: Int,
-    /** Shared with the messages and responses this one was derived from or into, so never changed and never handed out. */
+    /** Shared with the messages and responses this one was derived from or into: never changed, never handed out. */
     private val tokenBytes: ByteArray,
     public val options: OptionSet,
     /** Shared like [tokenBytes]: a message is derived several times on its way, and its payload may be a whole body. */
@@ -125,7 +125,8 @@ public class CoapMessage private constructor(
 
         public fun payload(text: String): Builder = apply { payload = text.encodeToByteArray() }
 
-        public fun build(): CoapMessage = sharing(type, code, messageId, token.copyOf(), options.build(), shared ?: own.copyOf())
+        public fun build(): CoapMessage =
+            sharing(type, code, messageId, token.copyOf(), options.build(), shared ?: own.copyOf())
     }
 
     public companion object {
@@ -134,7 +135,7 @@ public class CoapMessage private constructor(
 
         private val NO_BYTES = ByteArray(0)
 
-        /** A message that keeps [token] and [payload] themselves: for arrays that nobody changes or hands out from now on. */
+        /** A message that keeps [token] and [payload] themselves: nobody may change or hand out either from now on. */
         internal fun sharing(
             type: CoapMessageType,
             code: CoapCode,

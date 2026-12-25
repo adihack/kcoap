@@ -122,7 +122,9 @@ public class KtorUdpTransport private constructor(
         ): KtorUdpTransport {
             require(port in 0..65535) { "Port out of range: $port" }
             require(maxDatagramSize in MIN_DATAGRAM_SIZE..MAX_UDP_PAYLOAD) { "Datagram size out of range: $maxDatagramSize" }
-            require(receiveBufferSize == null || receiveBufferSize > 0) { "Receive buffer size out of range: $receiveBufferSize" }
+            require(receiveBufferSize == null || receiveBufferSize > 0) {
+                "Receive buffer size out of range: $receiveBufferSize"
+            }
             val address = SocketAddress(HostLookup().bindAddressOf(host), port)
             val owned = if (selector == null) openSelector() else null
             val socket = try {

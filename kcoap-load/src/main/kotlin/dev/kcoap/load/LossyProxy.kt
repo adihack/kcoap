@@ -60,7 +60,10 @@ class LossyProxy(
                 val key = keys.next()
                 keys.remove()
                 val flow = key.attachment() as Flow?
-                if (flow == null) receiveFromClients() else if (key.isValid) receiveFromServer(flow)
+                when {
+                    flow == null -> receiveFromClients()
+                    key.isValid -> receiveFromServer(flow)
+                }
             }
             while (true) {
                 val due = late.peek()?.takeIf { it.due <= now } ?: break
@@ -69,7 +72,9 @@ class LossyProxy(
             }
             if (now > nextSweep) {
                 nextSweep = now + SWEEP_NANOS
-                flows.values.removeIf { flow -> (now - flow.lastUsed > IDLE_NANOS).also { if (it) flow.upstream.close() } }
+                flows.values.removeIf { flow ->
+                    (now - flow.lastUsed > IDLE_NANOS).also { idle -> if (idle) flow.upstream.close() }
+                }
             }
         }
         flows.values.forEach { it.upstream.close() }

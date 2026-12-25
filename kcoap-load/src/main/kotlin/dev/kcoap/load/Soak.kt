@@ -77,7 +77,9 @@ class Soak(options: Options) {
             clientScope, selector, keys, tally.loggers("client"),
             CoapEndpointConfig {
                 loggerFactory = tally.loggers("client")
-                eventListener = tally.events { if ((it as? Endpoint.Udp)?.port == proxy.port) "lossy client" else "client" }
+                eventListener = tally.events { peer ->
+                    if ((peer as? Endpoint.Udp)?.port == proxy.port) "lossy client" else "client"
+                }
                 this.parameters = parameters
             },
             requestTimeout = 60.seconds,
@@ -93,8 +95,9 @@ class Soak(options: Options) {
         // Everything once first, so that classes, thread pools and caches are in the numbers the end is compared with.
         println("Warming up")
         coroutineScope {
-            for (way in Way.entries) for (protection in Protection.entries) launch {
-                live(server, devices, way, protection, contextOf(server, keys, protection, WARM_UP + way.ordinal), started + 10.seconds)
+            for ((way, protection) in Way.entries.flatMap { way -> Protection.entries.map { way to it } }) {
+                val context = contextOf(server, keys, protection, WARM_UP + way.ordinal)
+                launch { live(server, devices, way, protection, context, started + 10.seconds) }
             }
         }
         val before = settled(server, "before")
@@ -136,14 +139,19 @@ class Soak(options: Options) {
     }
 
     /** A pre-shared context for client [number], known to the server too; one for the client's whole life. */
-    private suspend fun contextOf(server: LoadServer, keys: Keys, protection: Protection, number: Int): SecurityContext? {
+    private suspend fun contextOf(
+        server: LoadServer,
+        keys: Keys,
+        protection: Protection,
+        number: Int,
+    ): SecurityContext? {
         if (protection != Protection.OSCORE) return null
         val (own, servers) = keys.oscorePair(number)
         server.contexts.add(servers)
         return own
     }
 
-    /** One client's life: it connects, works for a while, alone or with several calls at once, and goes in one of three ways. */
+    /** One client's life: it connects, works for a while, with one or several calls at once, and goes in one of three ways. */
     private suspend fun live(
         server: LoadServer,
         devices: DeviceFactory,
@@ -222,7 +230,9 @@ class Soak(options: Options) {
             proxy.passed.sum(), proxy.lost.sum(), proxy.repeated.sum(), tally.problemCount,
         )
         println(line)
-        if (histograms++ % HISTOGRAM_EVERY == 0) Vitals.write(report, "histogram-%05d.txt".format(seconds), Vitals.histogram())
+        if (histograms++ % HISTOGRAM_EVERY == 0) {
+            Vitals.write(report, "histogram-%05d.txt".format(seconds), Vitals.histogram())
+        }
     }
 
     /** What is held once everything that has a lifetime is over: EXCHANGE_LIFETIME is the longest (RFC 7252 §4.8.2). */
@@ -238,7 +248,8 @@ class Soak(options: Options) {
         val stats = "${server.server.endpoint.stats()} ${server.server.stats()}"
         println("The server holds $stats")
         val endpoint = server.server.endpoint.stats()
-        val held = endpoint.exchanges + endpoint.runningHandlers + endpoint.transmissions + endpoint.deduplicationEntries +
+        val held = endpoint.exchanges + endpoint.runningHandlers + endpoint.transmissions +
+            endpoint.deduplicationEntries +
             endpoint.reservedMessageIds + endpoint.connections + server.server.stats().observers
         if (held > 0) tally.problem("the server kept something", stats)
         if (after.heap > before.heap + HEAP_SLACK) tally.problem("the heap grew", "from $before to $after")
@@ -246,11 +257,13 @@ class Soak(options: Options) {
             tally.problem("the threads grew", "from $before to $after")
             Vitals.write(report, "threads.txt", Vitals.threadDump())
         }
-        if (after.descriptors > before.descriptors + DESCRIPTOR_SLACK) tally.problem("the descriptors grew", "from $before to $after")
+        if (after.descriptors > before.descriptors + DESCRIPTOR_SLACK) {
+            tally.problem("the descriptors grew", "from $before to $after")
+        }
     }
 
     private companion object {
-        /** More than any call may take: every block of 100 KB may be lost once, and wait two to three seconds for its repeat. */
+        /** More than any call may take: every block of 100 KB may be lost once, and its repeat takes 2 to 3 seconds. */
         val LIMIT: Duration = 6.minutes
         const val WARM_UP = 1_000_000
         const val HISTOGRAM_EVERY = 10

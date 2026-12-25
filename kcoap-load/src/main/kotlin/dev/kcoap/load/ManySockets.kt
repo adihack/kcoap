@@ -13,7 +13,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.thread
 import kotlinx.coroutines.channels.Channel
 
-
 /**
  * UDP sockets for thousands of devices in one process. ktor holds a buffer of 64 KB outside the heap for every UDP socket
  * that waits for a datagram, which is little for a server or a device and 640 MB for ten thousand of them; here all share
@@ -36,7 +35,10 @@ class ManySockets : AutoCloseable {
         val buffer = ByteBuffer.allocateDirect(65535)
         while (isRunning) {
             selector.select()
-            while (true) (new.poll() ?: break).let { if (it.channel.isOpen) it.channel.register(selector, SelectionKey.OP_READ, it) }
+            while (true) {
+                val socket = new.poll() ?: break
+                if (socket.channel.isOpen) socket.channel.register(selector, SelectionKey.OP_READ, socket)
+            }
             val keys = selector.selectedKeys()
             keys.forEach { key -> if (key.isValid) (key.attachment() as Socket).readInto(buffer) }
             keys.clear()
@@ -63,7 +65,8 @@ class ManySockets : AutoCloseable {
             channel.send(ByteBuffer.wrap(datagram), InetSocketAddress(to.host, to.port))
         }
 
-        override suspend fun receive(): DatagramEvent = arrived.receiveCatching().getOrNull() ?: throw IOException("Closed")
+        override suspend fun receive(): DatagramEvent =
+            arrived.receiveCatching().getOrNull() ?: throw IOException("Closed")
 
         /** What finds the queue full is lost, as in the system's own buffer. */
         fun readInto(buffer: ByteBuffer) {

@@ -33,7 +33,10 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
             tally.problem("a call did not end", "$operation over ${device.server.scheme} after $limit", e)
         } catch (e: CoapException) {
             tally.count("failed ${e.reason}")
-            if (!mayFail) tally.problem("failed without loss", "$operation over ${device.server.scheme}: ${e.reason} ${e.message}", e)
+            if (!mayFail) {
+                val detail = "$operation over ${device.server.scheme}: ${e.reason} ${e.message}"
+                tally.problem("failed without loss", detail, e)
+            }
         } catch (e: IllegalStateException) {
             tally.problem("wrong answer", "$operation over ${device.server.scheme}: ${e.message}")
         }
@@ -41,8 +44,20 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
     }
 
     private enum class Operation {
-        GET, NON_GET, SLOW_GET, GET_BLOCKS, GET_BODY, PUT, PUT_BODY, POST, CANCELLED_GET, CANCELLED_BODY, OBSERVE, OBSERVE_BLOCKS,
-        NOT_FOUND, PING,
+        GET,
+        NON_GET,
+        SLOW_GET,
+        GET_BLOCKS,
+        GET_BODY,
+        PUT,
+        PUT_BODY,
+        POST,
+        CANCELLED_GET,
+        CANCELLED_BODY,
+        OBSERVE,
+        OBSERVE_BLOCKS,
+        NOT_FOUND,
+        PING,
     }
 
     private suspend fun run(operation: Operation, device: Device) {
@@ -71,11 +86,14 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
         val query = listOfNotNull("s=$seed", "n=$size", wait?.let { "ms=$it" })
         val response = try {
             device.client.request(
-                CoapRequest.Builder(CoapCode.GET, device.uri("data", query = query)).apply { isConfirmable = confirmable }.build(),
+                CoapRequest.Builder(CoapCode.GET, device.uri("data", query = query))
+                    .apply { isConfirmable = confirmable }.build(),
             )
         } catch (e: CoapException) {
             // Nobody sends a Non-confirmable request again (RFC 7252 §4.3).
-            if (!confirmable && e.reason == CoapException.Reason.RESPONSE_TIMEOUT) return tally.count("lost a NON request")
+            if (!confirmable && e.reason == CoapException.Reason.RESPONSE_TIMEOUT) {
+                return tally.count("lost a NON request")
+            }
             throw e
         }
         expect(response, CoapCode.CONTENT)
@@ -84,7 +102,8 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
 
     private suspend fun put(device: Device, size: Int) {
         val seed = seeds.incrementAndGet()
-        expect(device.client.put(device.uri("data", query = listOf("s=$seed", "n=$size")), Bodies.of(seed, size)), CoapCode.CHANGED)
+        val uri = device.uri("data", query = listOf("s=$seed", "n=$size"))
+        expect(device.client.put(uri, Bodies.of(seed, size)), CoapCode.CHANGED)
     }
 
     private suspend fun post(device: Device) {
@@ -128,8 +147,9 @@ class Work(private val server: LoadServer, private val tally: Tally, private val
 
         /** Each operation as often as its share. */
         val OPERATIONS: List<Operation> = mapOf(
-            Operation.GET to 35, Operation.NON_GET to 6, Operation.SLOW_GET to 3, Operation.GET_BLOCKS to 8, Operation.GET_BODY to 3,
-            Operation.PUT to 10, Operation.PUT_BODY to 3, Operation.POST to 10, Operation.CANCELLED_GET to 5, Operation.CANCELLED_BODY to 2,
+            Operation.GET to 35, Operation.NON_GET to 6, Operation.SLOW_GET to 3, Operation.GET_BLOCKS to 8,
+            Operation.GET_BODY to 3, Operation.PUT to 10, Operation.PUT_BODY to 3, Operation.POST to 10,
+            Operation.CANCELLED_GET to 5, Operation.CANCELLED_BODY to 2,
             Operation.OBSERVE to 8, Operation.OBSERVE_BLOCKS to 2, Operation.NOT_FOUND to 3, Operation.PING to 2,
         ).flatMap { (operation, share) -> List(share) { operation } }
     }

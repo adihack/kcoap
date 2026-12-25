@@ -72,7 +72,12 @@ class DeviceFactory(
      * A client with a socket, connection and tokens of its own, after its handshake with [Protection.EDHOC]. A
      * pre-shared [context] is the caller's, since it must be used on, never derived again (RFC 8613 §7.2.1).
      */
-    suspend fun connect(way: Way, protection: Protection, context: SecurityContext? = null, combined: Boolean = true): Device {
+    suspend fun connect(
+        way: Way,
+        protection: Protection,
+        context: SecurityContext? = null,
+        combined: Boolean = true,
+    ): Device {
         val cable = Cable()
         val peers = if (protection == Protection.EDHOC) PeerSecurity() else null
         val security: ClientMessageSecurity? = peers ?: context?.let { OscoreClient(it, loggers) }
@@ -80,13 +85,16 @@ class DeviceFactory(
             this.security = security
             requestTimeout = this@DeviceFactory.requestTimeout
         }
+        fun overConnections(connector: Connector) =
+            CoapClient(listOf(PluggedConnector(connector, cable)), scope, config, endpointConfig)
         val client = when (way) {
             Way.UDP, Way.LOSSY -> {
-                val transport = sockets?.bind() ?: KtorUdpTransport.bind("127.0.0.1", selector = selector, loggerFactory = loggers)
+                val transport = sockets?.bind()
+                    ?: KtorUdpTransport.bind("127.0.0.1", selector = selector, loggerFactory = loggers)
                 CoapClient(PluggedTransport(transport, cable), scope, config, endpointConfig)
             }
-            Way.TCP -> CoapClient(listOf(PluggedConnector(KtorTcpConnector(selector, loggers), cable)), scope, config, endpointConfig)
-            Way.WS -> CoapClient(listOf(PluggedConnector(KtorWebSocketConnector(webSockets, loggers), cable)), scope, config, endpointConfig)
+            Way.TCP -> overConnections(KtorTcpConnector(selector, loggers))
+            Way.WS -> overConnections(KtorWebSocketConnector(webSockets, loggers))
         }
         val scheme = when (way) {
             Way.UDP, Way.LOSSY -> "coap"
@@ -111,7 +119,12 @@ class DeviceFactory(
 }
 
 /** One client of the [server], the URI its requests are resolved against. */
-class Device(val client: CoapClient, val server: CoapUri, private val cable: Cable, private val observations: CoroutineScope) {
+class Device(
+    val client: CoapClient,
+    val server: CoapUri,
+    private val cable: Cable,
+    private val observations: CoroutineScope,
+) {
     fun uri(vararg path: String, query: List<String> = emptyList()): CoapUri =
         CoapUri(server.scheme, server.host, server.port, path.toList(), query)
 
@@ -135,7 +148,7 @@ class Device(val client: CoapClient, val server: CoapUri, private val cable: Cab
         first.await()
     }
 
-    /** Is gone from one moment to the next, as a device without power: the server hears nothing of it, not even the end. */
+    /** Is gone from one moment to the next, as a device without power: the server is not told, not even of the end. */
     suspend fun vanish() {
         cable.pull()
         client.close()
@@ -153,7 +166,10 @@ class Cable {
     }
 }
 
-private class PluggedTransport(private val transport: DatagramTransport, private val cable: Cable) : DatagramTransport by transport {
+private class PluggedTransport(
+    private val transport: DatagramTransport,
+    private val cable: Cable,
+) : DatagramTransport by transport {
     override suspend fun send(to: Endpoint, datagram: ByteArray) {
         if (!cable.isPulled) transport.send(to, datagram)
     }

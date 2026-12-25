@@ -42,7 +42,12 @@ class Bench(options: Options) {
     }
 
     /** What a client does again and again; null for notifications, which nobody asks for. */
-    private class Case(val name: String, val way: Way, val protection: Protection, val step: (suspend Bench.(Device) -> Unit)?)
+    private class Case(
+        val name: String,
+        val way: Way,
+        val protection: Protection,
+        val step: (suspend Bench.(Device) -> Unit)?,
+    )
 
     private class Result(
         val perSecond: Double,
@@ -57,12 +62,14 @@ class Bench(options: Options) {
     private val tally = Tally()
     private val seeds = AtomicLong()
 
-    /** The clients' pre-shared contexts, which every round uses on: a context must never start again (RFC 8613 §7.2.1). */
+    /** The clients' pre-shared contexts, for all rounds: a context must never start again (RFC 8613 §7.2.1). */
     private val contexts = HashMap<Int, SecurityContext>()
     private lateinit var devices: DeviceFactory
 
     suspend fun run(): Boolean {
-        val cases = names.map { name -> CASES.firstOrNull { it.name == name } ?: error("No case $name; there are ${CASES.map { it.name }}") }
+        val cases = names.map { name ->
+            CASES.firstOrNull { it.name == name } ?: error("No case $name; there are ${CASES.map { it.name }}")
+        }
         val results = LinkedHashMap<Pair<Case, Int>, MutableList<Result>>()
         // A client may send 65,536 messages per EXCHANGE_LIFETIME (RFC 7252 §4.4), and the server remembers as long each
         // message that must not be processed twice. So that lifetime is a few seconds here, on both sides, and there is
@@ -86,7 +93,7 @@ class Bench(options: Options) {
                 requestTimeout = 30.seconds,
             ) { way -> server.ports[maxOf(0, way.ordinal - 1)] }
             repeat(rounds) { round ->
-                for (case in cases) for (clients in clientCounts) {
+                for ((case, clients) in cases.flatMap { case -> clientCounts.map { case to it } }) {
                     val result = measure(case, clients, server)
                     results.getOrPut(case to clients) { mutableListOf() } += result
                     println("round ${round + 1} ${describe(case, clients, listOf(result))}")
@@ -112,7 +119,8 @@ class Bench(options: Options) {
         fun median(value: (Result) -> Double) = of.map(value).sorted()[of.size / 2]
         return "%-14s %7d %9.0f %8.2f %8.2f %11.1f %11.1f %11.1f %11.1f".format(
             case.name, clients, median { it.perSecond }, median { it.p50 / 1e6 }, median { it.p99 / 1e6 },
-            median { it.serverCpu / 1e3 }, median { it.serverBytes / 1e3 }, median { it.clientCpu / 1e3 }, median { it.clientBytes / 1e3 },
+            median { it.serverCpu / 1e3 }, median { it.serverBytes / 1e3 },
+            median { it.clientCpu / 1e3 }, median { it.clientBytes / 1e3 },
         )
     }
 
@@ -223,7 +231,8 @@ class Bench(options: Options) {
 
     private suspend fun put(device: Device, size: Int) {
         val seed = seeds.incrementAndGet()
-        val response = device.client.put(device.uri("data", query = listOf("s=$seed", "n=$size")), Bodies.of(seed, size))
+        val uri = device.uri("data", query = listOf("s=$seed", "n=$size"))
+        val response = device.client.put(uri, Bodies.of(seed, size))
         check(response.isSuccess) { "$response" }
     }
 
@@ -245,7 +254,9 @@ class Bench(options: Options) {
             Case("up-udp-oscore", Way.UDP, Protection.OSCORE) { put(it, BODY) },
             Case("up-tcp", Way.TCP, Protection.NONE) { put(it, BODY) },
             // A new client each time: its socket, the handshake with message_3 on its own, and the end of it.
-            Case("edhoc-udp", Way.UDP, Protection.NONE) { devices.connect(Way.UDP, Protection.EDHOC, combined = false).leave() },
+            Case("edhoc-udp", Way.UDP, Protection.NONE) {
+                devices.connect(Way.UDP, Protection.EDHOC, combined = false).leave()
+            },
             Case("notify-udp", Way.UDP, Protection.NONE, null),
             Case("notify-tcp", Way.TCP, Protection.NONE, null),
         )

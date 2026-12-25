@@ -190,13 +190,14 @@ class CoapModelTest {
             CoapResponse.from(message).toMessage(byteArrayOf(9)),
             response.withOptions { maxAge(1) }.toMessage(byteArrayOf(9)),
         )
-        val handedOut = listOf(given, message.payload, response.payload, CoapResponse.from(message).payload) + derived.map { it.payload }
+        val handedOut = listOf(given, message.payload, response.payload, CoapResponse.from(message).payload) +
+            derived.map { it.payload }
         handedOut.forEach { it.fill(0) }
         val builder = message.toBuilder()
         builder.payload[0] = 7
         builder.token[0] = 7
 
-        assertContentEquals(byteArrayOf(7, 2, 3), builder.build().payload, "The builder's own copy is the caller's to change")
+        assertContentEquals(byteArrayOf(7, 2, 3), builder.build().payload, "The builder's copy may change")
         for (each in derived + message) {
             assertContentEquals(byteArrayOf(1, 2, 3), each.payload)
             assertContentEquals(byteArrayOf(9), each.token)

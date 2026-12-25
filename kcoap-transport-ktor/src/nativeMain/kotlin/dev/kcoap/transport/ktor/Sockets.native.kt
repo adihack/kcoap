@@ -82,7 +82,11 @@ internal actual fun openSelector(): SelectorManager = memScoped {
     SelectorManager(Dispatchers.IO)
 }
 
-internal actual suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager, receiveBufferSize: Int?): UdpSocket =
+internal actual suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket =
     usingSocket(address, SOCK_DGRAM, selector) { socket ->
         // Linux gives as much as it may, Darwin refuses what is more than that: the socket works with its default too.
         receiveBufferSize?.let { setOption(socket.descriptor, SOL_SOCKET, SO_RCVBUF, it) }

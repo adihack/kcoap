@@ -7,6 +7,7 @@ import io.ktor.network.selector.SelectorManager
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -35,8 +36,8 @@ class Devices(options: Options) {
     private val rampUp = options.double("ramp", 30.0).seconds
     private val heap = options.text("heap", "512m")
 
-    /** Passed on to the server: `deduplication`, `reserved`, `requests`, `connections`, `observers`, `contexts`, `receive-buffer`. */
-    private val bounds = listOf("deduplication", "reserved", "requests", "connections", "observers", "contexts", "receive-buffer")
+    /** Passed on to the server. */
+    private val bounds = SERVER_OPTIONS
         .mapNotNull { name -> options.text(name, "").takeIf { it.isNotEmpty() }?.let { "--$name=$it" } }
 
     init {
@@ -81,7 +82,8 @@ class Devices(options: Options) {
                 delay(REPORT)
                 val usage = server.usage()
                 println("%5d s  %s".format(start.elapsedNow().inWholeSeconds, describe(server)))
-                println("         ${clients()}; server CPU ${"%.0f".format((usage - before).cpuNanos / 1e7 / REPORT.inWholeSeconds)} %")
+                val cpu = (usage - before).cpuNanos / 1e7 / REPORT.inWholeSeconds
+                println("         ${clients()}; server CPU ${"%.0f".format(cpu)} %")
                 before = usage
             }
             println("The server's counts: ${server.ask("counts")}")
@@ -96,7 +98,7 @@ class Devices(options: Options) {
         return tally.problemCount == 0L
     }
 
-    private suspend fun live(number: Int, factory: DeviceFactory, connecting: Semaphore, end: TimeSource.Monotonic.ValueTimeMark) {
+    private suspend fun live(number: Int, factory: DeviceFactory, connecting: Semaphore, end: ComparableTimeMark) {
         val context = if (protection == Protection.OSCORE) factory.keys.oscorePair(number).first else null
         val device = try {
             connecting.withPermit { factory.connect(way, protection, context).also { ask(it) } }
@@ -137,7 +139,11 @@ class Devices(options: Options) {
     private suspend fun watch(device: Device) {
         try {
             device.client.observe(device.uri("tick", "3")).collect { response ->
-                if (response.isSuccess) notifications.incrementAndGet() else tally.count("observation answered ${response.code}")
+                if (response.isSuccess) {
+                    notifications.incrementAndGet()
+                } else {
+                    tally.count("observation answered ${response.code}")
+                }
             }
             tally.count("observation ended")
         } catch (e: KcoapException) {
@@ -147,7 +153,8 @@ class Devices(options: Options) {
 
     private fun describe(server: RemoteServer): String {
         val (heap, threads, descriptors) = server.ask("vitals").split(' ')
-        return "heap %.1f MB, %s threads, %s descriptors; %s".format(heap.toLong() / 1e6, threads, descriptors, server.ask("stats"))
+        return "heap %.1f MB, %s threads, %s descriptors; %s"
+            .format(heap.toLong() / 1e6, threads, descriptors, server.ask("stats"))
     }
 
     private fun clients(): String {
@@ -160,6 +167,9 @@ class Devices(options: Options) {
 
     private companion object {
         val REPORT = 15.seconds
+        val SERVER_OPTIONS = listOf(
+            "deduplication", "reserved", "requests", "connections", "observers", "contexts", "receive-buffer",
+        )
         val seeds = AtomicLong(System.nanoTime())
     }
 }

@@ -48,7 +48,11 @@ internal interface TcpServerSocket {
 internal expect fun openSelector(): SelectorManager
 
 /** Binds a UDP socket to [address], after asking for [receiveBufferSize] bytes (SO_RCVBUF) unless it is null. */
-internal expect suspend fun bindUdpSocket(address: SocketAddress, selector: SelectorManager, receiveBufferSize: Int?): UdpSocket
+internal expect suspend fun bindUdpSocket(
+    address: SocketAddress,
+    selector: SelectorManager,
+    receiveBufferSize: Int?,
+): UdpSocket
 
 /** Binds a TCP socket to [address] and listens. */
 internal expect suspend fun bindTcpServerSocket(address: SocketAddress, selector: SelectorManager, log: Logger): TcpServerSocket
