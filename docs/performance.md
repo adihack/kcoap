@@ -37,8 +37,8 @@ ones with them.
 |---|---|
 | Requests, bodies of 100 KB | `ba2de2c5` |
 | The library before and after | `756c089`, with the later transport module, which the program needs, and `be4d3777` |
-| The long soak | `be4d3777` |
-| The short soak | `10992c6a` |
+| The soak | `29c4e6e1` |
+| The soak before it | `be4d3777` |
 | Thousands of devices | `cc6f91c0` over UDP, `74726919` over TCP |
 
 `be4d3777`, `cc6f91c0` and `74726919` were measured on the branch they were written on, before it was rebased: on
@@ -134,32 +134,30 @@ server's time, half of it in AES, and the rest is spread over coroutines, socket
 
 ## The soak
 
-`kcoap-load soak` ran for 65 minutes with a heap of 256 MB and the protocol's own lifetimes: 48 clients over UDP,
+`kcoap-load soak` ran for 60 minutes with a heap of 256 MB and the protocol's own lifetimes: 48 clients over UDP,
 TCP, WebSocket and a proxy that loses 5 % of the datagrams and repeats 5 %, each way plain, with OSCORE and after EDHOC.
 They request, send, fetch and observe, cancel, leave, vanish and come back ([testing](testing.md#load) lists it all).
+This was on one of GitHub's machines for Linux, not on the one above.
 
 | | Before the load | Under load | After it |
 |---|---|---|---|
-| Heap in use after a collection | 9.3 MB | 71 to 99 MB | 27.4 MB |
-| Threads | 39 | 75 | 39 |
-| File descriptors | 68 | 130 to 156 | 68 |
+| Heap in use after a collection | 9.1 MB | 80 to 104 MB | 12.1 MB |
+| Threads | 15 | 38 | 15 |
+| File descriptors | 73 | 143 to 162 | 73 |
 
 Nothing grew under load: the heap stayed between those bounds in every ten minutes, once the deduplication cache had all
-of its 50,000 entries. 322,000 calls ended, 22,000 of them cancelled on purpose. The others got the right answer, except
-for nine that timed out behind the lossy proxy and 89 Non-confirmable GETs, which nobody sends again when one is lost. No
-POST took effect twice.
+of its 50,000 entries. 304,000 calls ended, 21,000 of them cancelled on purpose. The others got the right answer, except
+for two that timed out behind the lossy proxy and 86 Non-confirmable GETs, which nobody sends again when one is lost. No
+POST took effect twice. At the end the server held no exchange, observer, transfer or connection.
 
-What the run found is in the last column. An idle server kept 32 uploads and 216 response bodies, 18 MB, long after they
-had expired, because it looked for expired ones only when the next transfer started. It drops them by itself now
-(`10992c6a`).
+The 3 MB that stayed were a little over the program's limit, so it called this run failed. More than 1 MB of them are the
+500 security contexts from EDHOC that this server keeps, of which it had ten before the load. The rest does not depend
+on how long the load lasts: ten minutes on the machine above left 1.7 MB, mostly the hash tables of the deduplication
+cache, which keep their size when they are empty. The program fills the contexts before it starts to measure now.
 
-A run of six minutes on that commit passed, with `--latency=5`, so that messages are remembered for a minute: 29,000
-calls, a heap of 32 to 49 MB under load and of 10.4 MB after it, against 8.9 MB before, 39 threads and 68 descriptors
-before and after, and no transfer left. Unlike the long run, it had clients with EDHOC renew their OSCORE context now
-and then. Six uploads of 100 KB, of some 900, were under way when that happened and ended with 4.08: their next block
-went out in the new context, and the server keeps an upload under the one it began in. All blocks of a body go in one
-context now. Another run of six minutes with that change had 31,000 calls, among them 880 such uploads and 890 renewals,
-and none of them failed for it.
+An earlier run found a fault, which is why there is such a program. An idle server kept 32 uploads and 216 response
+bodies, 18 MB, long after they had expired, because it looked for expired ones only when the next transfer started. It
+drops them by itself now (`10992c6a`).
 
 ## Thousands of devices
 
