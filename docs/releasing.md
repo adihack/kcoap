@@ -33,12 +33,26 @@ git push origin v0.2.0
 ### Before you tag
 
 1. CI is green on `main`, and so are the last runs of *Nightly* and *Known vulnerabilities*.
-2. CHANGELOG.md has the entry `## <version> - <date>` that opens with a summary ([release notes](#release-notes)).
-   Compare it with what the API really changed: `git diff v<last version> -- '*/api/*'`. Every removed or changed line
-   there is in the entry, with a migration note ([versioning](versioning.md#how-the-build-enforces-it)).
-3. The install instructions name the new version: `git grep -n '<last version>' -- '*.md' samples`.
-4. All of that is merged into `main` by a pull request, and the tag goes on that merge.
-5. If `release.yml` or `build-logic` changed since the last release, tag a release candidate first (`v0.2.0-rc1`).
+2. In CHANGELOG.md, `## Unreleased` is renamed to `## <version> - <date>`, with the day of the tag, and a new
+   `## Unreleased` stands above it. The entry opens with a summary ([release notes](#release-notes)). Compare it with
+   what the API really changed: `git diff v<last version> -- '*/api/*'`. Every removed or changed line there is in the
+   entry, with a migration note ([versioning](versioning.md#how-the-build-enforces-it)).
+3. The documents name the new version as the latest: the install instructions, "The latest release is" in SECURITY.md
+   and in [getting started](getting-started.md), and the placeholders in the issue templates. This lists the
+   candidates; what tells of the past stays:
+
+   ```bash
+   git grep -n -F '<last version>' -- '*.md' .github samples ':!CHANGELOG.md' ':!web'
+   ```
+
+   `scripts/check-status` compares SECURITY.md, README.md, getting started and kcoap-bom's README with the changelog,
+   and nothing else. Sentences about what the new version will bring go, such as "until it is out". The website waits
+   until [after the release](#after-the-release).
+4. If `release.yml` or `build-logic` changed since the last release, there was a release candidate (`v0.2.0-rc1`). It
+   needs an entry of its own in CHANGELOG.md, `## 0.2.0-rc1 - <date>`. Tag it on the branch of the pull request that
+   does the points above, before it is merged, so that `main` does not tell people to install a version that is not on
+   Maven Central yet.
+5. All of that is merged into `main` by a pull request, and the release's tag goes on that merge.
 6. **For 0.2.0:** read what [Adoptium](https://adoptium.net/news/) says about the security incident for which it took
    `api.adoptium.net` offline in December 2026, and whether builds of Temurin 21 are affected. The release is built with
    one ([the JDK](#the-jdk)); the page of its run names which. Until that is answered, do not press *Publish* in the
@@ -173,6 +187,7 @@ under [Before you tag](#before-you-tag).
   [versioning](versioning.md#version-numbers) asks between releases. **Done for 0.1.0:** 0.2.0-SNAPSHOT.
 - Bring the website to the release once the artifacts are on Maven Central:
   [web/README.md](../web/README.md#with-each-release) lists the places. **Done for 0.1.0** on 2026-11-07.
+- Add the release to the milestones in the [roadmap](roadmap.md).
 - Check that the API reference is online at https://adihack.github.io/kcoap/. **Done for 0.1.0:** the `docs`
   job of run 42298365400 failed at first, because the `github-pages` environment allowed deployments from `main`
   only, and a release runs on its `v*` tag. The owner added a rule for tags matching `v*` beside `main`

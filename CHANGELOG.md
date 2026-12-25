@@ -239,8 +239,9 @@ Limits that are new or lower:
 Interfaces that you implement:
 
 - **`ClientMessageSecurity`, `ProtectedRequest` and `UnprotectedRequest` have more members, and no defaults for those
-  that protect.** A wrapper that forgot `challenge` switched off OSCORE's freshness check without a word. *Migration:*
-  let a wrapper pass them on, best with `by`; the KDoc of `ClientMessageSecurity` says what others return.
+  that protect.** A wrapper that forgot `challenge` switched off OSCORE's freshness check without a word. And
+  `protectRequest` has a third parameter, `maxMessageSize`. *Migration:* let a wrapper pass them on, best with `by`; the
+  KDoc of `ClientMessageSecurity` says what others return.
 - **`CertificateValidator.validate` returns `Trusted(certificate)` or `Refused(reason, detail)`**, and
   `CertificateValidationException` is gone. *Migration:* return the answer instead of throwing, or use the new
   `X509PathValidator`.
@@ -269,7 +270,8 @@ Names and parameters:
   `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and `receiveBufferSize` of
   `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of `CborReader`,
   `Cbor.decode` and `decodeSequence`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
-  `ReliableTransportConfig` and `CoapServerConfig` have new ones too.
+  `ReliableTransportConfig` and `CoapServerConfig` have new ones too. Java can no longer call the constructor of
+  `TlsClientConfig` with parameters, since one is a `Duration` now: write that call in Kotlin.
 
 Certificates and keys:
 
