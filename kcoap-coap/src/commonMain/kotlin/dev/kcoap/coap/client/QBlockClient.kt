@@ -56,7 +56,8 @@ import kotlinx.coroutines.withContext
  * request's other options. Every other request carries Q-Block2 0/M=1 with the proposed block size, which
  * tells the server that the client takes a Q-Block2 body (§4.1, §4.4). Bodies follow the request's message
  * type (§7): Non-confirmable bodies hold one [BodyLease] for their whole life (§7.2), Confirmable ones take a
- * slot per message (§7.1).
+ * slot per message (§7.1). Before the lease, and before an upload, message security gets the server ready for them
+ * ([CoapClient.prepareBody]); a Confirmable request of one message needs no such thing.
  *
  * **Responses.** Every request of a body reports to one [ExchangeInbox], so a response counts on whichever
  * token of the body it comes (§4.3, §4.4). A Q-Block2 body, also one that answers an upload (§4.7), is
@@ -344,10 +345,8 @@ internal class QBlockClient(private val client: CoapClient) {
         suspend fun run(): Outcome {
             try {
                 val upload = uploadBlockSize()
-                if (mode == BodyMode.NON) {
-                    val bytes = if (upload != null) body.size else UdpMessageCodec.encode(request).size
-                    lease = endpoint.leaseBody(peer, bytes)
-                }
+                val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
+                if (mode == BodyMode.NON || upload != null) prepare(request, leased.takeIf { mode == BodyMode.NON })
                 if (upload != null) startUpload(upload, mayRestart = true) else startDownload()
                 while (true) {
                     outcome?.let { return it }
@@ -363,6 +362,21 @@ internal class QBlockClient(private val client: CoapClient) {
                 }
             } finally {
                 withContext(NonCancellable) { end() }
+            }
+        }
+
+        /**
+         * Lets message security get the server ready for the body of [message], and takes the lease of a Non-confirmable
+         * one, of [leased] bytes. In this order, since what message security sends or waits for may need the slot (RFC
+         * 9668 §3.2.1), and again when that has changed by the time the body has the slot.
+         */
+        private suspend fun prepare(message: CoapMessage, leased: Int?) {
+            while (true) {
+                client.prepareBody(peer, message, mayWait = true)
+                if (leased != null) lease = endpoint.leaseBody(peer, leased)
+                if (client.prepareBody(peer, message, mayWait = false)) return
+                lease?.let { endpoint.releaseBody(it) }
+                lease = null
             }
         }
 
@@ -614,7 +628,7 @@ internal class QBlockClient(private val client: CoapClient) {
             }.build()
             if (isObserving && lease == null && !confirmable && capabilities.hasMessageTypes) {
                 // §7.2: the requests for a Non-confirmable notification body take one NSTART slot for the body.
-                lease = endpoint.leaseBody(peer, UdpMessageCodec.encode(message).size)
+                prepare(message, UdpMessageCodec.encode(message).size)
             }
             val exchange = open(message.withEcho(), sequence = null, blocks = blocks, isEchoRetry = isEchoRetry)
             notification?.requests?.add(exchange.key.token)

@@ -108,8 +108,9 @@ class ThrowsDeclarationsTest {
 
     /** Kotlin/Native requires every override, OSCORE's included, to keep the list of the member it overrides. */
     @Test
-    fun theFiveMessageSecurityOperationsListMessageSecurityExceptionAndCancellation() {
-        assertDeclares(spiFailures, ClientMessageSecurity::class.java.methodsNamed("protectRequest", "cacheScope"))
+    fun theMessageSecurityOperationsListMessageSecurityExceptionAndCancellation() {
+        val ofClient = ClientMessageSecurity::class.java.methodsNamed("protectRequest", "prepareBody", "cacheScope")
+        assertDeclares(spiFailures, ofClient)
         assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("unprotectResponse"))
         assertDeclares(spiFailures, ServerMessageSecurity::class.java.methodsNamed("unprotectRequest"))
         assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("protectResponse"))

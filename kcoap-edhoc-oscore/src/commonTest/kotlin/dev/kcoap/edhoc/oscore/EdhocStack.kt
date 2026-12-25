@@ -137,6 +137,7 @@ internal class EdhocStack private constructor(
                         stored += payload
                         CoapResponse.changed()
                     }
+                    get { CoapResponse.content(stored.last()) }
                 }
             }
             val sent = mutableListOf<CoapMessage>()

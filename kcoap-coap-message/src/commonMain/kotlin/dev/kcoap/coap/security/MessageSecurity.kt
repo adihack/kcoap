@@ -30,7 +30,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * out what the layer it wraps relies on, such as [UnprotectedRequest.challenge]. The shortest correct decorator is
  * `object : UnprotectedRequest by verified { override ... }`.
  *
- * **Errors.** The four operations list [MessageSecurityException] and `CancellationException` in `@Throws`: the
+ * **Errors.** The operations list [MessageSecurityException] and `CancellationException` in `@Throws`: the
  * overrides, kcoap-oscore's OSCORE protection and verification among them, inherit that list, which Kotlin/Native
  * requires to stay the same down the hierarchy. [MessageSecurityException] is a signal between the layers, not a
  * `KcoapException`: the CoAP stack translates it at its boundary, into `CoapException.Reason.SECURITY` on the
@@ -62,6 +62,30 @@ public interface ClientMessageSecurity {
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest?
+
+    /**
+     * Brings [peer] whatever it needs before it can verify a Q-Block body (RFC 9177), whose messages do not wait for
+     * each other. [request] is the whole request, before it is split into blocks.
+     *
+     * kcoap-coap's client calls it before a body of several blocks, whose later ones may reach the peer before it has
+     * processed the first, and before a Non-confirmable body takes the peer's NSTART slot (§7.2). As long as the body
+     * holds that slot, no other request goes to [peer], so [protectRequest] must not wait for one then.
+     *
+     * A layer that sends something along with its first request, as EDHOC + OSCORE does (RFC 9668 §3.2), sends that on
+     * its own here, or waits for the request under way with it. Any other does nothing and returns true. A decorator
+     * passes the call on: without it, the peer rejects such a body until another request has brought what is missing.
+     *
+     * With [mayWait] false, it neither sends a request nor waits for one, and only says whether the body can go. The
+     * client asks that once the body has its slot: the protection may be another one than when it began to wait. On false
+     * it gives the slot back and calls again with [mayWait] true.
+     *
+     * @return whether [peer] can verify the body now; with [mayWait] true, false makes the client call again.
+     * Its failures and time limits are those of [protectRequest].
+     *
+     * @throws MessageSecurityException when the body cannot be protected so that [peer] verifies it.
+     */
+    @Throws(MessageSecurityException::class, CancellationException::class)
+    public suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean
 
     /**
      * The scope [request] to [peer] would be protected in now, so that a client with a response cache (kcoap-coap's

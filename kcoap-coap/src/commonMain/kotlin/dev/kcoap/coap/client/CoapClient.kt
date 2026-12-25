@@ -642,6 +642,24 @@ public class CoapClient private constructor(
         return exchange
     }
 
+    /**
+     * Lets message security bring [peer] what it needs before the Q-Block body of [request]
+     * ([dev.kcoap.coap.security.ClientMessageSecurity.prepareBody]), within the same limit as [openExchange]. With
+     * [mayWait] false it only asks whether [peer] is ready, which is the answer.
+     *
+     * @throws CoapException with [CoapException.Reason.RESPONSE_TIMEOUT] when that took too long, or with
+     *   [CoapException.Reason.SECURITY] when it failed.
+     */
+    internal suspend fun prepareBody(peer: Endpoint, request: CoapMessage, mayWait: Boolean): Boolean {
+        val security = config.security ?: return true
+        var isReady: Boolean? = null
+        SendLimit(requestTimeout).run { isReady = endpoint.prepareBody(security, request, peer, mayWait) }
+        return isReady ?: throw CoapException(
+            "Message security was not ready for a body to $peer within $requestTimeout",
+            CoapException.Reason.RESPONSE_TIMEOUT,
+        )
+    }
+
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
         val key = OperationKey.of(peer, identity = null, registration)
         return observationLock.withLock {

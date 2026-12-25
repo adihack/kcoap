@@ -132,6 +132,9 @@ public class OscoreClient(
         return ClientExchange(protected, binding)
     }
 
+    /** Nothing: the server has the context already, so it verifies the blocks of a body in any order. */
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean = true
+
     /**
      * The scope of the context that [request] to [peer] would be protected with, [CacheScope.Unprotected] when it would go
      * out unprotected, or null when it would fail. Takes no sequence number.

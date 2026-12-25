@@ -589,7 +589,7 @@ class QBlockSupportTest {
 
     @Test
     fun messageSecurityTurnsQBlockOffUnlessWithMessageSecurityAllowsIt() = runTest {
-        val passThrough = object : ClientMessageSecurity {
+        val passThrough = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val off = scripted(QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED), security = passThrough)
@@ -609,7 +609,7 @@ class QBlockSupportTest {
         var installed = false
         // As kcoap-edhoc-oscore's PeerSecurity before a protection is installed: the EDHOC resource goes in the
         // clear, anything else fails closed.
-        val gated = object : ClientMessageSecurity {
+        val gated = object : SimpleClientSecurity {
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

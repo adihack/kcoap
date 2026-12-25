@@ -3,7 +3,6 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.ReliableMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.ObservableResource
@@ -95,7 +94,7 @@ class CancellationCleanupTest {
     fun aRequestCancelledWhileTheEndpointLockIsBusyLeavesNoExchangeBehind() = runTest {
         val fixture = StackFixture(this)
         val protecting = CompletableDeferred<Unit>()
-        val gated = object : ClientMessageSecurity {
+        val gated = object : SimpleClientSecurity {
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

@@ -106,6 +106,16 @@ public class PeerSecurity(
         protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
 
     /**
+     * Has the installed protection get [peer] ready for the body of [request]; true for [unprotectedPaths], and for a
+     * server without a protection when [allowUnprotected] is set. A protection installed once the body is under way is not
+     * asked any more, and the server may refuse the rest of the body: send it again.
+     *
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     */
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean =
+        protectionFor(request, peer)?.prepareBody(request, peer, mayWait) ?: true
+
+    /**
      * The scope the installed protection gives for [request], or [CacheScope.Unprotected] when it goes out unprotected
      * on purpose. The context of every session has a scope of its own, so once the protection of a new session is
      * installed, a client with a response cache serves nothing that came under the old one.

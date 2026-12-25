@@ -45,6 +45,7 @@ public final class dev/kcoap/oscore/OscoreClient : dev/kcoap/coap/security/Clien
 	public fun <init> (Ldev/kcoap/oscore/SecurityContext;Ldev/kcoap/log/LoggerFactory;)V
 	public synthetic fun <init> (Ldev/kcoap/oscore/SecurityContext;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun prepareBody (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

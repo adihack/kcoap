@@ -36,6 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class PeerSecurityInstallTest {
     private val server = CoapUri.parse("coap://edhoc.example")
     private val protection = object : ClientMessageSecurity {
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
         override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 

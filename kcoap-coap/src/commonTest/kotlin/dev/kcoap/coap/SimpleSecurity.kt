@@ -1,7 +1,17 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.transport.Endpoint
+
+/**
+ * A test's own security layer for a client, whose servers can verify every message at once. For the innermost layer only,
+ * as [SimpleProtected].
+ */
+internal interface SimpleClientSecurity : ClientMessageSecurity {
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+}
 
 /**
  * A request of a test's own security layer, to which it does not matter when the exchange ends. For the innermost layer

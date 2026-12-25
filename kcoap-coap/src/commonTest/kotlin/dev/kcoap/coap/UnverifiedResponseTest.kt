@@ -5,7 +5,6 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -51,7 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and the party on the path.
  */
 class UnverifiedResponseTest {
-    private object Toy : ClientMessageSecurity {
+    private object Toy : SimpleClientSecurity {
         override suspend fun protectRequest(
             request: CoapMessage,
             peer: Endpoint,
@@ -254,7 +253,7 @@ class UnverifiedResponseTest {
     }
 
     /** [Toy], whose [protectRequest] waits for [gate] from the [slowFrom]th request on, as for a sequence-number store. */
-    private class SlowToProtect(private val slowFrom: Int) : ClientMessageSecurity {
+    private class SlowToProtect(private val slowFrom: Int) : SimpleClientSecurity {
         val gate = CompletableDeferred<Unit>()
         private var requests = 0
 
@@ -349,7 +348,7 @@ class UnverifiedResponseTest {
     /** A security layer may leave a request alone on purpose: its answer then needs no verification. */
     @Test
     fun aRequestTheSecurityLayerLeavesUnprotectedTakesItsAnswerAsItIs() = runTest {
-        val leavesAlone = object : ClientMessageSecurity {
+        val leavesAlone = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val s = setup(CoapClientConfig { security = leavesAlone })

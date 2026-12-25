@@ -3,7 +3,6 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.ReliableMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
@@ -74,7 +73,7 @@ class EffectIsolationTest {
     }
 
     /** Verifies every response but one that says "odd", on which the layer itself fails. */
-    private object FailsOnOdd : ClientMessageSecurity {
+    private object FailsOnOdd : SimpleClientSecurity {
         override suspend fun protectRequest(
             request: CoapMessage,
             peer: Endpoint,

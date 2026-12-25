@@ -3,7 +3,6 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.ReliableMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
@@ -240,7 +239,7 @@ class FailureBoundaryTest {
     fun aFailingProtectionOnAConnectionFailsTheRequestAndLeavesNothingRegistered() = runTest {
         val fixture = ReliableFixture(this)
         val server = fixture.server { resource("r") { get { CoapResponse.content("x") } } }
-        val failing = object : ClientMessageSecurity {
+        val failing = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 throw MessageSecurityException("No context for $peer")
         }

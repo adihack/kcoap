@@ -1071,7 +1071,7 @@ class QBlockObserveTest {
     }
 
     /** Message security that protects nothing: its client takes `withMessageSecurity`, but every request goes plain. */
-    private val protectsNothing = object : ClientMessageSecurity {
+    private val protectsNothing = object : SimpleClientSecurity {
         override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
 

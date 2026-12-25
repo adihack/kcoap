@@ -30,7 +30,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
 /** Message security that does [before] before it protects a request; those for `/keys` are its own, unprotected. */
-internal class BusySecurity(private val before: suspend () -> Unit) : ClientMessageSecurity {
+internal class BusySecurity(private val before: suspend () -> Unit) : SimpleClientSecurity {
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
         if (request.options.path == "/keys") return null
         before()

@@ -530,6 +530,8 @@ abstract class OscoreOverLinksTest {
 
     /** A client that puts [option] inside a request it protects, where it does not belong: [OscoreClient] never does. */
     private class PutsInside(private val context: SecurityContext, private val option: CoapOption) : ClientMessageSecurity {
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
         override suspend fun protectRequest(
             request: CoapMessage,
             peer: Endpoint,

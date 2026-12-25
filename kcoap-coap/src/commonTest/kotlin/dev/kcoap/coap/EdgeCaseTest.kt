@@ -4,7 +4,6 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.SecurityIdentity
@@ -193,7 +192,7 @@ class EdgeCaseTest {
     @Test
     fun aFailingProtectionFailsTheRequestWithSecurityAndSendsNothing() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 throw MessageSecurityException("No context for $peer")
         }
@@ -209,7 +208,7 @@ class EdgeCaseTest {
     fun aSecurityLayerReturningNullSendsUnprotected() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.server { resource("r") { get { CoapResponse.content("plain") } } }
-        val security = object : ClientMessageSecurity {
+        val security = object : SimpleClientSecurity {
             override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val client = fixture.client(CoapClientConfig { this.security = security })

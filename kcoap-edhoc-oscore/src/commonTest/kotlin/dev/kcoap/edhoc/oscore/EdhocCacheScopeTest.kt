@@ -29,6 +29,7 @@ class EdhocCacheScopeTest {
     /** A layer whose requests all belong to [scope]. */
     private class Scoped(private val scope: CacheScope?) : ClientMessageSecurity {
         override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = scope
+        override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
 
         override suspend fun protectRequest(
             request: CoapMessage,

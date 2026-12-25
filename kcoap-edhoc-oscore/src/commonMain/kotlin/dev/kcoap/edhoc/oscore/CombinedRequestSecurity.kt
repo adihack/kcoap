@@ -51,6 +51,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - **A Non-confirmable request does not carry it** either: message_3 goes ahead of it alone. EDHOC leaves message
  *   loss to its transport (RFC 9528 §3.4), and nobody would notice the loss of such a request before its timeout,
  *   when the server has given up on the session.
+ * - **Nor does a Q-Block body** (RFC 9177), unless it is one Confirmable message: message_3 goes ahead of it alone
+ *   ([prepareBody]). The blocks do not wait for each other, so all but the first would reach a server that has no
+ *   context yet, and a Non-confirmable body keeps the peer's NSTART slot (§7.2), which a request under way with
+ *   message_3 needs.
  * - **When the first try got no verified response**, nobody knows whether message_3 arrived. The next request
  *   sends it alone first. If the server answers that with EDHOC error code 1, it has no session waiting, so it
  *   either completed the session the first time or lost it: message_3 is dropped, and the request goes as
@@ -60,9 +64,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [oscore] protects requests with the context derived from the session; [message3] is the Initiator's message_3.
  * [EdhocClientHandshake.runCombined] makes one that can send message_3 alone. One made with this constructor cannot:
  * it attaches message_3 to the next request again instead, until a response verifies or a repeated one is answered
- * with EDHOC error code 1, and fails a request that does not fit with it, so that a smaller one can go first.
- * So does either for a Non-confirmable request with Q-Block (RFC 9177 §7.2), whose body holds the NSTART slot that
- * message_3 on its own would wait for, and for the probe of a client in [dev.kcoap.coap.client.QBlockMode.PROBE].
+ * with EDHOC error code 1. It fails a request that does not fit with it, and a Q-Block body that message_3 has to go
+ * ahead of, so that a smaller or Confirmable request can go first. The probe of a client in
+ * [dev.kcoap.coap.client.QBlockMode.PROBE] fails like that in either case; the client then goes on without Q-Block.
  */
 public class CombinedRequestSecurity internal constructor(
     private val oscore: ClientMessageSecurity,
@@ -102,17 +106,19 @@ public class CombinedRequestSecurity internal constructor(
     override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = oscore.cacheScope(request, peer)
 
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
-        // message_3 on its own way, when the client protects every path (PeerSecurity without this one in its
-        // unprotectedPaths). It is EDHOC's own message, and would wait below for the request that waits for it.
-        if (edhocPath != null && request.options.path == edhocPath && isMessage3Pending()) return null
+        if (isMessage3Itself(request)) return null
         val mayCarry = isFirstBlock(request)
-        val usesQBlock = usesQBlock(request)
         val isConfirmable = request.type != CoapMessageType.NON
         val isProbe = isQBlockProbe(request)
-        val sendAlone = sendAlone.takeUnless { usesQBlock && !isConfirmable || isProbe }
-        // A later block that cannot let message_3 go ahead. Its body's first block carried it, or let it go ahead, and
-        // a Q-Block body sends the others before the first is answered.
-        if (!mayCarry && (sendAlone == null || usesQBlock)) return oscore.protectRequest(request, peer, maxMessageSize)
+        val sendAlone = sendAlone.takeUnless { isProbe }
+        // [prepareBody] brought message_3 to the server before this body, which sends its later blocks without waiting
+        // for the first and, when Non-confirmable, holds the slot of whatever it would wait for here. If it is pending
+        // now, a new handshake has replaced the context of a body under way. The server may refuse the message then, but
+        // the new message_3 is not held up.
+        val isOfPreparedBody = usesQBlock(request) && !(mayCarry && isConfirmable)
+        if (isOfPreparedBody || !mayCarry && sendAlone == null) {
+            return oscore.protectRequest(request, peer, maxMessageSize)
+        }
         val attempt = awaitTurn(mayWait = !isProbe) ?: return oscore.protectRequest(request, peer, maxMessageSize)
         try {
             val protected = oscore.protectRequest(request, peer, maxMessageSize)
@@ -131,7 +137,7 @@ public class CombinedRequestSecurity internal constructor(
             if (sendAlone == null) {
                 throw MessageSecurityException(
                     "The request and EDHOC message_3 exceed the $maxMessageSize bytes of one message; " +
-                        "send a smaller or, with Q-Block, a Confirmable request first",
+                        "send a smaller one first",
                 )
             }
             sendAlone(attempt, sendAlone)
@@ -141,6 +147,38 @@ public class CombinedRequestSecurity internal constructor(
             throw e
         }
     }
+
+    /**
+     * Brings message_3 to the server on its own, or waits for the request under way with it, so that no message of a
+     * Q-Block body has to do either. With [mayWait] false it only says whether message_3 is still pending.
+     *
+     * @throws MessageSecurityException when message_3 is pending and this side cannot send it alone (see the class).
+     */
+    override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean {
+        if (isMessage3Itself(request)) return true
+        if (!mayWait && isMessage3Pending()) return false
+        val attempt = awaitTurn(mayWait)
+        if (attempt != null) {
+            try {
+                val send = sendAlone ?: throw MessageSecurityException(
+                    "EDHOC message_3 has to be at the server before a Q-Block body; " +
+                        "send a Confirmable request of one message first",
+                )
+                sendAlone(attempt, send)
+            } catch (e: Throwable) {
+                withContext(NonCancellable) { end(attempt) }
+                throw e
+            }
+        }
+        return oscore.prepareBody(request, peer, mayWait)
+    }
+
+    /**
+     * Whether [request] is message_3 on its own way, when the client protects every path (`PeerSecurity` without this
+     * one in its `unprotectedPaths`). It is EDHOC's own message, and would wait for the request that waits for it.
+     */
+    private suspend fun isMessage3Itself(request: CoapMessage): Boolean =
+        edhocPath != null && request.options.path == edhocPath && isMessage3Pending()
 
     /**
      * Waits until no other request is under way with message_3. Returns the attempt that this caller has to make, or

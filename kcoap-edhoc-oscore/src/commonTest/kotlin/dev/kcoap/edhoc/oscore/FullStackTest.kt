@@ -222,6 +222,8 @@ class FullStackTest {
         })
         val protectedFor = mutableListOf<Endpoint>()
         val protection = object : ClientMessageSecurity {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,
@@ -298,7 +300,7 @@ class FullStackTest {
         // Every request the client hands to message security, inner as it is, and whether it went protected.
         val security = PeerSecurity()
         val handed = mutableListOf<Pair<CoapMessage, Boolean>>()
-        val recording = object : ClientMessageSecurity {
+        val recording = object : ClientMessageSecurity by security {
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

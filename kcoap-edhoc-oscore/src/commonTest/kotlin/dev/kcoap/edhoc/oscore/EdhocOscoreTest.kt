@@ -326,6 +326,8 @@ class EdhocOscoreTest {
             payload = "612f1092f1776f1c1668b3825e".hexToBytes()
         }
         val fixed = object : dev.kcoap.coap.security.ClientMessageSecurity {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
             override suspend fun protectRequest(
                 request: CoapMessage,
                 peer: Endpoint,

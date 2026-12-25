@@ -1,7 +1,7 @@
 package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.security.ClientMessageSecurity
+import dev.kcoap.coap.SimpleClientSecurity
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class CoapClientConfigTest {
-    private val security = object : ClientMessageSecurity {
+    private val security = object : SimpleClientSecurity {
         override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
     }
     private val resolver = EndpointResolver { Endpoint.Udp("192.0.2.1", it.port) }
