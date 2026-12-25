@@ -44,7 +44,8 @@ import kotlin.time.Duration.Companion.seconds
  *   accepted. Each holds a reader, a writer, timers and buffers, and every source port is a peer of its own,
  *   so an accepted connection beyond it is closed at once and reported as [EndpointEvent.LimitReached],
  *   however it got past [maxPendingConnections]. Connections this endpoint opens are not refused. A connection
- *   counts until its transport is closed, also while its peer still has to take what is queued for it.
+ *   counts until its transport is closed, also while its peer still has to take what is queued for it. On native
+ *   targets ktor serves no more than 1024 sockets and files in a process; the default leaves room for the others.
  * @property writeStallTimeout how long the peer may take none of what is queued for it before the connection is
  *   dropped, so that a peer that does not read holds neither memory nor request handlers for long. It limits the time
  *   without progress, not the time a message takes: each 16 KiB of a message has the whole timeout, so a large message
@@ -114,7 +115,7 @@ public class ReliableTransportConfig(
         public const val DEFAULT_MAX_PENDING_CONNECTIONS: Int = 128
 
         /** See [maxConnections]. */
-        public const val DEFAULT_MAX_CONNECTIONS: Int = 1024
+        public const val DEFAULT_MAX_CONNECTIONS: Int = 900
 
         /** One minute, as web servers commonly wait between two writes; see [writeStallTimeout]. */
         public val DEFAULT_WRITE_STALL_TIMEOUT: Duration = 1.minutes

@@ -204,7 +204,7 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   Reset, then giving up Confirmable ones unacknowledged after a retransmission), `CoapServerConfig.maxObservers`,
   `maxObserversPerPeer` and `maxObserversPerResource` (10 000, 32 and 1 000; served without Observe,
   RFC 7641 §4.1), `ReliableTransportConfig.maxPendingConnections` (128; accepted connections awaiting
-  their CSM) and `maxConnections` (1 024; accepted connections beyond it are closed). A connection runs at most
+  their CSM) and `maxConnections` (900; accepted connections beyond it are closed). A connection runs at most
   `maxConcurrentRequestsPerConnection` handlers (half of all; 5.03 with Max-Age), queues 256 KiB before responses wait,
   owes at most 1 024 Pongs and keeps at most 2 048 refusals its peer has not read (else it is aborted), and is dropped
   when its peer takes no data for `writeStallTimeout` (a minute). Non-confirmable

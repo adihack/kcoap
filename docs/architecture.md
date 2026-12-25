@@ -355,7 +355,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
 | `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000 | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
-| `ReliableTransportConfig.maxConnections` | 1 024 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
+| `ReliableTransportConfig.maxConnections` | 900 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
 | What a connection queues for its peer | 256 KiB | requests and responses wait for the peer to read; a response keeps its handler's place |
 | Pongs a connection owes, those that wait for Custody included | 1 024 | the connection is aborted: a Pong is a MUST (RFC 8323 §5.4), so leaving some out is no choice (`PENDING_PONGS`) |
 | Refused requests of a connection (5.03, or 5.01 without a server) whose answer the peer has not read | 2 048 | the connection is aborted: every request is owed an answer (RFC 8323 §3.3), and the reader does not wait to send one (`PENDING_REFUSALS`) |

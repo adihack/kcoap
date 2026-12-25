@@ -127,10 +127,11 @@ Sockets and WebSockets:
 
 - **On Linux native and Apple one empty datagram, from anybody, ended a CoAP endpoint.** (kcoap-transport-ktor)
 - **On Linux native and Apple about a thousand connections, from one client, ended the process of a TCP server**, or
-  stopped its listener for good where the process may open no more files. A connection too many is refused now. **Not
-  fixed for WebSockets.** *Migration:* set `ReliableTransportConfig.maxConnections` to 900, for example, for a native
-  WebSocket server ([the limit of 1024](docs/platforms.md#udp-and-tcp-sockets-per-target)). (kcoap-transport-ktor,
-  kcoap-coap)
+  stopped its listener for good where the process may open no more files. A connection too many is refused now, and
+  `ReliableTransportConfig.maxConnections` is 900 by default, on every target. *Migration:* raise it on the JVM for more
+  clients. **Not fixed for WebSockets** as far as HTTP connections are concerned that never become one: put a reverse
+  proxy in front of a native server ([the limit of 1024](docs/platforms.md#udp-and-tcp-sockets-per-target)).
+  (kcoap-transport-ktor, kcoap-coap)
 - **On Linux native and Apple a server bound to `::1` listened on every interface**, and datagrams and connections to
   an IPv6 host went to the local one. *Migration:* bind to `::` if other hosts are to reach it. **Not fixed for
   WebSockets:** see [sockets per target](docs/platforms.md#udp-and-tcp-sockets-per-target). (kcoap-transport-ktor,

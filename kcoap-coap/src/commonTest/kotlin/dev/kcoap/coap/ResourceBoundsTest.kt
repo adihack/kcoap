@@ -438,7 +438,7 @@ class ResourceBoundsTest {
         assertEquals(1_000, CoapServerConfig().maxObserversPerResource)
         assertEquals(32, CoapServerConfig().maxObserversPerPeer)
         assertEquals(128, ReliableTransportConfig().maxPendingConnections)
-        assertEquals(1024, ReliableTransportConfig().maxConnections)
+        assertEquals(900, ReliableTransportConfig().maxConnections)
         assertEquals(1.minutes, ReliableTransportConfig().writeStallTimeout)
         assertEquals(10.minutes, ReliableTransportConfig().acceptedIdleTimeout)
     }

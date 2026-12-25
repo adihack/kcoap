@@ -146,10 +146,11 @@ JVM, on `linuxX64` and, in the macOS CI job, on `macosArm64` and the iOS simulat
 descriptor, and it ends the process when it gets one. kcoap therefore refuses such a socket: `KtorTcpListener` closes
 the connection at once and logs a warning, and `KtorTcpConnector`, its `connect` and both `bind` functions throw an
 `IOException`. The connections and transports that are open go on. A gateway for more clients runs on the JVM or in
-several processes; `ReliableTransportConfig.maxConnections`, 1024 by default, is best set to what leaves room for the
-process's other files, so that a client is refused with a reason. ktor's CIO engine, on which the WebSocket transports
-run natively, waits on the same selector without such a guard, so there `maxConnections` has to keep the process below
-the limit.
+several processes; `ReliableTransportConfig.maxConnections`, 900 by default, leaves room for the process's other files
+and refuses a client with a reason. Lower it where the process has several endpoints or many files. ktor's CIO engine, on
+which the WebSocket transports run natively, waits on the same selector without such a guard, so there `maxConnections`
+is what keeps the process below the limit. HTTP connections that never become a WebSocket are ktor's own and count
+nowhere: put a reverse proxy that limits them in front of a native WebSocket server that strangers reach.
 
 **WebSockets, by platform.** ktor queues frames without a limit and takes frames of up to 2 GiB unless it is told
 otherwise. `KtorWebSocketConnector()` and `KtorWebSocketListener.start` tell it: eight frames in each queue, and no frame
