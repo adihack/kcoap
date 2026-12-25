@@ -60,6 +60,28 @@ class OscoreEdgeCasesTest {
         assertEquals(1, crypto.decryptions, "a replay is not decrypted")
     }
 
+    /**
+     * §8.2 step 2: a repository that answers every 'kid' with the one context it has gives nobody else that context. A
+     * 'kid' can be longer than an ID may be (§3.3), and then has no place in the nonce (§5.2).
+     */
+    @Test
+    fun rfc8613Section8_2AContextIsForItsOwnRecipientIdOnly() = runTest {
+        val context = ephemeralContext(serverSide, crypto)
+        val server = OscoreServer({ _, _ -> context })
+        val sent = client().send(request()).message
+        val partialIv = partialIvOf(sent)
+        for (length in 0..100) {
+            val option = OscoreOptionValue(partialIv, kid = ByteArray(length) { 7 }, kidContext = null).encode()
+            val forged = sent.toBuilder().apply { options { oscore(option) } }.build()
+            val refused = assertFailsWith<MessageSecurityException>("$length bytes") {
+                server.unprotectRequest(forged, peer)
+            }
+            assertEquals(OscoreError.CONTEXT_NOT_FOUND, assertIs<OscoreException>(refused.cause).error, "$length bytes")
+        }
+        assertEquals(0, crypto.decryptions)
+        assertNotNull(server.unprotectRequest(sent, peer))
+    }
+
     /** §7.4: two copies that both came before either was verified pass the first check, and the window decides again. */
     @Test
     fun rfc8613Section7_4CopiesDecryptedAtTheSameTimeAreAcceptedOnce() = runTest {

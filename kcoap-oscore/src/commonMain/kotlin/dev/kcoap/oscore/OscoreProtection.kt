@@ -88,6 +88,11 @@ internal object OscoreProtection {
         if (request.payloadSize == 0) throw OscoreException(OscoreError.DECODE_FAILED, "request without ciphertext")
 
         val context = findContext(kid, optionValue.kidContext) ?: throw OscoreException(OscoreError.CONTEXT_NOT_FOUND)
+        // A repository may answer every 'kid' with its one context. The nonce below has room for an ID (§5.2), and a 'kid'
+        // that is none can be longer, from anybody.
+        if (!context.recipientId.contentEquals(kid)) {
+            throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "$context is not the context of this kid")
+        }
         // §7.2.1: this context processes no more messages, so to the client it is gone and a new one is due.
         if (context.isExhausted) throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "sequence numbers of $context exhausted")
         val sequence = piv.readUnsigned()

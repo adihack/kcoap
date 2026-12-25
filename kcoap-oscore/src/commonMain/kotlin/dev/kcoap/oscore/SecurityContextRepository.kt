@@ -7,7 +7,7 @@ package dev.kcoap.oscore
  * [OscoreServer] asks for every request, and again before every notification of an observation, whether the context of
  * its registration is still the one held here: that very object, so an implementation returns one instance per
  * context, which [SecurityContext.derive] requires anyway. A context it no longer finds, or an exception, ends the
- * observation.
+ * observation. A context with another Recipient ID than the one asked for counts as none.
  */
 public fun interface SecurityContextRepository {
     /** The context whose Recipient ID is [recipientId] and, if not null, whose ID Context is [idContext], or null. */
