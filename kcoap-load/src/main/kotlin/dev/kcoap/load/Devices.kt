@@ -78,6 +78,9 @@ class Devices(options: Options) {
                 }
             }
             var before = server.usage()
+            var answeredBefore = 0L
+            // Fewer requests than these may leave out one interval by chance.
+            val isSteady = peers * (REPORT / interval) >= 100
             while (end.hasNotPassedNow()) {
                 delay(REPORT)
                 val usage = server.usage()
@@ -85,6 +88,12 @@ class Devices(options: Options) {
                 val cpu = (usage - before).cpuNanos / 1e7 / REPORT.inWholeSeconds
                 println("         ${clients()}; server CPU ${"%.0f".format(cpu)} %")
                 before = usage
+                // The devices themselves notice only when their requests time out, which may be after the end.
+                val answeredNow = answered.get()
+                if (isSteady && answeredNow == answeredBefore) {
+                    tally.problem("nobody was answered", "for ${REPORT.inWholeSeconds} s, after $answeredNow answers")
+                }
+                answeredBefore = answeredNow
             }
             println("The server's counts: ${server.ask("counts")}")
             println("The server's heap: ${server.ask("histogram").replace("|", "\n")}")
