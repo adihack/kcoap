@@ -14,6 +14,7 @@ dev.kcoap.crypto.x509.PkixDifferentialTest compares with the JDK's PKIX, of whic
 dev.kcoap.crypto.testsuite.CapabilityInvariantTest breaks a backend that has every classical algorithm
 dev.kcoap.edhoc.CipherSuiteTest#aSuiteNeedsEveryOneOfItsAlgorithms expects the suites of a JDK; PlatformAlgorithmsTest has Android's
 dev.kcoap.edhoc.CipherSuiteTest#whatASuiteNeedsDependsOnTheMethod expects the suites of a JDK
+dev.kcoap.edhoc.oscore.OscoreFromEdhocTest#rfc9528AppendixA1EverySuiteGivesItsApplicationAlgorithms expects the suites of a JDK
 dev.kcoap.edhoc.SuiteNegotiationTest#isSupportedByIsTrueExactlyWhenALoopbackHandshakeSucceeds has peers with Ed25519 keys
 dev.kcoap.edhoc.Rfc9529InvalidTracesTest#invalidPlaintext2 has peers with X25519 keys
 dev.kcoap.transport.ktor.AndroidTlsStreamTest brings Conscrypt for a JVM; TlsStreamTest runs on the device's own
