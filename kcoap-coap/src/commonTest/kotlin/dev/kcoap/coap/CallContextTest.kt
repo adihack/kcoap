@@ -119,6 +119,14 @@ class CallContextTest {
         }
     }
 
+    /** Nothing of the call went out yet, so it is in the context that its first block goes out in. */
+    @Test
+    fun aQBlockUploadIsNotInTheContextOfItsProbe() = runTest {
+        val probing = QBlockClientConfig(QBlockMode.PROBE, withMessageSecurity = true)
+        val answer = answerTo(Replaced(1, keepsContext = false), probing) { post(it, ByteArray(SIZE)) }
+        assertEquals("kid 2 sent $SIZE bytes, run 1", answer)
+    }
+
     /** The server has only the first blocks then, so nothing was processed, and a POST may begin again as well. */
     @Test
     fun aCallBeginsAgainOnceWhereItsContextCannotBeUsedAnyMore() = runTest {

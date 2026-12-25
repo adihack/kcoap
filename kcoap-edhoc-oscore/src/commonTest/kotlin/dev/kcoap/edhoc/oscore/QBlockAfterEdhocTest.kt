@@ -32,6 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -224,6 +225,21 @@ class QBlockAfterEdhocTest {
         assertTrue(stack.continuations().isEmpty())
         assertEquals(1, stack.requests().count { it.options.edhoc })
         assertFalse(protection.isMessage3Pending())
+        stack.close()
+    }
+
+    /** The probe goes under the old protection then, and message_1 without any, as ever. */
+    @Test
+    fun aNewHandshakeStartsAlsoWhenItsClientHasToProbeAgain() = runTest {
+        val stack = stack(network(), QBlockMode.PROBE)
+        stack.startCombined()
+        assertEquals(CoapCode.CONTENT, stack.client.get(stack.uri("/lights")).code)
+
+        delay(2.hours) // longer than the client remembers that the server has Q-Block
+        stack.startCombined()
+
+        assertEquals(CoapCode.CONTENT, stack.client.get(stack.uri("/lights")).code)
+        assertEquals(2, stack.contexts.added)
         stack.close()
     }
 

@@ -6,6 +6,7 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
@@ -122,6 +123,49 @@ class ProtectedToTheEndTest {
 
         assertEquals(emptyList(), fixture.inPlaintext(client))
         assertEquals(CoapException.Reason.SECURITY, assertIs<CoapException>(failure).reason)
+    }
+
+    /**
+     * The probe for Q-Block is no request of the call it goes ahead of: one that the layer leaves unprotected on
+     * purpose, as that of an EDHOC handshake, goes out although the probe was protected.
+     */
+    @Test
+    fun aRequestThatIsToGoUnprotectedDoesSoAfterAProtectedProbe() = runTest {
+        val fixture = StackFixture(this)
+        val config = CoapServerConfig(
+            security = ServerSide(),
+            qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true),
+        )
+        val server = fixture.server(config) {
+            resource("handshake") {
+                access = AccessPolicy.Public
+                post { CoapResponse.changed() }
+            }
+        }
+        val context = ClientSide()
+        val security = object : SimpleClientSecurity {
+            override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? =
+                if (isHandshake(request)) CacheScope.Unprotected else context.cacheScope(request, peer)
+
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest? =
+                if (isHandshake(request)) null else context.protectRequest(request, peer, maxMessageSize)
+
+            private fun isHandshake(request: CoapMessage) = request.options.path == "/handshake"
+        }
+        val client = fixture.client(
+            CoapClientConfig {
+                this.security = security
+                qBlock = QBlockClientConfig(QBlockMode.PROBE, withMessageSecurity = true)
+            },
+        )
+        val response = client.post(fixture.uri(server, "/handshake"), "message_1".encodeToByteArray())
+
+        assertEquals(CoapCode.CHANGED, response.code)
+        assertEquals(1, context.protects, "the probe")
     }
 
     /** A new call may go out unprotected, as the layer says. */
