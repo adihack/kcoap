@@ -18,7 +18,7 @@ public sealed interface TlsTrust {
      * as the app's network security configuration admits them for the server's host, a `<domain-config>`'s trust
      * anchors and `<pin-set>` included: the chain is checked with the host through
      * `android.net.http.X509TrustManagerExtensions`, without which a configuration with a `<domain-config>`
-     * refuses every chain. That path has not run on Android yet.
+     * refuses every chain.
      */
     public data object Platform : TlsTrust
 

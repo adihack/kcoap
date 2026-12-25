@@ -4,8 +4,8 @@ Post-quantum `CryptoBackend` for the JVM and Android: ML-KEM (FIPS 203) and ML-D
 Castle's lightweight API (`bcprov-jdk18on`), for the EDHOC PQ cipher suites of draft-ietf-lake-pqsuites.
 libedhoc's private suite -24 uses ML-KEM-512 for the ephemeral key exchange and ML-DSA-44 for signatures. It also
 supplies X25519, Ed25519 and ChaCha20/Poly1305 where the classical backend lacks them, which is the case on Android
-([platforms](../docs/platforms.md#capabilities-per-target)): with it EDHOC runs its cipher suites 0 to 6 on every
-API level.
+([platforms](../docs/platforms.md#algorithms-and-edhoc-suites-per-target)): with it EDHOC runs its cipher suites 0 to 6
+there on every API level.
 
 ```kotlin
 val crypto = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())   // kcoap-crypto-default

@@ -28,7 +28,7 @@ class AesBlockTest {
     )
     private val fips197Plaintext = "00112233445566778899aabbccddeeff"
 
-    /** WebCrypto in Chromium has none. No algorithm that kcoap needs is among them. */
+    /** WebCrypto in Chrome has none, and no EDHOC suite needs them. */
     private suspend fun has192BitKeys(): Boolean = DefaultCryptoBackend().supports(AeadAlgorithm.A192GCM)
 
     @Test

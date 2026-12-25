@@ -886,7 +886,7 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 | Runtime | UDP (`coap`) | TCP (`coap+tcp`) | TLS (`coaps+tcp`) | WebSocket client (`coap+ws`, `coaps+ws`) | WebSocket server | DTLS (`coaps`) |
 |---|---|---|---|---|---|---|
 | JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | `KtorTlsConnector`, `KtorTlsListener` (JSSE) | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
-| Android | as on the JVM | as on the JVM | client: `KtorTlsConnector` | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
+| Android | as on the JVM | as on the JVM | `KtorTlsConnector`, `KtorTlsListener` (Conscrypt) | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
 | iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Browser (js, wasmJs) | **no** | **no** | **no** | `KtorWebSocketConnector` on the browser's WebSocket | no | **no** |
@@ -915,7 +915,8 @@ everywhere else:
 Browsers have no UDP or TCP, so `kcoap-transport-ktor` builds no web targets. A Node.js socket transport is ruled
 out too: one js artifact serves browsers and Node.js, so socket code in it would ship to browsers
 ([target-architecture.md](target-architecture.md) §3.10). The WebSocket client's js tests run on Node.js against an
-npm `ws` server and in a headless browser against a JVM listener ([testing](testing.md#continuous-integration)).
+npm `ws` server and in a headless browser against a JVM listener, and the js and wasmJs tests of every other module on
+Node.js and in headless Chrome and Firefox ([testing](testing.md#the-same-tests-on-every-target)).
 
 **Cryptography in the browser** is WebCrypto through `DefaultCryptoBackend`, plus common code. The
 backend never asks which platform it is on; it asks the provider what it has, and fills gaps with
@@ -930,7 +931,7 @@ common-code fallbacks where those are small and handle only public data:
 | X25519, Ed25519 | in current browsers and Node.js | used directly; `UnsupportedAlgorithmException` where missing |
 | ChaCha20/Poly1305 | no | `UnsupportedAlgorithmException`: EDHOC suites 4 and 5 cannot run |
 | 192-bit AES keys | not in Chromium | `UnsupportedAlgorithmException` there |
-| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM) |
+| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM and Android) |
 
 Applications ask in advance with `crypto.supports(...)` and `CipherSuite.isSupportedBy(crypto, method)`,
 which put the question the same way on every platform; EDHOC asks them itself and offers only the suites
@@ -1057,7 +1058,7 @@ benchmarks and deployments ask for them.
 | `kcoap-common` | Logging API and sinks, hex, constant-time compare and `wipe`, `KcoapException`, the opt-in markers | done |
 | `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package with `X509PathValidator`; `CertificateValidator` | done |
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
-| `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend; JVM only | done |
+| `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend, and X25519, Ed25519 and ChaCha20/Poly1305 where that lacks them; JVM and Android | done |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
 | `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
 | `kcoap-cose` | COSE structures, headers, COSE_Key, CWT Claims Sets (RFC 9052, 9053, 8392) | done for what OSCORE and EDHOC need |

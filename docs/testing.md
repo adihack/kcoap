@@ -180,7 +180,7 @@ The sample consumers are builds of their own, against `./gradlew publishToMavenL
 build run` ([samples/jvm-consumer](../samples/jvm-consumer/README.md)),
 `./gradlew -p samples/js-consumer build` with `-Pkcoap.browser=<browser command>` for its browser run
 ([samples/js-consumer](../samples/js-consumer/README.md)), and, with the Android SDK,
-`./gradlew -p samples/android-consumer assembleRelease lint test`
+`./gradlew -p samples/android-consumer :app:assembleRelease :app:lint :app:test`
 ([samples/android-consumer](../samples/android-consumer/README.md)).
 
 ## Nightly soak
@@ -310,23 +310,17 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 | Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |
 | Browser consumer | Linux, with the runner's Chrome | `publishToMavenLocal`, then [samples/js-consumer](../samples/js-consumer/README.md), a build of its own through `kcoap-bom`: `build -Pkcoap.browser=google-chrome`, which bundles the page with webpack in production mode, fails when the bundle exceeds its size budget (`checkBundleSize`), and runs the page's code on the JVM, the minified bundle on Node.js and the bundle in headless Chrome against the sample server, reading a resource with OSCORE over CoAP over WebSockets (WP-P1) |
 | API reference | Linux | `dokkaGenerate` |
-| Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1) |
+| Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1); it also builds the app with kcoap's own tests |
+| Android device | Linux, with KVM; one job for each of the API levels 26, 29, 33 and 36 | `scripts/android-emulator <level> scripts/android-device-tests` with the apps of the job before: [kcoap's tests on the device](#on-an-android-device), then the sample in both flavors as R8 shrank it (PL-2) |
 | JVM consumer | Linux | `publishToMavenLocal`, then [samples/jvm-consumer](../samples/jvm-consumer/README.md), a build of its own through `kcoap-bom` alone: `build run`, where `verifyKcoapFromBom` fails when a kcoap module on the runtime classpath has a version the BOM does not set, and `run` executes getting started's tour (a CoAP GET, an OSCORE GET, EDHOC then OSCORE over UDP on loopback) compiled to Java 17 bytecode; then the same program from the POMs alone, as Maven reads them (`pom-only`), where a POM dependency that is missing, has the wrong scope or names a multiplatform root artifact fails it (WP-P1) |
 
 Every job has a time limit well above its slowest run, and a token that can only read. Test reports are uploaded as
 artifacts, and the interop logs when an interop test fails; the Android job
-uploads its lint and test reports, APKs and R8 mappings, the browser consumer its reports, bundle and the browser's
+uploads its lint and test reports, APKs and R8 mappings, the device jobs the tests' reports and the device's log, the
+browser jobs the browser's log and results, the browser consumer its reports, bundle and the browser's
 log, and the JVM consumer its reports when it fails. A release runs the same workflow first
 ([releasing](releasing.md)). Beside it run the soaks and the endpoint fuzzer every night
 ([above](#nightly-soak)), and the [checks without a build](#checks-without-a-build).
-
-PL-1 added the Android job, written where no Android SDK is installed. What was checked here: the sample
-configures and resolves kcoap from `~/.m2`, its tour and unit tests compile for the JVM against the
-published artifacts and pass, standalone R8 shrinks the tour, in both flavors, and the shrunk code runs,
-and R8 also shrinks it to DEX at min API 26 against a stand-in library of the API 26 Java classes without
-reporting a missing class (details in the sample's README). What only the job checks: the compilation
-against `android.jar`, D8, AGP's R8 and packaging, lint, and the unit tests under AGP. Its merge gate is
-that job green on the pull request. Running the app on an emulator is PL-2.
 
 WP-P1 added the two consumer jobs. What was checked here, against a `publishToMavenLocal` of the same commit: both
 samples build; the JVM consumer runs its tour, and fails as its README shows when a module is left out of the BOM or a
@@ -378,6 +372,38 @@ handshake succeeds. On WebCrypto that leaves out:
 
 What must work everywhere is asserted, not probed: the mandatory AEADs, the classical key types and
 signatures, EDHOC suites 2 and 3 (`PlatformAeadTest`, `CapabilitiesTest`, `CipherSuiteTest`).
+
+## On an Android device
+
+Android runs the JVM artifacts, on another virtual machine, another class library and other providers of cryptography
+and TLS. So the tests run there as they are: `jvmTestJar` packs the compiled JVM and common tests of each module, and
+[`samples/android-consumer/device-tests`](../samples/android-consumer/device-tests) makes one app of them and runs them
+with JUnit 5 in an `Instrumentation` of its own. Compiled for the JVM and dexed, they are the same tests, among them the
+[crypto conformance suite](../kcoap-crypto-testsuite/README.md) with its capability report, UDP, TCP and TLS on real
+sockets with the device's Conscrypt in both roles, and the WebSocket client on CIO and OkHttp. The app adds what only
+Android has:
+
+| Test | Checks |
+|---|---|
+| `PlatformAlgorithmsTest` | the algorithms and EDHOC suites that each API level has to have, with `DefaultCryptoBackend` and with Bouncy Castle's |
+| `EdhocExchangeTest` | EDHOC, then OSCORE over UDP, with a combined request, on suite 2 with the platform's algorithms and on suites 0 and 4 with Bouncy Castle's |
+| `MainThreadTest` | CoAP over UDP, TCP and TLS by an app that does everything on its main thread, where Android forbids network access |
+| `NetworkSecurityConfigTest` | `TlsTrust.Platform` follows the app's network security configuration, per domain |
+
+After them, the sample app itself runs in both flavors, as R8 shrank it.
+
+```bash
+scripts/test android                                    # builds the apps and runs them on the device that adb sees
+scripts/test android KtorTls,CapabilityReport           # only the tests with one of these in their names
+scripts/android-emulator 26 scripts/test android        # beside an emulator of its own, which it starts and stops
+```
+
+`scripts/android-emulator` needs KVM and the Android SDK, installs the system image it lacks into that SDK, and starts
+the emulator without a window on an empty device. What a device lacks does not fail a test: a test that ends because an
+algorithm is missing counts as skipped, with the algorithm's name, and `PlatformAlgorithmsTest` keeps that from hiding
+one that should be there. The tests that cannot run on Android at all are listed with the reason in
+[`not-on-android.txt`](../samples/android-consumer/device-tests/src/main/assets/not-on-android.txt), and the interop
+tests stay out, since they need Docker. The results are in `build/android/<API level>/`, with the device's log.
 
 ## Coverage
 

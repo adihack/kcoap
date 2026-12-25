@@ -79,7 +79,8 @@ Know this before you build on it:
   transports, credential resolution, EAD, logging sinks and interceptors are interfaces with defaults
   ([architecture](docs/architecture.md)).
 - **Every target from one code base.** The same common tests pass in CI on the JVM, Linux, macOS, the
-  iOS simulator, and JS and Wasm on Node.js; Android uses the JVM artifacts from API level 26.
+  iOS simulator, on JS and Wasm in Node.js, Chrome and Firefox, and on Android emulators from API level 26 on, where
+  apps use the JVM artifacts.
 
 ## Protocol support
 
@@ -212,7 +213,7 @@ More in the [client and server guide](docs/guide-client-server.md).
 | [`kcoap-common`](kcoap-common/README.md) | Logging API and sinks, hex, constant-time helpers, `KcoapException`, the opt-in markers `@InternalKcoapApi` and `@ExperimentalKcoapApi` |
 | [`kcoap-crypto`](kcoap-crypto/README.md) | The `CryptoBackend` SPI (all `suspend`, opaque key handles), AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER, X.509 parsing and path validation |
 | [`kcoap-crypto-default`](kcoap-crypto-default/README.md) | Backend on cryptography-kotlin: JCA on JVM/Android, CryptoKit and CommonCrypto on Apple, OpenSSL on Linux, WebCrypto in browsers and Node.js |
-| [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Post-quantum backend on Bouncy Castle: ML-KEM and ML-DSA (JVM, Android) |
+| [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Backend on Bouncy Castle: ML-KEM and ML-DSA, and the X25519, Ed25519 and ChaCha20/Poly1305 that Android lacks (JVM, Android) |
 | [`kcoap-crypto-testsuite`](kcoap-crypto-testsuite/README.md) | Conformance suite for crypto backends, for test source sets: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, a capability report per target |
 | [`kcoap-cbor`](kcoap-cbor/README.md) | Deterministic CBOR and CBOR sequences |
 | [`kcoap-cose`](kcoap-cose/README.md) | COSE structures, COSE_Key, CWT Claims Sets |
@@ -263,7 +264,8 @@ CoAP messages and codecs (UDP and RFC 8323 framing), OSCORE, EDHOC (suites 0–3
 EDHOC→OSCORE glue run in a browser, and so does the client and server stack, over a `DatagramTransport`
 the application supplies (as `kcoap-testkit`'s in-memory network does in the tests) and over WebSockets
 (RFC 8323) with `kcoap-transport-ktor-websocket`, whose js tests also run in a headless browser against
-a JVM listener (Firefox so far; a CI job in Chrome). Browsers have no UDP, so reaching a device takes the
+a JVM listener. CI runs the js and Wasm tests of every module in headless Chrome and Firefox
+([testing](docs/testing.md#the-same-tests-on-every-target)). Browsers have no UDP, so reaching a device takes the
 WebSocket transport and a proxy such as libcoap's `coap-server`; OSCORE and EDHOC stay end to end across
 it. [samples/js-consumer](samples/js-consumer/README.md) is a page that reads a resource with OSCORE over
 `coap+ws`, built as a production webpack bundle of about 1.3 MB minified (340 KB with gzip) under a size budget
@@ -292,10 +294,14 @@ The app uses the `jvm` artifacts, from API level 26 (Android 8.0) on. Checks hol
 jar against the API 26 signature without the Android SDK, `checkAndroidApiDependencies` does the same for
 the libraries behind them and fails on any use not yet triaged, and CI builds
 [samples/android-consumer](samples/android-consumer/README.md), an app at minSdk 26 that uses kcoap from
-Maven, with R8 on its release builds and lint. Apps need no R8 rules of their own and no core library
-desugaring; the sample's README lists what an app needs (Kotlin 2.3 or newer, Java 17 bytecode) and what
-the check found in ktor, cryptography-kotlin and Bouncy Castle. Not yet run on an emulator or device;
-that is planned ([Q-Block and platforms plan](docs/plan-qblock-and-platforms.md)).
+Maven, with R8 on its release builds and lint. Then kcoap's own tests, TLS on the device's Conscrypt included, and
+the sample run on emulators at API levels 26, 29, 33 and 36 ([testing](docs/testing.md#on-an-android-device)). Apps need
+no R8 rules of their own and no core library desugaring; the sample's README lists what an app needs (Kotlin 2.3 or
+newer, Java 17 bytecode) and what the check found in ktor, cryptography-kotlin and Bouncy Castle.
+
+Android's own providers have no Ed25519, and X25519 only on the newest versions, so EDHOC runs suites 2, 3 and 24
+there with `DefaultCryptoBackend` (and 5 from Android 10 on), and all of them with [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) added
+([per API level](docs/platforms.md#algorithms-and-edhoc-suites-per-target)).
 
 </details>
 

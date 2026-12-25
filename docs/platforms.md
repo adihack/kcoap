@@ -19,12 +19,12 @@ Chrome).
 | Target | Runtime | Minimum | Where it is set and checked |
 |---|---|---|---|
 | `jvm` | JVM servers and desktops | Java 17 | The jvm classes are Java 17 bytecode (`jvmTarget`, `-Xjdk-release=17` in `KcoapBuild.kt`): they run on Java 17 or newer, and a consumer compiles to Java 17 or newer, since Kotlin inlines kcoap's inline functions only into bytecode of the same target or newer. CI runs the tests on Java 21, and builds [samples/jvm-consumer](../samples/jvm-consumer/README.md) to Java 17 bytecode against the published artifacts |
-| `jvm` | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml). `checkAndroidApi` checks every jvm jar against the API 26 signature and `checkAndroidApiDependencies` the libraries behind them; CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 with R8 and lint. Not yet run on an emulator or a device (PL-2) |
+| `jvm` | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml). `checkAndroidApi` checks every jvm jar against the API 26 signature and `checkAndroidApiDependencies` the libraries behind them; CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 with R8 and lint, and runs [kcoap's tests](testing.md#on-an-android-device) and the shrunk sample on emulators at API levels 26, 29, 33 and 36. Not run on a physical device or on ARM |
 | `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.4.21 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
 | `linuxX64` | Linux gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider). `linuxArm64` is planned (roadmap E5) |
-| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.4.21 downloads; the WebSocket module's js tests also run in a headless browser (Firefox locally, Chrome in the CI `browser` job), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
-| `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm |
+| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.4.21 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
+| `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
 A consuming project needs Kotlin 2.3 or newer: kcoap is built with Kotlin 2.4.21, and a Kotlin compiler reads
 metadata at most one minor version ahead of its own ([versioning](versioning.md#platform-and-toolchain-minimums),
@@ -97,27 +97,35 @@ WebCrypto's AES-CTR, and SHAKE256 from the common-code Keccak, on every target.
 The same as a matrix, with the EDHOC cipher suites that follow from it (`CipherSuite.isSupportedBy(crypto, method)`:
 the suite's AEADs, hashes, key exchange and, for a method where a side signs, its signature algorithm):
 
-| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android |
-|---|---|---|---|---|---|---|---|
-| AES-CCM (all eight COSE variants), AES-GCM 128/192/256 | yes | yes | yes | yes | CI only | yes, but no 192-bit AES keys in Chromium | not run yet |
-| ChaCha20/Poly1305 | yes | yes | yes | **no** | CI only | **no** (WebCrypto has none) | not run yet |
-| X25519, Ed25519; P-256, P-384 | yes | yes | yes | yes | CI only | P-256 and P-384 yes; X25519 and Ed25519 in current browsers only | not run yet |
-| ML-KEM-512/768/1024, ML-DSA-44/65/87 | no | **yes** | no | no | CI only | no | with `kcoap-crypto-bc` |
-| SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | not run yet |
-| **EDHOC suites** | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | 0–3, 6 and 24 where X25519 and Ed25519 exist, else 2, 3 and 24 | not run yet; -24 with `kcoap-crypto-bc` |
+| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android | Android with `kcoap-crypto-bc` |
+|---|---|---|---|---|---|---|---|---|
+| AES-CCM (all eight COSE variants), AES-GCM 128/192/256 | yes | yes | yes | yes | CI only | yes, but no 192-bit AES keys in Chrome | yes | yes |
+| ChaCha20/Poly1305 | yes | yes | yes | **no** | CI only | **no** (WebCrypto has none) | from Android 10 (API 29) on | **yes** |
+| P-256, P-384 with ECDH and ECDSA | yes | yes | yes | yes | CI only | yes | yes | yes |
+| X25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | on Android 16 (API 36); **no** on 13 and before | **yes** |
+| Ed25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | **no**, on 16 neither | **yes** |
+| ML-KEM-512/768/1024, ML-DSA-44/65/87 | no | **yes** | no | no | CI only | no | no | **yes** |
+| SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | yes | yes |
+| **EDHOC suites** | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
 
 - **Apple: CI only.** The Apple targets run the same suite in the CI `apple` job, whose log carries their report
   lines; this page was written on Linux and does not copy them.
-- **Android: not run yet.** The jvm lines are the desktop JDK's providers. On Android, cryptography-kotlin's JDK
-  provider sits on the device's providers, which differ by API level; the emulator runs of PL-2 will print a report
-  per API level (checklist kmp-4). Until then, capability filtering is what keeps a missing algorithm from being
-  offered: `supports(...)` runs an algorithm before it says yes. By the sources of Conscrypt, not tried on a
-  device: Android 8.0 and 8.1 have no ChaCha20/Poly1305, and Android 9 has it only under a name that
-  cryptography-kotlin does not ask for, so `supports(CHACHA20_POLY1305)` is false below Android 10 and EDHOC
-  suites 4 and 5 are not offered there.
-- **Browsers** are not covered by the report: the common tests run on Node.js. What differs in browsers is
-  WebCrypto's coverage per browser and version, which `supports(...)` asks at runtime, and the backend memoizes per
-  instance.
+- **Android** is measured on emulators with AOSP's system images at API levels 26, 27, 28, 29, 33 and 36, where the
+  conformance suite runs as part of [kcoap's tests on a device](testing.md#on-an-android-device), which print the same
+  report. Levels between them are not measured, and a device with other providers than AOSP's may answer otherwise.
+  The providers below cryptography-kotlin are the device's. By its sources, Conscrypt has ChaCha20/Poly1305 at API 28
+  too, under a name that cryptography-kotlin does not ask for; at API 33 it has X25519 as `XDH` only, which
+  cryptography-kotlin does not ask for either. No provider of API 33 or 36 has Ed25519. Capability filtering keeps what
+  is missing from being offered.
+- **An Android app that has to speak suite 0, 1, 4 or 6**, or has Ed25519 or X25519 credentials, takes
+  `BouncyCastleCryptoBackend(DefaultCryptoBackend())` from [`kcoap-crypto-bc`](../kcoap-crypto-bc/README.md): it has
+  X25519, Ed25519 and ChaCha20/Poly1305 where the platform lacks them, and leaves everything else to the platform.
+  Without it, P-256 credentials work on every Android, with suites 2 and 3, which every implementation of EDHOC has to
+  support (RFC 9528 §8).
+- **Browsers** are measured in headless Chrome and Firefox, js and wasmJs, by CI's browser job
+  ([testing](testing.md)), whose log has the same report. Both have X25519 and Ed25519, neither X448; Chrome refuses
+  AES keys of 192 bits, which no EDHOC suite needs, and Firefox takes them. Safari is not measured. WebCrypto's
+  coverage differs per browser and version, so `supports(...)` asks at runtime, and the backend memoizes per instance.
 - **Suite 25** (X448, Ed448, SHAKE256) runs nowhere: kcoap's crypto layer does not model Ed448. Suite -24 is
   libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44); a pure-Kotlin ML-KEM and
   ML-DSA for the other targets is roadmap E3.
@@ -212,7 +220,7 @@ against a TLS server.
 | Runtime | `coaps+tcp` (RFC 8323 §8.2) | `coaps+ws` (RFC 8323 §8.4) |
 |---|---|---|
 | JVM | `KtorTlsConnector` (kcoap-transport-ktor) on the JDK's TLS, JSSE ([ADR 0018](adr/0018-tls-from-the-platform.md)). Tested against a JSSE server (`KtorTlsConnectorTest`) and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`KcoapClientAgainstLibcoapTlsTest`) | Not on the default client: `KtorWebSocketConnector()` does not list `coaps+ws`, since its CIO engine's TLS, ktor-network-tls, does not check names fully (below; `DefaultConnectorCoapsWsTest`). A connector on an `HttpClient` the application passes serves it, on that client's TLS and trust (for CIO, `https { trustManager }`). Cross-tested with libcoap 4.3.5b on a CIO client that trusts the test authority (`KcoapClientAgainstLibcoapTlsTest`) |
-| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain. TLS is Android's own: ALPN from API level 29 on, so below it only port 5684 is reached (below), and TLS 1.3 where the system has it, also from 29 on. Its provider, Conscrypt, runs in the tests on a JVM, in both roles (`AndroidTlsTest`, `AndroidTlsStreamTest`); not run on a device yet | As on the JVM, with an `HttpClient` on OkHttp and [its limits](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own) (`OkHttpWebSocketTest`, on a JVM and without TLS); not run on Android yet |
+| Android | The same jar as the JVM; `TlsTrust.Platform` checks the chain with the host through `X509TrustManagerExtensions`, so the app's network security configuration applies per domain. TLS is Android's own: ALPN from API level 29 on, so below it only port 5684 is reached (below), and TLS 1.3 where the system has it, also from 29 on. The TLS tests of the JVM run on emulators too ([testing](testing.md#on-an-android-device)), and the domains and pins of a network security configuration in `NetworkSecurityConfigTest` there | As on the JVM, with an `HttpClient` on OkHttp and [its limits](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own) (`OkHttpWebSocketTest`, on a JVM and on emulators, without TLS); `coaps+ws` has not run on Android |
 | Linux native | None: ktor-network-tls has no TLS there, its handshake throws "TLS sessions are not supported on Native platform." (`NativeTlsUnavailableTest`) | None: the default client's CIO engine fails the same way, so `KtorWebSocketConnector()` does not list `coaps+ws` and a CoAP client refuses it before resolving the host (`LinuxSecureWebSocketTest`) |
 | Apple (iOS, macOS) | None, for the same reason: the 3.6.3 klibs for `macosArm64` and `iosArm64` hold the same stub, and `NativeTlsUnavailableTest` checks it in the macOS CI job (`scripts/test apple`) | The Darwin engine, on URLSession's TLS and the system's trust store; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |
 | Browsers | None: no sockets | The browser's own `wss`; the default connector lists `coaps+ws` (`DefaultEngineTest`); not run against a TLS server |
@@ -237,15 +245,16 @@ What the `coaps+tcp` client does, and what it does not:
 - **A client certificate** for a server that asks for one (`TlsClientConfig.identity`). No PreSharedKey or RawPublicKey
   mode.
 - **Server Name Indication** for host names, never for IP literals (RFC 6066 §3). A host name JSSE does not accept, such
-  as one with an underscore, is sent without it.
+  as one with an underscore, is sent without it. So is a name without a dot on Android, all but `localhost` from API
+  level 29 on; the certificate is checked against it all the same.
 - **A full handshake every time**, 10 seconds at most (`handshakeTimeout`). No session is resumed, and a server that
   asks for a renegotiation is refused.
 - **A stream that ends without the server's close_notify fails** (RFC 8446 §6.1), since anybody on the path could have
   cut it. A fatal alert is in the exception, with its name.
-- **kcoap sends close_notify too, except on Android 8.0 and 8.1**, whose engine gives none out once it is closed (by
-  AOSP's sources, not tried on a device). A peer that insists on it takes the end of such a connection for a cut one. A
-  CoAP endpoint has the Release message by then, which says that the end is orderly (RFC 8323 §5.5). A certificate that
-  the app refuses reaches the server as an alert from 8.1 on; on 8.0 the server sees only that the connection ended.
+- **kcoap sends close_notify too, except on Android 8.0 and 8.1**, whose engine gives none out once it is closed. A
+  peer that insists on it takes the end of such a connection for a cut one. A CoAP endpoint has the Release message by
+  then, which says that the end is orderly (RFC 8323 §5.5). An alert, for a certificate that the app refuses, goes out
+  on every level.
 - **Certificates are checked, and the client's key signs, on `Dispatchers.IO`**, never on the thread that sends the
   request, which in an app may be the main one.
 
@@ -263,7 +272,7 @@ front of kcoap ([ADR 0010](adr/0010-server-side-tls.md)).
 
 | Runtime | `coaps+tcp` | `coaps+ws` |
 |---|---|---|
-| JVM, Android | `KtorTlsListener` (kcoap-transport-ktor) on JSSE. Tested against JSSE clients (`KtorTlsListenerTest`), on Android's provider too (`AndroidTlsTest`), and cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`LibcoapClientAgainstKcoapTlsTest`); not run on an Android device. Or a TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
+| JVM, Android | `KtorTlsListener` (kcoap-transport-ktor) on JSSE. Tested against JSSE clients (`KtorTlsListenerTest`), on Android's provider too, on a JVM and on emulators (`AndroidTlsTest`), and on the JVM cross-tested with libcoap 4.3.5b on OpenSSL 3.0 (`LibcoapClientAgainstKcoapTlsTest`). Or a TLS-terminating reverse proxy in front of `KtorTcpListener` | `KtorWebSocketListener` in an application whose ktor engine runs TLS (Netty or Jetty), with the scheme `coaps+ws`, which closes any session that did not arrive over TLS; or with `coap+ws` behind a TLS-terminating proxy. Neither is tested over TLS in kcoap |
 | Linux native, Apple | A TLS-terminating reverse proxy in front of `KtorTcpListener`, the recommended way for native gateways | A TLS-terminating proxy: the CIO server engine has no TLS |
 | Browsers, Node.js | No listeners | No listeners |
 
@@ -276,7 +285,9 @@ What the `coaps+tcp` listener does:
   policies and handlers. TLS checks that the authority vouches for it, not who it is: what a client may do is for the
   application to decide.
 - **ALPN `coap`** is selected when a client offers it. One that does not is refused on ports other than 5684, unless
-  `TlsServerConfig.allowsAnyPortWithoutAlpn` is set, as for a listener behind a port mapping from 5684.
+  `TlsServerConfig.allowsAnyPortWithoutAlpn` is set, as for a listener behind a port mapping from 5684. On the JVM a
+  client that offers other protocols only gets the alert `no_application_protocol` (RFC 7301 §3.2); on Android, whose
+  TLS sends none, its connection is closed after the handshake.
 - **Handshakes run beside each other**, 128 at a time and 10 seconds each by default, so clients that stall do not keep
   others waiting. What `ReliableTransportConfig` limits comes after that. A failed handshake is logged at DEBUG.
 - **Closing the listener** leaves its connections open, as with plain TCP.
