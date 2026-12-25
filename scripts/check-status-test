@@ -89,7 +89,7 @@ finds "a module README has no passage about its gaps" 'has no passage that begin
 finds "a status that does not exist" 'coap-core-21 needs five cells' \
   docs/checklist.md "$(row coap-core-21)" '\1 Soon |'
 finds "a citation of a row that does not exist" 'docs/platforms.md: cites kmp-99' \
-  docs/platforms.md '\bkmp-4\b' 'kmp-99'
+  docs/platforms.md '\A(.*)' '\1 (kmp-99)'
 finds "SECURITY.md names an old release" 'SECURITY.md: does not say "The latest release is' \
   SECURITY.md 'The latest release is \S+' 'The latest release is 0.0.9.'
 finds "the install instructions name an old release" 'README.md: installs 0.0.9' \
