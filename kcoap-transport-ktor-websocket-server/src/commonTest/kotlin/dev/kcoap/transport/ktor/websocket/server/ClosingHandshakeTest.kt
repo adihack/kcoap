@@ -43,7 +43,7 @@ class ClosingHandshakeTest {
         assertTrue(waited >= A_SECOND, "the server waited $waited")
     }
 
-    /** One that nobody accepted before the listener closed gets as long. */
+    /** One that nobody accepted before the listener closed gets as long, also when it was just about to be queued. */
     @Test
     fun rfc6455Section7_1_1SoDoesOneThatNobodyAccepted() = onListener { client ->
         val waited = client.timeOf { close() }

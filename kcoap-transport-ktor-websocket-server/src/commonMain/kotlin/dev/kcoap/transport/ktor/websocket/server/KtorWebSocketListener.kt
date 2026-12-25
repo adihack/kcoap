@@ -42,6 +42,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -121,6 +125,9 @@ public class KtorWebSocketListener(
     /** The WebSockets handed to [accept] that nobody has closed yet. */
     private val open = MutableStateFlow(0)
 
+    /** Held for the moment in which a WebSocket is queued in [pending] and counted in [open], and while that closes. */
+    private val admission = Mutex()
+
     /** The handshakes that [track] counts and the WebSockets whose session runs, a closed one until [end] is done with it. */
     private val running = MutableStateFlow(0)
 
@@ -140,7 +147,8 @@ public class KtorWebSocketListener(
      * closes, and otherwise in the background when the last one closes. Until then it turns new sessions away.
      */
     override suspend fun close() {
-        pending.close()
+        // One that is just being queued is in the queue by now, and later ones are turned away and not counted.
+        withContext(NonCancellable) { admission.withLock { pending.close() } }
         // All at once: each waits a second for a client that does not answer the Close frame.
         coroutineScope {
             while (true) {
@@ -223,14 +231,15 @@ public class KtorWebSocketListener(
             return end(session, CloseReason(CloseReason.Codes.VIOLATED_POLICY, "coaps+ws needs TLS"))
         }
         val connection = Accepted(KtorWebSocketConnection(session, peer))
-        // Counted before it can be accepted, so that a listener closed meanwhile sees it.
-        open.update { it + 1 }
-        connection.over.invokeOnCompletion { open.update { it - 1 } }
         running.update { it + 1 }
         try {
-            if (pending.trySend(connection).isFailure) {
-                return end(session, CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
+            val isQueued = admission.withLock {
+                val sent = pending.trySend(connection).isSuccess
+                if (sent) open.update { it + 1 }
+                sent
             }
+            if (!isQueued) return end(session, CloseReason(CloseReason.Codes.GOING_AWAY, "not accepting"))
+            connection.over.invokeOnCompletion { open.update { it - 1 } }
             log.debug { "Accepted a WebSocket from $peer" }
             select {
                 session.closeReason.onAwait { }
