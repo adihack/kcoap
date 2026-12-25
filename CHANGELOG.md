@@ -15,6 +15,7 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
 - The client can cache responses, and a [guide](docs/operating.md) tells how to run a server.
 - EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
+- kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
 
 **Do not use 0.1.0.** *Security* lists more than 30 weaknesses in it. With some, anybody who reaches a server can stop
 it; with others, somebody on the path gets past the protection that you switched on. 0.2.0 closes them, but for what is
@@ -23,9 +24,9 @@ marked *Not fixed*.
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; CoAP proxies and
 multicast. OSCORE with pre-shared keys needs a store for its sequence numbers that the application brings. kcoap has
-not run on an Android device or an iPhone yet, and nobody outside the project has audited it. The
-[README](README.md#protocol-support) has the state of each protocol, the [checklist](docs/checklist.md) every open
-point.
+run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has audited
+it. The [README](README.md#protocol-support) has the state of each protocol, the [checklist](docs/checklist.md) every
+open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
@@ -45,8 +46,10 @@ CoAP servers (kcoap-coap):
   own](#changed-breaking) now.
 - **Clients that registered an observation and disconnected at once could keep others from observing**, over TCP, TLS
   and WebSockets: their observers stayed until the resource next changed and used up the limits.
-- **One client, or a flood of first blocks from forged addresses, could end the block-wise transfers of everybody
-  else.** A client that has many now loses its own first.
+- **One client, or a flood of blocks from forged addresses, could end the block-wise transfers of everybody else.** A
+  client that has many now loses its own first. On a server with message security, clients that nothing verified, such
+  as those of the EDHOC resource, have places of their own. *Migration:* the bodies of such a server can take twice the
+  memory; lower `CoapServerConfig.maxConcurrentTransfers` or `maxRequestBodySize` where that is too much.
 - **A UDP server whose clients use OSCORE stopped answering for minutes** when they sent more than about 150 requests a
   second. It remembered each for 247 seconds and dropped what came once it had no room; now each makes room after 45.
   *Migration:* a `ServerMessageSecurity` of your own must refuse a request that it verified before.
@@ -67,6 +70,11 @@ CoAP clients (kcoap-coap):
   since the name meant the option itself. `access` in a resource and `payloadDumps` in `LogConfig` had the same trap.
   The mistake no longer compiles. *Migration:* write `security = this@YourClass.security`, or give the value another
   name. (also kcoap-common)
+- **The rest of a protected call could go out in plain CoAP**, and anybody could then answer it. That took a
+  `PeerSecurity` or `OscoreClient` with `allowUnprotected = true`, and an application that removed the protection or
+  the context while the blocks of an upload, a download or a large notification were under way. The path of an
+  observation that ended later went out in clear, too. What began protected now fails with
+  `CoapException.Reason.SECURITY`. (also kcoap-oscore and kcoap-edhoc-oscore)
 - **After a new EDHOC handshake, `observe` could deliver what only the old security context may see**, such as an
   administrator's view to a guest, or nothing at all: it joined an observation of the old context that was still
   running. And the end of that observation went out in the new context, where the server ignores it, so over TCP and
@@ -301,7 +309,8 @@ Security:
   §4.1.1). `EdhocClientHandshake.over` sees to that with the client's `PeerSecurity`; without one, give all handshakes
   the same `ClientContexts`.
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
-  observations, when the client runs EDHOC again. Only where each device has a credential of its own.
+  observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
+  its own.
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central
@@ -319,6 +328,10 @@ Everything else:
 - **`KtorUdpTransport.bind(receiveBufferSize = ...)`** asks the system to keep more of the datagrams that arrive in a
   burst, such as the acknowledgements of a thousand observers. *Migration:* a call from Swift has to pass
   `receiveBufferSize: nil`, or a size.
+- **EDHOC suites 0, 1, 4, 5 and 6 on every Android version from 8.0 on**, with Bouncy Castle.
+  `BouncyCastleCryptoBackend` also supplies X25519, Ed25519 and ChaCha20/Poly1305 where the platform lacks them. Without
+  it, Android has suites 2, 3 and 24, and newer versions some of the others
+  ([by API level](docs/platforms.md#algorithms-and-edhoc-suites-per-target)).
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
@@ -409,6 +422,8 @@ Sockets:
 - **The last message before a close of a TCP connection arrives.** When something from the peer was still unread, the
   system reset the connection: in a test on the JVM, 6 to 11 % of closes lost some of the 200 kB just written.
   WebSocket clients on the JVM and Android could lose their last message, too.
+- **An Android app can open `coap+tcp` and `coaps+tcp` connections from its main thread.** It got a
+  `NetworkOnMainThreadException`, since the connectors connected on the caller's thread.
 - **A TCP connection that the peer reset is a failure on the JVM and Android**, not an orderly end.
 - **On Linux native and Apple a `KtorTcpListener` can bind its port again right after a restart**, and small messages
   are sent at once.
@@ -426,9 +441,10 @@ Sockets:
 
 ### Building kcoap
 
-For contributors: checks of the style, the documents and the coverage of each module, cross-tests that fail instead of
-skipping, a fuzzer and a load generator for running clients and servers, soaks every night, and a release that can be
-run again ([CONTRIBUTING.md](CONTRIBUTING.md), [testing](docs/testing.md), [releasing](docs/releasing.md)).
+For contributors: the tests on Android emulators (`scripts/test android`) and in Chrome and Firefox
+(`scripts/test browser`), checks of the style, the documents and the coverage of each module, cross-tests that fail
+instead of skipping, a fuzzer and a load generator for running clients and servers, soaks every night, and a release
+that can be run again ([CONTRIBUTING.md](CONTRIBUTING.md), [testing](docs/testing.md), [releasing](docs/releasing.md)).
 
 ## 0.1.0 - 2026-11-06
 

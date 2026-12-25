@@ -365,7 +365,7 @@ public class QBlockServerConfig(
 - **Done.** Every module builds for `jvm` and is meant to be consumed on Android. JCA crypto. Post-quantum via `kcoap-crypto-bc`. UDP and TCP on ktor-network. WebSocket on any ktor engine (`KtorWebSocketConnector(client)` accepts OkHttp). Q-Block will be common code with no Android-specific part.
 - **Missing, by priority:**
   1. Proof that an Android build consumes it and that it stays within the API level (kmp-4).
-  2. Emulator runs and a crypto capability report per API level (kmp-x4, C2).
+  2. Emulator runs and a crypto capability report per API level (kmp-x4, C2). Done in PL-2; a physical device is open.
   3. Lifecycle (E9): network changes, socket rebind, Doze, re-observe, Q-Block body expiry and restart.
   4. Android Keystore keys (E7).
   5. DTLS for `coaps` (E1, last by the owner's decision).
@@ -884,6 +884,11 @@ both flavors; compiling, dexing and shrinking them needs the Android SDK, so the
 - An emulator on GitHub Linux with KVM.
 - An app that runs a CoAP GET, an OSCORE GET and an EDHOC handshake over UDP to a loopback server, and prints the capability report.
 - Accept: green at minSdk and at the latest API level.
+
+**Amendment (PL-2).** Done in December 2026 on GitHub's runners with KVM, with more than a smoke test: kcoap's JVM and
+common tests run in an app on emulators at API levels 26, 29, 33 and 36, then the sample as R8 shrank it. The report per
+level is in the job's log, and [platforms.md](platforms.md#algorithms-and-edhoc-suites-per-target) has what it says. How
+to run it is in [testing.md](testing.md#on-an-android-device). It has not run on a physical device.
 
 **PL-3: early Swift safety.**
 - `@Throws` on the public suspend entry points.

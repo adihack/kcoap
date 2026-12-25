@@ -111,8 +111,8 @@ share its store with contexts outside its repository.
 A client that runs EDHOC again keeps its old context too, until that is evicted, and the observations it made with it,
 until their collectors stop. A new collector observes under the new context. kcoap does not replace the old one by
 itself, since several devices may share a credential. Where each device has its own,
-`EdhocServer(..., listener = OneContextPerCredential(contexts))` keeps one context per credential, and the observations of
-the old one end with it ([ADR 0019](../docs/adr/0019-revocation.md)).
+`EdhocServer(..., listener = OneContextPerCredential(contexts))` keeps one context per credential, also when a key update
+replaced the first one, and the observations of the old one end with it ([ADR 0019](../docs/adr/0019-revocation.md)).
 
 `CoapServer.recheckObservations()` ends those observations at once instead of at the next change. How to withdraw a right,
 or a context, and tell the client is in the [guide](../docs/guide-client-server.md#revoking-a-client).
@@ -233,7 +233,7 @@ to; `install(client, uri, protection)` finds that endpoint with the client's own
 server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
 of `PeerSecurity`) instead of going out in plaintext, except
 for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain CoAP
-on purpose. Discovery before the
+on purpose, but never the rest of a call that began protected. Discovery before the
 handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain client or
 `PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
 another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with

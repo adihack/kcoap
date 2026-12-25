@@ -36,7 +36,7 @@ under load and against peers that somebody else wrote.
 
 | Package | What it is about | State |
 |---|---|---|
-| **P1** Real platforms | Android emulators from API level 26 to 36, the browser modules in real browsers, both in CI | in work |
+| **P1** Real platforms | Android emulators from API level 26 to 36, the browser modules in real browsers, both in CI | merged |
 | **P2** Load | A soak over real sockets with a small heap, benchmarks, numbers for operators | code merged, the numbers in work |
 | **P3** Independent peers | EDHOC over CoAP against aiocoap and Californium, the OSCORE test specification, a bad network | merged |
 | **P4** Open CoAP requirements | Content-Format on FETCH and PATCH, Echo per security association, No-Response, URIs, deregistration, the RFCs' example messages | merged |

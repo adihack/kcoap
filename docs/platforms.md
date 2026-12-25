@@ -41,7 +41,7 @@ would ship to browsers.
 | Tier | Targets | Modules |
 |---|---|---|
 | UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
-| SOCKETS | `jvm`, the Apple targets, `linuxX64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and the `coaps+tcp` client on the JVM), kcoap-transport-ktor-websocket-server |
+| SOCKETS | `jvm`, the Apple targets, `linuxX64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
 | JVM_LIBRARY | `jvm` | kcoap-crypto-bc |
 
 kcoap-bom has no code; kcoap-dtls (UNIVERSAL) is built and tested but not published until its engine exists.
