@@ -6,9 +6,9 @@ on the loopback interface with the platform's cryptography, by
 `kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt` (on free ports
 instead of 5683).
 
-> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Do not use it for more than trying
-> kcoap out: 0.2.0 closes more than 40 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
-> a migration note, and [versioning](versioning.md) says what each kind of release may change.
+> **Before 1.0, a minor release may break the API.** The latest release is 0.2.0. Do not use 0.1.0:
+> 0.2.0 closes more than 40 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with a
+> migration note, and [versioning](versioning.md) says what each kind of release may change.
 
 ## Add kcoap to a build
 
@@ -24,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.1.0"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0"))
     implementation("dev.kcoap:kcoap-edhoc-oscore")   // EDHOC and OSCORE over CoAP; brings the CoAP stack
     implementation("dev.kcoap:kcoap-crypto-default") // the platform's cryptography
     implementation("dev.kcoap:kcoap-transport-ktor") // UDP and TCP sockets
@@ -44,7 +44,7 @@ that some targets lack goes into the source sets of the targets that have it:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.1.0"))
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0"))
             implementation("dev.kcoap:kcoap-edhoc-oscore")
             implementation("dev.kcoap:kcoap-crypto-default")
             implementation("dev.kcoap:kcoap-transport-ktor-websocket") // every target, browsers included

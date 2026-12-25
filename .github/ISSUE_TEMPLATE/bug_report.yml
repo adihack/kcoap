@@ -22,7 +22,7 @@ body:
     attributes:
       label: kcoap version
       description: The released version, or the commit of `main` you built.
-      placeholder: 0.1.0, or main at 1a2b3c4
+      placeholder: 0.2.0, or main at 1a2b3c4
     validations:
       required: true
   - type: dropdown

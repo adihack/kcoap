@@ -6,6 +6,10 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
+Nothing has changed since 0.2.0 yet.
+
+## 0.2.0 - 2026-12-25
+
 **Highlights.** kcoap is a Kotlin library for CoAP, the web protocol for small devices and weak networks. OSCORE
 protects the messages end to end, and EDHOC agrees on the keys. Clients and servers run on the JVM, Android, iOS, macOS
 and Linux, and clients also in browsers and on Node.js, through a proxy. New in 0.2.0:

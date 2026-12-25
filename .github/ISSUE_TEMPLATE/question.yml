@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: kcoap version
-      placeholder: 0.1.0, or main at 1a2b3c4
+      placeholder: 0.2.0, or main at 1a2b3c4
   - type: dropdown
     id: platform
     attributes:

@@ -14,7 +14,7 @@ fixes, so upgrade to the latest one.
 | latest 0.x release | yes |
 | older 0.x releases | no |
 
-The latest release is 0.1.0.
+The latest release is 0.2.0.
 
 **Do not use 0.1.0.** Version 0.2.0 closes more than 40 weaknesses in it, which [CHANGELOG.md](CHANGELOG.md) lists under
 "Security".
@@ -33,7 +33,7 @@ The latest release is 0.1.0.
 
 | Item | Examples |
 |---|---|
-| Affected module and version | `kcoap-oscore` 0.1.0, or the commit of `main` |
+| Affected module and version | `kcoap-oscore` 0.2.0, or the commit of `main` |
 | Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc` or your own `CryptoBackend` |
 | Transport | UDP, TCP, TLS or WebSocket, and the URI scheme |
 | Security mode | no security; OSCORE with its AEAD and HKDF algorithms; EDHOC with its method, cipher suite and credential type; the EDHOC + OSCORE combined request |
