@@ -116,7 +116,7 @@ public class TrustedCredentials(
             credential.certificate?.let { identifier.matches(crypto, it.encoded) } == true
         }
         if (pinned.isNotEmpty() || certificateValidator == null) return pinned
-        // A thumbprint may be cut to 64 bits, so more than one chain can match, and EDHOC tries what is returned in turn.
+        // A thumbprint may be cut to 64 bits, so several chains can match, and EDHOC tries what is returned in turn.
         var failure: EdhocException? = null
         val validated = knownChains.filter { identifier.matches(crypto, it.first()) }.mapNotNull { chain ->
             try {

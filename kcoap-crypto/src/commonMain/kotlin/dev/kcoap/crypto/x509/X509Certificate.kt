@@ -56,7 +56,8 @@ public class X509Certificate private constructor(
 
     /**
      * The subject's commonName (OID 2.5.4.3), when it is a UTF8, printable or IA5 string. Null when the subject has
-     * several: nothing says which of them an issuer checked.
+     * several: nothing says which of them an issuer checked. It may hold any character, line breaks included; [toString]
+     * has a form for logs.
      */
     public val subjectCommonName: String? get() = subject.commonName
 
@@ -80,7 +81,11 @@ public class X509Certificate private constructor(
 
     override fun hashCode(): Int = encodedBytes.contentHashCode()
 
-    override fun toString(): String = "X509Certificate($keyType, CN=$subjectCommonName)"
+    override fun toString(): String = "X509Certificate($keyType, CN=${subjectCommonName?.let(::printable)})"
+
+    /** [name] for a line of a log, short and without what could end the line: before validation, a peer chose it. */
+    private fun printable(name: String): String =
+        name.take(PRINTED_NAME_LENGTH).map { if (it in ' '..'~') it else '?' }.joinToString("")
 
     /** What the issuer signed and how; the arrays are this package's own and not changed. */
     internal class Signature(
@@ -143,7 +148,7 @@ public class X509Certificate private constructor(
             )
         }
 
-        /** `[0] EXPLICIT Version DEFAULT v1`, as 1, 2 or 3. DER leaves the default out, so an encoded v1 is malformed. */
+        /** `[0] EXPLICIT Version DEFAULT v1`, as 1, 2 or 3. DER leaves the default out: an encoded v1 is malformed. */
         private fun version(tbs: DerReader): Int {
             val field = tbs.readOptional(VERSION)?.reader() ?: return 1
             val number = field.readInteger()
@@ -151,6 +156,8 @@ public class X509Certificate private constructor(
             ensure(number.size == 1 && number[0] in 1..2) { "Unknown certificate version" }
             return number[0] + 1
         }
+
+        private const val PRINTED_NAME_LENGTH = 64
 
         private val VERSION = DerReader.contextConstructed(0)
         private val ISSUER_UNIQUE_ID = DerReader.contextPrimitive(1)

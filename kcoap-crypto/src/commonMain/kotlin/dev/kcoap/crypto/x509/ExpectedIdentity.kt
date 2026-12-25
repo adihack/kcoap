@@ -95,7 +95,7 @@ public fun interface ExpectedIdentity {
          */
         public val NotChecked: ExpectedIdentity = NamedIdentity("any peer") { true }
 
-        /** Labels of 1 to 63 letters, digits and inner hyphens, 253 characters in all (RFC 1034 §3.5, RFC 1123 §2.1). */
+        /** Labels of 1 to 63 letters, digits and inner hyphens, 253 characters in all (RFC 1034 §3.5, RFC 1123 §2.1) */
         private fun isDomainName(name: String): Boolean = name.length <= 253 && name.split('.').all { label ->
             label.length in 1..63 && label.first() != '-' && label.last() != '-' &&
                 label.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }

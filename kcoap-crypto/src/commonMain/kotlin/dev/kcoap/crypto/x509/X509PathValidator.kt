@@ -25,7 +25,8 @@ import kotlin.time.Instant
  *
  * **It does not check revocation.** There is no OCSP and no CRL, as in RFC 7925 §4.4.3: a certificate whose private key
  * was stolen stays valid until it expires. Issue short-lived certificates, or refuse the serial numbers you know to be
- * revoked in [identity]; a revoked authority goes with the trust anchor it hangs from.
+ * revoked in [identity]. Go by the serial number and not by a hash of the certificate: whoever has a certificate signed
+ * with ECDSA can turn that signature into a second valid one. A revoked authority goes with the trust anchor above it.
  *
  * A chain is accepted when all of this holds:
  *
@@ -38,7 +39,7 @@ import kotlin.time.Instant
  * - Every issuer, the trust anchor too, is an authority (basicConstraints) whose key may sign certificates (keyUsage,
  *   if it has one), and no pathLenConstraint is exceeded. The end entity is not an authority.
  * - The keyUsage of the end entity, if it has one, allows signatures or key agreement, whichever its key can do.
- * - No certificate names purposes (extendedKeyUsage) without one of [purposes].
+ * - One of the [purposes] is allowed by every certificate that names any (extendedKeyUsage), the trust anchor included.
  * - The end entity is the expected [identity], which is asked last.
  *
  * What it does not know, it refuses: critical extensions other than basicConstraints, keyUsage, extendedKeyUsage and
@@ -180,7 +181,7 @@ public class X509PathValidator(
         if (named != null && KeyPurpose.ANY !in named && named.none { it in purposes }) {
             refuse(
                 CertificateRefusal.USAGE,
-                "$name is only for ${named.joinToString()}, which are not among the purposes of this validator",
+                "$name is only for ${named.joinToString(limit = 3)}, not for a purpose of this validator",
             )
         }
     }
@@ -234,6 +235,7 @@ public class X509PathValidator(
             try {
                 checkValidity(anchor, "The trust anchor", now)
                 checkPathLength(path, anchor)
+                checkPurposes(path + anchor)
                 verifySignature(last, path.lastIndex, anchor)
                 true
             } catch (e: Refusal) {
@@ -257,6 +259,17 @@ public class X509PathValidator(
         }
     }
 
+    /**
+     * Whether [certificates] have a purpose in common. Each has one of [purposes], or it had been refused before, but an
+     * authority for one purpose must not issue for another only because both are welcome here.
+     */
+    private fun checkPurposes(certificates: List<X509Certificate>) {
+        val named = certificates.mapNotNull { it.extendedKeyUsage }.filter { KeyPurpose.ANY !in it }
+        if (named.isNotEmpty() && purposes.none { purpose -> named.all { purpose in it } }) {
+            refuse(CertificateRefusal.USAGE, "An authority issued a certificate for a purpose it is not for itself")
+        }
+    }
+
     private suspend fun verifySignature(certificate: X509Certificate, index: Int, issuer: X509Certificate) {
         val algorithm = certificate.signature.algorithm
             ?: refuse(CertificateRefusal.UNSUPPORTED, "Certificate $index has a signature kcoap does not verify")
@@ -273,15 +286,16 @@ public class X509PathValidator(
         } catch (_: UnsupportedAlgorithmException) {
             refuse(CertificateRefusal.UNSUPPORTED, "This crypto backend does not verify $algorithm")
         } catch (e: IllegalArgumentException) {
-            // What CryptoBackend.verify throws for a key that is none, such as a point off its curve. Anything else is a
-            // failure of the backend and not of the chain, and passes to the caller.
+            // What CryptoBackend.verify throws for a key that is none, such as a point off its curve. Anything else is
+            // a failure of the backend and not of the chain, and passes to the caller.
             refuse(CertificateRefusal.SIGNATURE, "The issuer of certificate $index has an unusable key: ${e.message}")
         }
         if (!isValid) refuse(CertificateRefusal.SIGNATURE, "The signature of certificate $index does not verify")
     }
 
+    /** [detail] is cut, since it can quote what a peer sent, such as an object identifier of many kilobytes. */
     private fun refuse(reason: CertificateRefusal, detail: String): Nothing =
-        throw Refusal(CertificateValidation.Refused(reason, detail))
+        throw Refusal(CertificateValidation.Refused(reason, detail.take(MAX_DETAIL_LENGTH)))
 
     /**
      * How a check says no. An exception inside this class, because a check that returned its answer could have it
@@ -298,6 +312,9 @@ public class X509PathValidator(
 
         /** Well above a certificate with an ML-DSA-87 key and signature, 7.2 kB, and far below what costs time. */
         private const val MAX_CERTIFICATE_SIZE = 16_384
+
+        /** Room for the longest domain name and the words around it. */
+        private const val MAX_DETAIL_LENGTH = 400
 
         /** RFC 5280 §4.1.2.2. */
         private const val MAX_SERIAL_NUMBER_SIZE = 20

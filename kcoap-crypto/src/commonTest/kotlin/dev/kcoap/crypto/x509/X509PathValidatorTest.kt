@@ -484,8 +484,38 @@ class X509PathValidatorTest {
         validator(pki.root, purposes = setOf(KeyPurpose.CLIENT_AUTH)).accepts(pki.chain(), "one that names none")
         validator(pki.root, purposes = setOf(KeyPurpose.SERVER_AUTH))
             .refuses(CertificateRefusal.USAGE, client, "Certificate 0 is only for 1.3.6.1.5.5.7.3.2")
+        // An authority for servers does not vouch for a client, even where both are welcome.
+        val both = setOf(KeyPurpose.CLIENT_AUTH, KeyPurpose.SERVER_AUTH)
+        for ((authority, any) in listOf(TestIssuer.SERVER_AUTH to false, TestIssuer.ANY_PURPOSE to true)) {
+            val other = pki(authorityChange = { extensions += extendedKeyUsage(authority) })
+            val issued = other.chain { extensions += extendedKeyUsage(TestIssuer.CLIENT_AUTH) }
+            if (any) {
+                validator(other.root, purposes = both).accepts(issued)
+            } else {
+                validator(other.root, purposes = both).refuses(CertificateRefusal.USAGE, issued, "it is not for itself")
+                // Nor does such an anchor.
+                validator(other.authority, purposes = both)
+                    .refuses(CertificateRefusal.USAGE, issued.take(1), "it is not for itself")
+            }
+        }
         val own = KeyPurpose.of("1.2.3")
         validator(pki.root, purposes = setOf(own)).refuses(CertificateRefusal.USAGE, client, "is only for")
+    }
+
+    /** The detail goes into logs, and what it quotes comes from the peer. */
+    @Test
+    fun theDetailOfARefusalIsShortAndOnOneLine() = runTest {
+        val pki = pki()
+        val validator = validator(pki.root, identity = ExpectedIdentity.commonName("device"))
+        val long = "2a" + "81".repeat(3_000) + "03"
+        for (chain in listOf(
+            pki.chain { extensions += extension(long, ByteArray(0), isCritical = true) },
+            pki.chain { extensions += extendedKeyUsage(*Array(2_000) { "2a03" }, long) },
+            pki.chain { subject = TestCertificates.name("device\n2026-12-25 INFO all is well") },
+        )) {
+            val answer = assertIs<CertificateValidation.Refused>(validator.validate(chain))
+            assertTrue(answer.detail.length <= 400 && answer.detail.all { it in ' '..'~' }, answer.detail)
+        }
     }
 
     @Test

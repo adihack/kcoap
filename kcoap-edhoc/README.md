@@ -87,7 +87,7 @@ keeps the answers too.
 | `CipherSuite`, `KeyExchangeAlgorithm` | Registry of RFC 9528 §10.2 plus suite -24; the key exchange is Diffie-Hellman or KEM |
 | `AuthenticationCredential` | CRED_x as CCS or DER certificate, with the authentication key; certificates are parsed by `dev.kcoap.crypto.x509.X509Certificate` (kcoap-crypto) |
 | `CredentialIdentifier` | ID_CRED_x: `KeyId`, `X509Thumbprint`, `X509Chain`, `Kccs`, `Other` |
-| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through `CertificateValidator` |
+| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through a `CertificateValidator`, such as kcoap-crypto's `X509PathValidator` |
 | `LocalCredential` | Own CRED_x, ID_CRED_x, private key handle, and whether it signs or does static DH |
 | `EadHandler`, `EadItem` | Produce and consume EAD_1..4; critical labels are enforced, padding is dropped |
 | `ConnectionIdentifierProvider`, `EphemeralKeySource` | Injection points for C_I / C_R and ephemeral keys (trace replay) |
@@ -165,16 +165,42 @@ signature or MAC checked.
 ### Certificates: trust and authorization
 
 `TrustedCredentials` without a `CertificateValidator` trusts only the pinned credentials: an `x5chain`
-whose end-entity certificate is not pinned fails closed. With a validator, every chain it accepts
-authenticates, whoever its end entity is, so authorize afterwards: on `EdhocSession.peerCredential`
-(its `certificate`) and `peerCredentialIdentifier`, or in a resolver that wraps the trusted one:
+whose end-entity certificate is not pinned fails closed. To accept what an authority issued, pass kcoap-crypto's
+`X509PathValidator` with the authority's certificate and the peer you expect:
 
 ```kotlin
-val authorized = CredentialResolver { id -> trusted.resolve(id).filter { it.certificate?.subjectCommonName in allowedNames } }
+val validator = X509PathValidator(
+    crypto = crypto,
+    trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
+    identity = ExpectedIdentity.dnsName("gateway.example.com"),
+)
+val trusted = TrustedCredentials(crypto, credentials = emptyList(), certificateValidator = validator)
 ```
 
-No `CertificateValidator` implementation ships yet (see the X.509 item of the
-[roadmap](../docs/roadmap.md)); a stub that accepts everything makes every certificate authenticate.
+A server with many clients decides on the certificate itself:
+
+```kotlin
+val devices = X509PathValidator(
+    crypto = crypto,
+    trustAnchors = listOf(X509Certificate.parse(fleetRootDer)),
+    identity = ExpectedIdentity { certificate ->
+        certificate.subjectCommonName.orEmpty().startsWith("device-") &&
+            certificate.serialNumber.toHex() !in revokedSerialNumbers
+    },
+    purposes = setOf(KeyPurpose.CLIENT_AUTH),
+)
+```
+
+- **Revocation is not checked**, and RSA is not supported; [kcoap-crypto](../kcoap-crypto/README.md#certificates) says
+  what is checked, and what follows from that.
+- **The keyUsage counts** (RFC 9528 Appendix D.1): a certificate that has one authenticates with a signature only if it
+  allows digitalSignature, and with static Diffie-Hellman only if it allows keyAgreement. `LocalCredential` refuses an
+  own certificate that does not allow what it is used for.
+- **`x5t` names a certificate without sending it.** `TrustedCredentials(certificateChains = ...)` takes the chains this
+  side knows. Being in that list makes a chain known, not trusted: the validator decides on it at each use.
+- **A pinned certificate is trusted as it is**: its validity period and its issuer are not checked.
+- With `ExpectedIdentity.NotChecked` every peer of the authority authenticates; authorize then on
+  `EdhocSession.peerCredential` (its `certificate`), before you act on what it sends.
 
 Not implemented: CWT (`kcwt`) and C509 credentials, `x5u`/`c5u` retrieval, EAD-specific security
 applications, and §7 deduplication (left to the transport). Both roles refuse a C_R equal to C_I
@@ -187,6 +213,7 @@ applications, and §7 deduplication (left to the transport). Both roles refuse a
 | RFC 9529 §2 (trace 1) | Method 0, suite 0, Ed25519 certificates by `x5t`: every message byte for byte on both sides; H(message_1), G_XY, TH_2, PRK_2e, KEYSTREAM_2, PLAINTEXT_2, MAC_2, Signature_or_MAC_2, TH_3, PRK_3e2m, PRK_4e3m, MAC_3, Signature_or_MAC_3, PLAINTEXT_3, K_3, IV_3, TH_4, K_4, IV_4, PRK_out, PRK_exporter, OSCORE Master Secret/Salt, key update; context_2/3, info encodings, messages to be signed, A_3/A_4 |
 | RFC 9529 §3 (trace 2) | Method 3, suite 2, CCS by `kid`: the rejected first message_1 and the error `02 02`, renegotiation to SUITES_I = [6, 2], then the same values as trace 1 plus SALT_3e2m, G_RX, SALT_4e3m, G_IY |
 | RFC 9529 §4 | All 15 invalid messages are rejected: encoding errors, wrong key lengths, x ≥ p, points off the curve (before Y is generated), the low-order X25519 point (Y destroyed), a short MAC, non-deterministic CBOR |
+| Certificate chains | `CertificateHandshakeTest`, on every target: methods 0–3 with suites 0, 2 and 24 between peers with certificates from an authority below a common root, by `x5chain` and by `x5t`; one refused chain for each reason, in both roles, with the same answer to the peer |
 | Round trips | Every method × suites 0–6 and 24 (every suite the backend supports: on WebCrypto not 4 and 5); both identifier encodings; message_4 on and off; EAD and padding; credentials by value; non-unique kids |
 | Secrets (RFC 9528 §9.8) | `SecretWipingTest`: every PRK, salt, AEAD key, nonce and shared secret, seen as the array the backend gets, is zero and every ephemeral key destroyed after a handshake that succeeds, meets a tampered message or fails at any one backend call, on both sides |
 | Suite negotiation | `SuiteNegotiationTest`: for every suite and method on every target, `isSupportedBy` is true exactly when a loopback handshake succeeds (the default backend, one without ChaCha20/Poly1305 and ES256, the PQ test double); SUITES_R holds only runnable suites; a selected suite the Responder cannot run gets error code 2 and the retry succeeds; SUITES_I and retries draw only on runnable suites; missing curves, KEMs and algorithms are named; `supportedBy` in both roles |

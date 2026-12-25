@@ -13,7 +13,7 @@ without an implementation. What exists:
 - `DtlsConfig`: RFC 7925 defaults (9 s initial retransmission, 60 s cap), validated per mode.
 - `DtlsCredentials`: `PskStore`, `DtlsLocalCredential` (a P-256 `PrivateKey` handle, its
   SubjectPublicKeyInfo and certificate chain, checked to belong together), `RawPublicKeyTrust`, and the
-  shared `CertificateValidator` from kcoap-crypto. The private key is the same kind of handle EDHOC's
+  shared `CertificateValidator` from kcoap-crypto, which has one in `X509PathValidator`. The private key is the same kind of handle EDHOC's
   `LocalCredential` takes, so one `CryptoBackend` decorator for a key store serves both protocols; the
   engine will sign with `CryptoBackend.sign(ES256, ...)` and `EcdsaSignatureCodec.toDer`.
 - `DtlsEngine` / `DtlsEffect`: the sans-IO engine interface.
