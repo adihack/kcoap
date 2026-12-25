@@ -29,6 +29,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The client that `KtorWebSocketConnector()` brings, against a server that means it no good: the limits of `limitFrames`. */
 class HostileWebSocketServerTest {
+    /** What follows the answer to the handshake in the same write, so that it is there when the client starts to read. */
+    private var sentWithTheAnswer = ByteArray(0)
+
     /** Answers one opening handshake (RFC 6455 §4.2.2), and then does what [behave] says with the socket. */
     private fun against(behave: (Socket) -> Unit, client: suspend (MessageConnection) -> Unit) = againstServer(behave) { connector, peer ->
         client(connector.connect(peer) as MessageConnection)
@@ -66,24 +69,41 @@ class HostileWebSocketServerTest {
             "Sec-WebSocket-Accept: ${Base64.getEncoder().encodeToString(digest)}",
             "Sec-WebSocket-Protocol: $subprotocol",
         )
-        socket.getOutputStream().write(response.joinToString("\r\n", postfix = "\r\n\r\n").encodeToByteArray())
+        val answer = response.joinToString("\r\n", postfix = "\r\n\r\n").encodeToByteArray()
+        socket.getOutputStream().write(answer + sentWithTheAnswer)
     }
 
-    /**
-     * RFC 6455 §5.2: ten bytes announce a frame of 1 GiB, for which ktor by itself would set the memory aside. Sent
-     * once the client is connected, since ktor's CIO client reads before it sets the limit (docs/platforms.md).
-     */
+    /** RFC 6455 §5.2: ten bytes announce a frame of 1 GiB. */
+    private val hugeFrame = byteArrayOf(0x82.toByte(), 127) + ByteBuffer.allocate(8).putLong(1L shl 30).array()
+
+    /** Announced once the client is connected: ktor's CIO client reads before it sets the limit (docs/platforms.md). */
     @Test
     fun aServerThatAnnouncesAHugeFrameIsLeft() {
         val connected = CountDownLatch(1)
-        val header = byteArrayOf(0x82.toByte(), 127) + ByteBuffer.allocate(8).putLong(1L shl 30).array()
         against({ socket ->
             connected.await()
-            socket.getOutputStream().write(header)
+            socket.getOutputStream().write(hugeFrame)
         }) { client ->
             connected.countDown()
             val refused = assertFailsWith<WebSocketException> { client.receive() }
             assertEquals("The peer sent a frame above ${1 shl 20} bytes", refused.message)
+        }
+    }
+
+    /**
+     * Announced with the answer to the handshake, the frame comes before the limit in some of the rounds and is then not
+     * refused. The client waits for it, but sets no memory aside for what has not arrived.
+     */
+    @Test
+    fun aHugeFrameAnnouncedWithTheHandshakeCostsNoMemory() {
+        sentWithTheAnswer = hugeFrame
+        repeat(20) { round ->
+            against({}) { client ->
+                val refused = runCatching { withTimeoutOrNull(100.milliseconds) { client.receive() } }.exceptionOrNull()
+                if (refused != null) assertEquals("The peer sent a frame above ${1 shl 20} bytes", refused.message)
+                val used = Runtime.getRuntime().run { totalMemory() - freeMemory() }
+                assertTrue(used < 1L shl 30, "round $round: $used bytes of the heap are in use")
+            }
         }
     }
 

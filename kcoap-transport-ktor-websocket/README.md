@@ -100,8 +100,9 @@ keeps it without a limit.
 - `StalledWebSocketPeerTest` (JVM): a client that sends Pings and never reads is dropped and costs little memory, and a
   server that closes delivers its Release.
 - `HostileWebSocketServerTest` (JVM): the connector's own client against a server written by hand that announces a frame
-  of 1 GiB, closes with a code, does not read, does not answer the handshake or a Close, or selects another subprotocol;
-  and that what is sent before a close arrives, as `LinuxWebSocketCloseTest` does on Linux native.
+  of 1 GiB, with its answer to the handshake or later, closes with a code, does not read, does not answer the
+  handshake or a Close, or selects another subprotocol; and that what is sent before a close arrives, as
+  `LinuxWebSocketCloseTest` does on Linux native.
 - `KtorWebSocketTransportTest` (JVM): real loopback sockets, the subprotocol required both ways,
   mounting in an application, frames refused by their header, a listener that closes and keeps its connections.
 - `NativeWebSocketLoopbackTest` (native): the default client against the listener on loopback sockets,

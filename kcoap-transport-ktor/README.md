@@ -54,16 +54,12 @@ client.get("coap+tcp://127.0.0.1/hello")
 
 It is the one socket library that runs from common code on every kcoap target that has sockets (JVM, Apple and
 Linux). On the JVM the transports use its sockets. On the native targets they use only its selector, which waits
-until a socket is ready, and make the socket calls themselves (`PosixSocket`), because ktor-network 3.6.1 has two
-bugs there that a CoAP server cannot live with (`UpstreamKtorNativeSocketsTest`):
+until a socket is ready, and make the socket calls themselves (`PosixSocket`), because ktor-network 3.6.3 leaves out
+IPv6 addresses there: the address it hands to the system is always `::`. A listener on `::1` would listen on every
+interface, and a connection to any IPv6 host would open to this one (`UpstreamKtorNativeSocketsTest`).
 
-- **An empty UDP datagram ends the socket.** ktor takes the 0 that `recvfrom` returns for it for a closed socket and
-  stops receiving, so one packet from anybody stopped a server.
-- **IPv6 addresses are left out.** The address ktor hands to the system is always `::`. A listener on `::1` listened
-  on every interface, and a connection to any IPv6 host opened to this one.
-
-What is left of ktor on the native targets sets one limit: its selector serves only descriptors below 1024, and ends
-the process for a greater one. The transports refuse such a socket instead
+What is left of ktor on the native targets sets one limit: its selector serves only descriptors below 1024. The
+transports refuse a socket with a greater one
 ([docs/platforms.md](../docs/platforms.md#udp-and-tcp-sockets-per-target)).
 
 ## TLS: `coaps+tcp` on the JVM
@@ -135,7 +131,7 @@ closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTe
 the host if it has one with such an address; `HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host
 names, mostly on virtual time; `EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native
 targets `PosixSocketTest` fills the process's descriptors up to the selector's limit, and
-`UpstreamKtorNativeSocketsTest` pins the bugs of ktor's native sockets, so that a fix is noticed.
+`UpstreamKtorNativeSocketsTest` pins why kcoap does not use ktor's native sockets, so that a fix is noticed.
 
 The TLS tests are on the JVM, with certificates the test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
