@@ -201,11 +201,37 @@ class ClientErrorContractTest {
         val unresolved = CoapException("No address for sensor.example", CoapException.Reason.UNRESOLVED_HOST)
         val client = fixture.client(CoapClientConfig { resolver = EndpointResolver { throw unresolved } })
         assertSame(unresolved, assertFailsWith<CoapException> { client.get("coap://sensor.example/x") })
+    }
 
-        // A host name given to the default resolver, which knows no DNS, is a mistake of configuration.
-        val plain = fixture.client()
-        val mistake = assertFailsWith<IllegalArgumentException> { plain.get("coap://sensor.example/x") }
-        assertTrue("EndpointResolver" in mistake.message.orEmpty(), mistake.message)
+    /** The host may be text a user typed, so a name without a resolver for it fails like any other unknown host. */
+    @Test
+    fun aHostNameGivenToTheDefaultResolverIsUnresolvedHost() = runTest {
+        val fixture = StackFixture(this)
+        val client = fixture.client()
+
+        val errors = listOf(
+            assertFailsWith<CoapException> { client.get("coap://sensor.example/x") },
+            assertFailsWith<CoapException> { client.ping("coap://sensor.example") },
+            assertFailsWith<CoapException> { client.discover("coap://sensor.example") },
+            assertFailsWith<CoapException> { client.observe("coap://sensor.example/x").collect() },
+        )
+
+        assertEquals(List(4) { CoapException.Reason.UNRESOLVED_HOST }, errors.map { it.reason })
+        assertTrue("DnsEndpointResolver" in errors.first().message.orEmpty(), errors.first().message)
+        assertTrue(fixture.traffic.isEmpty())
+    }
+
+    /** As `java.net.IDN.toASCII` does for a name with a label that is too long. */
+    @Test
+    fun aHostTheResolverRefusesAsAnIllegalArgumentIsUnresolvedHost() = runTest {
+        val fixture = StackFixture(this)
+        val refusal = IllegalArgumentException("The label in the input is too long")
+        val client = fixture.client(CoapClientConfig { resolver = EndpointResolver { throw refusal } })
+
+        val error = assertFailsWith<CoapException> { client.get("coap://sensor.example/x") }
+
+        assertEquals(CoapException.Reason.UNRESOLVED_HOST, error.reason)
+        assertSame(refusal, error.cause)
     }
 
     @Test

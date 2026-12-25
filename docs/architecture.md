@@ -486,7 +486,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
 | `CoapFormatException` | A Reset or a silent drop, or an Abort on a connection, and `EndpointEvent.MalformedMessage` |
 | A critical option a peer's message cannot have: unknown, of a length outside its range, or an illegal repeat (RFC 7252 §5.4.1, §5.4.3, §5.4.5) | In a response, `BAD_RESPONSE` and a Reset; in a request, 4.02 or a Reset. One check (`unrecognizedCritical`) serves both, before anything reads a critical option. An elective option of a bad length is ignored |
-| A lookup the `EndpointResolver`, or a connector of `kcoap-transport-ktor`, could not make at runtime | `UNRESOLVED_HOST` |
+| A host the `EndpointResolver`, or a connector of `kcoap-transport-ktor`, cannot resolve, whatever the resolver throws; a name given to `EndpointResolver.Default` too | `UNRESOLVED_HOST` |
 | A `coaps` URI, which needs DTLS (RFC 7252 §6.2), before DTLS exists | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI (RFC 8323 §9) that no connector or listener runs TLS for | `TRANSPORT_UNAVAILABLE`, nothing resolved or sent |
 | A `coaps+tcp` or `coaps+ws` URI the resolver maps to a peer not reached over TLS | `TRANSPORT_UNAVAILABLE`, nothing sent |

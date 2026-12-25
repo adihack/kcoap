@@ -61,8 +61,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   ([CoapException.Reason.TRANSPORT_UNAVAILABLE], [CoapException.Reason.TRANSPORT_FAILED],
  *   [CoapException.Reason.CLOSED]). Lower layers' exceptions arrive as its cause, never on their own.
  * - `IllegalArgumentException` or `IllegalStateException` only for a mistake of the caller: a URI string that
- *   is not a CoAP URI, observing with a method other than GET or FETCH, or a host the configured
- *   [EndpointResolver] cannot resolve by design, such as a name given to [EndpointResolver.Default].
+ *   is not a CoAP URI, or observing with a method other than GET or FETCH.
  * - `CancellationException` only when the calling coroutine is cancelled, which cancels the exchange. A lower
  *   layer that cancels itself while the caller is still active, as a resolver whose own `withTimeout` expires
  *   does, fails the call with [CoapException] like any other failure of that layer.
@@ -490,9 +489,8 @@ public class CoapClient private constructor(
 
     /**
      * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
-     * says ([resolvePeer]): a lookup that fails at runtime, a cancellation of the resolver's own included, is
-     * [CoapException.Reason.UNRESOLVED_HOST] with it as cause, while a [CoapException], an
-     * `IllegalArgumentException` and the caller's cancellation pass unchanged.
+     * says ([resolvePeer]): a host that cannot be resolved is [CoapException.Reason.UNRESOLVED_HOST], whatever the
+     * resolver threw, and only the caller's cancellation passes as one.
      *
      * Nothing is looked up on a closed endpoint, where the call fails like [CoapEndpoint.closeCause] at once, nor
      * for a URI whose scheme needs channel security the endpoint does not run, since its request would go out in

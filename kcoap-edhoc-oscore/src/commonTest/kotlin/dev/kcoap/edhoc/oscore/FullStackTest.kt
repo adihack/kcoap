@@ -119,9 +119,10 @@ class FullStackTest {
         assertEquals(address, security.install(client, serverUri, protection))
         assertTrue(security.isProtected(address))
         val unresolvable = CoapUri.parse("coap://edhoc.example")
-        assertFailsWith<IllegalArgumentException>("the default resolver knows no DNS") {
+        val unresolved = assertFailsWith<CoapException>("the default resolver knows no DNS") {
             security.install(client, unresolvable, protection)
         }
+        assertEquals(CoapException.Reason.UNRESOLVED_HOST, unresolved.reason)
 
         val lights = client.get("$base/lights")
         assertEquals("on", lights.payloadAsText())

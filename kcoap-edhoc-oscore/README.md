@@ -210,7 +210,7 @@ it does when a `withTimeout` of the credential resolver expires, while the calle
 When this side fails after message_2 arrived (message_2 or message_4 does not verify, a C_R equal to C_I), the server
 gets the EDHOC error message (RFC 9528 §5.3.3, §5.5.3) and frees the session at once; the run waits at most 5 s for
 that and fails with its own exception in any case.
-`PeerSecurity.install(client, uri, protection)` reports a lookup of the client's resolver that fails at runtime as
+`PeerSecurity.install(client, uri, protection)` reports a host that the client's resolver cannot resolve as
 the client's requests do, a `CoapException` with `UNRESOLVED_HOST` and the failure as cause.
 Both kinds are `KcoapException`s (kcoap-common), which `run`, `runCombined`, `EdhocServer.completeCombined`,
 `PeerSecurity.install(client, uri, protection)` and `EdhocSession.oscoreContext` list with `CancellationException`

@@ -134,9 +134,9 @@ suspend fun useServer(scope: CoroutineScope) {
   `coap+tcp` and `coap+ws` to the connector. For the host names of `coap://` URIs, set
   `resolver = DnsEndpointResolver()` (kcoap-transport-ktor), which asks the platform, and so DNS, off the caller's
   thread and for 5 seconds at most; it takes an IPv4 address first, since a `KtorUdpTransport` bound with the
-  defaults reaches only those on the native targets. A resolver of your own throws `CoapException` with
-  `UNRESOLVED_HOST` when a lookup fails at runtime, and `IllegalArgumentException` only for a host it cannot resolve
-  by design. A lookup that times out in its own `withTimeout` is reported as `UNRESOLVED_HOST` too, so a
+  defaults reaches only those on the native targets. A host that cannot be resolved fails the call with
+  `UNRESOLVED_HOST`: `EndpointResolver.Default` throws it for a name, and whatever a resolver of your own throws
+  becomes the cause of one. That includes a lookup that times out in its own `withTimeout`, so a
   `CancellationException` from a call always means that the calling coroutine was cancelled.
 - `discover` reads the server's `/.well-known/core`; a malformed document is `BAD_RESPONSE`, saying where it
   broke. The link targets it returns are the server's text and mostly relative, so turn one into a URI with
@@ -156,8 +156,7 @@ suspend fun useServer(scope: CoroutineScope) {
 
 Every call of `CoapClient`, `CoapEndpoint` and `CoapServer` fails at runtime with `CoapException` only, its
 `cause` the lower layer's exception. `IllegalArgumentException` and `IllegalStateException` mean a mistake in
-the calling code: a URI string that is not a CoAP URI, `observe` with a method other than GET or FETCH, a
-host name given to `EndpointResolver.Default`.
+the calling code: a URI string that is not a CoAP URI, `observe` with a method other than GET or FETCH.
 
 | `reason` | What happened | What to do |
 |---|---|---|
@@ -169,7 +168,7 @@ host name given to `EndpointResolver.Default`.
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
 | `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run |
-| `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back, or correct the address when the message says that it is neither a host name nor an IP address |
+| `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |
 

@@ -153,9 +153,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   responses that failed verification, which RFC 8613 §8.4 drops, has the last of them as cause and their count in
   its message), the session or
   connection (`SESSION_ENDED`, `CONNECTION_CLOSED`), message security (`SECURITY` when the request could not
-  be protected and nothing was sent, `UNVERIFIED_RESPONSE`), the host lookup (`UNRESOLVED_HOST`, which an
-  `EndpointResolver` throws for a lookup that fails at runtime; any other exception of a resolver is reported
-  as it too, its own timeout included), limits (`MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED`), or the endpoint
+  be protected and nothing was sent, `UNVERIFIED_RESPONSE`), the host lookup (`UNRESOLVED_HOST`, for
+  whatever an `EndpointResolver` throws, its own timeout included, and for a host name given to the default one,
+  which takes only IP literals and `localhost`), limits (`MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED`), or the endpoint
   (`TRANSPORT_UNAVAILABLE`, also for every `coaps` URI until DTLS exists, and for a `coaps+tcp` or `coaps+ws` URI
   without a transport that runs TLS for it, `TRANSPORT_FAILED`, `CLOSED`).
   `IllegalArgumentException` and `IllegalStateException` are kept for mistakes of the caller, such as a
