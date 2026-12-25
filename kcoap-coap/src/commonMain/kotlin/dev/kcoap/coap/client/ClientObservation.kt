@@ -318,18 +318,23 @@ internal class ClientObservation(
         // earlier: a registration with Q-Block (RFC 9177) must not carry Block2.
         val preferred = client.config.preferredBlockSize
         val proposes = preferred != null && registration.payloadSize == 0 && CoapOptions.BLOCK2.number !in registration.options
-        var request = if (proposes) registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build() else registration
+        val request = if (proposes) {
+            registration.toBuilder().options { block2(Blockwise.block(0, false, preferred)) }.build()
+        } else {
+            registration
+        }
+        var echo = client.keptEcho(peer)
         var repeats = 0
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
-            val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream)
+            val current = client.openExchange(peer, request, confirmable, ResponseMode.Stream, echo = echo)
             exchange = current
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
-            val echo = client.echoToReturn(first, request.options.echo, repeats)
-            if (echo == null || phase.load() == Phase.ABANDONED) return current to first
+            val asked = client.echoToReturn(current, first, repeats)
+            if (asked == null || phase.load() == Phase.ABANDONED) return current to first
             current.cancel()
-            request = request.withEcho(echo)
+            echo = asked
             repeats++
         }
     }

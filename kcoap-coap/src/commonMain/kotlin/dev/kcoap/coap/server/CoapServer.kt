@@ -580,6 +580,11 @@ public class CoapServer private constructor(
             pending?.let { observations.end(it) }
         }
         block1Control?.let { control -> response = response.withOptions { block1(control) } }
+        if (freshness != null && response.isSuccess && CoapOptions.ECHO.number !in response.options) {
+            // RFC 9175 §2.3: a "preemptive" value, with which the client's next request needs no round trip more.
+            val next = target.echoValues.current(freshness.within, endpoint.config.timeSource)
+            response = response.withOptions { echo(next) }
+        }
         val served = blockwise.serve(key, request.token, block2, response, reserve, now, limits)
         if (observation != null && !served.isSuccess) {
             // A representation that fits no block became 5.00, which ends the client's observation

@@ -96,7 +96,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             val header = Blockwise.withLongestToken(base).toBuilder().options {
                 block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
                 size1(body.size.toLong())
-                echo.value?.let { echo(it) }
+                echo.echo?.let { echo(it.value) }
             }.build()
             val bert = if (preferredSize == null) Blockwise.bertSizing(limits, header, reserve) else null
             return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, preferredSize ?: Blockwise.MAX_BLOCK_SIZE)
@@ -128,7 +128,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     }
                 }
             }.build()
-            val carried = echo.value
+            val carried = echo.echo
             val response = try {
                 client.exchangeOrNull(peer, block, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
@@ -147,7 +147,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 restarted = true
                 continue
             }
-            val wasAsked = echo.value !== carried
+            // A value that nobody asked for may have come from another request meanwhile.
+            val wasAsked = echo.echo.let { it != null && it !== carried && !it.isOptional }
             if (response.code == CoapCode.REQUEST_ENTITY_INCOMPLETE && offset > 0 && wasAsked && !isSentAgain) {
                 // The server asked for an Echo value and got this block again with it, but no longer has those before
                 // it: a resource that asks itself, such as an EDHOC resource, does so once it had the whole body.

@@ -70,6 +70,9 @@ internal class ClientExchange(
     /** The request as sent, after protection. */
     var request: CoapMessage? = null
 
+    /** The Echo value the request went out with, the application's or one of [BoundEcho]. */
+    var sentEcho: ByteArray? = null
+
     /** What stands between a response and this exchange. */
     private sealed interface Protection {
         /**
@@ -89,6 +92,10 @@ internal class ClientExchange(
 
     /** The protection of the request, or null without message security, and while it [awaits][install] it. */
     val protectedRequest: ProtectedRequest? get() = (protection as? Protection.Installed)?.request
+
+    /** The Echo value of [response], which this exchange handed on, for requests over the same security association. */
+    fun echoOf(response: CoapMessage): BoundEcho? =
+        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope) }
 
     /** The request is protected by [protected], or goes unprotected on purpose when null; called before it is sent. */
     fun install(protected: ProtectedRequest?) {

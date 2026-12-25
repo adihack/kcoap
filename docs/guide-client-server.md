@@ -710,7 +710,8 @@ fun ResourceBuilder.lock(door: Door) = resource("lock") {
 ```
 
 The server answers the first PUT with 4.01 and an Echo value before the handler runs, and `CoapClient` repeats the request
-with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call that takes one round trip more.
+with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call that takes one round trip more. The answer
+brings the value for the next request, so a client that goes on within `within` is not asked again.
 [ADR 0021](adr/0021-fresh-requests.md) has the reasons for what follows.
 
 - **What it covers.** Every method but GET and FETCH, or those you name:
@@ -725,7 +726,7 @@ with it: `client.put("$server/lock", "open".encodeToByteArray())` is one call th
   configuration. Call it too when a device wakes up whose clock stood still while it slept.
 - **It is not replay protection.** A value serves any number of requests while it lasts; OSCORE's replay window keeps one
   from running twice.
-- **Large bodies.** Every block of an upload must be fresh, which costs `CoapClient` one round trip per upload, and
+- **Large bodies.** Every block of an upload must be fresh, which costs `CoapClient` one round trip per upload at most, and
   Q-Block counts as off for these requests. libcoap 4.3.5b can send such a resource only what fits one message: asked to
   repeat a later block it sends the first one's payload, which kcoap refuses with 4.08.
 

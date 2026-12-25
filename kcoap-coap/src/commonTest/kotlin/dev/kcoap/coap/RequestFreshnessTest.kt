@@ -406,8 +406,8 @@ class RequestFreshnessTest {
         repeat(2) { assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/lock"), ByteArray(4 * 64)).code) }
 
         assertEquals(2, handled)
-        assertEquals(10, fixture.sentBy(client.endpoint).count { it.isRequest }, "for each upload one more than its 4 blocks")
-        assertEquals(2, fixture.events.count { it is SecurityRejected }, "the value is not kept beyond an upload")
+        assertEquals(9, fixture.sentBy(client.endpoint).count { it.isRequest }, "one more than the 4 blocks of each")
+        assertEquals(1, fixture.events.count { it is SecurityRejected }, "the second upload starts with a value")
     }
 
     /**

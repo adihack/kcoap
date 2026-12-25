@@ -3,6 +3,7 @@ package dev.kcoap.coap.stack
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
+import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.common.KcoapException
@@ -286,6 +287,8 @@ public class CoapEndpoint private constructor(
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
      *   whose granted [BodyLease] towards [peer] holds the slot (RFC 9177 §7.2).
+     * @param echo an Echo value for the request. It goes only over the security association it came
+     *   from (RFC 9175 §2.3), so without it where that was replaced; [ClientExchange.sentEcho] says what went out.
      * @param isForSecurity whether [request] serves message security while another request waits for it
      *   ([reservedPlaces]): it sends one while it protects another, or an outer block of a response is missing.
      * @throws CoapException with [CoapException.Reason.TRANSPORT_UNAVAILABLE] when the endpoint has no
@@ -306,6 +309,7 @@ public class CoapEndpoint private constructor(
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS,
         isForSecurity: Boolean = false,
+        echo: BoundEcho? = null,
     ): ClientExchange {
         attach()
         // On a connection the exchange is counted before it is registered, so its idle Release (RFC 8323 §5.5)
@@ -331,8 +335,21 @@ public class CoapEndpoint private constructor(
             throw e
         }
         try {
-            val plain = link.address(request, exchange.token, confirmable)
-            val protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
+            val addressed = link.address(request, exchange.token, confirmable)
+            var plain = addressed
+            // The application's own value goes before one that nobody asked for.
+            if (echo != null && echo.link == link && !(echo.isOptional && request.options.echo != null)) {
+                val now = scopeNow(security, addressed, peer)
+                if (now == null || now === echo.scope) plain = addressed.withEcho(echo.value)
+            }
+            var protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
+            if (echo != null && plain !== addressed && !echo.belongsTo(link, protected.scope)) {
+                // Another context than the one that was named, if any was: what it protected is not sent.
+                protected?.let { exchangeEnded(it, peer) }
+                plain = addressed
+                protected = security?.let { protect(it, plain, peer, link.limits.maxProtectedSize) }
+            }
+            exchange.sentEcho = plain.options.echo
             exchange.install(protected)
             // The exchange may have ended while the request was being protected, when there was nothing to tell yet.
             if (!exchange.isOpen) protected?.let { exchangeEnded(it, peer) }
@@ -353,6 +370,22 @@ public class CoapEndpoint private constructor(
             throw e
         }
         return exchange
+    }
+
+    /**
+     * What names the context that [security] would protect [request] with now ([ClientMessageSecurity.cacheScope]).
+     * This saves protecting the request twice where the answer is known. Null, for no name, also when it fails to say:
+     * it is asked again to protect the request, and says then what is wrong.
+     */
+    private suspend fun scopeNow(security: ClientMessageSecurity?, request: CoapMessage, peer: Endpoint): CacheScope? {
+        if (security == null) return CacheScope.Unprotected
+        return try {
+            security.cacheScope(request, peer)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            log.debug { "Message security did not name its context for $peer: ${e.message}" }
+            null
+        }
     }
 
     /**

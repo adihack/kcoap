@@ -128,7 +128,8 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
 - **Policy, freshness, state.** Where a resource asks for fresh requests (`CoapResource.freshness`, RFC 9175 §2.3,
   [ADR 0021](adr/0021-fresh-requests.md)), one without a fresh Echo value is answered with 4.01 and a value after the
   policy permitted it and before anything is kept for it or acts on it. Every Block1 block is checked. Only requests that
-  message security, DTLS or TLS protects can be fresh.
+  message security, DTLS or TLS protects can be fresh. A success brings a value for the next request. The client returns a
+  value only over the link and in the `CacheScope` it came from, which together name the security association (§2.3).
 - **The identity belongs to the security context.** `SecurityContext.identity` is what OSCORE reports for
   every request it verifies: the `OscoreIdentity` by default, the `EdhocIdentity` with the authenticated
   peer credential for a context EDHOC established, or a name a provisioned context was given. A Recipient

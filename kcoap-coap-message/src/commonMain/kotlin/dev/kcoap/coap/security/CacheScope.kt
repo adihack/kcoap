@@ -8,6 +8,8 @@ package dev.kcoap.coap.security
  * A security layer creates one per security context, never one per peer or per [SecurityIdentity]: two contexts to one
  * server may be allowed different things, and a context established anew starts with nothing kept. A scope refers to
  * nothing, so a cache that holds one holds no keys.
+ *
+ * It names the context for an Echo value too, which may go back only over the one it came from (RFC 9175 §2.3).
  */
 public class CacheScope {
     override fun toString(): String = if (this === Unprotected) "CacheScope.Unprotected" else "CacheScope"

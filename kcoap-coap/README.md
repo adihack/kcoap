@@ -124,11 +124,14 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these
   blocks, so on the server they have `maxConcurrentTransfers` places of their own. Lower both on a device with little memory.
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
-  value it just had, under message security only after a verified one; the blocks of an upload go on with it. The security
-  layer can answer with a challenge instead of the resource (RFC 8613 Appendix B.1.2).
+  value it just had, under message security only after a verified one; the blocks of an upload go on with it, and a value
+  that came with another response goes into the next request. A value returns only to the connection, DTLS session or
+  security context it came from (§2.3). The security layer can answer with a challenge instead of the resource (RFC 8613
+  Appendix B.1.2).
 - **Fresh requests** (RFC 9175 §2.3, [ADR 0021](../docs/adr/0021-fresh-requests.md)): a resource with a
   `RequestFreshness` answers a protected request, or block, without a recent Echo value with 4.01 and one, so that a
-  command an attacker held back does nothing when it arrives late. An unprotected request gets a bare 4.01.
+  command an attacker held back does nothing when it arrives late. A success brings the value for the next request. An
+  unprotected request gets a bare 4.01.
 - **Verified responses**: the client acts only on responses its security layer verified
   (`ResponseVerification`), and drops one that comes while a request is still being protected, which a peer that
   knows the token can send; an unverified error to a protected request fails it with
@@ -238,9 +241,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 DTLS (`coaps`, last on the roadmap; the endpoint already follows the rules in `docs/architecture.md`),
 a TLS listener and a `coaps+tcp` client off the JVM (docs/platforms.md; `coaps+ws` works on the ktor engine's TLS where it
 authenticates the server), multicast, proxying (and with it a cache that several clients share), Hop-Limit, client
-re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), an Echo value kept for the client's next request
-(RFC 9175 §2.3), a per-client rate limiter that answers 4.29 by itself (RFC 8516 §3 leaves it to the
-application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
+re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), a per-client rate limiter that answers 4.29 by
+itself (RFC 8516 §3 leaves it to the application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
 (§8–9), which wait for multicast and proxying.
 
 ## Verified by

@@ -88,15 +88,20 @@ public interface ClientMessageSecurity {
     public suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean
 
     /**
-     * The scope [request] to [peer] would be protected in now, so that a client with a response cache (kcoap-coap's
-     * `CoapClientConfig.responseCache`) can look for a response before anything is sent: [CacheScope.Unprotected] where
-     * [protectRequest] would return null, and null, the default, when the response must not come from a cache or go into
-     * one. Only such a client calls it, once per GET and FETCH and before [protectRequest].
+     * The scope [request] to [peer] would be protected in now, which names the security context without giving anything
+     * of it away: [CacheScope.Unprotected] where [protectRequest] would return null, and null, the default, for a layer
+     * that names none. kcoap-coap's client asks before [protectRequest], and only
      *
-     * It must change nothing, send nothing and take no sequence number. An exception counts as null: the request then goes
-     * past the cache, and [protectRequest] says what is wrong. A decorator passes it on, and one that chooses between layers
-     * asks the one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
-     * stores it files under [ProtectedRequest.cacheScope], and only if that is the same.
+     * - with a response cache (`CoapClientConfig.responseCache`), once per GET and FETCH, to look for a response before
+     *   anything is sent. With null the response does not come from the cache and does not go into it.
+     * - with an Echo value for the request, which may go only over the security association it came from (RFC 9175
+     *   §2.3). With null the value goes no further than the request, and the blocks of its body, that the server asked
+     *   it for. So a layer that may replace a context during an upload should name its contexts.
+     *
+     * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
+     * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the
+     * one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
+     * stores it files under [ProtectedRequest.cacheScope], and an Echo value goes out only if that is the same.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = null
@@ -108,8 +113,8 @@ public interface ProtectedRequest {
     public val message: CoapMessage
 
     /**
-     * The scope this request was protected in ([ClientMessageSecurity.cacheScope]), or null, the default, when its responses
-     * must not go into a cache. A decorator passes it on.
+     * The scope this request was protected in ([ClientMessageSecurity.cacheScope]), or null, the default, for a layer
+     * that names none. A decorator passes it on.
      */
     public val cacheScope: CacheScope? get() = null
 

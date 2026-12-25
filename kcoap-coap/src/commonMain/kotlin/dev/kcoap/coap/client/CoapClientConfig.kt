@@ -70,7 +70,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
 
     /**
      * Whether a 4.01 with Echo is answered by repeating the request with that Echo value (RFC 9175 §2.3: SHOULD), at
-     * most twice and never with the value the request just had. The blocks of one upload go on with the last value.
+     * most twice and never with the value the request just had. The blocks of one upload go on with the last value, and
+     * the next request to a server returns the one that came with its last response. A value goes only to the endpoint
+     * and the security association it came from. When false, Echo is left to the application.
      */
     public val echoRetry: Boolean = builder.echoRetry
 

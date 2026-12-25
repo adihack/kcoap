@@ -9,6 +9,7 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
 import dev.kcoap.coap.WebLink
+import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -45,7 +46,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Every call suspends until the whole response is there: block-wise transfers are done in both
  * directions (RFC 7959, or Q-Block of RFC 9177 when [CoapClientConfig.qBlock] turns it on and the server
  * supports it), separate responses are awaited (RFC 7252 §5.2.2), a request answered by a 4.01 with Echo is
- * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry]), and message
+ * repeated with that Echo value, at most twice (RFC 9175 §2.3; [CoapClientConfig.echoRetry], also for a value that
+ * came with a success, which the next request returns), and message
  * security protects each message ([CoapClientConfig.security]). With [CoapClientConfig.responseCache] set, a GET or
  * FETCH may be answered from the client's own cache instead (RFC 7252 §5.6).
  *
@@ -150,6 +152,9 @@ public class CoapClient private constructor(
 
     /** Q-Block (RFC 9177), when [CoapClientConfig.qBlock] turns it on. */
     internal val qBlock: QBlockClient? = if (config.qBlock.isEnabled) QBlockClient(this) else null
+
+    /** The Echo values for the next request to each server (RFC 9175 §2.3). */
+    private val echoes = EchoMemory()
 
     /** The response cache, when [CoapClientConfig.responseCache] turns it on. */
     internal val caching: CachingClient? = config.responseCache?.let { CachingClient(this, it) }
@@ -644,34 +649,42 @@ public class CoapClient private constructor(
         carried: CarriedEcho? = null,
     ): CoapMessage? {
         val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
-        var current = carried?.value?.let { request.withEcho(it) } ?: request
+        var echo = carried?.echo ?: keptEcho(peer).also { carried?.echo = it }
         var repeats = 0
         while (true) {
-            val exchange = openExchange(peer, current, confirmable, mode, recognizedOptions = recognized)
+            val exchange = openExchange(peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo)
             val response = if (mode == ResponseMode.Single) {
                 endpoint.awaitResponse(exchange, requestTimeout)
             } else {
                 endpoint.awaitArrival(exchange, requestTimeout) ?: return null
             }
-            val echo = echoToReturn(response, current.options.echo, repeats) ?: return response
+            echo = echoToReturn(exchange, response, repeats) ?: return response
             log.debug { "4.01 with Echo from $peer; repeating the request with it" }
-            current = current.withEcho(echo)
-            carried?.value = echo
+            carried?.echo = echo
             repeats++
         }
     }
 
+    /** A value that the server at [peer] sent before asking for one, for the next request to it ([EchoMemory]). */
+    internal fun keptEcho(peer: Endpoint): BoundEcho? = if (config.echoRetry) echoes.take(peer) else null
+
     /**
-     * The Echo value to repeat a request with that [response] answered (RFC 9175 §2.3), or null when the response is the
-     * request's. [sent] is the value the request carried, and [repeats] how often it was repeated already: twice at most,
-     * since a server may ask on two layers, as one with OSCORE does after a restart (RFC 8613 Appendix B.1.2) for a
-     * resource that wants fresh requests; and not when it asks for the value it just got, which it will not take the next
-     * time either. A repeat is safe for POST and PATCH as well: with this answer the request was not processed.
+     * The Echo value to repeat the request of [exchange] with, which [response] answered (RFC 9175 §2.3), or null when
+     * the response is the request's; a value in that is kept for the next one ([keptEcho]).
+     *
+     * [repeats] is how often the request was repeated already: twice at most, since a server may ask on two layers, as
+     * one with OSCORE does after a restart (RFC 8613 Appendix B.1.2) for a resource that wants fresh requests; and not
+     * when it asks for the value it just got, which it will not take the next time either. A repeat is safe for POST
+     * and PATCH as well: with this answer the request was not processed.
      */
-    internal fun echoToReturn(response: CoapMessage, sent: ByteArray?, repeats: Int): ByteArray? {
-        val echo = response.options.echo
-        if (response.code != CoapCode.UNAUTHORIZED || echo == null || !config.echoRetry || repeats >= MAX_ECHO_REPEATS) return null
-        return echo.takeUnless { it.contentEquals(sent) }
+    internal fun echoToReturn(exchange: ClientExchange, response: CoapMessage, repeats: Int): BoundEcho? {
+        if (!config.echoRetry) return null
+        val echo = exchange.echoOf(response) ?: return null
+        if (response.code != CoapCode.UNAUTHORIZED) {
+            echoes.keep(echo)
+            return null
+        }
+        return echo.takeUnless { repeats >= MAX_ECHO_REPEATS || it.value.contentEquals(exchange.sentEcho) }
     }
 
     /**
@@ -697,6 +710,24 @@ public class CoapClient private constructor(
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
         recognizedOptions: Set<Int> = this.recognizedOptions,
+        echo: BoundEcho? = null,
+    ): ClientExchange = try {
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo)
+    } catch (e: CoapException) {
+        // Nothing went out. A value nobody asked for must not fail a request that fits without it.
+        if (echo?.isOptional != true || e.reason != CoapException.Reason.MESSAGE_TOO_LARGE) throw e
+        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null)
+    }
+
+    private suspend fun openOnce(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        mode: ResponseMode,
+        token: ByteArray?,
+        pacing: Pacing,
+        recognizedOptions: Set<Int>,
+        echo: BoundEcho?,
     ): ClientExchange {
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
@@ -704,6 +735,7 @@ public class CoapClient private constructor(
         val open = suspend {
             opened = endpoint.openExchange(
                 peer, request, confirmable, config.security, mode, token, pacing, recognizedOptions, isForSecurity,
+                echo,
             )
         }
         try {
