@@ -261,7 +261,7 @@ public class OscoreClient(
             }
             val (decrypted, piv) = try {
                 val r2 = run?.let { Rederivation.r2Of(response, binding.context) }
-                if (r2 != null) return beginAgain(run.association, response, r2)
+                if (r2 != null) return beginAgain(run, response, r2)
                 OscoreProtection.unprotectResponse(binding, response)
             } catch (e: OscoreException) {
                 log.debug { "Dropped a response: ${e.message}" }
@@ -283,12 +283,12 @@ public class OscoreClient(
          * processed it.
          */
         private suspend fun beginAgain(
-            association: ClientRederivation,
+            run: ClientRederivation.Run,
             response: CoapMessage,
             r2: ByteArray,
         ): ResponseVerification {
             val context = binding.context
-            val second = binding.inContext(association.secondContext(context, r2))
+            val second = binding.inContext(run.association.secondContext(context, r2))
             val (decrypted, _) = OscoreProtection.unprotectResponse(second, response)
             if (decrypted.code != CoapCode.UNAUTHORIZED) {
                 throw OscoreException(OscoreError.DECODE_FAILED, "${decrypted.code} with an R2 (RFC 8613 Appendix B.2)")
@@ -300,8 +300,8 @@ public class OscoreClient(
                 responses++
                 usedRequestNonce = true
             }
-            val isUnprocessed = run?.isUseless == true
-            association.lost(context, r2)
+            val isUnprocessed = run.isUseless
+            run.association.lost(context, r2)
             log.debug { "$peer does not know $context; the next request brings a new one (RFC 8613 Appendix B.2)" }
             if (!isUnprocessed && method !in REPEATABLE) {
                 val reason = "the server lost the context, and $method may have been processed"

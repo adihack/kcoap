@@ -116,7 +116,7 @@ public class ServerRederivation(
     /** Nothing more is protected for [client]. Under [lock]. */
     private fun giveUp(client: Client) {
         client.context?.isGivenUp = true
-        client.runKey?.bytes?.wipe()
+        client.runKey?.let { it.bytes.wipe() }
         client.runKey = null
     }
 

@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -291,6 +292,25 @@ class OscorePartsTest {
         parameters(255, isIncluded = true)
         parameters(256, isIncluded = false)
         assertFailsWith<IllegalArgumentException> { parameters(256, isIncluded = true) }
+    }
+
+    /** §3.3: the same Recipient ID with another ID Context is another client. */
+    @Test
+    fun rfc8613Section3_3AnIdentityIsTheRecipientIdAndTheIdContext() {
+        val identity = OscoreIdentity(byteArrayOf(0x0a), byteArrayOf(1, 2))
+        assertEquals(OscoreIdentity(byteArrayOf(0x0a), byteArrayOf(1, 2)), identity)
+        assertEquals(OscoreIdentity(byteArrayOf(0x0a), byteArrayOf(1, 2)).hashCode(), identity.hashCode())
+        val others = listOf<Any>(
+            OscoreIdentity(byteArrayOf(0x0b), byteArrayOf(1, 2)),
+            OscoreIdentity(byteArrayOf(0x0a), byteArrayOf(1, 3)),
+            OscoreIdentity(byteArrayOf(0x0a), null),
+            identity.description,
+        )
+        for (other in others) assertNotEquals<Any>(identity, other)
+        identity.idContext!![0] = 9
+        assertContentEquals(byteArrayOf(1, 2), identity.idContext, "a copy each time")
+        assertNull(OscoreIdentity(byteArrayOf(0x0a), null).idContext)
+        assertEquals("OSCORE rid=0a idc=0102", identity.toString())
     }
 
     @Test

@@ -441,6 +441,29 @@ class RederivationTest {
         assertRefused { one.verified(server.unprotect(one).reply()) }
     }
 
+    /** §8.4.2: what a server without the context says to a copy of a registration does not end the observation. */
+    @Test
+    fun rfc8613AppendixB2ARegistrationThatWasAnsweredTakesNoR2() = runTest {
+        for (isFirstLost in listOf(false, true)) {
+            val client = OscoreClient(association())
+            val server = OscoreServer(repository())
+            exchange(client, server)
+            val registration = client.protect(request().toBuilder().options { observe(0) }.build())
+            val observer = server.unprotect(registration)
+            suspend fun notification() = observer.protectResponse(
+                CoapMessage.response(observer.message, CoapCode.CONTENT) { options { observe(1) } },
+            )
+            if (isFirstLost) notification()
+            registration.verified(notification())
+
+            val restarted = OscoreServer(repository())
+            assertRefused { registration.verified(restarted.unprotect(registration).reply()) }
+
+            assertEquals(CoapCode.CONTENT, registration.verified(notification()).code)
+            assertEquals(1, exchange(client, server), "in the same context")
+        }
+    }
+
     /** Only a 4.01 says that a server does not know a context, and only a verified one. */
     @Test
     fun rfc8613AppendixB2AForgedAnswerChangesNothing() = runTest {
@@ -574,6 +597,22 @@ class RederivationTest {
             assertEquals(isAnswered, body.await().getOrNull() == true)
             assertEquals(isAnswered, client.prepareBody(request(CoapCode.PUT), peer, mayWait = false))
         }
+    }
+
+    @Test
+    fun rfc8613AppendixB2ABodyDoesNotWaitForAContextThatWasGivenUp() = runTest {
+        val association = association()
+        val client = OscoreClient(association)
+        val request1 = client.protect()
+        val body = async { runCatching { client.prepareBody(request(CoapCode.PUT), peer, mayWait = true) } }
+        repeat(10) { yield() }
+        association.renew()
+        repeat(10) { yield() }
+        assertTrue(body.isActive, "another request may still bring a context")
+
+        request1.onExchangeEnded()
+
+        assertIs<MessageSecurityException>(body.await().exceptionOrNull())
     }
 
     // The two objects
