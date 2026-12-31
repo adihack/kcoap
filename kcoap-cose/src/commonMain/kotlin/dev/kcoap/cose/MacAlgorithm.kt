@@ -4,6 +4,7 @@ import dev.kcoap.crypto.HashAlgorithm
 
 /** The HMAC algorithms of COSE_Mac0 (RFC 9053 §3.1, Table 3). */
 public enum class MacAlgorithm(
+    /** The value of the `alg` header parameter. */
     public val coseId: Int,
     internal val hash: HashAlgorithm,
     /** Length of the tag in bytes. */
@@ -28,6 +29,7 @@ public enum class MacAlgorithm(
     public val keyLength: Int get() = hash.outputLength
 
     public companion object {
+        /** The algorithm with [id] as its `alg`, or null when kcoap has none. */
         public fun fromCoseId(id: Int): MacAlgorithm? = entries.firstOrNull { it.coseId == id }
     }
 }
