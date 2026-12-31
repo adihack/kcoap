@@ -24,7 +24,7 @@ production bundle under a [size budget](#bundle-size) and run in headless Chrome
 | `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.5.0 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
 | `linuxX64` | Linux servers and gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider) |
-| `linuxArm64` | Linux gateways with a 64-bit ARM processor and a 64-bit system, such as a Raspberry Pi | glibc 2.25 | As `linuxX64`, from the same code. Built on x64 Linux or a Mac; CI runs the common tests on an ARM server ([testing](testing.md#on-arm-linux)). [What a device needs](#a-device-with-arm-linux) |
+| `linuxArm64` | Linux gateways with a 64-bit ARM processor and a 64-bit system, such as a Raspberry Pi | glibc 2.25 | As `linuxX64`, from the same code. CI runs the common tests on an ARM server ([testing](testing.md#on-arm-linux)). [How to build for a device, and what it needs](#a-device-with-arm-linux) |
 | `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
 | `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
@@ -51,8 +51,60 @@ kcoap-bom has no code; kcoap-dtls (UNIVERSAL) is built and tested but not publis
 
 ### A device with ARM Linux
 
-Kotlin has no compiler that runs on ARM Linux. A project builds its program for `linuxArm64` on x64 Linux or on a Mac,
-with `./gradlew linkReleaseExecutableLinuxArm64`, and copies one file to the device. That file needs:
+Kotlin has no compiler that runs on ARM Linux. A program for it is built on x64 Linux or on a Mac with Apple silicon, and
+copied to the device as one file. Kotlin builds for it on x64 Windows too, which was not tried with kcoap. A project named
+`gateway`:
+
+```kotlin
+// build.gradle.kts
+plugins {
+    kotlin("multiplatform") version "2.5.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    linuxArm64 {
+        binaries.executable() // starts the main() that is in no package
+    }
+    sourceSets {
+        linuxArm64Main.dependencies {
+            // Newer than 0.1.0, which does not have this target.
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:<version>"))
+            implementation("dev.kcoap:kcoap-edhoc-oscore")
+            implementation("dev.kcoap:kcoap-crypto-default")
+            implementation("dev.kcoap:kcoap-transport-ktor")
+        }
+    }
+}
+```
+
+```kotlin
+// src/linuxArm64Main/kotlin/Main.kt
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.transport.ktor.KtorUdpTransport
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+
+fun main() = runBlocking<Unit> {
+    CoapServer(KtorUdpTransport.bind("0.0.0.0", 5683), this) {
+        resource("hello") { get { CoapResponse.content("Hello") } }
+    }
+    awaitCancellation()
+}
+```
+
+```bash
+./gradlew linkReleaseExecutableLinuxArm64
+scp build/bin/linuxArm64/releaseExecutable/gateway.kexe pi@raspberrypi:
+ssh pi@raspberrypi 'chmod +x gateway.kexe && ./gateway.kexe'
+```
+
+A project with more targets keeps the shared code and dependencies in `commonMain`, as [getting
+started](getting-started.md#add-kcoap-to-a-build) shows. What the file needs of the device:
 
 | | Needs | How that is known |
 |---|---|---|

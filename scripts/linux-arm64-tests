@@ -3,7 +3,7 @@
 
     scripts/linux-arm64-tests [--part <part of a test's name>] [<directory>...]
 
-Kotlin has no compiler that runs on ARM Linux, so Gradle links the programs on x64 Linux or on a Mac
+Kotlin has no compiler that runs on ARM Linux, so Gradle links the programs on x64 Linux or on a Mac with Apple silicon
 (`./gradlew linkReleaseTestLinuxArm64`) and cannot run them. `scripts/test linux-arm64` links them and then calls this.
 Without a directory it runs the program of every module that builds for Linux, and one that is not there is a failure.
 With directories it runs those, for example kcoap-oscore or samples/kmp-consumer.
