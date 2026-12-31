@@ -25,11 +25,8 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
 
     /** A request of [peer], forwarded in [work], which is cancelled when it [ends][end] before its answer came. */
     class Slot(val peer: Endpoint, val isUnverified: Boolean, private val work: Job) {
-        /**
-         * Who the request counts for. Behind one address a client may use any number of ports. A request that may
-         * have a forged address does not count for the client that really has it.
-         */
-        val client: Any = Pair((peer as? Endpoint.Udp)?.host ?: peer, isUnverified)
+        /** Whom the request counts for. */
+        val client: ProxyClient = ProxyClient.of(peer, isUnverified)
 
         /** The server it goes to, once that is known; under the lock. */
         var origin: Endpoint? = null

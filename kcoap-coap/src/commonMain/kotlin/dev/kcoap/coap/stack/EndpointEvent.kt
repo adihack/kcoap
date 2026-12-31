@@ -416,7 +416,8 @@ public sealed interface EndpointEvent {
 
             /**
              * `ForwardProxyConfig.maxExchanges` or `maxUnverifiedExchanges`: a request of [peer] was not forwarded,
-             * or gave its place to one of a client with fewer, and was answered with 5.03 and Max-Age.
+             * or gave its place to one of a client with fewer, and was answered with 5.03 and Max-Age, or with 5.04
+             * when its server may have run it already.
              */
             PROXIED_EXCHANGES,
 
@@ -434,6 +435,13 @@ public sealed interface EndpointEvent {
              * forwarded without Observe, and answered so (RFC 7641 §4.1).
              */
             PROXIED_OBSERVATIONS,
+
+            /**
+             * A request of [peer] to a `ForwardProxy` was not forwarded, since the client's requests to that server, or
+             * to all of them, took their share of the Message IDs that the proxy has there ([MESSAGE_IDS_PER_PEER],
+             * [MESSAGE_IDS]): answered with 4.29 and Max-Age (RFC 8516), or 5.03 where nobody verified its address.
+             */
+            PROXIED_MESSAGES_PER_CLIENT,
         }
 
         override fun toString(): String = "LimitReached(peer=$peer, limit=$limit)"

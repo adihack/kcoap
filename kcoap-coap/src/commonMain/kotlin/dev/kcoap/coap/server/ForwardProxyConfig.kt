@@ -14,9 +14,19 @@ import kotlin.time.Duration.Companion.minutes
  * Beyond [maxExchangesPerClient] a client gets 4.29 Too Many Requests (RFC 8516), and beyond the other limits 5.03
  * Service Unavailable, both with a Max-Age of 5 seconds. A client with few requests is not kept out by one with many:
  * when [maxExchanges] or [maxExchangesPerOrigin] is reached, the oldest request of the client that has the most gives
- * its place up and gets the 5.03. Clients over UDP count by their address, without the port, and each connection
- * counts as a client of its own, so limit connections in front of the server if one party may open many. Every
- * refusal is reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached].
+ * its place up. It gets the 5.03 as well, but 5.04 Gateway Timeout if it is a POST or PATCH that went out already: the
+ * server may have run it, so the client must not simply send it again. Every refusal is reported as
+ * [dev.kcoap.coap.stack.EndpointEvent.LimitReached].
+ *
+ * Clients over UDP or DTLS count by their address, without the port, and with IPv6 by its first 64 bits, the network
+ * that one party usually has to itself. Each connection counts as a client of its own, so limit connections in front of
+ * the server if one party may open many.
+ *
+ * **Messages.** To a server the proxy is one endpoint, which has at most 65,536 Message IDs in 247 seconds (RFC 7252
+ * §4.4). So that no client uses them up for all, each may cause a quarter of the messages that the
+ * [upstream][ForwardProxy.upstream] endpoint sends in that time, to one server and in all, by its
+ * `maxReservedMessageIdsPerPeer` and `maxReservedMessageIds`; each block of a body is one. Beyond that it gets 4.29
+ * with the time to wait. Requests from addresses that nobody verified have one such quarter together, and get 5.03.
  *
  * The server's own limits hold as well: the size of a request's body, block-wise transfers and observers are those of
  * [CoapServerConfig], and the requests in progress those of the server's endpoint.
@@ -60,7 +70,12 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
      */
     public val verifiesClientAddresses: Boolean = builder.verifiesClientAddresses
 
-    /** The largest response body the proxy puts together from blocks. A larger one is a 5.02. */
+    /**
+     * The largest response body the proxy puts together from blocks. A larger one is a 5.02. The proxy fetches the
+     * whole body before the client gets the first block, so one small request may cost the network behind it this
+     * much, also when the client wants no more. Where that network is slow, set it to what the devices there really
+     * have.
+     */
     public val maxResponseBodySize: Int = builder.maxResponseBodySize
 
     /** The most requests being forwarded at a time. Keep it below the server endpoint's `maxConcurrentRequests`. */

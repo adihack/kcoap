@@ -9,6 +9,7 @@ import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.client.ClientObservation
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.SentMessages
 import dev.kcoap.coap.client.resolvePeer
 import dev.kcoap.coap.client.wantsNoResponse
 import dev.kcoap.coap.stack.Blockwise
@@ -26,9 +27,11 @@ import dev.kcoap.transport.IpLiteral
 import dev.kcoap.transport.PeerIdentity
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -57,6 +60,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     /** What this proxy is called in a 5.08 (RFC 8768 §4). */
     private val name = config.name ?: ("proxy-" + PlatformCsprng.nextBytes(NAME_BYTES).toHex())
     private val slots = ProxySlots(config)
+    private val messages = ProxyMessages(proxy.upstream, config.verifiesClientAddresses)
     private val addresses = ProxyAddresses(proxy.addresses)
 
     /**
@@ -150,14 +154,6 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     }
 
     /**
-     * Whether the source of [inbound] is known not to be forged: by its link, or since its client returned an Echo
-     * value.
-     */
-    private suspend fun isAddressKnown(inbound: InboundRequest, options: OptionSet): Boolean =
-        inbound.link.capabilities.verifiesAddress || inbound.peerIdentity != PeerIdentity.None ||
-            server.addressVerification.verify(inbound.peer, options.echo, now())
-
-    /**
      * A deregistration under OSCORE ends the observation that the proxy has for this client and token, and no other
      * request can (RFC 8613 §4.1.3.5.1), so [resource] gets that observation before the server forgets it.
      */
@@ -166,6 +162,14 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         val observed = server.observations.resourceOf(inbound.peer, inbound.message.token) as? ProxiedResource ?: return
         if (observed.request.hasOscore) observed.handOver(resource)
     }
+
+    /**
+     * Whether the source of [inbound] is known not to be forged: by its link, or since its client returned an Echo
+     * value.
+     */
+    private suspend fun isAddressKnown(inbound: InboundRequest, options: OptionSet): Boolean =
+        inbound.link.capabilities.verifiesAddress || inbound.peerIdentity != PeerIdentity.None ||
+            server.addressVerification.verify(inbound.peer, options.echo, now())
 
     /** [message] as if its client had asked this server for [target] itself. */
     private fun localized(message: CoapMessage, target: CoapUri): CoapMessage = message.toBuilder().apply {
@@ -193,22 +197,36 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         val slot = ProxySlots.Slot(context.peer, resource.isUnverified, work)
         try {
             slots.take(slot)?.let { return limited(context.peer, it) }
-            return withContext(work) {
+            // The policy may have taken its time. Asked now that [forget] finds the place, so that one of the two
+            // sees it.
+            if (context.link?.hasEnded == true) return busy()
+            return withContext(work + SentMessages { sending(resource) }) {
                 withTimeoutOrNull(config.exchangeTimeout) { exchange(resource, context, slot) }
                     ?: failed(CoapCode.GATEWAY_TIMEOUT, resource, "no whole answer within ${config.exchangeTimeout}")
             }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
-            return when (slot.end) {
+            when (slot.end) {
                 null -> throw e
-                ProxySlots.End.GAVE_WAY -> limited(context.peer, Limit.PROXIED_EXCHANGES)
-                // Nobody gets it.
-                ProxySlots.End.CLIENT_IS_GONE -> busy()
+                ProxySlots.End.GAVE_WAY -> report(context.peer, Limit.PROXIED_EXCHANGES)
+                // Nobody gets the answer.
+                ProxySlots.End.CLIENT_IS_GONE -> Unit
             }
+            return failed(CoapCode.SERVICE_UNAVAILABLE, resource, "it gave its place to another request")
         } finally {
             work.cancel()
             withContext(NonCancellable) { slots.free(slot) }
         }
+    }
+
+    /** A message for [resource] is about to go to its server. */
+    private suspend fun sending(resource: ProxiedResource) {
+        val isPermitted = messages.count(resource.client, checkNotNull(resource.destination))
+        if (!isPermitted) {
+            report(resource.request.peer, Limit.PROXIED_MESSAGES_PER_CLIENT)
+            throw CoapException("A client's share of the messages is used", CoapException.Reason.IDENTIFIERS_EXHAUSTED)
+        }
+        resource.wentOut = true
     }
 
     private suspend fun exchange(
@@ -219,6 +237,11 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         val destination = destinationOf(resource) ?: return notForwarded()
         resource.destination = destination
         slots.assign(slot, destination)?.let { return limited(context.peer, it) }
+        messages.waitOf(resource.client, destination)?.let { wait ->
+            report(context.peer, Limit.PROXIED_MESSAGES_PER_CLIENT)
+            if (messages.isShared(resource.client)) return busy(wait)
+            return CoapResponse.tooManyRequests(atLeastASecond(wait))
+        }
         val time = now()
         val received = context.message
         val echo = received.options.echo
@@ -245,9 +268,13 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     }
 
     private fun registers(request: CoapMessage): Boolean =
-        request.options.observe == OBSERVE_REGISTER &&
-            (request.code == CoapCode.GET || request.code == CoapCode.FETCH) &&
+        request.options.observe == OBSERVE_REGISTER && isObserveMethod(request) &&
             (request.options.block2?.number ?: 0L) == 0L && !request.options.wantsNoResponse
+
+    private fun isObserveMethod(request: CoapMessage) = request.code == CoapCode.GET || request.code == CoapCode.FETCH
+
+    private suspend fun fitsOneMessage(request: CoapMessage, destination: Endpoint): Boolean =
+        Blockwise.fits(Blockwise.withLongestToken(request), client.limits(destination), reserve = 0)
 
     /**
      * Where the request of [resource] goes, or null when it does not. The name is looked up now, and only this
@@ -297,18 +324,18 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         destination: Endpoint.Udp,
         message: (observe: Long?) -> CoapMessage,
     ): CoapResponse {
-        val registration = message(OBSERVE_REGISTER)
-        val alone = if (resource.request.hasOscore) ExchangeKey(context.peer, context.message.token.toHex()) else null
         suspend fun once() = translated(client.send(destination, message(null), confirmable = true), resource)
+        val registration = message(OBSERVE_REGISTER)
         // The body of a FETCH that takes blocks cannot register (CoapClient.observe).
-        if (!Blockwise.fits(Blockwise.withLongestToken(registration), client.limits(destination), reserve = 0)) {
+        if (!fitsOneMessage(registration, destination)) {
             return once()
         }
+        val alone = if (resource.request.hasOscore) ExchangeKey(context.peer, context.message.token.toHex()) else null
         val observation = client.acquire(destination, registration, confirmable = true, identity = alone) {
             makeRoom(it, destination)
         }
         if (observation == null) {
-            server.endpoint.report(EndpointEvent.LimitReached(context.peer, Limit.PROXIED_OBSERVATIONS))
+            report(context.peer, Limit.PROXIED_OBSERVATIONS)
             return once()
         }
         val joins = observation.events.replayCache.isNotEmpty()
@@ -316,6 +343,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         if (held != null && proxy.upstream.now() - held.at >= held.response.options.maxAge.seconds) observation.renew()
         val collector = scope.launch { observation.events.collect { take(resource, it) } }
         resource.follow(ProxiedResource.Subscription(observation, collector))
+        if (!joins) sending(resource)
         resource.first.await()
         val answer = if (joins) once() else resource.current(now())
         resource.isObservable = !resource.hasEnded
@@ -345,10 +373,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         when (event) {
             is ClientObservation.Event.Notification -> {
                 val response = translated(event.response, resource)
-                val isTooLarge = response.payloadSize > MAX_NOTIFICATION
+                val isLast = response.payloadSize > MAX_NOTIFICATION || !response.isSuccess
                 // It may have come before this client did. The endpoints have a clock each, which started with them.
                 val age = proxy.upstream.now() - event.at
-                resource.update(response, now() - age, isLast = isTooLarge || !response.isSuccess)
+                resource.update(response, now() - age, isLast)
             }
             is ClientObservation.Event.Final -> resource.update(
                 translated(event.response, resource), now(), isLast = true,
@@ -405,12 +433,23 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     private fun failed(code: CoapCode, resource: ProxiedResource, detail: String): CoapResponse {
         log.debug { "$code for ${resource.request.peer} from ${resource.label}: ${oneLine(detail)}" }
         return when (code) {
-            CoapCode.GATEWAY_TIMEOUT -> error(code, "No answer from the server")
+            CoapCode.GATEWAY_TIMEOUT -> error(code, NO_ANSWER)
             CoapCode.BAD_GATEWAY -> error(code, BAD_ANSWER)
-            CoapCode.SERVICE_UNAVAILABLE -> busy()
+            // RFC 7252 §5.9.3.4: with Max-Age it has the client send the request again. Not one that the server may
+            // have acted on already, and would act on twice.
+            CoapCode.SERVICE_UNAVAILABLE -> {
+                val mayHaveRun = resource.wentOut && !isIdempotent(resource.request)
+                if (mayHaveRun) error(CoapCode.GATEWAY_TIMEOUT, NO_ANSWER) else busy()
+            }
             else -> error(code, null)
         }
     }
+
+    /**
+     * Whether a request has the same effect if it comes twice (RFC 7252 §5.1, RFC 8132 §2, §3); under OSCORE as far
+     * as it shows.
+     */
+    private fun isIdempotent(request: ProxyRequest): Boolean = request.method in IDEMPOTENT
 
     /** [text], in which there may be something of a peer's, without line breaks and what else a log should not have. */
     private fun oneLine(text: String?): String =
@@ -420,13 +459,21 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     private fun error(code: CoapCode, diagnostic: String?) =
         CoapResponse.error(code, diagnostic).withOptions { maxAge(0) }
 
-    private fun busy(): CoapResponse =
+    private fun busy(retryAfter: Duration = RETRY_AFTER): CoapResponse =
         CoapResponse.error(CoapCode.SERVICE_UNAVAILABLE, "The proxy is busy").withOptions {
-            maxAge(RETRY_AFTER.inWholeSeconds)
+            maxAge(atLeastASecond(retryAfter).inWholeSeconds)
         }
 
-    private fun limited(peer: Endpoint, limit: Limit): CoapResponse {
+    /** [wait] in whole seconds, not shorter: sooner it is no use. */
+    private fun atLeastASecond(wait: Duration): Duration =
+        ceil(wait.toDouble(DurationUnit.SECONDS)).toLong().coerceAtLeast(1).seconds
+
+    private fun report(peer: Endpoint, limit: Limit) {
         server.endpoint.report(EndpointEvent.LimitReached(peer, limit))
+    }
+
+    private fun limited(peer: Endpoint, limit: Limit): CoapResponse {
+        report(peer, limit)
         return if (limit == Limit.PROXIED_EXCHANGES_PER_CLIENT) CoapResponse.tooManyRequests(RETRY_AFTER) else busy()
     }
 
@@ -455,6 +502,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         const val OBSERVE_DEREGISTER = 1L
         const val NAME_BYTES = 4
         const val BAD_ANSWER = "No usable answer from the server"
+        const val NO_ANSWER = "No answer from the server"
 
         /** The largest notification the proxy keeps. */
         const val MAX_NOTIFICATION = 65_536
@@ -467,6 +515,8 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
 
         /** A resolver has its own limit, which is shorter; this is for one that has none. */
         val LOOKUP_TIMEOUT = 30.seconds
+
+        val IDEMPOTENT = setOf(CoapCode.GET, CoapCode.FETCH, CoapCode.PUT, CoapCode.DELETE, CoapCode.IPATCH)
 
         val URI_OPTIONS = listOf(
             CoapOptions.URI_HOST, CoapOptions.URI_PORT, CoapOptions.URI_PATH, CoapOptions.URI_QUERY,

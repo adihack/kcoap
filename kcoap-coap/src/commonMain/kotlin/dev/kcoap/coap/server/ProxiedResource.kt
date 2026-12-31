@@ -57,6 +57,13 @@ internal class ProxiedResource(
     @Volatile
     var destination: Endpoint.Udp? = null
 
+    /** Whether something was sent for the request, which the server may have acted on. */
+    @Volatile
+    var wentOut: Boolean = false
+
+    /** Whom it counts for in the proxy's limits. */
+    val client: ProxyClient = ProxyClient.of(request.peer, isUnverified)
+
     /** The proxy's observation that this request is to end, handed over by the resource that had it ([handOver]). */
     @Volatile
     var ending: Subscription? = null

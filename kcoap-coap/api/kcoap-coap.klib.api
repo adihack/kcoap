@@ -206,6 +206,7 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry PROXIED_EXCHANGES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES|null[0]
             enum entry PROXIED_EXCHANGES_PER_CLIENT // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES_PER_CLIENT|null[0]
             enum entry PROXIED_EXCHANGES_PER_ORIGIN // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES_PER_ORIGIN|null[0]
+            enum entry PROXIED_MESSAGES_PER_CLIENT // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_MESSAGES_PER_CLIENT|null[0]
             enum entry PROXIED_OBSERVATIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_OBSERVATIONS|null[0]
             enum entry VERIFIED_ADDRESSES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.VERIFIED_ADDRESSES|null[0]
 

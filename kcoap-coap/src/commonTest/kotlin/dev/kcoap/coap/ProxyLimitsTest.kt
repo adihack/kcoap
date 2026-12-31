@@ -1,20 +1,31 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.RetryAfter
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.ForwardProxyConfig
+import dev.kcoap.coap.server.ProxyPolicy
+import dev.kcoap.coap.server.ProxyRequest
+import dev.kcoap.coap.server.ProxyTargets
+import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -234,5 +245,164 @@ class ProxyLimitsTest {
         delay(10.minutes)
         setup.assertIdle()
         assertEquals(0, setup.upstream.stats().exchanges)
+    }
+
+    /**
+     * RFC 7252 §5.9.3.4: a 5.03 has the client try again, so it says that nothing was done. Of a request that went out
+     * already that is not known, and a POST that runs twice is not one that ran once.
+     */
+    @Test
+    fun aRequestThatWentOutIsNotSaidToBeUndone() = runTest {
+        val setup = setup { maxExchangesPerOrigin = 2 }
+        var runs = 0
+        setup.origin {
+            resource("orders") {
+                get { CoapResponse.content("$runs") }
+                post {
+                    runs++
+                    delay(3.seconds)
+                    CoapResponse.changed()
+                }
+                put { awaitCancellation() }
+            }
+        }
+        val uri = CoapUri.parse("coap://10.20.0.7/orders")
+        val greedy = setup.clientAt(1)
+        val posts = List(2) {
+            async { RetryAfter().request(greedy, CoapRequest.Builder(CoapCode.POST, uri).payload("$it").build()) }
+        }
+        delay(2.seconds)
+        val other = setup.clientAt(2)
+        assertEquals("2", other.get(uri).payloadAsText())
+        val answers = posts.map { it.await() }
+        assertEquals(listOf(CoapCode.GATEWAY_TIMEOUT, CoapCode.CHANGED), answers.map { it.code })
+        assertEquals(0, answers[0].options.maxAge)
+        assertEquals(2, runs)
+
+        // What has the same effect twice may be tried again at once.
+        val puts = List(2) { async { greedy.put(uri, byteArrayOf(it.toByte())) } }
+        delay(2.seconds)
+        assertEquals("2", other.get(uri).payloadAsText())
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, puts[0].await().code)
+        puts[1].await()
+        setup.assertIdle()
+    }
+
+    /** Everybody with IPv6 has a whole /64 of addresses, and receives at each of them. */
+    @Test
+    fun anIpv6ClientIsItsNetwork() = runTest {
+        val setup = setup {
+            maxExchangesPerOrigin = 4
+            maxExchangesPerClient = 4
+        }
+        val held = (1..4).map { hold(setup.client(Endpoint.Udp("2001:db8:0:1::$it", 4000)), origin = 1) }
+        val fifth = setup.client(Endpoint.Udp("2001:db8:0:1:ffff::5", 4000)).get("coap://10.20.1.2/now")
+        assertEquals(CoapCode.TOO_MANY_REQUESTS, fifth.code)
+        val other = setup.client(Endpoint.Udp("2001:db8:0:2::1", 4000)).get("coap://10.20.1.1/now")
+        assertEquals("now", other.payloadAsText())
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, held[0].await().code, "the oldest of the client with the most")
+        held.forEach { it.await() }
+        setup.assertIdle()
+    }
+
+    /** Whoever closed its connection while the policy was still thinking has nothing forwarded. */
+    @Test
+    fun aRequestOfAClosedConnectionTakesNoPlace() = runTest {
+        val udp = StackFixture(this)
+        val upstream = CoapEndpoint(udp.network.attach(ProxyFixture.INSIDE), backgroundScope, udp.endpointConfig())
+        val web = ReliableFixture(this)
+        val network = ProxyTargets { network("10.20.0.0/16") }
+        val slow = object : ProxyPolicy by network {
+            override suspend fun permitsTarget(request: ProxyRequest): Boolean {
+                delay(1.seconds)
+                return network.permitsTarget(request)
+            }
+        }
+        val address = CoapUri.parse("coap+tcp://127.0.0.1")
+        val server = web.server(config = CoapServerConfig(proxy = ForwardProxy(listOf(address), slow, upstream))) {}
+        repeat(3) {
+            val client = web.client(CoapClientConfig { proxy = address })
+            repeat(8) { launch { runCatching { client.get("coap://10.20.0.7/$it") } } }
+            delay(500.milliseconds)
+            client.endpoint.close()
+        }
+        delay(5.seconds)
+        assertEquals(0, server.stats().proxiedExchanges)
+        assertEquals(emptyList(), udp.traffic.map { it.message })
+    }
+
+    /**
+     * RFC 7252 §4.4: to a server the proxy is one endpoint, with 65,536 Message IDs for four minutes. One client that
+     * asks much, one request after the other, may not use up what the others need as well.
+     */
+    @Test
+    fun aClientDoesNotUseUpTheMessageIdsForAServer() = runTest {
+        val stack = StackFixture(this)
+        val few = stack.endpointConfig().toBuilder().apply { maxReservedMessageIdsPerPeer = 40 }.build()
+        val setup = proxied(stack = stack, upstreamConfig = few)
+        for (host in 7..8) {
+            setup.origin(Endpoint.Udp("10.20.0.$host", 5683)) {
+                resource("now") { get { CoapResponse.content("now") } }
+            }
+        }
+        val greedy = setup.clientAt(1)
+        val codes = List(30) { greedy.get("coap://10.20.0.7/now").code }
+        assertEquals(List(10) { CoapCode.CONTENT } + List(20) { CoapCode.TOO_MANY_REQUESTS }, codes)
+        val port = setup.clientAt(1, 4001).get("coap://10.20.0.7/now")
+        assertEquals(CoapCode.TOO_MANY_REQUESTS, port.code, "whatever its port")
+        val wait = assertNotNull(port.options.maxAge)
+        assertTrue(wait in 200..250, "$wait")
+        assertEquals(setOf(Limit.PROXIED_MESSAGES_PER_CLIENT), setup.limits.toSet())
+        assertEquals(CoapCode.CONTENT, greedy.get("coap://10.20.0.8/now").code, "another server")
+        assertEquals(CoapCode.CONTENT, setup.clientAt(2).get("coap://10.20.0.7/now").code, "another client")
+        delay(wait.seconds)
+        assertEquals(CoapCode.CONTENT, greedy.get("coap://10.20.0.7/now").code)
+        setup.assertIdle()
+    }
+
+    /** A body in blocks is as many messages as it has blocks, and nobody can tell before the server says so. */
+    @Test
+    fun theBlocksOfABodyCountEach() = runTest {
+        val stack = StackFixture(this)
+        val few = stack.endpointConfig().toBuilder().apply { maxReservedMessageIdsPerPeer = 80 }.build()
+        val setup = proxied(stack = stack, upstreamConfig = few)
+        setup.origin { resource("big") { get { CoapResponse.content(ByteArray(30_000)) } } }
+        val greedy = setup.clientAt(1)
+        assertEquals(30_000, greedy.get("coap://10.20.0.7/big").payloadSize)
+        assertEquals(CoapCode.TOO_MANY_REQUESTS, greedy.get("coap://10.20.0.7/other").code)
+        assertEquals(CoapCode.NOT_FOUND, setup.clientAt(2).get("coap://10.20.0.7/other").code)
+    }
+
+    /** What was begun may go on for as long again, and no further. */
+    @Test
+    fun aBodyThatNeverEndsTakesTwoSharesAtMost() = runTest {
+        val stack = StackFixture(this)
+        val few = stack.endpointConfig().toBuilder().apply { maxReservedMessageIdsPerPeer = 40 }.build()
+        val setup = proxied(stack = stack, upstreamConfig = few)
+        setup.origin { resource("big") { get { CoapResponse.content(ByteArray(200_000)) } } }
+        val answer = setup.clientAt(1).get("coap://10.20.0.7/big")
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, answer.code)
+        assertEquals(20, setup.forwarded.size)
+        assertEquals(listOf(Limit.PROXIED_MESSAGES_PER_CLIENT), setup.limits)
+        setup.assertIdle()
+    }
+
+    /** Where addresses are verified, those that are not have one share together, and take nothing from the others. */
+    @Test
+    fun unverifiedClientsShareTheirMessages() = runTest {
+        val stack = StackFixture(this)
+        val few = stack.endpointConfig().toBuilder().apply { maxReservedMessageIdsPerPeer = 40 }.build()
+        val setup = proxied(stack = stack, upstreamConfig = few) { }
+        setup.scriptedOrigin { request ->
+            CoapMessage.response(request, CoapCode.CHANGED) {
+                if (CoapOptions.OSCORE.number in request.options) options { oscore(byteArrayOf()) }
+            }
+        }
+        val codes = List(12) {
+            setup.raw().ask(CoapCode.POST) { options { proxyUri("coap://10.20.0.7").oscore(byteArrayOf(9)) } }.code
+        }
+        assertEquals(List(10) { CoapCode.CHANGED } + List(2) { CoapCode.SERVICE_UNAVAILABLE }, codes)
+        assertEquals(CoapCode.CHANGED, setup.clientAt(1).get("coap://10.20.0.7/now").code)
+        setup.assertIdle()
     }
 }
