@@ -90,8 +90,10 @@ public class PeerSecurity(
      * [OscoreClient] with one context or a [CombinedRequestSecurity]; the context inside any other
      * [ClientMessageSecurity] is the application's to add and remove.
      *
-     * When the repository of [contexts] fails, or refuses the context as [ExpiringContexts] does once the credential of
-     * the peer has expired, its exception passes and what was installed for [peer] stays.
+     * When the repository of [contexts] refuses the new context, as [ExpiringContexts] does once the credential of the
+     * peer has expired, or fails to take it, its exception passes and what was installed for [peer] stays. When it fails
+     * only after that, as it takes the old context out or, after a key update, the new one in its place, its exception
+     * passes too, but [security] is installed.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun install(peer: Endpoint, security: ClientMessageSecurity) {
