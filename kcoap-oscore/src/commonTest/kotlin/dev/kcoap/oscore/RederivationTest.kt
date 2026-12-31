@@ -234,6 +234,32 @@ class RederivationTest {
         assertContentEquals(id, kidContextOf(client.protect().message))
     }
 
+    /**
+     * And the other way round: a server that has the context may know it by the bare ID only and refuse the wrapped one.
+     * Then the next request carries the bare ID, so that one that got lost does not make every other one fail.
+     */
+    @Test
+    fun rfc8613AppendixB2AWrappedIdThatNobodyAnswersIsNotWrappedTheNextTime() = runTest {
+        val client = OscoreClient(association())
+        exchange(client, OscoreServer(repository()))
+        val id = assertNotNull(kidContextOf(client.protect().message))
+        repeat(2) {
+            for (expected in listOf(id, Rederivation.wrap(id))) {
+                val unanswered = List(2) { client.protect() }
+                unanswered.forEach { assertContentEquals(expected, kidContextOf(it.message)) }
+                unanswered.forEach { it.onExchangeEnded() }
+            }
+        }
+
+        // Before the server is known to have the context the ID is always wrapped (steps 1 and 3).
+        val first = OscoreClient(association())
+        repeat(3) {
+            val request1 = first.protect()
+            assertNotNull(Rederivation.unwrap(assertNotNull(kidContextOf(request1.message))))
+            request1.onExchangeEnded()
+        }
+    }
+
     /** Step 1 is optional: a server that lost the context begins with step 2, with the ID Context wrapped or not. */
     @Test
     fun rfc8613AppendixB2AServerAnswersAnyClientThatDoesWhatTheTextSays() = runTest {

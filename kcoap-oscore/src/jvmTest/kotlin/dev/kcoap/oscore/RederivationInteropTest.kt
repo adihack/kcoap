@@ -23,6 +23,7 @@ import java.io.File
 import java.net.DatagramSocket
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -149,6 +150,65 @@ class RederivationInteropTest {
                 useServer(client, server, "fourth")
                 assertOneRun(wire)
                 client.close()
+            }
+        } catch (e: Throwable) {
+            System.err.println("libcoap log:\n${Docker.logs(containers.last()).takeLast(20_000)}")
+            throw e
+        }
+    }
+
+    /**
+     * A request that nobody answers costs one more at most, also after [ClientRederivation.renew]. And that together with
+     * a new client, which is a new session to libcoap, is what the README has for requests that go on failing.
+     */
+    @Test
+    fun rfc8613AppendixB2KcoapClientGetsOverALostRequestToLibcoapServer() = runBlocking {
+        Docker.assumeLibcoap()
+        val port = DatagramSocket(0).use { it.localPort }
+        val server = "coap://127.0.0.1:$port"
+        writeConf("server.conf", sender = "02", recipient = "01")
+        containers += Docker.server(
+            confDir, "coap-server", "-A", "127.0.0.1", "-p", "$port", "-E", "/conf/server.conf", "-d", "5", "-v", "7",
+        )
+        val isCut = AtomicBoolean(false)
+        val link = object : MessageInterceptor {
+            override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? = message.takeUnless { isCut.get() }
+        }
+
+        suspend fun startClient(association: ClientRederivation): CoapClient {
+            val config = CoapClientConfig {
+                security = OscoreClient(association)
+                requestTimeout = 2.seconds
+            }
+            val endpoint = CoapEndpointConfig { interceptors = listOf(link) }
+            return CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope, config, endpoint)
+        }
+        suspend fun CoapClient.areAnswered(count: Int) =
+            List(count) { runCatching { get("$server/time").code }.getOrNull() == CoapCode.CONTENT }
+        try {
+            withTimeout(60.seconds) {
+                for (isRenewed in listOf(false, true)) {
+                    val association = association()
+                    val client = startClient(association)
+                    waitUntilUp { client.ping(server) }
+                    assertEquals(listOf(true), client.areAnswered(1))
+                    if (isRenewed) {
+                        association.renew()
+                        assertEquals(listOf(true), client.areAnswered(1))
+                    }
+                    isCut.set(true)
+                    assertFailsWith<CoapException> { client.get("$server/time") }
+                    isCut.set(false)
+
+                    val answered = client.areAnswered(9)
+                    assertEquals(List(8) { true }, answered.drop(1), "renewed: $isRenewed, $answered")
+                    client.close()
+
+                    association.renew()
+                    val other = startClient(association)
+                    assertEquals(List(9) { true }, other.areAnswered(9), "a new client")
+                    other.close()
+                }
             }
         } catch (e: Throwable) {
             System.err.println("libcoap log:\n${Docker.logs(containers.last()).takeLast(20_000)}")

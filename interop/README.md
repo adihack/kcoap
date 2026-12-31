@@ -346,7 +346,8 @@ configuration, where neither side stores a sequence number:
   `/time`, by a first client, by one that started again, and by the first one after a restart of the server. libcoap
   takes an ID Context that it does not know for a new one only when that is wrapped in a CBOR byte string, so the first
   request after its restart fails, and the next one brings the new context. The test counts the R2 that came back: one
-  for each of the three.
+  for each of the three. Another test loses a request, which costs one more at most, and goes on with `renew()` and a new
+  client.
 - `coap-client -E` → `CoapServer` with a `ServerRederivation`: GET and a Block2 download in 64-byte blocks, then, after
   a restart of the server, a Block1 upload and Observe. Each run of `coap-client` is a client that started again, and
   the test counts one 4.01 for each.

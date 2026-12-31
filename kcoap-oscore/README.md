@@ -212,7 +212,8 @@ client believes nothing that does not verify.
 
 - *Its server restarted.* It answers the next request with an unprotected error or not at all, so that one fails with
   `UNVERIFIED_RESPONSE` or a timeout. The one after it brings the new keys, but a POST or PATCH fails once more. When
-  requests keep failing, call `ClientRederivation.renew()`.
+  requests keep failing, call `ClientRederivation.renew()` and go on with a new `CoapClient`: libcoap expects a client
+  to begin once in a session, and that is its address and port.
 - *kcoap's server restarted.* libcoap's client runs the exchange when a session begins, so one that goes on running
   needs a new session. The interop tests start a new `coap-client` each time and do not cover that.
 

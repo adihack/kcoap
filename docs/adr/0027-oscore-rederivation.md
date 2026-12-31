@@ -49,7 +49,8 @@ RFC 8613 §4.3 lets the signaling messages of CoAP over TCP and WebSockets be pr
   request #1 from others, and one may go by the wrapping alone, as libcoap's does. Such a server lets the first request
   after its restart fail, and the next one brings the new context. An ID that is always wrapped would save that request,
   but the RFC wraps it during the protocol only, and a server that takes each wrapped one for request #1 would never
-  leave it.
+  leave it. If the wrapped ID gets no verified answer either, the bare one is next: the request before may just have got
+  lost, and a server that has the context may know it by the bare ID only.
 
 ## Decision: signaling stays unprotected
 

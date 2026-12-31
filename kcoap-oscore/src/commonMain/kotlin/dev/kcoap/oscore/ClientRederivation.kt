@@ -52,8 +52,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * block-wise body begins again unless that could run a POST or PATCH twice. A body in Q-Block (RFC 9177) that was under
  * way fails.
  *
- * With `CoapClientConfig.echoRetry` off nothing goes again: the application gets the 4.01 and repeats its request. The
- * Echo option it has is not the server's and means nothing outside kcoap-coap's client.
+ * With `CoapClientConfig.echoRetry` off nothing goes again: the application gets the 4.01 and repeats its request, within
+ * 45 seconds, since a later one is a first request again. The Echo option in the 4.01 is not the server's and means
+ * nothing outside kcoap-coap's client.
  *
  * **What needs a context first:**
  * - A request that wants no response (No-Response, RFC 7967) fails with a `MessageSecurityException` until the server
@@ -72,9 +73,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * its ID Context is wrapped in a CBOR byte string, which is what step 1 says, while established contexts name
  * themselves without. libcoap does so. It answers other requests with an unprotected 4.00 or not at all, which fails
  * the request (`UNVERIFIED_RESPONSE`, or a timeout). This client wraps the ID again in the next request, and that one
- * brings the new context, as after a restart of a kcoap server. It does not give its context up, since anybody can send
- * an unprotected error or keep an answer away. If requests keep failing like that, [renew] makes the next one start
- * like the first.
+ * brings the new context, as after a restart of a kcoap server. If nothing that verifies answers that one either, the
+ * next has the bare ID again, for a server that has the context and knows it by that. The client does not give its
+ * context up, since anybody can send an unprotected error or keep an answer away. If requests keep failing like that,
+ * [renew] makes the next one start like the first. libcoap's server expects that once from an address and port, so with
+ * it take a new `CoapClient` as well.
  *
  * The [parameters][SecurityContextParameters] are needed for every run, so do not
  * [destroy][SecurityContextParameters.destroy] them before the last request. They have no ID Context, which Appendix
@@ -122,9 +125,10 @@ public class ClientRederivation(
         val isStale: Boolean get() = isUntaken && derived.elapsedNow() >= Rederivation.MAX_TRANSMIT_SPAN
 
         /**
-         * Whether requests carry the ID wrapped in a CBOR byte string, as while the protocol runs. After a request that
-         * nobody answered so that it verified they do so again: the server may have lost the context, and one may know
-         * request #1 by the wrapping only.
+         * Whether requests carry the ID wrapped in a CBOR byte string: while the protocol runs, and later after a
+         * request with the bare ID that nobody answered so that it verified. The server may have lost the context then,
+         * and one may know request #1 by the wrapping only. Another one that has it may know it by the bare ID only, so
+         * after a wrapped ID without an answer the bare one is next.
          */
         @Volatile
         var isWrapped: Boolean = true
@@ -136,9 +140,9 @@ public class ClientRederivation(
             isWrapped = false
         }
 
-        /** A request ended that wanted a response. When it went out there had been [answersBefore]. */
-        fun ended(answersBefore: Long) {
-            if (answers == answersBefore) isWrapped = true
+        /** A request ended that wanted a response. It went out after [answersBefore], and [wasWrapped] or not. */
+        fun ended(answersBefore: Long, wasWrapped: Boolean) {
+            if (isConfirmed && answers == answersBefore) isWrapped = !wasWrapped
         }
     }
 

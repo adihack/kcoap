@@ -226,6 +226,9 @@ public class OscoreClient(
         /** What [run] had for [ClientRederivation.Run.answers] when the request went out. */
         private val answersBefore = run?.answers ?: 0
 
+        /** And for [ClientRederivation.Run.isWrapped]. */
+        private val wasWrapped = run?.isWrapped == true
+
         /** The association that counts this request as one that may bring a context, until the exchange ends. */
         private val counting = AtomicReference(run?.takeIf { it.isUseless }?.association?.also { it.started() })
 
@@ -317,7 +320,7 @@ public class OscoreClient(
 
         /** Every request has a Partial IV of its own, so only a body that needs a context waits for this. */
         override suspend fun onExchangeEnded() {
-            if (!isSilent) run?.ended(answersBefore)
+            if (!isSilent) run?.ended(answersBefore, wasWrapped)
             counting.exchange(null)?.ended()
         }
 
