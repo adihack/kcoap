@@ -304,6 +304,8 @@ Certificates and keys:
   that instead of `CertificateFormatException`.
 - **`CwtClaimsSet.confirmationKey` can be null**, since a claims set without a key decodes now. EDHOC still refuses one
   as a credential. *Migration:* handle null where your code reads the key.
+- **A `kcwt` from a peer is a `CredentialIdentifier.Kcwt`** and no longer an `Other`, and a `when` over the sealed class
+  needs a branch for it. *Migration:* a `CredentialResolver` that read it from `Other.header` takes `Kcwt.token`.
 - **`CborMap.sortedDeterministically()` also sorts the maps inside.** *Migration:* make hashes and signatures of such
   a map again.
 
@@ -340,6 +342,9 @@ Security:
   issuers you name, with the audience, the times and the subject. **No revocation**, and a token with a floating-point
   time is refused ([tokens](kcoap-cose/README.md#tokens)). `CwtClaimsSet` has every claim of RFC 8392 now, and a key ID
   alone in `cnf`.
+- **Tokens as EDHOC credentials** (`kcwt`, RFC 9528 §3.5): a server trusts the issuer of its devices instead of a list
+  of their keys, with `TrustedCredentials(cwtValidator = TrustedIssuers(...))`. What the issuer says about a peer is in
+  `EdhocSession.peerCredential.verifiedClaims` ([example](kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list)).
 - **`KtorTlsListener`**, a `coaps+tcp` server on the JVM and Android, with optional or required client certificates that
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).

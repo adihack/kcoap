@@ -123,7 +123,7 @@ implemented last; the interfaces and rules around it are in place now (`architec
 |---|---|---|
 | §3.2, §5 | Methods 0–3, Initiator and Responder, sans-IO state machines | done |
 | §3.3.2 | Connection identifier encoding, one for each identifier, enforced on receipt, in the CoAP prefix too | done |
-| §3.5 | Credentials: CCS by `kid` / `kccs`, X.509 by `x5t` / `x5chain`, whose keyUsage has to allow what the method does with the key (App. D.1); CWT and C509; of several under one `kid`, one with an unusable key is passed over (§3.5.3) | partial (no CWT, C509) |
+| §3.5 | Credentials: CCS by `kid` / `kccs`, X.509 by `x5t` / `x5chain`, whose keyUsage has to allow what the method does with the key (App. D.1), CWT by `kid` / `kcwt`; C509; of several under one `kid`, one with an unusable key is passed over (§3.5.3) | partial (no C509, `x5u`, `x5bag`) |
 | §3.6, §10.2 | Suites 0–6 and 24; 25 registered but not implemented (Ed448) | done |
 | §3.8 | EAD, criticality, padding | done |
 | §4 | Key schedule: HKDF (SHA-2), KMAC256 (SHAKE256), transcript hashes | done |

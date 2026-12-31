@@ -50,11 +50,11 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
   and neither on Apple and Linux native. `coaps+ws` has a client, on Apple and the web by default and elsewhere with an
   `HttpClient` of yours that checks the server's name; a server needs something in front that ends TLS
   ([TLS per runtime](docs/platforms.md#tls-support-per-runtime)).
-- **Certificates** can be pinned or validated up to an authority of yours in EDHOC.
+- **Certificates** can be pinned or validated up to an authority of yours in EDHOC, and CBOR Web Tokens likewise.
   [Revocation is not checked](kcoap-crypto/README.md#certificates), and RSA is not supported there.
 - **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more.
-- **Missing from the RFCs:** proxying and multicast in CoAP, Appendix B.2 of OSCORE, the reverse message flow and CWT
-  credentials in EDHOC. The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
+- **Missing from the RFCs:** proxying and multicast in CoAP, Appendix B.2 of OSCORE, and the reverse message flow
+  in EDHOC. The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
 ## Installation
 
@@ -168,7 +168,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | Hop-Limit | 8768 | partial: the option and 5.08 exist; the processing belongs to proxies, which kcoap does not have yet | `CoapModelTest` |
 | CoAP over TCP and WebSockets: CSM, Ping/Pong, Release, Abort, BERT, Observe | 8323 | partial: `coaps+tcp` on the JVM and Android only, client and server, with certificates; `coaps+ws` as a client only, on the ktor engine's TLS where it authenticates the server (by default Apple and browsers; on the JVM with an application's `HttpClient`); both cross-tested ([platforms](docs/platforms.md#tls-support-per-runtime)) | RFC 8323 figures byte for byte; in-memory and loopback tests; libcoap both directions over TCP and WebSockets |
 | OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |
-| EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25, CWT and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
+| EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25 and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
 | Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done (JVM, Android) | round trips with real ML-KEM and ML-DSA; libedhoc (liboqs) both roles |
 | EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do | RFC 9668 Figure 4 byte for byte; full-stack tests; aiocoap and Californium both roles |
 | ML-KEM, ML-DSA | FIPS 203, 204 | done (JVM, Android) | NIST ACVP vectors |

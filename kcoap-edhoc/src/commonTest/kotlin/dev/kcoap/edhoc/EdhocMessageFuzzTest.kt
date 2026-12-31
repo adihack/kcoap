@@ -1,5 +1,8 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.cbor.CborArray
+import dev.kcoap.cbor.CborBytes
+import dev.kcoap.cbor.CborMap
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseCurve
 import dev.kcoap.cose.CoseKey
@@ -130,6 +133,12 @@ class EdhocMessageFuzzTest {
             CredentialIdentifier.X509Chain(listOf(ByteArray(30) { 0x30 })),
             CredentialIdentifier.X509Chain(listOf(ByteArray(30) { 0x30 }, ByteArray(20) { 0x31 })),
             CredentialIdentifier.Kccs(CwtClaimsSet("client", key)),
+            CredentialIdentifier.Kcwt(
+                CborArray(
+                    CborBytes(byteArrayOf()), CborMap(), CborBytes(CwtClaimsSet("client", key).encoded),
+                    CborBytes(ByteArray(64)),
+                ).encode(),
+            ),
         )
     }
 

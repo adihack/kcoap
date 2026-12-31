@@ -135,13 +135,13 @@ MISSING = [
         "DTLS": "coap-core-21", "multicast": "coap-core-8", "proxying": "coap-core-7", "Hop-Limit": "coap-core-17"}),
     ("kcoap-oscore/README.md", "Not yet:", {
         "Appendix B.2": "oscore-8", "outer Block-wise": "oscore-2", "OSCORE over HTTP": "oscore-7"}),
-    ("kcoap-edhoc/README.md", "Not implemented:", {"CWT": "edhoc-3", "C509": "edhoc-3"}),
+    ("kcoap-edhoc/README.md", "Not implemented:", {"C509": "edhoc-3", "x5u": "edhoc-3"}),
     ("kcoap-edhoc-oscore/README.md", "Not yet:", {
         "reverse message flow": "edhoc-oscore-3", "live interop": "edhoc-oscore-7"}),
     ("SECURITY.md", "- features documented as not implemented", {
         "DTLS": "coap-core-21", "Appendix B.2": "oscore-8"}),
     ("docs/roadmap.md", "| 3 |", {"`cnf`": "foundations-2"}),
-    ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "CWT": "edhoc-3"}),
+    ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "C509": "edhoc-3"}),
     ("docs/roadmap.md", "| 7 |", {"Outer Block-wise": "oscore-2", "B.2 open": "oscore-8"}),
     ("docs/roadmap.md", "| 8 |", {"proxying": "coap-core-7", "multicast": "coap-core-8"}),
     ("docs/roadmap.md", "| 9 |", {"the reverse flow": "edhoc-oscore-3", "Outer Block1": "edhoc-oscore-4"}),

@@ -214,7 +214,6 @@
 2 max-line-length kcoap-coap/src/jvmTest/kotlin/dev/kcoap/coap/interop/LibcoapClientAgainstKcoapTlsTest.kt
 2 max-line-length kcoap-common/src/commonTest/kotlin/dev/kcoap/common/FailuresTest.kt
 2 max-line-length kcoap-common/src/webTest/kotlin/dev/kcoap/common/NativeFailuresTest.kt
-1 max-line-length kcoap-cose/src/commonMain/kotlin/dev/kcoap/cose/CwtClaimsSet.kt
 10 max-line-length kcoap-cose/src/commonTest/kotlin/dev/kcoap/cose/CoseTest.kt
 6 max-line-length kcoap-crypto-default/src/commonMain/kotlin/dev/kcoap/crypto/backend/DefaultCryptoBackend.kt
 1 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AesBlockTest.kt

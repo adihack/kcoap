@@ -1070,7 +1070,7 @@ benchmarks and deployments ask for them.
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
 | `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
-| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
+| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25 and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |

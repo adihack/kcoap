@@ -85,9 +85,9 @@ keeps the answers too.
 | `EdhocSession`, `Message3` | PRK_out, PRK_exporter, `exporter`, `oscoreMasterSecret/Salt`, `keyUpdate` (Appendix H), peer credential, C_I / C_R; `Message3` is message_3 with the session it completes |
 | `EdhocPeerErrorException` | The peer sent an error message; `retryWith` is the suite of the next message_1 after error code 2 |
 | `CipherSuite`, `KeyExchangeAlgorithm` | Registry of RFC 9528 §10.2 plus suite -24; the key exchange is Diffie-Hellman or KEM |
-| `AuthenticationCredential` | CRED_x as CCS or DER certificate, with the authentication key; certificates are parsed by `dev.kcoap.crypto.x509.X509Certificate` (kcoap-crypto) |
-| `CredentialIdentifier` | ID_CRED_x: `KeyId`, `X509Thumbprint`, `X509Chain`, `Kccs`, `Other` |
-| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through a `CertificateValidator`, such as kcoap-crypto's `X509PathValidator` |
+| `AuthenticationCredential` | CRED_x as CCS, CWT or DER certificate, with the authentication key; certificates are parsed by `dev.kcoap.crypto.x509.X509Certificate` (kcoap-crypto) |
+| `CredentialIdentifier` | ID_CRED_x: `KeyId`, `X509Thumbprint`, `X509Chain`, `Kccs`, `Kcwt`, `Other` |
+| `CredentialResolver`, `TrustedCredentials` | Resolves and authorizes a received ID_CRED_x; chains go through a `CertificateValidator`, such as kcoap-crypto's `X509PathValidator`, and tokens through a `CwtValidator`, such as kcoap-cose's `TrustedIssuers` |
 | `LocalCredential` | Own CRED_x, ID_CRED_x, private key handle, and whether it signs or does static DH |
 | `EadHandler`, `EadItem` | Produce and consume EAD_1..4; critical labels are enforced, padding is dropped |
 | `ConnectionIdentifierProvider`, `EphemeralKeySource` | Injection points for C_I / C_R and ephemeral keys (trace replay) |
@@ -110,7 +110,7 @@ both in the configuration and when a Responder receives such a message_1.
   encoding, TH_2/TH_3/TH_4, PRK_2e / PRK_3e2m / PRK_4e3m / PRK_out, and the long-PLAINTEXT_2 keystream
   of Appendix G.
 - Connection identifiers and compact 'kid' encoding (§3.3.2, §3.5.3.2), enforced on receipt.
-- Credentials by `kid`, `x5t` (SHA-256/64, SHA-256, SHA-384, SHAKE256), `x5chain` and `kccs`;
+- Credentials by `kid`, `x5t` (SHA-256/64, SHA-256, SHA-384, SHAKE256), `x5chain`, `kccs` and `kcwt`;
   non-unique kids are tried in turn (§3.5.3), and one whose key is off its curve is passed over.
   Certificates are parsed by kcoap-crypto's `x509` package
   (Ed25519, X25519, X448, P-256, P-384 and ML-DSA-44/65/87 keys), which throws only
@@ -122,10 +122,10 @@ both in the configuration and when a Responder receives such a message_1.
   and of at most 1024 data items, which are checked before any is built. The labels of a map may come in any
   order: the credentials of RFC 9529 are not sorted. The peer learns which message was malformed, and
   `EdhocException.message` has the reason.
-- A CCS whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow, and one with `alg` only
+- A CCS or CWT whose COSE_Key has `key_ops` (RFC 9052 §7.1) authenticates only with what they allow, and one with `alg` only
   with that algorithm: ES256 or ESP256, ES384 or ESP384, EdDSA or Ed25519 (RFC 9864). Static DH is none of COSE's
   algorithms, so its key has no `alg`. `LocalCredential` refuses an own one that forbids its use. The `exp` and `nbf` claims of a CCS are **not** enforced; a
-  `CredentialResolver` can (see `CwtClaimsSet`).
+  `CredentialResolver` can (see `CwtClaimsSet`). Those of a CWT are, by `TrustedIssuers`.
 - Public keys and all cryptographic field lengths are validated (§9.2, §9.8), including the X25519 all-zero
   check. An x-only P-256 or P-384 share is expanded to the uncompressed point with kcoap-crypto's `Sec1`
   before the backend sees it, which checks that x is on the curve in common code: the same share fails the
@@ -146,7 +146,7 @@ both in the configuration and when a Responder receives such a message_1.
 
 A failed peer authentication sends the same error whatever failed: code 1 with the diagnostic
 "Authentication failed" for an untrusted credential sent by value, a trusted one that does not fit the
-suite, a certificate chain the validator rejects, and a Signature_or_MAC_2 or _3 that does not verify.
+suite, a certificate chain or a token the validator rejects, and a Signature_or_MAC_2 or _3 that does not verify.
 A probing Initiator, which knows K_3 with signature methods, cannot tell which credentials are trusted
 from the answer; `EdhocException.message` and the WARN log keep the precise reason. Errors about the
 peer's own input (malformed messages, wrong lengths, a ciphertext that does not decrypt) stay specific.
@@ -204,7 +204,79 @@ val devices = X509PathValidator(
 - With `ExpectedIdentity.NotChecked` every peer of the authority authenticates; authorize then on
   `EdhocSession.peerCredential` (its `certificate`), before you act on what it sends.
 
-Not implemented: CWT (`kcwt`) and C509 credentials, `x5u`/`c5u` retrieval, EAD-specific security
+### Tokens: an issuer instead of a list
+
+A CBOR Web Token (CWT, RFC 8392) is a claims set with a peer's name and key that an issuer signed. It does what a
+certificate does, with one signature and in about 200 bytes. The issuer writes one for each peer, for example
+when it is commissioned:
+
+```kotlin
+val deviceToken = Cwt.sign(
+    CwtClaimsSet(
+        subject = "device-17", confirmationKey = devicePublicKey, issuer = "fleet.example",
+        audience = listOf("gateway.example"), issuedAt = now, expirationTime = now + 30.days,
+        otherClaims = CborMap(CborText("role") to CborText("sensor")),
+    ),
+    issuerKeys.privateKey, crypto,
+).encode()
+```
+
+The device gets its token, the issuer's public key and the name of its gateway:
+
+```kotlin
+val initiatorConfig = EdhocInitiatorConfig(
+    method = EdhocMethod.SIGNATURE_SIGNATURE,
+    cipherSuites = listOf(CipherSuite.SUITE_2),
+    credentials = listOf(
+        LocalCredential.signature(
+            AuthenticationCredential.cwt(deviceToken),
+            CredentialIdentifier.Kcwt(deviceToken),
+            deviceKeys.privateKey,
+        ),
+    ),
+    credentialResolver = TrustedCredentials(
+        crypto, credentials = emptyList(),
+        cwtValidator = TrustedIssuers(
+            crypto,
+            issuers = listOf(CwtIssuer("fleet.example", issuerPublicKey)),
+            audience = "fleet.example/devices",
+            // Without this, every device of the fleet could pass for the gateway.
+            subject = ExpectedSubject.named("gateway.example"),
+        ),
+    ),
+)
+```
+
+The server has a token of its own, for the audience `fleet.example/devices`. It knows the issuer and no device key:
+
+```kotlin
+credentialResolver = TrustedCredentials(
+    crypto, credentials = emptyList(),
+    cwtValidator = TrustedIssuers(
+        crypto,
+        issuers = listOf(CwtIssuer("fleet.example", issuerPublicKey)),
+        audience = "gateway.example",
+        subject = ExpectedSubject { claims -> claims.subject in inventory },
+    ),
+),
+```
+
+After the handshake `EdhocSession.peerCredential.verifiedClaims` has what the issuer says about the peer, such as the
+`role` above:
+
+- **Authorize on `verifiedClaims`**, and not on `claimsSet`. The first is there only when a `CwtValidator` accepted the
+  token in this session. The second is there for every CCS and CWT, whoever wrote it.
+- **The key in the token has to be the peer's.** EDHOC proves that, so a token that somebody copied is of no use to them.
+- **A pinned CWT is trusted as it is**, like a pinned certificate: nobody checks its signature or its times, and it has no
+  `verifiedClaims`.
+- **A `kid` can name a token without sending it.** `TrustedCredentials(knownCwts = ...)` takes the tokens this side
+  knows. They are found by the `kid` of their COSE_Key, and the validator decides on them at each use.
+- **A token is checked at the handshake only.** The OSCORE context that comes out of it outlives the token unless
+  kcoap-edhoc-oscore's `ExpiringContexts` ends it. Revocation is not checked
+  ([kcoap-cose](../kcoap-cose/README.md#tokens) says more).
+- A token without a COSE_Key in its `cnf` claim is malformed here (RFC 9528 §3.5.3.1), and so is an encrypted one.
+
+Not implemented: C509 credentials, `x5u`/`c5u` retrieval, `x5bag`, EAD-specific security
 applications, and §7 deduplication (left to the transport). Both roles refuse a C_R equal to C_I
 (RFC 9668 §4.1), because with OSCORE both would become the same Recipient ID (§3.3.3).
 
@@ -216,6 +288,7 @@ applications, and §7 deduplication (left to the transport). Both roles refuse a
 | RFC 9529 §3 (trace 2) | Method 3, suite 2, CCS by `kid`: the rejected first message_1 and the error `02 02`, renegotiation to SUITES_I = [6, 2], then the same values as trace 1 plus SALT_3e2m, G_RX, SALT_4e3m, G_IY |
 | RFC 9529 §4 | All 15 invalid messages are rejected: encoding errors, wrong key lengths, x ≥ p, points off the curve (before Y is generated), the low-order X25519 point (Y destroyed), a short MAC, non-deterministic CBOR |
 | Certificate chains | `CertificateHandshakeTest`, on every target: methods 0–3 with suites 0, 2 and 24 between peers with certificates from an authority below a common root, by `x5chain` and by `x5t`; one refused chain for each reason, in both roles, with the same answer to the peer |
+| Tokens | `CwtHandshakeTest`, on every target: methods 0–3 with suites 0, 2 and 24 between peers with tokens of one issuer, by `kcwt` and by `kid`; one refused token for each reason, in both roles, with the same answer to the peer; a copied token; a token with a MAC; ML-DSA with the test double |
 | Round trips | Every method × suites 0–6 and 24 (every suite the backend supports: on WebCrypto not 4 and 5); both identifier encodings; message_4 on and off; EAD and padding; credentials by value; non-unique kids |
 | Secrets (RFC 9528 §9.8) | `SecretWipingTest`: every PRK, salt, AEAD key, nonce and shared secret, seen as the array the backend gets, is zero and every ephemeral key destroyed after a handshake that succeeds, meets a tampered message or fails at any one backend call, on both sides |
 | Suite negotiation | `SuiteNegotiationTest`: for every suite and method on every target, `isSupportedBy` is true exactly when a loopback handshake succeeds (the default backend, one without ChaCha20/Poly1305 and ES256, the PQ test double); SUITES_R holds only runnable suites; a selected suite the Responder cannot run gets error code 2 and the retry succeeds; SUITES_I and retries draw only on runnable suites; missing curves, KEMs and algorithms are named; `supportedBy` in both roles |
