@@ -79,7 +79,7 @@
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ClockCheck.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/CoapEndpoint.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/CoapEndpointConfig.kt
-6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ConnectionDriver.kt
+5 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ConnectionDriver.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ConnectionLink.kt
 13 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/DatagramLink.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/DeduplicationCache.kt

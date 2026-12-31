@@ -48,9 +48,6 @@ internal interface ConnectionOwner {
     /** A response or notification arrived on [driver]. */
     suspend fun onResponse(driver: ConnectionDriver, message: CoapMessage)
 
-    /** The peer released the connection (RFC 8323 §5.5). */
-    suspend fun onReleased(driver: ConnectionDriver, holdOff: Duration?)
-
     /** [driver]'s connection is over; called once. Its transport closes later, once what is queued went out. */
     suspend fun onClosed(driver: ConnectionDriver, reason: String)
 
@@ -140,6 +137,11 @@ internal class ConnectionDriver(
     var isUsable: Boolean = false
         private set
 
+    /** Until when the peer asked not to connect to it again as it released the connection (RFC 8323 §5.5). */
+    @Volatile
+    var holdOffUntil: Duration? = null
+        private set
+
     val peerIdentity: PeerIdentity get() = connection.peerIdentity
 
     /** The message framing, for sizing blocks. */
@@ -195,15 +197,16 @@ internal class ConnectionDriver(
         reader?.start()
     }
 
-    /** Waits until the connection is established, or else gone. */
+    /**
+     * Waits until the connection is usable, or else gone. It may be usable already: the CSM of the peer may have come
+     * since the caller looked.
+     */
     suspend fun awaitSettled() {
-        if (!established.isCompleted) {
-            try {
-                established.await()
-                return
-            } catch (e: CoapException) {
-                // Closed before the CSM exchange: wait until it is gone.
-            }
+        try {
+            established.await()
+            if (isUsable) return
+        } catch (e: CoapException) {
+            // Closed before the CSM exchange: wait until it is gone.
         }
         retired.await()
     }
@@ -375,6 +378,8 @@ internal class ConnectionDriver(
                 is ConnectionEffect.Established -> settings = effect.settings
                 is ConnectionEffect.PingAnswered -> pings.remove(effect.ping)?.complete(true)
                 is ConnectionEffect.PingFailed -> pings.remove(effect.ping)?.complete(false)
+                // Here and not in [execute], as the close may be executed before the Release that came ahead of it.
+                is ConnectionEffect.PeerReleased -> holdOffUntil = effect.holdOff?.let { owner.now() + it }
                 is ConnectionEffect.Closed -> {
                     outbound.close()
                     queuedBytes.value = 0
@@ -408,7 +413,6 @@ internal class ConnectionDriver(
             is ConnectionEffect.DeliverRequest -> owner.onRequest(this, effect.message, effect.sequence)
             is ConnectionEffect.DeliverResponse -> owner.onResponse(this, effect.message)
             is ConnectionEffect.Established -> established.complete(Unit)
-            is ConnectionEffect.PeerReleased -> owner.onReleased(this, effect.holdOff)
             is ConnectionEffect.Closed -> {
                 established.completeExceptionally(
                     CoapException("The connection to $peer closed: ${effect.reason}", CoapException.Reason.CONNECTION_CLOSED),
@@ -422,7 +426,9 @@ internal class ConnectionDriver(
                 }
             }
             is ConnectionEffect.Event -> owner.onEvent(effect.event)
-            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> Unit
+            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed,
+            is ConnectionEffect.PeerReleased,
+            -> Unit
         }
     }
 
@@ -432,10 +438,11 @@ internal class ConnectionDriver(
             is ConnectionEffect.DeliverRequest -> "deliver a request from $peer"
             is ConnectionEffect.DeliverResponse -> "deliver a response from $peer"
             is ConnectionEffect.Established -> "report the connection to $peer as established"
-            is ConnectionEffect.PeerReleased -> "note that $peer released its connection"
             is ConnectionEffect.Closed -> "end the exchanges of the connection to $peer"
             is ConnectionEffect.Event -> "report ${event::class.simpleName}"
-            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed -> "update the connection to $peer"
+            is ConnectionEffect.Write, is ConnectionEffect.PingAnswered, is ConnectionEffect.PingFailed,
+            is ConnectionEffect.PeerReleased,
+            -> "update the connection to $peer"
         }
 
     /**

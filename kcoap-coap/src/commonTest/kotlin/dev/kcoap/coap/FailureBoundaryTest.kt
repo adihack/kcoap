@@ -278,7 +278,7 @@ class FailureBoundaryTest {
             this.reliable = reliable
         }
         val endpoint = CoapEndpoint(backgroundScope, config, connectors = listOf(fixture.connections.connector))
-        endpoint.requestHandler = object : RequestHandler {
+        endpoint.serveWith(object : RequestHandler {
             override val context: CoroutineContext = EmptyCoroutineContext
 
             override suspend fun handle(request: InboundRequest) = Unit
@@ -286,7 +286,7 @@ class FailureBoundaryTest {
             override suspend fun onSessionEnded(peer: Endpoint) = error("a bug while dropping the peer's state")
 
             override suspend fun onEndpointClosed() = error("a bug while stopping")
-        }
+        })
         val peer = Endpoint.Tcp("127.0.0.1", 5683)
         endpoint.limits(peer)
 

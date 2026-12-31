@@ -200,6 +200,25 @@ public class CoapServer private constructor(
     /** The root of the resource tree; requests to "/" go to its handlers. */
     public val root: CoapResource get() = rootResource
 
+    /** What [endpoint] calls. */
+    private val requestHandler = object : RequestHandler {
+        override val context: CoroutineContext get() = handlers
+
+        override suspend fun handle(request: InboundRequest) = process(request)
+
+        override suspend fun onSessionEnded(peer: Endpoint) {
+            proxying?.forget(peer)
+            observations.sessionEnded(peer)
+            allTransfers.forEach { it.forget(peer) }
+            outerBlocks.forget(peer)
+            allQBlock.forEach { it.forget(peer) }
+        }
+
+        override suspend fun onEndpointClosed() {
+            stop()
+        }
+    }
+
     init {
         rootResource.server = this
         ResourceBuilder(rootResource).routes()
@@ -208,24 +227,7 @@ public class CoapServer private constructor(
             // A /.well-known/core the application defined itself takes precedence.
             if (container.child(WellKnownCore.NAME) == null) container.add(WellKnownCore(this))
         }
-        check(endpoint.requestHandler == null) { "$endpoint already has a server" }
-        endpoint.requestHandler = object : RequestHandler {
-            override val context: CoroutineContext get() = handlers
-
-            override suspend fun handle(request: InboundRequest) = process(request)
-
-            override suspend fun onSessionEnded(peer: Endpoint) {
-                proxying?.forget(peer)
-                observations.sessionEnded(peer)
-                allTransfers.forEach { it.forget(peer) }
-                outerBlocks.forget(peer)
-                allQBlock.forEach { it.forget(peer) }
-            }
-
-            override suspend fun onEndpointClosed() {
-                stop()
-            }
-        }
+        check(endpoint.serveWith(requestHandler)) { "$endpoint already has a server" }
         if (config.qBlock.isEnabled) {
             // RFC 9177 §11 does not recommend Q-Block in NoSec mode, which requests without OSCORE use, also on a
             // server with message security (it answers them unprotected).
@@ -287,7 +289,7 @@ public class CoapServer private constructor(
      * Runs to the end even in a cancelled coroutine, such as that of a handler which closes its own server.
      */
     public suspend fun close(): Unit = withContext(NonCancellable) {
-        endpoint.requestHandler = null
+        endpoint.stopServing(requestHandler)
         stop()
         if (ownsEndpoint) endpoint.close()
         log.info { "Server stopped" }
@@ -766,7 +768,7 @@ public class CoapServer private constructor(
                     // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
                     // here because it stopped meanwhile, the observer bounds are reached (§7), another identity
                     // has the endpoint and token (ADR 0008), the client deregistered or left meanwhile, or the
-                    // resource was removed.
+                    // resource or the security context was removed.
                     observation = null
                     if (resource is ProxiedResource) answer = resource.unobserved(answer)
                     answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
@@ -1042,6 +1044,7 @@ public class CoapServer private constructor(
         ObservationRegistry.Registration.DEREGISTERED,
         ObservationRegistry.Registration.LINK_ENDED,
         ObservationRegistry.Registration.REMOVED,
+        ObservationRegistry.Registration.SECURITY_CONTEXT_GONE,
         -> null
     }
 

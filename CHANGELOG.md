@@ -500,6 +500,10 @@ CoAP:
 - **A failure on one message no longer harms others**: one response that could not be protected closed a whole
   connection, or the UDP endpoint.
 - **A listener goes on after a failed `accept`**, for example when the process had no file descriptor left.
+- **Things that happen in the same moment no longer undo each other**, where several threads run. A request on a
+  connection that had just become ready waited until it closed. A client forgot the Hold-Off of a server that closed the
+  connection right after its Release. An observer could miss the latest state when its acknowledgement and the next
+  change came together. And closing a `CoapServer` twice cut off the next one on the same endpoint.
 - **Two busy peers on one connection no longer stop reading each other**, and a slow link is not taken for a dead one,
   down to about 17 KB/s.
 - **A request names the address of its URI when a resolver sends it to another one**, in Uri-Host and Uri-Port.
@@ -518,7 +522,8 @@ CoAP:
 - **`CoapUri.parse` keeps emoji** next to a percent-encoding, and does not read `coap://h:80x/` as port 80.
 - **`CoapUri.toString` encodes every host that is no address.** One with a colon, which a peer can put into Uri-Host, went
   into logs as it was, line breaks included.
-- **With several log sinks, one that throws no longer keeps the record from the others.**
+- **With several log sinks, one that throws no longer keeps the record from the others.** And changes that several
+  threads make with `KcoapLogging.configure` at once are all kept.
 
 OSCORE and EDHOC:
 
@@ -536,6 +541,8 @@ OSCORE and EDHOC:
 - **An ID Context of more than 255 bytes that requests should carry is refused at once**, not at the first request.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
+- **An `EdhocSession` that is destroyed during a `keyUpdate` stays destroyed**, and of two updates at the same time one
+  fails with an `IllegalStateException`. They could leave keys that the peer does not have.
 - **Several credentials with one `kid` are all tried**, also when one of them has a key that is off its curve.
 
 Sockets:

@@ -74,6 +74,9 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /** The resource left the server's tree while the registration was still being answered. */
         REMOVED,
+
+        /** The security context of the registration was withdrawn, or gave way to others, before it was answered. */
+        SECURITY_CONTEXT_GONE,
     }
 
     /**
@@ -148,7 +151,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * (ADR 0008). Nor is one added that the client took back while it was [answered][pending], nor one whose connection
      * or DTLS session is over ([Registration.LINK_ENDED]): it would stay until the resource next changes, and each new
      * connection of a client is a new peer, so clients that come and go would fill the lists. Nor is one of a resource
-     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]).
+     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]), nor one whose security context
+     * is gone, which would hear nothing either ([Registration.SECURITY_CONTEXT_GONE]).
      */
     suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
@@ -189,6 +193,11 @@ internal class ObservationRegistry(private val server: CoapServer) {
         if (observation.resource.root !== server.root) {
             remove(observation, ObserverRemoved.Reason.RESOURCE_REMOVED)
             return Registration.REMOVED
+        }
+        // Likewise for the context, now that it says that it is observed: a repository that is full keeps those.
+        if (observation.unprotected?.isCurrent() == false) {
+            remove(observation, ObserverRemoved.Reason.SECURITY_CONTEXT_GONE)
+            return Registration.SECURITY_CONTEXT_GONE
         }
         return Registration.ADDED
     }
@@ -396,6 +405,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
  * observer: the refusal says nothing about the client, and §4.5 asks only that it eventually sees the latest
  * state. That state goes once a back-off has passed ([refused]), with any change meanwhile folded into it.
  */
+@OptIn(ExperimentalAtomicApi::class)
 internal class ServerObservation(
     private val server: CoapServer,
     val resource: ObservableResource,
@@ -444,8 +454,8 @@ internal class ServerObservation(
     var isActive: Boolean = true
         private set
 
-    @Volatile
-    private var outstanding: Delivery? = null
+    /** The notification on its way. Set under [mutex], but [onOutcome] clears it without. */
+    private val outstanding = AtomicReference<Delivery?>(null)
 
     @Volatile
     private var scheduled = false
@@ -499,7 +509,7 @@ internal class ServerObservation(
     suspend fun onRegistrationSent(delivery: Delivery?, confirmable: Boolean, now: Duration) {
         val changed = mutex.withLock {
             // On a multi-threaded dispatcher the ACK may already have been processed.
-            outstanding = delivery?.takeIf { it.isOutstanding }
+            outstanding.store(delivery?.takeIf { it.isOutstanding })
             if (confirmable) policy.sent(confirmable = true, now)
             registrationSent = true
             hasNews()
@@ -513,8 +523,9 @@ internal class ServerObservation(
             server.observations.remove(this, reason, detail)
             return
         }
-        if (outstanding !== delivery) return
-        outstanding = null
+        // In one step, or this could clear the next one, which a change sends at the same time: nobody would then send
+        // what that one was superseded by.
+        if (!outstanding.compareAndSet(delivery, null)) return
         // A replacement that never went out, or a change while a NON held the slot: send the latest.
         if (delivery.isSuperseded) resendDue = true
         if (hasNews()) schedule()
@@ -635,7 +646,7 @@ internal class ServerObservation(
         if (body != null && !body.isSettled(now, server.config.nonConfirmableNotificationInterval)) return@withLock
         // Recorded transmissions that completed meanwhile (an outcome raced the recording) no longer count. A
         // Non-confirmable one holds the slot until onOutcome, which sends the latest state.
-        val current = outstanding?.takeIf { it.isOutstanding }
+        val current = outstanding.load()?.takeIf { it.isOutstanding }
         if (current != null && !current.isConfirmable) return@withLock
         resendDue = false
         // RFC 9175 §2.4 item 3: a body to an address that is not verified (any more) waits for every ACK. Only a
@@ -661,7 +672,7 @@ internal class ServerObservation(
             // RFC 7641 §4.5.1: a Non-confirmable notification holds the client's NSTART slot this long.
             val slotHold = if (confirmable) null else server.config.nonConfirmableNotificationInterval
             // If its outcome arrives before this assignment, isOutstanding is false and the next change sends anew.
-            outstanding = link.notify(notification, confirmable, this, slotHold)
+            outstanding.store(link.notify(notification, confirmable, this, slotHold))
             policy.sent(confirmable, now)
             refusals = 0
         } catch (e: CoapException) {

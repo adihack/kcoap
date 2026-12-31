@@ -352,14 +352,14 @@ class ConnectionFailureTest {
     fun rfc8323Section5_5ARejectedRequestDoesNotHoldUpARelease() = runTest {
         val fixture = ReliableFixture(this, chunkSize = Int.MAX_VALUE)
         val endpoint = CoapEndpoint(backgroundScope, fixture.endpointConfig(), listeners = listOf(fixture.listen()))
-        endpoint.requestHandler = object : RequestHandler {
+        endpoint.serveWith(object : RequestHandler {
             override val context: CoroutineContext = EmptyCoroutineContext
 
             override suspend fun handle(request: InboundRequest) =
                 request.reject(EndpointEvent.MessageRejected.Reason.UNRECOGNIZED_CRITICAL_OPTION, "options 9")
 
             override suspend fun onEndpointClosed() = Unit
-        }
+        })
         endpoint.attach()
         val raw = fixture.connections.connector.connect(server) as InMemoryByteStream
         raw.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, false).toMessage()))

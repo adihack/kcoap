@@ -230,13 +230,13 @@ class TransportCancellationTest {
         val fixture = StackFixture(this)
         val transport = fixture.transport()
         val endpoint = CoapEndpoint(transport, backgroundScope, fixture.endpointConfig().logged())
-        endpoint.requestHandler = object : RequestHandler {
+        endpoint.serveWith(object : RequestHandler {
             override val context: CoroutineContext = EmptyCoroutineContext
 
             override suspend fun handle(request: InboundRequest) = Unit
 
             override suspend fun onEndpointClosed() = throw closedSelector()
-        }
+        })
         withTimeout(1.seconds) { endpoint.close() }
         assertTrue(transport.isClosed)
         assertEquals(CoapException.Reason.CLOSED, withTimeout(1.seconds) { endpoint.awaitClosed() }.reason)

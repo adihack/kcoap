@@ -232,6 +232,25 @@ class EndpointLifecycleTest {
         collector.cancel()
     }
 
+    /** An endpoint has one server at most, and closing one that is closed already does not take the next one's place. */
+    @Test
+    fun aServerClosedTwiceDoesNotCutOffTheNextOneOfItsEndpoint() = runTest {
+        val fixture = StackFixture(this)
+        val endpoint = fixture.endpoint()
+        fun server(name: String) = CoapServer(endpoint) { resource("name") { get { CoapResponse.content(name) } } }
+        val first = server("first")
+        assertTrue("already has a server" in assertFailsWith<IllegalStateException> { server("another") }.message!!)
+        val client = fixture.client()
+        val uri = fixture.uri(first, "/name")
+        assertEquals("first", client.get(uri).payloadAsText(), "the refused one took nothing over")
+
+        first.close()
+        server("second")
+        first.close()
+
+        assertEquals("second", client.get(uri).payloadAsText())
+    }
+
     /** A resource that stops the device: close() cancels its handler, and goes on in it to the end. */
     @Test
     fun aHandlerMayCloseItsOwnServer() = runTest {
