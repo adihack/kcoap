@@ -41,7 +41,7 @@ def rows(area, *numbers):
 
 
 # README.md, "Protocol support": the cell "RFC" and the rows behind it. None: the row has a state that no row of the
-# checklist has alone, since it is done for two targets and To do for the others (kmp-8).
+# checklist has alone. The code is done for every target, but kmp-8 also asks for its first run in CI and an audit.
 README = {
     "7252": rows("coap-core", "1-9", "x1-x5"),
     "6690": rows("coap-core", 10),

@@ -1,0 +1,193 @@
+# kcoap-crypto-pq
+
+Post-quantum `CryptoBackend` in common Kotlin, for every target: ML-KEM (FIPS 203) and ML-DSA (FIPS 204), for the
+EDHOC PQ cipher suites of draft-ietf-lake-pqsuites. With it EDHOC runs libedhoc's private suite -24 (ML-KEM-512 for the
+ephemeral key exchange, ML-DSA-44 for signatures) on iOS, macOS, Linux, in browsers and on Node.js too, not only on the
+JVM and Android.
+
+It is kcoap's own implementation, on the Kotlin standard library and `kcoap-crypto`. **Nobody outside the project has
+audited it.** Read [what it cannot promise](#side-channels) before you rely on it.
+
+```kotlin
+val crypto = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())   // kcoap-crypto-default
+val responder = crypto.generateKeyPair(KeyType.ML_KEM_512)
+val sent = crypto.encapsulate(KemAlgorithm.ML_KEM_512, responder.publicKey)
+val received = crypto.decapsulate(responder.privateKey, sent.ciphertext)   // same bytes as sent.sharedSecret()
+sent.destroy()                                                              // overwrites the sender's copy
+```
+
+## Which module when
+
+[`kcoap-crypto-bc`](../kcoap-crypto-bc/README.md) has the same algorithms from Bouncy Castle, for the JVM and Android.
+
+| Where | Take | Why |
+|---|---|---|
+| A JVM server, an Android app | `kcoap-crypto-bc` | Bouncy Castle is faster and has many more users and reviewers. On Android it also adds X25519, Ed25519 and ChaCha20/Poly1305 |
+| iOS, macOS, Linux native, browsers, Node.js | `kcoap-crypto-pq` | The only one there |
+| Common code that should have one backend everywhere, or a JVM application that wants no Bouncy Castle | `kcoap-crypto-pq` | It runs on the JVM and Android too, and gives the same results |
+
+Take one of the two, not one around the other: the outer one answers for ML-KEM and ML-DSA. The exception is an Android
+app that wants this module's ML-KEM and ML-DSA and Bouncy Castle's X25519, Ed25519 and ChaCha20/Poly1305. It writes
+`PostQuantumCryptoBackend(BouncyCastleCryptoBackend(DefaultCryptoBackend()))`. Keys have the same encodings in both
+modules, so a server on one and a client on the other work together, and a stored key moves between them.
+
+## What it does
+
+`PostQuantumCryptoBackend(classical)` implements `generateKeyPair`, `importKeyPair`, `sign`, `verify`, `encapsulate` and
+`decapsulate` for the ML-KEM and ML-DSA key types and delegates everything else (hashes, HMAC, AEADs, X25519, P-256,
+Ed25519 and the rest) to `classical`. Its `supports` members answer yes for ML-KEM and ML-DSA and pass every other
+question on ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)), so EDHOC offers suite -24 with it.
+
+```kotlin
+dependencies {
+    val kcoap = "0.1.0"                                       // one version for every kcoap module
+    implementation("dev.kcoap:kcoap-crypto-default:$kcoap")   // the classical algorithms, on cryptography-kotlin
+    implementation("dev.kcoap:kcoap-crypto-pq:$kcoap")        // ML-KEM and ML-DSA
+}
+```
+
+| Algorithm | Parameter sets | Spec |
+|---|---|---|
+| ML-KEM: KeyGen, Encaps, Decaps with implicit rejection | 512, 768, 1024 | FIPS 203 Algorithms 19-21 |
+| ML-DSA: KeyGen, Sign (always hedged), Verify | 44, 65, 87 | FIPS 204 Algorithms 1-3 |
+
+- ML-DSA is pure ML-DSA with an empty context string, as COSE uses it (RFC 9964 §5, ids -48/-49/-50).
+- Input checks: the lengths of keys and ciphertexts, the modulus check of encapsulation keys (FIPS 203 §7.2), the hash
+  check of decapsulation keys (§7.3), and the encoding of an ML-DSA signature with its hint (FIPS 204 Algorithm 21). A
+  tampered ciphertext of the right length is not an error: it decapsulates to the implicit-rejection secret
+  `J(z || c)`, so the failure shows up when the derived keys are used.
+- `verify` returns false for a wrong or malformed signature and throws only for a public key of the wrong length.
+- All randomness (`d || z`, `m`, `ξ`, `rnd`) comes from `classical.randomBytes` and is wiped after use, so a backend with
+  fixed random bytes replays known-answer vectors. A random source that returns the wrong number of bytes is rejected.
+- The backend has no state: any number of threads may use one. An operation does not suspend while it computes, so in a
+  browser it blocks the page for the time [below](#speed).
+
+## Key encodings
+
+| | Public key | Generated private key | Accepted by `importKeyPair` |
+|---|---|---|---|
+| ML-KEM-512 / 768 / 1024 | encapsulation key `ek`, 800 / 1184 / 1568 bytes | seed `d \|\| z`, 64 bytes | seed, or expanded `dk` of 1632 / 2400 / 3168 bytes |
+| ML-DSA-44 / 65 / 87 | `pk`, 1312 / 1952 / 2592 bytes | seed `ξ`, 32 bytes | seed, or expanded `sk` of 2560 / 4032 / 4896 bytes |
+
+They are those of the standards and of `kcoap-crypto-bc`. A generated key holds the seed, which is small and determines
+the whole key; every operation expands it again. An imported key stays in the encoding it was given. Prefer the seed:
+RFC 9964 §4 knows no other form of an ML-DSA key.
+
+An expanded key is checked in all its parts, which FIPS 203 §7.1 and FIPS 204 leave to its owner: that it belongs to the
+public key, that its secret values are in range, and that its parts belong together. An ML-DSA key is checked again for
+each signature, since a signature made with a damaged key can give the key away. Only a wrong `z` of ML-KEM or `K` of
+ML-DSA goes unnoticed: both are random values that nothing else in the key depends on.
+
+## Side channels
+
+What the code does:
+
+- **No branch, no array index and no division or remainder depends on a secret**, but for the two places below.
+  Compression in ML-KEM and decomposition in ML-DSA multiply by a rounded reciprocal instead of dividing, which is what
+  KyberSlash made use of elsewhere. Message bits and the choice between the shared secret and the rejection secret go
+  through masks made of whole integers, not through a condition that a compiler could turn into a branch, as happened
+  to the C reference code of ML-KEM (Clangover).
+- **The re-encrypted ciphertext is compared to the end**, with kcoap's constant-time comparison.
+- **Secrets are overwritten** when an operation ends, whether it succeeded or not: seeds, expanded keys, polynomials,
+  the state of the hash functions, and the rejected rounds of a signature.
+
+The two places where time or memory access does depend on something that comes from a secret, and why they are there:
+
+1. **Rejection sampling of the ML-DSA key** (`RejBoundedPoly`, FIPS 204 Algorithm 31) draws half bytes from a hash of the
+   seed and drops those that are out of range. *Which* it dropped shows in how the rest is moved together. That says
+   nothing of the half bytes it kept, which are the key. It has no branch on the value of a half byte.
+2. **The challenge of a signing round** (`SampleInBall`, Algorithm 29) uses positions from the commitment hash as array
+   indices. For the round that succeeds the hash is part of the signature. For a rejected one it is a hash of a
+   commitment that nobody sees, so somebody who read the positions from the cache would still have to find what was
+   hashed.
+
+How many rounds a signature takes, and which check a round failed, shows too. With hedged signing that comes from fresh
+randomness and not from the key
+([draft-connolly-cfrg-ml-dsa-security-considerations](https://datatracker.ietf.org/doc/draft-connolly-cfrg-ml-dsa-security-considerations/) §3.2.2).
+FIPS 204 says nothing about the two places above: the arguments are the project's own, and nobody outside has checked
+them.
+
+What common Kotlin cannot promise:
+
+- **What the compiler makes of it.** HotSpot, ART, V8, JavaScriptCore and LLVM may turn masks into branches, and which
+  they do changes with their versions. The release code for Linux on x86-64 was looked at once, as
+  [described below](#machine-code). The code that a just-in-time compiler makes was not, nor that for ARM. No timing
+  measurements were made on any target.
+- **That a secret is gone.** A garbage collector may move an array and leave the old copy behind, values pass through
+  registers and the stack, and nothing here can lock memory or keep it out of a core dump or a swap file.
+- **Faults and physical attacks.** Nothing defends against somebody who measures power or emissions, or who makes a
+  processor miscompute. Hedged signing (FIPS 204 §3.4) helps against some of it.
+
+Where that is not enough, keep the key in hardware or use an implementation made for your platform, behind a
+`CryptoBackend` of your own.
+
+### Machine code
+
+On 2026-12-31 every instruction of single operations was recorded in a release program for Linux on x86-64, built with
+Kotlin 2.5.0, with new random keys each time:
+
+- ML-KEM-512 and ML-KEM-1024: ten operations of key generation and encapsulation and ten decapsulations, half of these of
+  a changed ciphertext. For one parameter set each operation ran the same sequence of instructions every time, but for
+  the sampling of the matrix, which is public.
+- ML-DSA-44: four key generations and five signatures, compared by how many instructions each function ran. They
+  differed in the number of rounds, in the sampling of the public matrix, in the two places above, and in writing
+  the hint, which is part of the signature.
+
+It showed that LLVM had made a branch of the choice between the shared secret and the rejection secret, although the
+source had none. The mask is read from a volatile field since. The recording shows branches, not the addresses in memory
+that the code uses: that no index depends on a secret was checked by reading the source. No test repeats it, so another
+compiler version can undo it unnoticed.
+
+## Speed
+
+Milliseconds for one operation once the code is warm, on one core of an Intel Core i9-13980HX that was also building other
+things. Take them as orders of magnitude:
+
+| | JVM 21 | Linux native, release | js on Node.js 24 | wasmJs on Node.js 26 |
+|---|---|---|---|---|
+| ML-KEM-512: generate / encapsulate / decapsulate | 0.1 / 0.1 / 0.3 | 0.1 / 0.1 / 0.3 | 0.3 / 0.3 / 0.6 | 0.3 / 0.2 / 0.5 |
+| ML-KEM-1024: generate / encapsulate / decapsulate | 0.2 / 0.2 / 0.3 | 0.2 / 0.2 / 0.5 | 0.3 / 0.3 / 0.7 | 0.3 / 0.4 / 0.8 |
+| ML-DSA-44: generate / sign / verify | 0.4 / 1.4 / 0.5 | 0.4 / 1.9 / 0.5 | 0.8 / 5 / 1 | 0.8 / 3.5 / 0.9 |
+| ML-DSA-87: generate / sign / verify | 0.6 / 1.6 / 0.7 | 1 / 2.4 / 0.8 | 1.4 / 5 / 1.4 | 1.1 / 4 / 1.3 |
+
+- Signing is an average: the number of rounds varies, and with it the time, several times over.
+- The first operations take longer, until the code is compiled: 1 to 5 ms, and up to 30 ms for a signature in js.
+- Bouncy Castle took about half to two thirds of the time on the same JVM.
+- The Wasm code was measured without Binaryen, which a production build runs over it. Phones, Apple's targets and browsers
+  were not measured.
+
+## Not in it
+
+- HashML-DSA, context strings and deterministic signing: `CryptoBackend` has no operation for them, and COSE uses none.
+- SLH-DSA (FIPS 205) and hybrids with a classical algorithm.
+- A FIPS validation. The vectors are NIST's, but no laboratory has tested the module.
+- Platform implementations: JDK 24, OpenSSL 3.5 and CryptoKit have some of the parameter sets, and WebCrypto may get
+  them. This module does not look for them.
+
+## Verified by
+
+- The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) on every target: the capability
+  contract, the hostile inputs, NIST's ACVP vectors, and Project Wycheproof's cases for the values that turn up too
+  rarely for random tests, such as a coefficient exactly at a bound.
+- **Accumulated vectors** (`AccumulatedVectorsTest`): one digest over many operations with inputs from a SHAKE128 stream.
+  100 of each parameter set on every target, 10,000 of ML-KEM-768 and ML-DSA-44 on the JVM. The digests are those of
+  [CCTV](https://github.com/C2SP/CCTV) for ML-DSA and of Go's `crypto/mlkem` for ML-KEM-768; those of ML-KEM-512 and
+  1024 come from Bouncy Castle. The 10,000 operations of ML-DSA-65 and 87 run with `-Pkcoap.fuzz=1`
+  only.
+- **Bouncy Castle** on the JVM (`BouncyCastleDifferentialTest`): 1,000 rounds for each ML-KEM set and 500 for each
+  ML-DSA set, with new random keys. Each side generates, encapsulates and signs for the other, and expanded keys,
+  ciphertexts, secrets and signatures are compared byte for byte. Then a bit of a key, ciphertext or signature is
+  changed, and both must do the same with it.
+- **Every value** where there are few enough: rounding and compression of all 3,329 coefficients of ML-KEM, on every
+  target, and the decomposition of all 8,380,417 of ML-DSA on the JVM (`DecompositionOfEveryValueTest`). Tests of the
+  number-theoretic transforms, hints and samplers against plain versions of the standard's formulas.
+- **EDHOC**: suite -24 with this backend on both sides on every target (`PostQuantumHandshakeTest`,
+  `PostQuantumCombinedFlowTest`), with Bouncy Castle on the other side on the JVM, and live against libedhoc, whose
+  ML-KEM and ML-DSA are liboqs's, in both roles.
+- Every refused input, damaged expanded keys part by part, the wiping of drawn randomness, and one backend on many
+  threads.
+
+```bash
+./gradlew :kcoap-crypto-pq:allTests
+./gradlew :kcoap-crypto-pq:jvmTest -Pkcoap.fuzz=1 --tests '*AccumulatedVectorsJvmTest*'   # 30,000 signatures, 90 s
+```

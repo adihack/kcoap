@@ -30,6 +30,7 @@ implemented. New records take the next number.
 | [0022](0022-outer-blocks.md) | OSCORE messages that a proxy cut into Outer Blocks are put together in the CoAP stack, below message security, in places of their own | Accepted |
 | [0023](0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins | Accepted |
 | [0024](0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, which Maven Central's limits ask for and which needs Kotlin 2.5 | Accepted |
+| [0025](0025-post-quantum-in-common-kotlin.md) | ML-KEM and ML-DSA in common Kotlin in a module of their own, tested against Bouncy Castle, which stays the advice for the JVM and Android | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds

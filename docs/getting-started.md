@@ -103,9 +103,9 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 |---|---|---|
 | **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; supply durable sequence-number stores for keys that outlive the process ([sample application](../samples/jvm-consumer/README.md)) |
 | **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for Ed25519, X25519 and post-quantum | The jvm artifacts, from API level 26; Kotlin 2.4 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). **No Android has Ed25519, and X25519 is there for kcoap only on the newest**, so with `DefaultCryptoBackend` EDHOC runs suites 2, 3 and 24 (and 5 from Android 10 on) with P-256 and P-384 credentials. For the Ed25519 and X25519 keys of the examples below, pass `BouncyCastleCryptoBackend(DefaultCryptoBackend())` ([per API level](platforms.md#algorithms-and-edhoc-suites-per-target)) |
-| **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
-| **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
-| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.3 MB minified, 360 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
+| **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession. `kcoap-crypto-pq` for post-quantum |
+| **Linux gateway** (linuxX64) | as the JVM server, with `kcoap-crypto-pq` in the place of `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
+| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there; `kcoap-crypto-pq` adds suite -24. A minimal client with OSCORE bundles to about 1.3 MB minified, 360 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
 | **Node.js** (js, wasmJs) | as the browser | The WebSocket client only: kcoap ships no Node socket transport |
 
 [Platforms](platforms.md) has the minimum versions, the algorithms and EDHOC suites each target runs, the TLS per
@@ -337,7 +337,7 @@ one of them:
 // Every target: ML-KEM and ML-DSA in common Kotlin, everything else from the platform.
 val postQuantum = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())
 
-// JVM and Android: the same algorithms from Bouncy Castle, several times faster.
+// JVM and Android: the same algorithms from Bouncy Castle, which is faster.
 val postQuantumOnTheJvm = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 ```
 
@@ -358,8 +358,8 @@ peers.install(client, server, OscoreClient(session.oscore))
 
 Suite -24 is cross-tested against libedhoc in both roles with EDHOC's own messages
 ([kcoap-edhoc](../kcoap-edhoc/README.md)); over kcoap's CoAP stack it runs this way between kcoap's client and
-server (message_2 in Block2, message_3 in Block1), not yet against another CoAP implementation. Other targets do not
-run suite -24 yet (roadmap E3); EDHOC leaves it out there by itself.
+server (message_2 in Block2, message_3 in Block1), not yet against another CoAP implementation. With a backend that
+lacks ML-KEM or ML-DSA, EDHOC leaves suite -24 out by itself.
 
 ## Over TCP, TLS and WebSockets
 

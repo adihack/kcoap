@@ -4,7 +4,8 @@ The seam between kcoap's protocols and cryptography, and the building blocks the
 (OSCORE, EDHOC, COSE, DTLS) never calls a platform API: it calls a `CryptoBackend`, and what every
 backend would otherwise implement again is common code here. Pure Kotlin with no platform dependencies,
 so it builds for every target, browsers included; the backends live in `kcoap-crypto-default` (the
-platform's cryptography) and `kcoap-crypto-bc` (post-quantum on Bouncy Castle).
+platform's cryptography), `kcoap-crypto-pq` (post-quantum in common Kotlin) and `kcoap-crypto-bc` (post-quantum on
+Bouncy Castle).
 
 | Type | What it is |
 |---|---|

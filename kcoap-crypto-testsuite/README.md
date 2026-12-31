@@ -160,7 +160,7 @@ Every target (the UNIVERSAL tier): the suites are common code (the build checks 
 kotlinx-coroutines-test, which they build on, run everywhere, so a backend runs the same suite wherever it
 runs. kcoap-crypto-default runs it wherever kcoap's tests run: the JVM, Linux, JS and Wasm on Node.js, and
 macOS and the iOS simulator (`scripts/test apple`, CI's macOS job); browser test tasks are off in kcoap's
-build. kcoap-crypto-bc runs it on the JVM. A check of an algorithm the platform lacks passes when the backend
+build. kcoap-crypto-pq runs it, with the post-quantum suites, on the same targets, and kcoap-crypto-bc on the JVM. A check of an algorithm the platform lacks passes when the backend
 says so, such as X448 on Apple's CryptoKit or ChaCha20/Poly1305 on WebCrypto. On the
 JVM the suites use JUnit 5 (`kotlin-test-junit5`), the platform kcoap's own tests run on; a test task there
 needs `useJUnitPlatform()`.
@@ -182,5 +182,5 @@ abstract suites fail such backends, and that the post-quantum suites fail a back
 
 ```bash
 ./gradlew :kcoap-crypto-testsuite:allTests
-./gradlew :kcoap-crypto-default:allTests :kcoap-crypto-bc:jvmTest   # the suites on kcoap's backends
+./gradlew :kcoap-crypto-default:allTests :kcoap-crypto-pq:allTests :kcoap-crypto-bc:jvmTest   # on kcoap's backends
 ```

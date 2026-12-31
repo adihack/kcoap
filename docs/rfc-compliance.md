@@ -13,6 +13,8 @@ vectors where they exist and by interop runs against independent implementations
 | RFC 5869 | HKDF | done | RFC 5869 A.1–A.3; 35 cases of Wycheproof with SHA-384 |
 | RFC 7748, RFC 8032 | X25519 and X448, a shared secret of all zeros refused on every platform (§6.1, §6.2); Ed25519 | done | RFC 7748 §5.2 and §6, RFC 8032 §7.1 (`CurveVectorsTest`); `HostileInputConformanceTest` (Wycheproof cases with keys of low order), `AsymmetricTest` |
 | FIPS 202, SP 800-185 | SHAKE256 and KMAC256, in common code; SHA3-256, SHA3-512 and SHAKE128 inside kcoap | done | CAVP vectors and the KMAC256 samples 4 to 6 (`KeccakTest`), Bouncy Castle differential |
+| FIPS 203 | ML-KEM-512, 768 and 1024: Algorithms 19 to 21, with the checks of keys and ciphertexts of §7.2 and §7.3 | done, in common code for every target (`kcoap-crypto-pq`) and on Bouncy Castle (`kcoap-crypto-bc`) | NIST ACVP vectors and Wycheproof cases (`MlKemConformanceTest`), published digests over 10,000 operations, one against the other (`BouncyCastleDifferentialTest`) |
+| FIPS 204 | ML-DSA-44, 65 and 87: Algorithms 1 to 3, pure, hedged (§3.4), with the empty context of RFC 9964 §5; no HashML-DSA (§5.4), no other context | done, as ML-KEM | as ML-KEM (`MlDsaConformanceTest`), and the decomposition of each of the 8,380,417 coefficients |
 | RFC 8949 §4.2 | Deterministic CBOR: written always, demanded on reading as `CborStrictness` says | done; floats, indefinite lengths and integers beyond `Long` refused by decision ([ADR 0017](adr/0017-own-cbor.md)) | every example of Appendix A, accepted (`CborTest`) or refused (`Rfc8949RejectedExamplesTest`, with Appendix F), `CborStrictnessTest`, fuzzing |
 | RFC 8742 | CBOR sequences (EDHOC messages) | done | RFC 9529 traces |
 | RFC 9052 / 9053 | COSE structures and algorithms, as far as OSCORE and EDHOC need them; repeated labels refused (RFC 9052 §9), kty against crv and coordinate lengths (RFC 9053 §7), `key_ops` (RFC 9053 §2.2, §6.3.1) | partial: the `alg` of a key is compared with the algorithm it is used with (RFC 9052 §7.1), under its old or its RFC 9864 name; a `cnf` with an Encrypted_COSE_Key or a `kid` alone is refused | RFC 8613 C, RFC 9529, `CoseTest`, `CredentialTest` |
@@ -166,6 +168,6 @@ One exception: the KEM-based key exchange of draft-ietf-lake-pqsuites-02 §3 is 
 RFC 9528 §9.4 already allows a KEM in method 0 and libedhoc ships it as the private suite -24
 (`CipherSuite.SUITE_PQC_1`: ML-KEM-512, ML-DSA-44, AES-CCM-16-128-128, SHAKE256). The draft's suites
 have no code points yet (TBD1–TBD3); they can be declared as private `CipherSuite`s. Verified with real
-ML-KEM and ML-DSA (`kcoap-crypto-bc`) in round trips for suite -24 and a private ML-KEM-1024/ML-DSA-87
-suite, and live against libedhoc (liboqs) for suite -24 in both roles, with CCS (AKP COSE_Key) and
-ML-DSA-44 X.509 credentials.
+ML-KEM and ML-DSA (`kcoap-crypto-pq` on every target, `kcoap-crypto-bc` on the JVM, and one against the
+other) in round trips for suite -24 and a private ML-KEM-1024/ML-DSA-87 suite, and live against libedhoc
+(liboqs) for suite -24 in both roles, with CCS (AKP COSE_Key) and ML-DSA-44 X.509 credentials.

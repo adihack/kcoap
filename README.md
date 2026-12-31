@@ -169,9 +169,9 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | CoAP over TCP and WebSockets: CSM, Ping/Pong, Release, Abort, BERT, Observe | 8323 | partial: `coaps+tcp` on the JVM and Android only, client and server, with certificates; `coaps+ws` as a client only, on the ktor engine's TLS where it authenticates the server (by default Apple and browsers; on the JVM with an application's `HttpClient`); both cross-tested ([platforms](docs/platforms.md#tls-support-per-runtime)) | RFC 8323 figures byte for byte; in-memory and loopback tests; libcoap both directions over TCP and WebSockets |
 | OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |
 | EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25, CWT and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
-| Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done (JVM, Android) | round trips with real ML-KEM and ML-DSA; libedhoc (liboqs) both roles |
+| Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done | handshakes with real ML-KEM and ML-DSA on every platform; libedhoc (liboqs) both roles, from the JVM |
 | EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do | RFC 9668 Figure 4 byte for byte; full-stack tests; aiocoap and Californium both roles |
-| ML-KEM, ML-DSA | FIPS 203, 204 | done (JVM, Android) | NIST ACVP vectors |
+| ML-KEM, ML-DSA | FIPS 203, 204 | done: kcoap's own code on every platform, which nobody outside has audited, and Bouncy Castle's on the JVM and Android | vectors of NIST and Wycheproof; the two against each other |
 | DTLS 1.2 | 6347, 7925, 9146 | interfaces only; the engine comes last | — |
 
 ## How it is tested
@@ -206,7 +206,8 @@ only the cipher suites that run there.
 - **Browsers** have no UDP, so a page reaches devices through a proxy such as libcoap's `coap-server`, with OSCORE and
   EDHOC end to end ([how](docs/architecture.md#browsers), [sample](samples/js-consumer/README.md)). WebCrypto has no
   ChaCha20/Poly1305, so EDHOC suites 4 and 5 do not run there.
-- **Post-quantum EDHOC** runs on the JVM and Android only, with `kcoap-crypto-bc`.
+- **Post-quantum EDHOC** runs everywhere with [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) added, and on the JVM and
+  Android faster with `kcoap-crypto-bc`.
 - **Windows** is not tested.
 
 [Platforms](docs/platforms.md) has the minimum versions, the algorithms per platform, and what a mobile app must handle
@@ -224,6 +225,7 @@ The modules that an application adds:
 | [`kcoap-edhoc-oscore`](kcoap-edhoc-oscore/README.md) | EDHOC over CoAP, then OSCORE; brings the two above |
 | [`kcoap-crypto-default`](kcoap-crypto-default/README.md) | The platform's cryptography, through cryptography-kotlin |
 | [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Bouncy Castle for the JVM and Android: ML-KEM, ML-DSA, and what Android lacks |
+| [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) | ML-KEM and ML-DSA for every platform, in common Kotlin |
 | [`kcoap-transport-ktor`](kcoap-transport-ktor/README.md) | UDP and TCP, and on the JVM and Android `coaps+tcp` |
 | [`kcoap-transport-ktor-websocket`](kcoap-transport-ktor-websocket/README.md) | The WebSocket client, browsers included |
 | [`kcoap-transport-ktor-websocket-server`](kcoap-transport-ktor-websocket-server/README.md) | The WebSocket server, standalone or in a ktor application |

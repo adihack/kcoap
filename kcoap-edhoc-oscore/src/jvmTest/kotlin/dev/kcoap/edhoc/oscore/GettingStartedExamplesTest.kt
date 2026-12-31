@@ -212,7 +212,7 @@ class GettingStartedExamplesTest {
     // Every target: ML-KEM and ML-DSA in common Kotlin, everything else from the platform.
     val postQuantum = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())
 
-    // JVM and Android: the same algorithms from Bouncy Castle, several times faster.
+    // JVM and Android: the same algorithms from Bouncy Castle, which is faster.
     val postQuantumOnTheJvm = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 
     fun reliableClient(scope: CoroutineScope): CoapClient =
