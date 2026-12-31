@@ -14,10 +14,11 @@ fixes, so upgrade to the latest one.
 | latest 0.x release | yes |
 | older 0.x releases | no |
 
-The latest release is 0.1.0.
+The latest release is 0.2.0-rc1. It is the release candidate of 0.2.0, on GitHub Packages and not on Maven Central
+([how to add it](docs/getting-started.md#add-kcoap-to-a-build)).
 
-**Do not use 0.1.0.** Version 0.2.0 closes more than 40 weaknesses in it, which [CHANGELOG.md](CHANGELOG.md) lists under
-"Security".
+**Do not use 0.1.0**, the version on Maven Central. 0.2.0-rc1 closes more than 40 weaknesses in it, which
+[CHANGELOG.md](CHANGELOG.md) lists under "Security".
 
 ## How to report
 
@@ -33,7 +34,7 @@ The latest release is 0.1.0.
 
 | Item | Examples |
 |---|---|
-| Affected module and version | `kcoap-oscore` 0.1.0, or the commit of `main` |
+| Affected module and version | `kcoap-oscore` 0.2.0-rc1, or the commit of `main` |
 | Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc`, `kcoap-crypto-pq` or your own `CryptoBackend` |
 | Transport | UDP, TCP, TLS or WebSocket, and the URI scheme |
 | Security mode | no security; OSCORE with its AEAD and HKDF algorithms; EDHOC with its method, cipher suite and credential type; the EDHOC + OSCORE combined request |
@@ -114,6 +115,9 @@ about each CVE. It fails until every vulnerability it found is dealt with, one w
 | it does not | The reason goes into [`gradle/accepted-vulnerabilities.txt`](gradle/accepted-vulnerabilities.txt), in a pull request, for this version of the library only. The next regular release brings the library's newer version |
 | nobody knows yet | It counts as reached |
 
+There is one exception, [ES384 on Linux native](#not-fixed-es384-signatures-on-linux-native): kcoap reaches that code
+and still calls it.
+
 The targets for the first assessment are the ones [above](#what-happens-next), counted from the day the workflow fails.
 
 **What an application can do before kcoap releases:**
@@ -125,12 +129,38 @@ The targets for the first assessment are the ones [above](#what-happens-next), c
   ([kcoap-crypto-default](kcoap-crypto-default/README.md)). A fixed one comes with a new version of cryptography-kotlin,
   which you can ask for in your own build too, and takes a new build of your executable. In December 2026 its newest
   release, 0.6.0, has OpenSSL 3.6.0. The OpenSSL project lists 61 CVEs for that version and scanners will show them. The
-  file above says of each why it was accepted. kcoap asks OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and keys on
-  the curves of EDHOC and OSCORE, never for certificates, CMS, PKCS#12 or TLS. If your application itself calls OpenSSL
-  or cryptography-kotlin, look at them again for your use.
+  file above says of each why it was accepted. kcoap reaches the code of one of them
+  ([ES384](#not-fixed-es384-signatures-on-linux-native)). It asks OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and
+  keys on the curves of EDHOC and OSCORE, never for certificates, CMS, PKCS#12 or TLS. If your application itself calls
+  OpenSSL or cryptography-kotlin, look at them again for your use.
 
 On Apple platforms, Android, JDKs and browsers the cryptography is the platform's, and its updates come with the
 platform.
+
+### Not fixed: ES384 signatures on Linux native
+
+**What it is.** When a Linux native program (`linuxX64`, `linuxArm64`) with `kcoap-crypto-default` signs with a P-384
+key, the time that takes depends slightly on a secret number, a new one for each signature. Whoever can time very many
+signatures very exactly may learn enough about those numbers to compute the private key. This is
+[CVE-2026-54872](https://openssl-library.org/news/secadv/20260929.txt), which the OpenSSL project rates as Low: the
+difference is very small and takes a large number of measurements. Nobody has measured it for kcoap.
+
+OpenSSL's advisory says that P-384 is not affected, because OpenSSL has separate code for that curve. That code is an
+option of OpenSSL's build, and the OpenSSL inside kcoap's Linux programs is built without it. So P-384 runs through the
+general code that the CVE is about.
+
+| Affected | Not affected |
+|---|---|
+| Signing with ES384 on Linux native: in EDHOC with cipher suite 24 and a P-384 key that signs, and in your own calls of `CryptoBackend.sign` | ES256 and EdDSA, and so EDHOC with cipher suites 0 to 6; ML-DSA in suite -24; verifying signatures; OSCORE; every other platform, where kcoap does not use this OpenSSL |
+
+Key agreement on P-384 runs through the same code. OpenSSL names only signatures as affected.
+
+**What to do.** If somebody could time your program's signatures that well, for example from the same machine or the
+same network, give the program a P-256 or Ed25519 key instead of a P-384 one.
+
+**Why kcoap keeps ES384.** Without it, a Linux program could not sign for a peer that accepts only P-384 keys, and the
+leak is very small. The fix is OpenSSL 3.6.5: kcoap takes it as soon as a release of cryptography-kotlin has it, and
+this section goes away then.
 
 ## Security design
 

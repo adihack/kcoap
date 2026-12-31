@@ -17,7 +17,7 @@ their readers, and this compares what they say with the rows:
 - docs/checklist.md itself: its summary counts its rows, and "Biggest gaps" names nothing that is Done as a gap.
 - An ID of the checklist that a document cites exists.
 - The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md, or the first that has the
-  module.
+  module, and they take it from where it is: a release candidate from GitHub Packages, any other from Maven Central.
 
 It reads states, not sentences: whether the reasons next to them are true is for a reader to check. The tables below
 say which rows belong to which entry. When a check fails, correct the document that is wrong; when a document has a
@@ -154,7 +154,7 @@ MISSING = [
 
 # Module READMEs with a version in their install instructions. For a module that the latest release does not have yet, the
 # release it comes with, which the README names until there is a later one.
-INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": "0.2.0"}
+INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": "0.2.0-rc1"}
 
 STATUSES = ("Done", "Partial", "To do", "Deferred")
 # "coap-core-x3", but not the anchor "#coap-core-and-companions" or a file name such as "edhoc-oscore-1.md".
@@ -353,20 +353,31 @@ def check_ids(root, status):
             problem(path.relative_to(root), f"cites {cited}, which docs/checklist.md does not have")
 
 
+def age(version):
+    """What orders versions: 0.2.0-rc1, 0.2.0-rc2, 0.2.0, 0.2.1."""
+    numbers, _, candidate = version.partition("-")
+    return [int(part) for part in numbers.split(".")], not candidate, [int(part) for part in re.findall(r"\d+", candidate)]
+
+
 def check_release(root):
-    latest = re.search(r"^## (\d+\.\d+\.\d+) - \d{4}-", read(root, "CHANGELOG.md"), re.M)
+    latest = re.search(r"^## (\d+\.\d+\.\d+(?:-\w+)?) - \d{4}-", read(root, "CHANGELOG.md"), re.M)
     if not latest:
         problem("CHANGELOG.md", "has no release, \"## <version> - <date>\"")
         return
     security = re.search(r"The latest release is (\S+)\.\s", read(root, "SECURITY.md"))
     if not security or security[1] != latest[1]:
         problem("SECURITY.md", f"does not say \"The latest release is {latest[1]}.\", as CHANGELOG.md does")
-    for name in ("README.md", "docs/getting-started.md", "kcoap-bom/README.md"):
+    for name in ("README.md", "docs/getting-started.md", "docs/platforms.md", "kcoap-bom/README.md"):
         for version in set(re.findall(r"dev\.kcoap:kcoap-bom:(\d[\w.-]*\w)", read(root, name))):
             if version != latest[1]:
                 problem(name, f"installs {version}, and the latest release in CHANGELOG.md is {latest[1]}")
+    # A release candidate is on GitHub Packages only (docs/releasing.md), and a release is easier to have elsewhere.
+    for name in ("README.md", "docs/getting-started.md"):
+        needs_packages = "-" in latest[1]
+        if ('maven("https://maven.pkg.github.com/' in read(root, name)) != needs_packages:
+            problem(name, f"installs {latest[1]} {'without' if needs_packages else 'from'} GitHub Packages")
     for name, first in INSTALLED.items():
-        expected = max(latest[1], first or latest[1], key=lambda version: [int(part) for part in version.split(".")])
+        expected = max(latest[1], first or latest[1], key=age)
         versions = set(re.findall(r'val kcoap = "([^"]*)"', read(root, name)))
         if versions != {expected}:
             problem(name, f"installs {', '.join(sorted(versions)) or 'no version'} instead of {expected}")

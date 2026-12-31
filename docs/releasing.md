@@ -1,6 +1,7 @@
 # Releasing
 
-A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/release.yml`:
+A release is a tag. Pushing `v0.2.0` runs `.github/workflows/release.yml`, and so does the tag of a release candidate such
+as `v0.2.0-rc1`, which goes the same way but for Maven Central:
 
 1. **Tag check and release notes** (`notes`): `scripts/check-release-tag` checks that the tag exists on GitHub, looks
    like a version and points at the commit of this run, and the job takes the version's summary from
@@ -10,20 +11,24 @@ A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/r
    did not run ([testing](testing.md#4-live-interop-with-libcoap-and-libedhoc)).
 3. **Publish**, in two jobs on macOS runners, because only macOS can build the iOS and macOS artifacts; the same host
    builds the JVM, Linux, JS and Wasm ones. The version is the tag without its `v`.
-   - **Maven Central** (`publish-central`) first, when its secrets are configured. `publishToMavenCentral` uploads a
-     deployment, and `KcoapPublishing.kt` leaves automatic release off. `scripts/check-central-upload` waits until the
-     Portal has checked it; when it is refused, the run stops here and nothing is public. Publish it by hand once the
-     whole run is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
-     deployment is validated and lists every module and `kcoap-bom`, then press *Publish*. That cannot be undone. The
-     artifacts reach Maven Central about 30 minutes later.
+   - **Maven Central** (`publish-central`) first, when its secrets are configured. A version with a `-` (`0.2.0-rc1`) is
+     left out: Maven Central's limits have room for [one release in a month](#maven-centrals-limits), and what is there
+     stays for ever. `publishToMavenCentral` uploads a deployment, and `KcoapPublishing.kt` leaves automatic release off.
+     `scripts/check-central-upload` waits until the Portal has checked it; when it is refused, the run stops here and
+     nothing is public. Publish it by hand once the whole run is green: in the [Central
+     Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap` deployment is validated and
+     lists every module and `kcoap-bom`, then press *Publish*. That cannot be undone. The artifacts reach Maven Central
+     about 30 minutes later.
    - **GitHub Packages** (`publish-github-packages`) after it, with the workflow's own token. There every artifact is
      public as soon as it is uploaded, so this comes last.
    - **Build provenance** (`attest`) for the files of the Central deployment ([below](#build-provenance)).
-4. **GitHub Release** (`release`) whose body is that summary, followed by the notes GitHub generates from the merged
-   pull requests. A version with a `-` (`0.2.0-rc1`) is marked as a pre-release. The release is created when
-   the uploads end, before the Central deployment is published, so the Maven Central coordinates its body
-   gives resolve only after that step.
-5. **API reference** (`docs-build` runs Dokka, `docs` deploys) on GitHub Pages, through the `github-pages` environment,
+4. **Install** (`install`): [samples/kmp-consumer](../samples/kmp-consumer/README.md) is built from GitHub Packages, as an
+   application would be. It compiles for every target and runs its tests on the JVM, Linux, js and wasmJs. When it fails,
+   the release is not announced.
+5. **GitHub Release** (`release`) whose body is that summary, followed by the notes GitHub generates from the merged
+   pull requests. A version with a `-` is marked as a pre-release. The release is created before the Central deployment
+   is published, so the Maven Central coordinates its body gives resolve only after that step.
+6. **API reference** (`docs-build` runs Dokka, `docs` deploys) on GitHub Pages, through the `github-pages` environment,
    which must allow `v*` tags ([after the release](#after-the-release)).
 
 ```bash
@@ -46,20 +51,41 @@ git push origin v0.2.0
    git grep -n -F '<last version>' -- '*.md' .github samples ':!CHANGELOG.md' ':!web'
    ```
 
-   `scripts/check-status` compares SECURITY.md, README.md, getting started and the READMEs of kcoap-bom,
+   `scripts/check-status` compares SECURITY.md, README.md, getting started, platforms and the READMEs of kcoap-bom,
    kcoap-crypto-bc and kcoap-crypto-pq with the changelog, and nothing else. Sentences about what the new version
    will bring go, such as "until it is out". The website waits until [after the release](#after-the-release).
-4. If `release.yml` or `build-logic` changed since the last release, there was a release candidate (`v0.2.0-rc1`). It
-   needs an entry of its own in CHANGELOG.md, `## 0.2.0-rc1 - <date>`. Tag it on the branch of the pull request that
-   does the points above, before it is merged, so that `main` does not tell people to install a version that is not on
-   Maven Central yet.
+4. If `release.yml` or `build-logic` changed since the last release, there was a [release
+   candidate](#a-release-candidate).
 5. All of that is merged into `main` by a pull request, and the release's tag goes on that merge.
 6. **For 0.2.0:** read what [Adoptium](https://adoptium.net/news/) says about the security incident for which it took
    `api.adoptium.net` offline in December 2026, and whether builds of Temurin 21 are affected. The release is built with
    one ([the JDK](#the-jdk)); the page of its run names which. Until that is answered, do not press *Publish* in the
-   Central Portal.
+   Central Portal. On 2026-12-31 the API answered again, and neither the news nor Adoptium's status page had a word about
+   the incident. GitHub's macOS image had Temurin 21.0.13.1 of November and was itself made on 2026-12-15, ten days
+   before the API went offline.
 
 What comes later is under [After the release](#after-the-release).
+
+### A release candidate
+
+A candidate such as 0.2.0-rc1 is a complete release for trying in real applications, and rehearses the workflow. Every
+point above holds for it, with these differences:
+
+- **Its artifacts are on GitHub Packages only**, so the install instructions in the README and in [getting
+  started](getting-started.md#add-kcoap-to-a-build) have that repository, and say how to get the token it asks for. The
+  final release brings `mavenCentral()` alone back. `scripts/check-status` fails when they do not fit the version.
+- **Its entry in CHANGELOG.md has everything new since the last final release.** The final release takes the entry over:
+  it gets the new heading, and says first what changed since the candidate.
+- **GitHub does not call it the latest release**, and shows the last final one as that. Where people should rather take
+  the candidate, as with 0.2.0-rc1 because nobody should use 0.1.0, change it by hand after the run:
+
+  ```bash
+  gh release edit v0.2.0-rc1 --prerelease=false --latest
+  ```
+- **`kcoap.version` stays**, `0.2.0-SNAPSHOT` here.
+
+What a candidate cannot rehearse is the way to Maven Central: `scripts/check-central-upload`, the checksums and `attest`.
+The final release is the first to show them, and until *Publish* is pressed, its deployment can be dropped.
 
 Each job has a token with only the permissions it needs: the tests can read the repository and nothing else,
 `publish-github-packages` can write packages, `attest` can sign provenance, `release` can write the GitHub Release, and
@@ -75,6 +101,7 @@ Use **Re-run failed jobs** on the run's page. It keeps the jobs that passed and 
 | `notes`, `test` | nothing | runs again. A test that is wrong needs a new commit, and so the tag moved to it: delete the tag and push it again (an administrator, [below](#release-notes)) |
 | `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet. When Maven Central refused it, the job's log has the reasons, and a new attempt needs them fixed: a new commit, and the tag moved to it, as above | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
 | `publish-github-packages` | some of the artifacts | uploads the ones that are missing and skips the ones that are complete (`GitHubPackages.kt`): GitHub Packages takes a file of a released version once, and answers a second upload with an error |
+| `install` | everything | runs again. If an artifact is wrong, not GitHub: delete the version of every package there, fix it, and move the tag as above |
 | `attest`, `release`, `docs-build`, `docs` | everything | runs again; none publishes artifacts |
 
 An upload that breaks off in the middle of one artifact leaves it with only a part of its files, for example a jar
@@ -85,10 +112,8 @@ re-run the job.
 *Re-run all jobs* works too, but uploads a second Central deployment: publish one and drop the other. Once a version is
 published in the Central Portal it is final; what is wrong with it is fixed in the next version.
 
-The workflow in this form (since 0.2.0) is still to be seen on GitHub: rehearse it with a release candidate before the
-first release that uses it. Push `v0.2.0-rc1`, let it pass, use *Re-run all jobs* once, and check that
-`publish-github-packages` skips every artifact (`SKIPPED` in its log) and that `docs` deploys again. Then drop both
-Central deployments. The candidate stays on GitHub Packages, and GitHub Pages shows its API reference until the release.
+The workflow in this form (since 0.2.0) runs for the first time with 0.2.0-rc1. When it has passed, use *Re-run all jobs*
+once, and check that `publish-github-packages` skips every artifact (`SKIPPED` in its log) and that `docs` deploys again.
 
 GitHub re-runs a run for 30 days. After that, or when a tag's run never started, start the workflow by hand (Actions →
 Release → *Run workflow*): choose the tag, not a branch, under *Use workflow from*, and give the version without the
@@ -179,14 +204,14 @@ under [Before you tag](#before-you-tag).
 
 ## After the release
 
-- Publish the deployment in the Central Portal (step 3 above), and check that
+- Publish the deployment in the Central Portal (step 3 above; a release candidate has none), and check that
   `dev.kcoap:kcoap-bom:<version>` resolves from Maven Central. **Done for 0.1.0:** the release workflow
   (run 42298365400) uploaded deployment `743641f4-0507-4572-855f-4e769e22fd10`, the owner published it on
   2026-11-06, and 0.1.0 is on Maven Central.
 - Check one file from there as a user would ([build provenance](#build-provenance)).
-- Set `kcoap.version` in `gradle.properties` to the next version with `-SNAPSHOT`, as
+- After a final release, set `kcoap.version` in `gradle.properties` to the next version with `-SNAPSHOT`, as
   [versioning](versioning.md#version-numbers) asks between releases. **Done for 0.1.0:** 0.2.0-SNAPSHOT.
-- Bring the website to the release once the artifacts are on Maven Central:
+- Bring the website to the release once its artifacts can be installed:
   [web/README.md](../web/README.md#with-each-release) lists the places. **Done for 0.1.0** on 2026-11-07.
 - Add the release to the milestones in the [roadmap](roadmap.md).
 - Check that the API reference is online at https://adihack.github.io/kcoap/. **Done for 0.1.0:** the `docs`
@@ -302,7 +327,7 @@ Going over a limit starts a grace period of 30 days. When it has ended, Maven Ce
 the limit, and there is a new grace period only after two months in a row within the limits. 0.1.0 used one up with
 its 2,788 files in November 2026. So before a second release in a month, for example after a security report, look at
 the Usage Center. If the release does not fit, write to central-support@sonatype.com before publishing: open source
-projects can ask for a higher limit.
+projects can ask for a higher limit. [Release candidates](#a-release-candidate) stay off Maven Central for this reason.
 
 ## ABI dumps
 
@@ -437,15 +462,5 @@ this table and the website's releases page updated, and the CHANGELOG of the fir
 The artifacts land under `kcoap.group` (`dev/kcoap/<module>/<version>`), one per published module and
 target, and `kcoap-bom`; kcoap-dtls is not among them.
 
-Consumers of GitHub Packages need a GitHub token with `read:packages`:
-
-```kotlin
-repositories {
-    maven("https://maven.pkg.github.com/adihack/kcoap") {
-        credentials {
-            username = providers.gradleProperty("gpr.user").get()
-            password = providers.gradleProperty("gpr.token").get()
-        }
-    }
-}
-```
+Consumers of GitHub Packages need a GitHub token with `read:packages`; [getting
+started](getting-started.md#add-kcoap-to-a-build) has the build.
