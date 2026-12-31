@@ -14,7 +14,7 @@ npm-ws = "8.20.1"
 # its API signature (android-api-signature below, which must name the same level), and
 # samples/android-consumer builds an app with it as minSdk.
 android-minSdk = "26"
-animal-sniffer = "1.28"
+animal-sniffer = "1.30.0"
 # Android's TLS provider, built for a JVM: for kcoap-transport-ktor's jvmTest only.
 conscrypt = "2.5.2"
 # For the metrics example of docs/operating.md, which kcoap-edhoc-oscore's jvmTest compiles and runs.
