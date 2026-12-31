@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
  * The KEM-based key exchange of draft-ietf-lake-pqsuites §3 on libedhoc's suite -24, with a test double
  * for ML-KEM and ML-DSA ([FakePostQuantumBackend]) that has the real sizes. What this proves: the
  * KEM code path, the lengths of G_X, G_Y and the signatures, SHAKE256 / KMAC256 key derivation, and that
- * static-DH methods are refused. What it cannot prove: interoperability, which needs a real ML-KEM.
+ * static-DH methods are refused. [PostQuantumHandshakeTest] runs the suite with the real algorithms.
  */
 class PostQuantumTest {
     private val backend = FakePostQuantumBackend()
