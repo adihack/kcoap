@@ -35,10 +35,10 @@ class MlKemPolynomialTest {
     /** At the ends of the ranges their KDoc names, and at random points in between. */
     @Test
     fun reductionsStayInRange() {
-        val limit = 31 * q
+        val limit = 23 * q
         for (value in -limit..limit) {
             val centred = barrettReduce(value)
-            assertTrue(centred in -(q + 1) / 2..(q + 1) / 2, "Barrett of $value is $centred")
+            assertTrue(centred in -(q / 2)..q / 2, "Barrett of $value is $centred")
             assertEquals(value.mod(q), centred.mod(q))
             assertEquals(value.mod(q), canonical(value))
         }

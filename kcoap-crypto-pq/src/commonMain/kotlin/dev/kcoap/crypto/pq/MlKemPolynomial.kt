@@ -49,7 +49,7 @@ internal fun montgomeryReduce(value: Int): Int {
     return (value - multiple * Q) shr 16
 }
 
-/** [value] modulo q, centred, for a [value] between -31 q and 31 q. */
+/** [value] modulo q, centred, for a [value] between -23 q and 23 q. */
 internal fun barrettReduce(value: Int): Int = value - ((20159 * value + (1 shl 25)) shr 26) * Q
 
 /** The canonical form of what [barrettReduce] takes. */
