@@ -640,7 +640,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   time, since the close of a WebSocket waits for its peer.
 - **Notifications in freshness order.** On an in-order transport the client ignores Observe values, so
   the server holds back a notification until the registration response is out.
-- **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured.
+- **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured. Nor for an upload
+  under OSCORE through a proxy, since those blocks are for the server behind it
+  ([ADR 0026](adr/0026-forward-proxy.md)).
   The final BERT block carries at most 1024 bytes, because libcoap 4.3.5 rejects longer ones.
 - **Adapters are thin.** The TCP and WebSocket adapters only move bytes and frames: ktor-network
   sockets, the ktor client for WebSockets (any engine, browsers included), and the ktor server for

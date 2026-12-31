@@ -73,7 +73,8 @@ internal class BlockwiseClient(private val client: CoapClient) {
     /**
      * RFC 7959 §2.5: the body in Block1 blocks, in order, adapting to the server's preferred size. To a
      * peer that indicated BERT, without a configured or [preferredSize], the blocks are BERT blocks of as
-     * many kibibytes as its Max-Message-Size takes (RFC 8323 §6).
+     * many kibibytes as its Max-Message-Size takes (RFC 8323 §6). Not those that message security protects on their way
+     * through a proxy: they get to the server as they are, and only the proxy is known to take BERT.
      *
      * Where the resource asks for fresh requests every block has to be one (RFC 9175 §2.3), so all carry the value of
      * [echo]. A block that has no room for it makes the upload start over with smaller ones.
@@ -92,6 +93,9 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val body = request.payload
         val base = request.toBuilder().apply { payload = ByteArray(0) }.build()
         val reserve = client.securityReserve
+        val options = request.options
+        val isForProxy = CoapOptions.PROXY_SCHEME.number in options || CoapOptions.PROXY_URI.number in options
+        val allowsBert = client.config.security == null || !isForProxy
         // What the server names holds for the whole upload, also when that starts over with a value.
         var agreedSize = preferredSize
         var echoRoom = 0
@@ -102,7 +106,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 size1(body.size.toLong())
                 echo.echo?.let { echo(it.value) }
             }.build()
-            val bert = if (agreedSize == null) Blockwise.bertSizing(limits, header, reserve) else null
+            val bert = if (agreedSize == null && allowsBert) Blockwise.bertSizing(limits, header, reserve) else null
             return bert ?: Blockwise.fittingBlockSize(limits, header, reserve, agreedSize ?: Blockwise.MAX_BLOCK_SIZE)
                 ?.let(BlockSizing::of)
                 ?: throw CoapException("Request options leave no room for a block", CoapException.Reason.MESSAGE_TOO_LARGE)

@@ -474,6 +474,8 @@ CoAP:
   started over asked without the body. It has a Request-Tag of its own now, and its body in the request for each block.
 - **Uploads in blocks work with If-None-Match and No-Response**, and a server answers 4.08 when a block comes again
   with other bytes.
+- **A large upload under OSCORE gets through a proxy on TCP or WebSockets to a server on UDP**, which answered 4.00 to
+  blocks that are for connections only.
 - **An upload in blocks reaches a handler that asks for an Echo value itself.** The client repeated only the last block
   with the value, which the server refused; now all go again, with Q-Block too.
 - **A request answers two Echo challenges in a row**, such as that of OSCORE after a restart of the server and then one

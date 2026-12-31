@@ -24,6 +24,11 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   request is for, not for the address it goes to.
 - **An OSCORE request that wants no response says so outside too** (RFC 8613 §4.1.3.6, a MAY), or each would hold a
   place in the proxy until it gives up.
+- **No BERT in uploads under OSCORE.** BERT is agreed on by two neighbours on a connection (RFC 8323 §6). A block inside
+  the protection reaches the server as it is, though, and one on UDP has to refuse it (RFC 7959 §2.2). So a protected
+  request with a proxy option has blocks of at most 1024 bytes, whoever wrote that option. A server on a connection
+  does not see that somebody is between, so it may send BERT blocks to a client that is on UDP behind another proxy;
+  `maxBlockSize = 512` has it send none.
 
 **The proxy's half: `CoapServerConfig.proxy = ForwardProxy(addresses, policy, upstream)`**
 

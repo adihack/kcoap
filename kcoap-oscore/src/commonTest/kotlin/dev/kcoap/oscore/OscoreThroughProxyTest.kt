@@ -20,8 +20,11 @@ import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.testkit.InMemoryConnections
+import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
@@ -80,11 +83,14 @@ class OscoreThroughProxyTest {
 
     /**
      * A server with `/big`, which keeps what is PUT to it, and `/counter`; the proxy; and [clients] with a context
-     * each, which the server has from before a restart if it [isRestored].
+     * each, which the server has from before a restart if it [isRestored]. The clients are on datagrams, or on the
+     * connections of [front]. With [namesProxy] every request goes to the proxy by itself.
      */
     private suspend fun TestScope.setup(
         clients: Int = 1,
         isRestored: Boolean = false,
+        front: InMemoryLink.Connections? = null,
+        namesProxy: Boolean = true,
         configure: ForwardProxyConfig.Builder.() -> Unit = {},
     ): Setup {
         val network = InMemoryNetwork(backgroundScope, Random(1))
@@ -110,7 +116,7 @@ class OscoreThroughProxyTest {
             }
         }
         val uri = transport.localEndpoint.let { "coap://${it.host}:${it.port}" }
-        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, configure = configure)
+        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, front, configure)
         val protected = List(clients) { index ->
             val client = byteArrayOf(0x0a, index.toByte())
             val server = byteArrayOf(0x0b)
@@ -119,9 +125,13 @@ class OscoreThroughProxyTest {
             val context = ephemeralContext(SecurityContextParameters(secret, client, server), crypto)
             val clientConfig = CoapClientConfig {
                 security = OscoreClient(context)
-                this.proxy = proxy.uri
+                if (namesProxy) this.proxy = proxy.uri
             }
-            CoapClient(CoapEndpoint(backgroundScope, config(20 + index), network.attach()), clientConfig)
+            val side = front?.client()
+            val own = if (side == null) network.attach() else null
+            CoapClient(
+                CoapEndpoint(backgroundScope, config(20 + index), own, side?.connectors.orEmpty()), clientConfig,
+            )
         }
         return Setup(network, origin, uri, proxy, protected, counter, stored)
     }
@@ -151,6 +161,35 @@ class OscoreThroughProxyTest {
         assertTrue(setup.toServer.all { it.options.oscore != null && it.options.proxyScheme == null })
         assertTrue(setup.toServer.all { it.options.hopLimit == 16 })
         setup.assertIdle()
+    }
+
+    /**
+     * RFC 8323 §6: BERT is between two neighbours. A block inside the protection goes on to the server, which is on UDP
+     * and must refuse it (RFC 7959 §2.2), so a client on a connection uses none for a server behind a proxy.
+     */
+    @Test
+    fun rfc8323Section6AClientOnAConnectionSendsNoBertBlocksToAServerOnDatagrams() = runTest {
+        for (scheme in listOf(CoapScheme.COAP_TCP, CoapScheme.COAP_WS)) {
+            for (namesProxy in listOf(true, false)) {
+                val front = InMemoryLink.Connections(InMemoryConnections(), scheme)
+                val setup = setup(front = front, namesProxy = namesProxy)
+                val client = setup.clients.single()
+                val target = CoapUri.parse(setup.uri)
+                // Or the application does what CoapClientConfig.proxy does.
+                val base = if (namesProxy) setup.uri else setup.proxy.uri.toString().removeSuffix("/")
+                val route: CoapRequest.Builder.() -> Unit = {
+                    if (!namesProxy) options { proxyScheme("coap").uriHost(target.host).uriPort(target.port) }
+                }
+                for (size in listOf(8_300, 9_000, 20_000)) {
+                    val body = ByteArray(size) { (it % 251).toByte() }
+                    val answer = client.put("$base/big", body, configure = route)
+                    assertEquals(CoapCode.CHANGED, answer.code, "$scheme $namesProxy $size ${answer.payloadAsText()}")
+                    assertContentEquals(body, setup.stored.last())
+                    assertContentEquals(body, client.get("$base/big", route).payload)
+                }
+                setup.assertIdle()
+            }
+        }
     }
 
     /** RFC 8613 §4.1.3.5: the server and the client check the notifications, and the proxy only passes them on. */
