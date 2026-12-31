@@ -210,7 +210,16 @@ internal class ObservationRegistry(private val server: CoapServer) {
             return Registration.REMOVED
         }
         // Likewise for the context, now that it says that it is observed: a repository that is full keeps those.
-        if (observation.unprotected?.isCurrent() == false) {
+        val isCurrent = try {
+            observation.unprotected?.isCurrent() != false
+        } catch (thrown: Throwable) {
+            // Nobody else would remove it: a registration that was not answered gets no notification that finds out.
+            withContext(NonCancellable) {
+                remove(observation, ObserverRemoved.Reason.FAILED, "its context is not known")
+            }
+            throw thrown
+        }
+        if (!isCurrent) {
             remove(observation, ObserverRemoved.Reason.SECURITY_CONTEXT_GONE)
             return Registration.SECURITY_CONTEXT_GONE
         }

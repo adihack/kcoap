@@ -379,7 +379,8 @@ internal class ConnectionDriver(
                 is ConnectionEffect.PingAnswered -> pings.remove(effect.ping)?.complete(true)
                 is ConnectionEffect.PingFailed -> pings.remove(effect.ping)?.complete(false)
                 // Here and not in [execute], as the close may be executed before the Release that came ahead of it.
-                is ConnectionEffect.PeerReleased -> holdOffUntil = effect.holdOff?.let { owner.now() + it }
+                // A second Release that names none does not take the Hold-Off of the first one back.
+                is ConnectionEffect.PeerReleased -> effect.holdOff?.let { holdOffUntil = owner.now() + it }
                 is ConnectionEffect.Closed -> {
                     outbound.close()
                     queuedBytes.value = 0

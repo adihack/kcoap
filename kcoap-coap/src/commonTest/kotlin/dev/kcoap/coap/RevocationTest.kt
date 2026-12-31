@@ -449,6 +449,38 @@ class RevocationTest {
         assertEquals(emptyList(), f.errors)
     }
 
+    /** A repository that fails once must not cost the client one of its places for ever. */
+    @Test
+    fun aFailingQuestionAtTheRegistrationLeavesNoObserver() = runTest {
+        for (blocks in listOf(false, true)) {
+            val security = Toy()
+            val counter = Counter(
+                reply = {
+                    security.failure = IllegalStateException("the repository does not answer")
+                    CoapResponse.content("state")
+                },
+            )
+            val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+            val config = CoapServerConfig(security = security, qBlock = qBlock, maxObserversPerPeer = 1)
+            val f = fixture(config) { add(counter) }
+
+            val failed = f.register(kid = 1) { if (blocks) qBlock2(BlockOption(0, true, 6)) }
+
+            assertEquals(CoapCode.INTERNAL_SERVER_ERROR, failed.code)
+            assertNull(failed.options.observe)
+            assertEquals(0, counter.observerCount)
+            assertEquals(0, security.observations)
+
+            security.failure = null
+            counter.reply = { CoapResponse.content("state") }
+            val next = f.register(kid = 1) { if (blocks) qBlock2(BlockOption(0, true, 6)) }
+
+            assertEquals(CoapCode.CONTENT, next.code)
+            assertNotNull(next.options.observe)
+            assertEquals(1, counter.observerCount)
+        }
+    }
+
     /**
      * RFC 9177 §4.5: a notification body on its way stops with the context: each further block would be protected with
      * it.

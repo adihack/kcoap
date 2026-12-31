@@ -41,7 +41,8 @@ public object KcoapLogging {
 
     /**
      * Applies [block] to a copy of the current configuration and makes the result current. It runs again when another
-     * thread changed the configuration at the same time, so that neither change is lost.
+     * thread changed the configuration at the same time, so that neither change is lost. So [block] changes nothing but
+     * the builder: one that calls [configure] or [use] itself every time would run for ever.
      */
     public fun configure(block: LogConfig.Builder.() -> Unit) {
         while (true) {

@@ -1,5 +1,6 @@
 package dev.kcoap.coap.stack
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.log.LoggerFactory
@@ -122,5 +123,23 @@ class ConnectionDriverTest {
         f.receive(Signal.Release(holdOff = 60.seconds))
 
         assertEquals(listOf<Duration?>(f.owner.now() + 60.seconds), f.owner.holdOffs)
+    }
+
+    /** RFC 8323 §5.5: while a request of its own keeps the connection open, the peer may send another Release. */
+    @Test
+    fun aSecondReleaseKeepsTheHoldOffOfTheFirst() = runTest {
+        val f = fixture()
+        f.receive(Signal.Csm(null, blockWiseTransfer = true))
+        f.driver.send(CoapMessage.request(CoapCode.GET) { token = byteArrayOf(1) })
+
+        f.receive(Signal.Release(holdOff = 60.seconds))
+        val holdOff = f.driver.holdOffUntil
+        assertEquals(f.owner.now() + 60.seconds, holdOff)
+
+        f.receive(Signal.Release())
+        assertEquals(holdOff, f.driver.holdOffUntil)
+
+        f.receive(Signal.Release(holdOff = 90.seconds))
+        assertEquals(f.owner.now() + 90.seconds, f.driver.holdOffUntil)
     }
 }

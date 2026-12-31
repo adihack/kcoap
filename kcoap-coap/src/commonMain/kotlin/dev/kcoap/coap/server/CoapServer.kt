@@ -451,6 +451,7 @@ public class CoapServer private constructor(
         if (reply.observation == null) forwarded?.onUnobserved()
         // Looked up before the client has the answer, after which it may use the token for something else.
         val deregistered = forwarded?.let { proxying.deregisteredBy(inbound.message, it) }
+        if (deregistered == null) forwarded?.let { proxying.overtake(inbound, it) }
         conclude(inbound, inbound.message, null, reply, null, started)
         deregistered?.let { proxying.settle(it) }
         return false

@@ -270,14 +270,32 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
      * request is one like any other.
      */
     suspend fun deregisteredBy(request: CoapMessage, resource: ProxiedResource): ServerObservation? {
-        if (!resource.request.hasOscore || request.options.observe != OBSERVE_DEREGISTER) return null
-        // The last block of a body, or the first of an answer, stands for the whole.
-        val isPart = request.options.block1?.more == true || (request.options.block2?.number ?: 0L) != 0L
-        if (isPart || !isObserveMethod(request)) return null
+        if (!isDeregistration(request, resource)) return null
         val observer = server.observations.of(resource.request.peer, request.token) ?: return null
         val observed = (observer.resource as? ProxiedResource)?.request ?: return null
         val isSame = observed.hasOscore && observed.target.authorityText == resource.request.target.authorityText
         return if (isSame) observer else null
+    }
+
+    private fun isDeregistration(request: CoapMessage, resource: ProxiedResource): Boolean {
+        if (!resource.request.hasOscore || request.options.observe != OBSERVE_DEREGISTER) return false
+        // The last block of a body, or the first of an answer, stands for the whole.
+        val isPart = request.options.block1?.more == true || (request.options.block2?.number ?: 0L) != 0L
+        return !isPart && isObserveMethod(request)
+    }
+
+    /**
+     * Keeps the registration on the token of [request], which [resource] forwarded, from being added if [request] is a
+     * deregistration under OSCORE that overtook it. Only where nobody but the client can have sent it: there the client
+     * has no other way to end the observation later (RFC 8323 §7.4), while over UDP it has the Reset (RFC 7641 §3.6).
+     */
+    suspend fun overtake(request: InboundRequest, resource: ProxiedResource) {
+        val message = request.message
+        if (!request.link.isFromPeer || !isDeregistration(message, resource)) return
+        // One that is established is for another server, or [deregisteredBy] would have found it.
+        if (server.observations.of(request.peer, message.token) != null) return
+        val reason = EndpointEvent.ObserverRemoved.Reason.DEREGISTERED
+        server.observations.remove(request.peer, message.token, identity = null, reason)
     }
 
     /**

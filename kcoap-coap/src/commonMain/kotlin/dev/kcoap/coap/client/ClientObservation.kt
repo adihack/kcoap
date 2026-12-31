@@ -296,16 +296,17 @@ internal class ClientObservation(
     private suspend fun registerAgain(current: ClientExchange): ClientExchange {
         log.debug { "Registering again" }
         awaitsRenewal = true
-        return onTokenOf(current, proposal(), client.securityOf(current.protectedRequest))
+        return onTokenOf(current, proposal(), ResponseMode.Stream(), client.securityOf(current.protectedRequest))
     }
 
     /** Sends [request] on the token of [current] and returns the exchange that hears what comes on it from now on. */
     private suspend fun onTokenOf(
         current: ClientExchange,
         request: CoapMessage,
+        mode: ResponseMode.Stream,
         security: ClientMessageSecurity?,
     ): ClientExchange =
-        client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = current.token, security = security)
+        client.openExchange(peer, request, confirmable, mode, token = current.token, security = security)
             .also { exchange = it }
 
     /**
@@ -371,7 +372,8 @@ internal class ClientObservation(
                         if (asked == null) {
                             endings.onReceive {
                                 ending = it
-                                current = onTokenOf(current, it.request, security = null)
+                                val mode = ResponseMode.Stream(outlivesItsRequest = true)
+                                current = onTokenOf(current, it.request, mode, security = null)
                                 null
                             }
                         } else {
@@ -499,7 +501,7 @@ internal class ClientObservation(
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
             val current =
-                client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = token, echo = echo)
+                client.openExchange(peer, request, confirmable, ResponseMode.Stream(), token = token, echo = echo)
             exchange = current
             wentOutIn(current.protectedRequest.scope)
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)

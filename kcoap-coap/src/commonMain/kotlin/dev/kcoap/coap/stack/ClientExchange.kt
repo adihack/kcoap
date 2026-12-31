@@ -137,7 +137,7 @@ internal class ClientExchange(
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
         ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> Channel(Channel.CONFLATED)
-        ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
+        is ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
         is ResponseMode.Inbox -> null
     }
 
@@ -166,7 +166,7 @@ internal class ClientExchange(
                 ExchangeEvent.TimedOut(this),
             )
             DeliveryOutcome.Released -> Unit
-            is DeliveryOutcome.Failed -> fail(outcome.cause)
+            is DeliveryOutcome.Failed -> if (!outlivesItsRequest) fail(outcome.cause)
         }
     }
 
@@ -175,8 +175,11 @@ internal class ClientExchange(
      * ([awaitsBlock]): a response said already that it arrived, and more of them may come.
      */
     private suspend fun endUnanswered(delivery: Delivery, cause: CoapException, event: ExchangeEvent) {
+        if (outlivesItsRequest) return
         if (!hasVerifiedResponse || !delivery.isConfirmable) end(cause, event)
     }
+
+    private val outlivesItsRequest: Boolean get() = (mode as? ResponseMode.Stream)?.outlivesItsRequest == true
 
     /** What [inspect] found, which decides how the endpoint answers the response at the messaging layer. */
     sealed interface Inspection {
@@ -348,7 +351,7 @@ internal class ClientExchange(
                 responses?.trySend(response)
                 responses?.close()
             }
-            ResponseMode.Stream -> responses?.trySend(response)
+            is ResponseMode.Stream -> responses?.trySend(response)
             is ResponseMode.Inbox -> return report(mode.inbox, ExchangeEvent.Response(this, response), reservation)
         }
         return true
@@ -369,7 +372,8 @@ internal class ClientExchange(
         if (!isOpen) return true
         when {
             mode is ResponseMode.Inbox -> return report(mode.inbox, ExchangeEvent.Unverified(this, response), reservation)
-            mode == ResponseMode.Stream && hasVerifiedResponse -> log.debug { "Dropped an unverified ${response.code} to an observation: $reason" }
+            mode is ResponseMode.Stream && hasVerifiedResponse ->
+                log.debug { "Dropped an unverified ${response.code} to an observation: $reason" }
             else -> {
                 log.debug { "Unverified ${response.code} to a protected request: $reason" }
                 settleRequest()

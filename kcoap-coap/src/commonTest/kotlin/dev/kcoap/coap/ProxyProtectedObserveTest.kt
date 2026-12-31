@@ -3,6 +3,7 @@ package dev.kcoap.coap
 import dev.kcoap.coap.ProxyFixture.Companion.INSIDE
 import dev.kcoap.coap.ProxyFixture.Companion.ORIGIN
 import dev.kcoap.coap.ProxyFixture.Companion.PROXY
+import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxy
@@ -13,6 +14,8 @@ import dev.kcoap.coap.server.ProxyRequest
 import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.Signal
+import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.testkit.InMemoryTransport
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
@@ -512,6 +515,109 @@ class ProxyProtectedObserveTest {
             if (isGone) delay(5.minutes) else raw.notified(isOver = true)
             delay(1.seconds)
             setup.assertIdle()
+        }
+    }
+
+    /**
+     * Anybody can send a deregistration in the client's name. One that the server does not answer, as it cannot be
+     * reached for a while, says no more about the observation than one that it refuses.
+     */
+    @Test
+    fun aForgedDeregistrationDuringAnOutageEndsNothing() = runTest {
+        for (type in listOf(CoapMessageType.NON, CoapMessageType.CON)) {
+            val setup = proxied()
+            lateinit var registration: CoapMessage
+            var isDown = false
+            fun state(number: Long) = CoapMessage.response(registration, CoapCode.CONTENT) {
+                options { oscore(byteArrayOf()).observe(number) }
+                payload = "state $number".encodeToByteArray()
+            }
+            val origin = setup.scriptedOrigin { request ->
+                if (isDown) return@scriptedOrigin null
+                registration = request
+                state(1)
+            }
+            val address = Endpoint.Udp("198.51.100.4", 4000)
+            val raw = setup.raw(address)
+            raw.askProtected(observe = 0, "registration")
+            val received = mutableListOf<String>()
+            val client = launch {
+                while (true) {
+                    val message = raw.receive()
+                    if (message.options.oscore != null) received += message.payload.decodeToString()
+                    if (message.type == CoapMessageType.CON) raw.reply(CoapMessageType.ACK, message)
+                }
+            }
+
+            isDown = true
+            val forged = CoapMessage.request(CoapCode.FETCH) {
+                this.type = type
+                messageId = 900
+                token = byteArrayOf(5)
+                options { proxyUri("coap://10.20.0.7").observe(1).oscore(byteArrayOf(9, 0, 7)) }
+                payload = "forged".encodeToByteArray()
+            }
+            setup.stack.network.spoof(address, PROXY, UdpMessageCodec.encode(forged))
+            delay(5.minutes)
+            isDown = false
+
+            assertEquals(1 to 1, setup.held, "$type")
+            val notification = state(3).toBuilder().apply {
+                this.type = CoapMessageType.NON
+                messageId = 3
+            }
+            origin.send(INSIDE, UdpMessageCodec.encode(notification.build()))
+            delay(1.minutes)
+            // The client was asked twice whether it still observes, with the state it knows.
+            assertEquals(listOf("state 1", "state 1", "state 3"), received, "$type")
+            assertEquals(1 to 1, setup.held, "$type")
+            client.cancel()
+        }
+    }
+
+    /**
+     * RFC 8323 §7.4: on a connection a client ends an observation with a deregistration only, so one that comes while
+     * the server still answers the registration must count. Nobody but the client can have sent it there.
+     */
+    @Test
+    fun onAConnectionADeregistrationMayOvertakeItsRegistration() = runTest {
+        for (isProtected in listOf(true, false)) {
+            val setup = proxied()
+            val gate = CompletableDeferred<Unit>()
+            setup.scriptedOrigin { request ->
+                if (request.isObservation) {
+                    gate.await()
+                    CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+                } else {
+                    CoapMessage.response(request, CoapCode.CHANGED) { options { oscore(byteArrayOf()) } }
+                }
+            }
+            val connections = ReliableFixture(this)
+            val targets = ProxyTargets { network("10.20.0.0/16") }
+            val proxy = ForwardProxy(listOf(CoapUri.parse("coap+tcp://127.0.0.1")), targets, setup.upstream)
+            val server = connections.server(5683, CoapScheme.COAP_TCP, CoapServerConfig(proxy = proxy)) {}
+            val address = Endpoint.Tcp("127.0.0.1", 5683)
+            val stream = connections.connections.connector.connect(address) as InMemoryByteStream
+            suspend fun send(message: CoapMessage) = stream.write(ReliableMessageCodec.Tcp.encode(message))
+            fun request(observe: Long) = CoapMessage.request(CoapCode.FETCH) {
+                token = byteArrayOf(5)
+                options {
+                    proxyUri("coap://10.20.0.7").observe(observe)
+                    if (isProtected) oscore(byteArrayOf(9, 1, 1))
+                }
+            }
+            send(Signal.Csm(null, true).toMessage())
+            send(request(0))
+            delay(100.milliseconds)
+            send(request(1))
+            delay(1.seconds)
+            gate.complete(Unit)
+            delay(1.minutes)
+
+            val answers = connections.sent(byServer = true).filter { it.code.isResponse }
+            assertEquals(2, answers.size, "protected: $isProtected")
+            val held = server.stats().run { observers to proxiedObservations }
+            assertEquals(0 to 0, held, "protected: $isProtected")
         }
     }
 

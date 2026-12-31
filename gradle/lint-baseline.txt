@@ -75,7 +75,7 @@
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/TransferCache.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/Blockwise.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/BodyMode.kt
-8 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ClientExchange.kt
+7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ClientExchange.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ClockCheck.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/CoapEndpoint.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/CoapEndpointConfig.kt
