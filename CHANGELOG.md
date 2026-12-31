@@ -467,7 +467,7 @@ Everything else:
   ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 328 944 bytes (358 627 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 358 405 bytes (365 954 with gzip).
 
 ### Fixed
 
