@@ -179,16 +179,14 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         </ol>
 
         <h2 id="first-client-and-server">First client and server</h2>
-        <p>Node.js runs the client. The server is a kcoap server with a WebSocket listener on the JVM or Linux, as in the <a href="/start/browser/#first-client-and-server">browser guide</a>, or any CoAP server that speaks WebSockets, such as libcoap’s.</p>
+        <p>Node.js runs the client. The server is a kcoap server with a WebSocket listener on the JVM or Linux, as in the <a href="/start/browser/#first-client-and-server">browser guide</a>, or any CoAP server that speaks WebSockets, such as libcoap’s. To reach devices on UDP, name a gateway as <code>proxy</code>, <a href="/start/browser/#security">as in a browser</a>.</p>
 <div class="code-block"><p class="code-block-label">src/commonMain/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.transport.ktor.websocket.<span class="tok-t">KtorWebSocketConnector</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">CoroutineScope</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">Dispatchers</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">SupervisorJob</span>
+<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">MainScope</span>
 <span class="tok-k">import</span> kotlinx.coroutines.launch
 
 <span class="tok-k">fun</span> <span class="tok-f">main</span>() {
-    <span class="tok-k">val</span> scope = <span class="tok-t">CoroutineScope</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">Default</span> + <span class="tok-t">SupervisorJob</span>())
+    <span class="tok-k">val</span> scope = <span class="tok-t">MainScope</span>()
     scope.<span class="tok-f">launch</span> {
         <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-f">listOf</span>(<span class="tok-t">KtorWebSocketConnector</span>()), scope)
         <span class="tok-c">// Hello over WebSocket</span>
@@ -196,13 +194,14 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         client.<span class="tok-f">close</span>()  <span class="tok-c">// closes the connection, so the process can exit</span>
     }
 }</code></pre></div>
-        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The kcoap names are checked against the sources, and the calls are the guide’s. The entry point, a scope launched from a plain <code>main</code>, is not exercised by kcoap’s repository.</span></p>
+        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The kcoap names are checked against the sources, and the calls are the guide’s. This file itself is not compiled in CI.</span></p>
         <p>The Kotlin Gradle plugin adds tasks that run a Node.js executable; <code>./gradlew tasks</code> lists the ones your Kotlin version has. To observe a resource, collect the cold <code>Flow</code> that <code>client.observe(uri)</code> returns: it registers when collected and deregisters when the collector stops.</p>
 
         <h2 id="security">Keys and state</h2>
         <ul>
           <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Cipher suite 2 (P-256) runs on every platform; Node.js’s WebCrypto has the same gaps as browsers.</li>
-          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Node.js recipe</a> writes with <code>fs.promises</code> and syncs the file handle before the rename. It is not compiled or tested yet. From 0.2.0 on <code>ClientRederivation</code> needs no store, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ClientRederivation</code>, if the server has Appendix B.2 of OSCORE too. Whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>). Otherwise it needs a durable <code>SequenceNumberStore</code>; for Node.js there is only <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">a description of one</a>, not tested code.</li>
+          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
@@ -214,7 +213,6 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <ul>
           <li>UDP and TCP adapters for Node.js (deferred).</li>
           <li>An npm package with TypeScript declarations, for use from JavaScript.</li>
-          <li>Post-quantum EDHOC in 0.1.0. From 0.2.0 on <code>kcoap-crypto-pq</code> brings ML-KEM and ML-DSA.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
