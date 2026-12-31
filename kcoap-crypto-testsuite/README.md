@@ -178,7 +178,9 @@ the message first, a KEM that is not ML-KEM, a key whose `destroy` throws. Each 
 with itself is caught by the known answer of every algorithm the platform runs. `HostileInputSuiteTest` does the
 same for the hostile-input suite: a secret of zeros, a bad key reported as a forgery, an import that checks nothing,
 an AEAD that wraps a length. On the JVM they also check that the
-abstract suites fail such backends, and that the post-quantum suites fail a backend without ML-KEM or ML-DSA.
+abstract suites fail such backends, and that the post-quantum suites pass kcoap-crypto-pq and fail a backend without
+ML-KEM or ML-DSA, one that takes every signature, one that signs with randomness of its own, and one whose decapsulation
+shows that a ciphertext was wrong.
 
 ```bash
 ./gradlew :kcoap-crypto-testsuite:allTests

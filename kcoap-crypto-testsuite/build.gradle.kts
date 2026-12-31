@@ -27,5 +27,9 @@ kotlin {
             // A real backend for the suites' own tests to wrap in faulty decorators.
             implementation(project(":kcoap-crypto-default"))
         }
+        jvmTest.dependencies {
+            // The same for the suites of ML-KEM and ML-DSA. Its own tests extend them on every target.
+            implementation(project(":kcoap-crypto-pq"))
+        }
     }
 }
