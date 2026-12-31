@@ -4,6 +4,8 @@ import dev.kcoap.cbor.Cbor
 import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
@@ -35,8 +37,10 @@ import dev.kcoap.edhoc.TrustedCredentials
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
+import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SecurityContextParameters
+import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -151,6 +155,27 @@ class ExpiringContextsTest {
         for (tolerance in listOf((-1).seconds, Duration.INFINITE)) {
             assertFailsWith<IllegalArgumentException> { ExpiringContexts(contexts, clock, tolerance) }
         }
+    }
+
+    /** On a client: when the repository refuses the context of a new protection, the one before stays, with its own. */
+    @Test
+    fun aProtectionWhoseContextIsRefusedIsNotInstalled() = runTest {
+        val clock = SettableClock(start)
+        val storage = InMemoryContextRepository()
+        val security = PeerSecurity(contexts = ClientContexts(ExpiringContexts(storage, clock)))
+        val peer = Endpoint.Udp("192.0.2.1", 5683)
+        val request = CoapMessage.request(CoapCode.GET) { options { uriPath("lights") } }
+        val late = OscoreClient(contextOf(ccs(start + 1.hours)))
+        clock.now += 1.hours
+        assertFailsWith<EdhocException> { security.install(peer, late) }
+        assertFalse(security.isProtected(peer))
+
+        val context = contextOf(ccs(expirationTime = null), ownId = 2)
+        val installed = OscoreClient(context)
+        security.install(peer, installed)
+        assertFailsWith<EdhocException> { security.install(peer, late) }
+        assertSame(installed.cacheScope(request, peer), security.cacheScope(request, peer))
+        assertSame(context, storage.find(context.recipientId, null))
     }
 
     /** The handshake does not check the times of a pinned credential, so it is here that one which is over fails. */

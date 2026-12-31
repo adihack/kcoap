@@ -110,9 +110,9 @@ class ThrowsDeclarationsTest {
     fun theEdhocOverCoapEntryPointsListKcoapExceptionAndCancellation() {
         assertDeclares(runtimeFailures, EdhocClientHandshake::class.java.methodsNamed("run", "runCombined"))
         assertDeclares(runtimeFailures, EdhocServer::class.java.methodsNamed("completeCombined"))
-        val installByUri = PeerSecurity::class.java.methodsNamed("install").filter { it.parameterTypes.first() == CoapClient::class.java }
-        assertEquals(1, installByUri.size, "install(client, server, security)")
-        assertDeclares(runtimeFailures, installByUri)
+        val installs = PeerSecurity::class.java.methodsNamed("install")
+        assertEquals(2, installs.size, "install(peer, security) and install(client, server, security)")
+        assertDeclares(runtimeFailures, installs)
     }
 
     @Test
