@@ -16,7 +16,6 @@ import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
-import dev.kcoap.coap.stack.ExchangeKey
 import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.PlatformCsprng
 import dev.kcoap.coap.stack.failureOf
@@ -29,7 +28,6 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.ceil
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlinx.coroutines.CancellationException
@@ -60,6 +58,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     /** What this proxy is called in a 5.08 (RFC 8768 §4). */
     private val name = config.name ?: ("proxy-" + PlatformCsprng.nextBytes(NAME_BYTES).toHex())
     private val slots = ProxySlots(config)
+    private val observations = ProxyObservations(config)
     private val messages = ProxyMessages(proxy.upstream, config.verifiesClientAddresses)
     private val addresses = ProxyAddresses(proxy.addresses)
 
@@ -316,7 +315,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
      * Has [resource] observe the server, whose answer this returns. The proxy registers once for all clients that ask
      * the same (§5 MUST). A client that joins gets no old state: it has a GET or FETCH of its own, without Observe, and
      * hears of what comes after. When the state the others have is past its Max-Age, the proxy registers again, since
-     * the server may have forgotten it. Under OSCORE nobody can join, as only the client can read the notifications.
+     * the server may have forgotten it.
      */
     private suspend fun observe(
         resource: ProxiedResource,
@@ -330,9 +329,15 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         if (!fitsOneMessage(registration, destination)) {
             return once()
         }
-        val alone = if (resource.request.hasOscore) ExchangeKey(context.peer, context.message.token.toHex()) else null
-        val observation = client.acquire(destination, registration, confirmable = true, identity = alone) {
-            makeRoom(it, destination)
+        // What the client observes on this token ends for it once this one is answered, and all of it if it is alone.
+        val previous = (server.observations.resourceOf(context.peer, context.message.token) as? ProxiedResource)
+            ?.observation
+        val observation = client.acquire(
+            destination, registration, confirmable = true, identity = resource.takeIf { isItsOwn(registration) },
+            holder = resource.client,
+        ) { held ->
+            val staying = held.filter { it !== previous || it.holders.size > 1 }
+            observations.makeRoom(staying, destination, resource.client, proxy.upstream.now())
         }
         if (observation == null) {
             report(context.peer, Limit.PROXIED_OBSERVATIONS)
@@ -351,22 +356,14 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     }
 
     /**
-     * Which of the [others] ends for a new observation of [destination]: none while there is room, and null when
-     * there is none to be had. One goes whose server has said nothing for a day, the longest first: who is left there
-     * on either side nobody knows, and without a notification nobody would find out.
+     * Whether nobody else may share [registration]: under OSCORE, as only its client can read the notifications, and
+     * the server has to see each one, replayed ones too (RFC 8613 §7.4). And where it says more than what tells
+     * registrations apart ([dev.kcoap.coap.stack.OperationKey]), as a GET with a body does: one client would choose
+     * what the others are told.
      */
-    private fun makeRoom(others: Collection<ClientObservation>, destination: Endpoint): List<ClientObservation>? {
-        val there = others.filter { it.peer == destination }
-        val crowd = when {
-            there.size >= config.maxObservationsPerOrigin -> there
-            others.size >= config.maxObservations -> others
-            else -> return emptyList()
-        }
-        val now = proxy.upstream.now()
-        val silent =
-            crowd.mapNotNull { one -> one.latest?.let { one to it.at } }.filter { (_, at) -> now - at >= SILENCE }
-        return silent.minByOrNull { (_, at) -> at }?.let { (longest, _) -> listOf(longest) }
-    }
+    private fun isItsOwn(registration: CoapMessage): Boolean =
+        CoapOptions.OSCORE.number in registration.options || registration.options.ifNoneMatch ||
+            (registration.code == CoapCode.GET && registration.payloadSize > 0)
 
     /** Takes note of what came of an observation for [resource]. */
     private fun take(resource: ProxiedResource, event: ClientObservation.Event) {
@@ -376,23 +373,25 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
                 val isLast = response.payloadSize > MAX_NOTIFICATION || !response.isSuccess
                 // It may have come before this client did. The endpoints have a clock each, which started with them.
                 val age = proxy.upstream.now() - event.at
-                resource.update(response, now() - age, isLast)
+                resource.update(response, now() - age, isLast, event.isNews)
             }
             is ClientObservation.Event.Final -> resource.update(
                 translated(event.response, resource), now(), isLast = true,
             )
-            is ClientObservation.Event.Failure -> resource.update(
-                failed(asException(event.cause), resource), now(), isLast = true,
-            )
+            is ClientObservation.Event.Failure -> {
+                val cause = asException(event.cause)
+                if (cause === ProxyObservations.GAVE_WAY) report(resource.request.peer, Limit.PROXIED_OBSERVATIONS)
+                resource.update(failed(cause, resource), now(), isLast = true)
+            }
         }
     }
 
     private fun asException(cause: Throwable): Exception = cause as? Exception ?: IllegalStateException(cause)
 
-    /** One client less for [observation], which ends with the last one. */
-    fun leave(observation: ClientObservation) {
+    /** [holder] is no client of [observation] any more, which ends with the last one. */
+    fun leave(observation: ClientObservation, holder: ProxyClient) {
         proxy.upstream.launchGuarded("end a forwarded observation") {
-            withContext(NonCancellable) { client.release(observation) }
+            withContext(NonCancellable) { client.release(observation, holder) }
         }
     }
 
@@ -506,9 +505,6 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
 
         /** The largest notification the proxy keeps. */
         const val MAX_NOTIFICATION = 65_536
-
-        /** How long an observation without a word may keep its place when another one needs it. */
-        val SILENCE = 1.days
 
         /** When a client may try again that came at a limit. */
         val RETRY_AFTER = 5.seconds

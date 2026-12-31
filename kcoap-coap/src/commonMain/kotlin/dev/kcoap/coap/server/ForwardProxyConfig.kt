@@ -15,8 +15,8 @@ import kotlin.time.Duration.Companion.minutes
  * Service Unavailable, both with a Max-Age of 5 seconds. A client with few requests is not kept out by one with many:
  * when [maxExchanges] or [maxExchangesPerOrigin] is reached, the oldest request of the client that has the most gives
  * its place up. It gets the 5.03 as well, but 5.04 Gateway Timeout if it is a POST or PATCH that went out already: the
- * server may have run it, so the client must not simply send it again. Every refusal is reported as
- * [dev.kcoap.coap.stack.EndpointEvent.LimitReached].
+ * server may have run it, so the client must not simply send it again. With observations it is the same
+ * ([maxObservations]). Every refusal is reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached].
  *
  * Clients over UDP or DTLS count by their address, without the port, and with IPv6 by its first 64 bits, the network
  * that one party usually has to itself. Each connection counts as a client of its own, so limit connections in front of
@@ -63,7 +63,10 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
      * request gets a 4.01 with an Echo option, which it repeats (RFC 9175 §2.3). Otherwise anybody can use the proxy
      * with somebody else's address. Not asked for are clients on a connection or with DTLS, whose address is known,
      * and requests with an OSCORE option: their client must not act on an unprotected 4.01, so
-     * [maxUnverifiedExchanges] holds for them.
+     * [maxUnverifiedExchanges] and [maxUnverifiedObservations] hold for them.
+     *
+     * A Non-confirmable request that wants no response (RFC 7967) gets the 4.01 too, and a kcoap client then sends it
+     * again. If the question itself is lost, so is that request, and nobody hears of it.
      *
      * Switch it off only where nobody can send with a forged address, for clients that do not repeat a request with
      * Echo.
@@ -96,13 +99,24 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
 
     /**
      * The most observations the proxy has with servers (RFC 7641 §5). Clients that observe the same thing share one,
-     * but under OSCORE each has its own. The proxy keeps the last notification of each, up to 64 KiB; a client whose
-     * notification is larger, or who would need one more, is answered without Observe (§4.1).
+     * but under OSCORE each has its own. The proxy keeps the last notification of each, up to 64 KiB.
+     *
+     * For one more, at this limit or the next two, one ends whose server has said nothing for a day, or else the oldest
+     * one of the client that has the most, if that has more than the newcomer: its client gets a 5.03 for the last
+     * notification. Where there is no such one, the newcomer is answered without Observe (§4.1), and so is a client
+     * whose notification is larger. Under OSCORE a request says inside that it observes, where the proxy cannot
+     * change it, so there a newcomer without a place gets 5.03 and is not forwarded.
      */
     public val maxObservations: Int = builder.maxObservations
 
     /** The most of them with one server. It sees a single client, the proxy, which it may allow only a few. */
     public val maxObservationsPerOrigin: Int = builder.maxObservationsPerOrigin
+
+    /**
+     * The most of them for clients whose address nobody verified, which are those of [maxUnverifiedExchanges]. When
+     * places are short they give way to the others, and never take the place of one.
+     */
+    public val maxUnverifiedObservations: Int = builder.maxUnverifiedObservations
 
     init {
         require(requestTimeout.isPositive()) { "Request timeout must be positive: $requestTimeout" }
@@ -118,6 +132,9 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
         require(maxUnverifiedExchanges >= 0) { "The unverified requests must not be negative: $maxUnverifiedExchanges" }
         require(maxObservations >= 0) { "The observations must not be negative: $maxObservations" }
         require(maxObservationsPerOrigin >= 0) { "The observations must not be negative: $maxObservationsPerOrigin" }
+        require(maxUnverifiedObservations >= 0) {
+            "The unverified observations must not be negative: $maxUnverifiedObservations"
+        }
     }
 
     /** A [Builder] holding this configuration's values, to build a changed copy. */
@@ -167,6 +184,9 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
         /** See [ForwardProxyConfig.maxObservationsPerOrigin]. Default: 128. */
         public var maxObservationsPerOrigin: Int = 128
 
+        /** See [ForwardProxyConfig.maxUnverifiedObservations]. Default: 128. */
+        public var maxUnverifiedObservations: Int = 128
+
         internal constructor(config: ForwardProxyConfig) : this() {
             resolver = config.resolver
             requestTimeout = config.requestTimeout
@@ -181,6 +201,7 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
             maxUnverifiedExchanges = config.maxUnverifiedExchanges
             maxObservations = config.maxObservations
             maxObservationsPerOrigin = config.maxObservationsPerOrigin
+            maxUnverifiedObservations = config.maxUnverifiedObservations
         }
 
         /**
@@ -201,7 +222,9 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
 
     override fun toString(): String =
         "ForwardProxyConfig(maxExchanges=$maxExchanges, maxExchangesPerClient=$maxExchangesPerClient, " +
-            "maxExchangesPerOrigin=$maxExchangesPerOrigin, maxObservations=$maxObservations, " +
+            "maxExchangesPerOrigin=$maxExchangesPerOrigin, maxUnverifiedExchanges=$maxUnverifiedExchanges, " +
+            "maxObservations=$maxObservations, maxObservationsPerOrigin=$maxObservationsPerOrigin, " +
+            "maxUnverifiedObservations=$maxUnverifiedObservations, " +
             "verifiesClientAddresses=$verifiesClientAddresses, initialHopLimit=$initialHopLimit)"
 }
 

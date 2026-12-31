@@ -7,9 +7,11 @@ import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.ForwardProxyConfig
+import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.ProxyPolicy
 import dev.kcoap.coap.server.ProxyRequest
 import dev.kcoap.coap.server.ProxyTargets
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -404,5 +407,133 @@ class ProxyLimitsTest {
         assertEquals(List(10) { CoapCode.CHANGED } + List(2) { CoapCode.SERVICE_UNAVAILABLE }, codes)
         assertEquals(CoapCode.CHANGED, setup.clientAt(1).get("coap://10.20.0.7/now").code)
         setup.assertIdle()
+    }
+
+    // ---------------------------------------------------------------- observations
+
+    private class State(name: String) : ObservableResource(name) {
+        override suspend fun handle(context: RequestContext) = CoapResponse.content(name)
+    }
+
+    /** A proxy with room for four observations, in all or of the server at 10.20.0.7, which has ten resources. */
+    private suspend fun TestScope.observing(
+        isPerOrigin: Boolean,
+        config: CoapServerConfig = CoapServerConfig(maxObserversPerPeer = 100),
+        configure: ForwardProxyConfig.Builder.() -> Unit = { verifiesClientAddresses = false },
+    ): ProxyFixture {
+        val setup = proxied {
+            configure()
+            if (isPerOrigin) maxObservationsPerOrigin = 4 else maxObservations = 4
+        }
+        setup.origin(config = config) { for (index in 0..9) add(State("s$index")) }
+        return setup
+    }
+
+    private suspend fun TestScope.observe(client: CoapClient, index: Int): Deferred<List<CoapResponse>> =
+        async { client.observe("coap://10.20.0.7/s$index").toList() }.also { delay(1.seconds) }
+
+    /** One host with many ports has one share of the places, and gives of it to those who have less. */
+    @Test
+    fun oneClientDoesNotTakeAllObservations() = runTest {
+        for (isPerOrigin in listOf(true, false)) {
+            val setup = observing(isPerOrigin)
+            val greedy = List(4) { observe(setup.clientAt(1, 4000 + it), it) }
+            assertEquals(4, setup.proxy.stats().proxiedObservations)
+            val own = observe(setup.clientAt(1, 4100), 4)
+            assertTrue(own.isCompleted, "it has the most itself")
+
+            val honest = observe(setup.clientAt(2), 5)
+            assertTrue(honest.isActive)
+            assertEquals(listOf(true, false, false, false), greedy.map { it.isCompleted })
+            assertEquals(listOf(CoapCode.CONTENT, CoapCode.SERVICE_UNAVAILABLE), greedy[0].await().map { it.code })
+            assertEquals(4, setup.proxy.stats().proxiedObservations)
+            // Two and two is a fair share, which the next one of either does not change.
+            val second = observe(setup.clientAt(2, 4001), 6)
+            assertTrue(second.isActive && greedy[1].isCompleted)
+            assertTrue(observe(setup.clientAt(2, 4002), 7).isCompleted)
+            (greedy + honest + second).forEach { it.cancel() }
+            delay(1.seconds)
+            setup.assertIdle()
+        }
+    }
+
+    /** What several clients share is nobody's alone, so it stays while others have more to themselves. */
+    @Test
+    fun aSharedObservationIsNotTheFirstToGo() = runTest {
+        val setup = observing(isPerOrigin = true)
+        val greedy = List(4) { observe(setup.clientAt(1, 4000 + it), it) }
+        val shares = observe(setup.clientAt(2), 0)
+        val newcomer = observe(setup.clientAt(3), 5)
+        assertTrue(shares.isActive && newcomer.isActive && greedy[0].isActive)
+        assertTrue(greedy[1].isCompleted)
+        (greedy + shares + newcomer).forEach { it.cancel() }
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /**
+     * Clients that nobody asked to show their address, as their messages are protected, have a share of their own, and
+     * take no place of one that did.
+     */
+    @Test
+    fun unverifiedClientsHaveAFewObservationsAndGiveWay() = runTest {
+        val setup = observing(isPerOrigin = true) {
+            verifiesClientAddresses = true
+            maxUnverifiedObservations = 3
+        }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.8", 5683)) { request ->
+            CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+        }
+        suspend fun forge(host: Int, origin: String) = setup.stack.network.spoof(
+            Endpoint.Udp("203.0.113.$host", 5000), ProxyFixture.PROXY,
+            UdpMessageCodec.encode(
+                CoapMessage.request(CoapCode.FETCH) {
+                    type = CoapMessageType.NON
+                    messageId = host
+                    token = byteArrayOf(host.toByte())
+                    options { proxyUri("coap://$origin").observe(0).oscore(byteArrayOf(9, 0, 1)) }
+                    payload = ByteArray(20)
+                },
+            ),
+        )
+        for (host in 1..200) forge(host, "10.20.0.8")
+        delay(1.seconds)
+        assertEquals(3, setup.proxy.stats().proxiedObservations)
+        val origin = CoapServerConfig(maxObserversPerPeer = 100)
+        setup.origin(Endpoint.Udp("10.20.0.9", 5683), origin) { for (index in 0..9) add(State("s$index")) }
+        val verified = List(4) { index ->
+            val client = setup.clientAt(index + 1)
+            async { client.observe("coap://10.20.0.9/s$index").toList() }.also { delay(1.seconds) }
+        }
+        assertTrue(verified.all { it.isActive })
+        verified.forEach { it.cancel() }
+        delay(1.seconds)
+        assertEquals(3, setup.proxy.stats().proxiedObservations)
+    }
+
+    /** Where a verified client needs a place that an unverified one has, it gets it. */
+    @Test
+    fun anUnverifiedObservationGivesWayFirst() = runTest {
+        val setup = observing(isPerOrigin = false) {
+            verifiesClientAddresses = true
+            maxUnverifiedObservations = 4
+        }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.8", 5683)) { request ->
+            CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+        }
+        val raws = List(4) { setup.raw() }
+        for (raw in raws) {
+            val answer = raw.ask(CoapCode.FETCH) {
+                options { proxyUri("coap://10.20.0.8").observe(0).oscore(byteArrayOf(9, 0, 1)) }
+            }
+            assertNotNull(answer.options.observe)
+            delay(1.seconds)
+        }
+        val verified = observe(setup.clientAt(1), 0)
+        assertTrue(verified.isActive)
+        val end = raws[0].receive()
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE to null, end.code to end.options.observe)
+        assertEquals(4, setup.proxy.stats().proxiedObservations)
+        verified.cancel()
     }
 }

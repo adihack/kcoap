@@ -21,6 +21,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,8 +86,11 @@ internal class ClientObservation(
     data class Key(val operation: OperationKey, val scope: CacheScope?)
 
     sealed interface Event {
-        /** The state of the resource, as it arrived [at] that time. */
-        class Notification(val response: CoapResponse, val at: Duration) : Event
+        /**
+         * The state of the resource, as it arrived [at] that time. It is no news when it is what the server answered
+         * to [renew], and the state that everybody knows.
+         */
+        class Notification(val response: CoapResponse, val at: Duration, val isNews: Boolean = true) : Event
 
         /** The observation ended with [response], which is passed on last. */
         class Final(val response: CoapResponse) : Event
@@ -102,6 +106,9 @@ internal class ClientObservation(
 
     /** Collectors, counted by [CoapClient] under its lock. */
     var subscribers: Int = 0
+
+    /** On whose behalf the collectors are there, one entry for each that says so; by [CoapClient] under its lock. */
+    val holders = ArrayList<Any>()
 
     private var job: Job? = null
     private val terminated = AtomicBoolean(false)
@@ -124,8 +131,15 @@ internal class ClientObservation(
     private val phase = AtomicReference(Phase.REGISTERING)
     private val order = NotificationOrder()
 
-    /** Whether [renew] was called since the registration went out last. */
+    /** Whether [renew] wants the registration sent again. */
     private val renewals = Channel<Unit>(Channel.CONFLATED)
+
+    /** When the registration was sent last, or began, for [renew]. */
+    @Volatile
+    private var askedAt = client.endpoint.now()
+
+    /** Whether the next notification answers a registration that [renew] sent; only in the observation's coroutine. */
+    private var awaitsRenewal = false
 
     /**
      * What the link to [peer] does: on an ordered one the Observe value is ignored (RFC 8323 §7.1), and without
@@ -240,23 +254,28 @@ internal class ClientObservation(
     /**
      * Sends the registration again on its token, which replaces the server's entry (RFC 7641 §3.3.1, §4.1). For an
      * observation whose state is older than its Max-Age: the server may have restarted, or removed the client, and then
-     * says nothing. The answer is the next event: a notification, or the end of the observation.
+     * says nothing. The answer is the next event: a notification, or the end of the observation. Once in
+     * [RENEWAL_INTERVAL] is often enough for that, however short the Max-Age is.
      */
     fun renew() {
+        val now = client.endpoint.now()
+        if (now - askedAt < RENEWAL_INTERVAL) return
+        askedAt = now
         renewals.trySend(Unit)
     }
 
     private suspend fun registerAgain(current: ClientExchange): ClientExchange {
         log.debug { "Registering again" }
+        awaitsRenewal = true
         val security = client.securityOf(current.protectedRequest)
         val mode = ResponseMode.Stream
         return client.openExchange(peer, proposal(), confirmable, mode, token = current.token, security = security)
             .also { exchange = it }
     }
 
-    /** Ends the observation, whose collectors get a failure, so that there is room for another one. */
-    fun giveWay() {
-        terminate(Event.Failure(CoapException("Silent for too long", CoapException.Reason.RESPONSE_TIMEOUT)))
+    /** Ends the observation, whose collectors get [cause], so that there is room for another one. */
+    fun giveWay(cause: CoapException) {
+        terminate(Event.Failure(cause))
         job?.cancel()
     }
 
@@ -373,9 +392,18 @@ internal class ClientObservation(
         if (notification.code.isSuccess && !whole.isSuccess) return client.blockwise.failed("The body is gone: ${whole.code}")
         // Again, as the body may be from after the notification, and a GET may have been answered in between.
         markCached()
-        mutableEvents.emit(Event.Notification(whole, client.endpoint.now()))
+        val isNews = !awaitsRenewal || latest?.response?.isSameStateAs(whole) != true
+        awaitsRenewal = false
+        mutableEvents.emit(Event.Notification(whole, client.endpoint.now(), isNews))
         return null
     }
+
+    /** Whether [other] says the same, but for how old it is. */
+    private fun CoapResponse.isSameStateAs(other: CoapResponse): Boolean =
+        code == other.code && stateOptions() == other.stateOptions() && payload.contentEquals(other.payload)
+
+    private fun CoapResponse.stateOptions() =
+        options.filter { it.number != CoapOptions.OBSERVE.number && it.number != CoapOptions.MAX_AGE.number }
 
     /**
      * Sends the registration, repeating it with Echo after a 4.01 challenge (RFC 9175 §2.3, [CoapClient.echoToReturn]),
@@ -570,6 +598,9 @@ internal class ClientObservation(
 
         /** The pause after the first failed body, doubled with each further one. */
         val RETRY_DELAY = 1.seconds
+
+        /** The least time between two registrations that [renew] asks for. */
+        val RENEWAL_INTERVAL = 1.minutes
 
         /** The failures of a registration after which the server may still have the client as an observer. */
         val DEREGISTERING_FAILURES = setOf(

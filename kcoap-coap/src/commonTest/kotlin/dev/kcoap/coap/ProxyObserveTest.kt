@@ -191,21 +191,123 @@ class ProxyObserveTest {
         setup.assertIdle()
     }
 
-    /** What makes another request makes another registration: Accept here, and the host the server is asked by. */
+    /** What makes another request makes another registration: here the query and Accept. */
     @Test
     fun differentRequestsHaveRegistrationsOfTheirOwn() = runTest {
         val setup = proxied()
         val counter = Counter()
         setup.origin { add(counter) }
         val uri = "coap://10.20.0.7/counter"
-        val jobs = listOf(uri, "$uri?x", "$uri?y").map { watch(setup.client(), it).job }
+        val requests = listOf(uri, "$uri?x", "$uri?y").map { CoapRequest.Builder(CoapCode.GET, CoapUri.parse(it)) } +
+            CoapRequest.Builder(CoapCode.GET, CoapUri.parse(uri)).accept(ContentFormat.TEXT_PLAIN)
+        val clients = requests.map { setup.client() }
+        val jobs = clients.zip(requests).map { (client, request) ->
+            launch { client.observe(request.build()).collect { } }
+        }
         delay(1.seconds)
-        assertEquals(3, setup.registrations.size)
-        assertEquals(3, setup.proxy.stats().proxiedObservations)
+        assertEquals(4, setup.registrations.size)
+        assertEquals(4, setup.proxy.stats().proxiedObservations)
         jobs.forEach { it.cancel() }
         delay(1.seconds)
         setup.assertIdle()
         assertEquals(0, counter.observerCount)
+    }
+
+    /**
+     * What a server is told by one client is for the others only if they asked the same, to the last byte: a GET with
+     * a body, or a FETCH with If-None-Match, looks like one without to everybody but a server that heeds them.
+     */
+    @Test
+    fun aRequestWithMoreThanItsKeySaysIsNotShared() = runTest {
+        val setup = proxied()
+        val counter = object : ObservableResource("counter") {
+            override suspend fun handle(context: RequestContext): CoapResponse {
+                val body = context.payloadAsText()
+                if (body == "refused") return CoapResponse.error(CoapCode.BAD_REQUEST)
+                return CoapResponse.content("<$body>")
+            }
+        }
+        setup.origin { add(counter) }
+        suspend fun ProxyFixture.Raw.register(method: CoapCode, body: String, ifNoneMatch: Boolean = false) =
+            send(method) {
+                options {
+                    proxyUri("coap://10.20.0.7/counter").observe(0)
+                    if (ifNoneMatch) ifNoneMatch()
+                    if (method == CoapCode.FETCH) contentFormat(ContentFormat.TEXT_PLAIN)
+                }
+                payload = body.encodeToByteArray()
+            }
+
+        // Each pair at the same time: the second one's registration would find the first one's on its way.
+        val clients = List(6) { setup.raw() }
+        clients[0].register(CoapCode.GET, "refused")
+        clients[1].register(CoapCode.GET, "")
+        clients[2].register(CoapCode.GET, "a body")
+        clients[3].register(CoapCode.FETCH, "q", ifNoneMatch = true)
+        clients[4].register(CoapCode.FETCH, "q")
+        clients[5].register(CoapCode.GET, "")
+        delay(1.seconds)
+        counter.notifyObservers()
+        delay(1.seconds)
+        val received = clients.map { client ->
+            setup.stack.traffic.filter { it.to == client.transport.localEndpoint }.mapNotNull { it.message }
+                .distinctBy { it.messageId }.map { it.code to it.payload.decodeToString() }
+        }
+        fun twice(text: String) = List(2) { CoapCode.CONTENT to text }
+        assertEquals(listOf(CoapCode.BAD_REQUEST to ""), received[0])
+        assertEquals(listOf(twice("<>"), twice("<a body>")), received.subList(1, 3))
+        assertEquals(listOf(CoapCode.BAD_OPTION), received[3].map { it.first }, "no If-None-Match for a FETCH there")
+        assertEquals(listOf(twice("<q>"), twice("<>")), received.subList(4, 6))
+        assertEquals(3, setup.proxy.stats().proxiedObservations)
+        assertEquals(4, setup.proxy.stats().observers)
+    }
+
+    /**
+     * A client that asks again tells the others nothing. The proxy asks the server with a registration of its own
+     * now and then ([aClientThatRegistersAgainFindsAServerThatForgot]), but not for each request, and an answer
+     * that says what everybody knows is no notification.
+     */
+    @Test
+    fun aRequestCausesNoNotificationsToOthers() = runTest {
+        for (maxAge in listOf(0L, 5L)) {
+            val setup = proxied()
+            val counter = Counter(maxAge = maxAge)
+            setup.origin { add(counter) }
+            val watched = List(10) { watch(setup.client(), "coap://10.20.0.7/counter").also { delay(6.seconds) } }
+            val raw = setup.raw()
+            repeat(40) {
+                raw.ask {
+                    token = byteArrayOf(5)
+                    options { proxyUri("coap://10.20.0.7/counter").observe(0) }
+                }
+                delay(6.seconds)
+            }
+            assertEquals(List(10) { listOf("0") }, watched.map { it.texts })
+            // Five minutes: once a minute at most.
+            assertTrue(setup.registrations.size in 2..6, "${setup.registrations.size}")
+            counter.change(1)
+            delay(1.seconds)
+            assertEquals(List(10) { listOf("0", "1") }, watched.map { it.texts })
+            watched.forEach { it.job.cancel() }
+            setup.proxy.close()
+            delay(1.seconds)
+        }
+    }
+
+    /** A server may send a state again (RFC 7641 §4.5), and that goes on: only the proxy's own question is not one. */
+    @Test
+    fun whatTheServerSaysAgainGoesOn() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        repeat(3) {
+            counter.change(0)
+            delay(1.seconds)
+        }
+        assertEquals(List(4) { "0" }, watched.texts)
+        watched.job.cancel()
     }
 
     /** RFC 7641 §3.6 and §4.5: a client that forgets answers with a Reset, and one that is gone does not answer. */

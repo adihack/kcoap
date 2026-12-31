@@ -431,8 +431,9 @@ public sealed interface EndpointEvent {
             PROXIED_EXCHANGES_PER_ORIGIN,
 
             /**
-             * `ForwardProxyConfig.maxObservations` or `maxObservationsPerOrigin`: a registration of [peer] was
-             * forwarded without Observe, and answered so (RFC 7641 §4.1).
+             * `ForwardProxyConfig.maxObservations`, `maxObservationsPerOrigin` or `maxUnverifiedObservations`: a
+             * registration of [peer] was forwarded without Observe, and answered so (RFC 7641 §4.1), or under OSCORE
+             * answered with 5.03. Or an observation of [peer] ended with 5.03 for one of a client with fewer.
              */
             PROXIED_OBSERVATIONS,
 

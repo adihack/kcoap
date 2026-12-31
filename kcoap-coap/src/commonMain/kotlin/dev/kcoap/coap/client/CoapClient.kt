@@ -179,7 +179,8 @@ public class CoapClient private constructor(
 
     /** Guards [observations]; internal for tests. */
     internal val observationLock = Mutex()
-    private val observations = HashMap<ClientObservation.Key, ClientObservation>()
+    /** In the order they began. */
+    private val observations = LinkedHashMap<ClientObservation.Key, ClientObservation>()
 
     /** The size of [observations], written under [observationLock] and read without it. */
     @Volatile
@@ -905,30 +906,31 @@ public class CoapClient private constructor(
 
     /** The observation that [registration] asks for, shared by its collectors (RFC 7641 §3.1) and started if need be. */
     private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation =
-        checkNotNull(acquire(peer, registration, confirmable, identity = null) { emptyList() }) {
+        checkNotNull(acquire(peer, registration, confirmable, identity = null, holder = null) { emptyList() }) {
             "Nothing limits a client's own observations"
         }
 
     /**
      * The observation that [registration] asks for on behalf of [identity], which shares none with another; null when
      * it would be a new one and there is no room. [makeRoom], asked about those there are, says which ones end for
-     * it, or null when none may. The caller [releases][release] it.
+     * it and with what failure, or null when none may. The caller [releases][release] it for the same [holder].
      */
     internal suspend fun acquire(
         peer: Endpoint,
         registration: CoapMessage,
         confirmable: Boolean,
         identity: Any?,
-        makeRoom: (Collection<ClientObservation>) -> List<ClientObservation>?,
+        holder: Any?,
+        makeRoom: (Collection<ClientObservation>) -> List<Pair<ClientObservation, CoapException>>?,
     ): ClientObservation? {
         val operation = OperationKey.of(peer, identity, registration)
         val key = ClientObservation.Key(operation, scopeNow(peer, registration))
         return observationLock.withLock {
             val existing = observations[key]
             if (existing == null) {
-                for (other in makeRoom(observations.values) ?: return@withLock null) {
+                for ((other, cause) in makeRoom(observations.values) ?: return@withLock null) {
                     observations.remove(other.key)
-                    other.giveWay()
+                    other.giveWay(cause)
                 }
             }
             val logger = loggerFor(peer, registration)
@@ -938,13 +940,15 @@ public class CoapClient private constructor(
                 it.start()
             }
             observation.subscribers++
+            if (holder != null) observation.holders += holder
             observation
         }
     }
 
-    internal suspend fun release(observation: ClientObservation) {
+    internal suspend fun release(observation: ClientObservation, holder: Any? = null) {
         val last = observationLock.withLock {
             observation.subscribers--
+            if (holder != null) observation.holders -= holder
             val last = observation.subscribers == 0
             if (last && observations[observation.key] === observation) observations.remove(observation.key)
             observationsHeld = observations.size

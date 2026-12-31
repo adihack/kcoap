@@ -68,6 +68,9 @@ internal class ProxiedResource(
     @Volatile
     var ending: Subscription? = null
 
+    /** The proxy's observation that the client gets its notifications from; null without one. */
+    val observation: ClientObservation? get() = subscription.load()?.observation
+
     /**
      * Whether the client becomes an observer. True until the server says otherwise, as the server asks before the
      * handler.
@@ -102,12 +105,12 @@ internal class ProxiedResource(
 
     /**
      * Takes [response], which arrived [at] that time, for the latest; with [isLast] nothing follows. The client is
-     * told if it is news.
+     * told if it [is news][isNews].
      */
-    fun update(response: CoapResponse, at: Duration, isLast: Boolean) {
+    fun update(response: CoapResponse, at: Duration, isLast: Boolean, isNews: Boolean = true) {
         latest = Held(response, at)
         if (isLast) hasEnded = true
-        if (!first.complete(Unit)) notifyObservers()
+        if (!first.complete(Unit) && isNews) notifyObservers()
     }
 
     fun follow(subscription: Subscription) {
@@ -125,7 +128,7 @@ internal class ProxiedResource(
     override fun onUnobserved() {
         val current = subscription.exchange(null) ?: ending.also { ending = null } ?: return
         current.collector.cancel()
-        proxying.leave(current.observation)
+        proxying.leave(current.observation, client)
     }
 
     companion object {

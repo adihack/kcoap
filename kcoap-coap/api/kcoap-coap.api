@@ -332,6 +332,7 @@ public final class dev/kcoap/coap/server/ForwardProxyConfig {
 	public final fun getMaxObservationsPerOrigin ()I
 	public final fun getMaxResponseBodySize ()I
 	public final fun getMaxUnverifiedExchanges ()I
+	public final fun getMaxUnverifiedObservations ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getRequestTimeout-UwyO8pc ()J
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
@@ -352,6 +353,7 @@ public final class dev/kcoap/coap/server/ForwardProxyConfig$Builder {
 	public final fun getMaxObservationsPerOrigin ()I
 	public final fun getMaxResponseBodySize ()I
 	public final fun getMaxUnverifiedExchanges ()I
+	public final fun getMaxUnverifiedObservations ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getRequestTimeout-UwyO8pc ()J
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
@@ -365,6 +367,7 @@ public final class dev/kcoap/coap/server/ForwardProxyConfig$Builder {
 	public final fun setMaxObservationsPerOrigin (I)V
 	public final fun setMaxResponseBodySize (I)V
 	public final fun setMaxUnverifiedExchanges (I)V
+	public final fun setMaxUnverifiedObservations (I)V
 	public final fun setName (Ljava/lang/String;)V
 	public final fun setRequestTimeout-LRDsOJo (J)V
 	public final fun setResolver (Ldev/kcoap/coap/client/EndpointResolver;)V
