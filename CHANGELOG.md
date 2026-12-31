@@ -24,10 +24,10 @@ marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
-proxies that cache, and reverse proxies. OSCORE with pre-shared keys needs a store for its sequence numbers that the application brings. kcoap has
-run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has audited
-it. The [README](README.md#protocol-support) has the state of each protocol, the [checklist](docs/checklist.md) every
-open point.
+proxies that cache, and reverse proxies. OSCORE with pre-shared keys needs a store for its sequence numbers that the
+application brings. kcoap has run on Android emulators and the iOS simulator, but not on a physical phone, and nobody
+outside the project has audited it. The [README](README.md#protocol-support) has the state of each protocol, the
+[checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
