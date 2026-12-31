@@ -99,11 +99,11 @@ So the styles are split by the pages that use them, and each page links only the
 | `guide.css` | the guide layout: contents list, long-form text, questions and answers, pager, matrix | `/start/` and its guides |
 | `home.css` | the home page's sections | `/` |
 
-`/features/` sets the shape: it has the most HTML (92 KB, 32 KB of it the inline SVG of seven diagrams and the
+`/features/` sets the shape: it has the most HTML (93 KB, 32 KB of it the inline SVG of seven diagrams and the
 icons), so `site.css` holds what it needs, and the components it does not use, a few small ones aside, sit in
 the sheets it does not link. The line icons take their stroke from the `icon` class instead of five attributes
 each ([TEMPLATE.md](TEMPLATE.md#icons)), which saves about 3 KB on `/features/` and 4 KB on `/`. On 31 December
-2026, the favicon included, `/features/` weighs 148 KB, `/` 145 KB and the guides 84 to 98 KB. The split itself
+2026, the favicon included, `/features/` weighs 149 KB, `/` 145 KB and the guides 84 to 97 KB. The split itself
 took 24 KB off `/features/` and 14 KB off the guides.
 
 Pages link the sheets in a fixed order, `site.css` first ([TEMPLATE.md](TEMPLATE.md#1-the-head)); each sheet
@@ -288,9 +288,10 @@ Central Portal deployment is published and the artifacts are on Maven Central
 - The install steps on `/` and `/start/` and in the six platform guides: the BOM in the Kotlin DSL and the
   version in the version catalogs, and the troubleshooting entries that name the version.
 - The footer's status line on every page, and its copy in TEMPLATE.md.
-- `/releases/`: the lede, the fact tiles, the static note about the latest release, the sentence on "Unreleased", and
-  the badges of the Maven Central, GitHub Packages and API reference cards. A release with a checklist of its own gets
-  a record like "What 0.1.0 needed".
+- `/releases/`: the lede, the fact tiles, the sentence on what is new, the static note about the latest release, the
+  sentence on "Unreleased", and the badges of the Maven Central, GitHub Packages and API reference cards. The list from
+  GitHub replaces the static note, so nothing that a visitor has to read is in it. A release with a checklist of its
+  own gets a record like "What 0.1.0 needed".
 - On the home page, the hero's status line and the release card with its list of what is new.
 - The day of the release: on `/start/` and `/releases/`. It is also in the heading of the version in
   [CHANGELOG.md](../CHANGELOG.md), which is written before the tag.
@@ -313,13 +314,20 @@ Some pages state the project's state on a given day. Update them when it changes
   of `/releases/` and `/start/` before this branch goes to `main`
   ([with each release](#with-each-release)). The changelog's heading says 25 December 2026, a day that passed
   without the release.
+- **What CI has run.** The pages say that CI runs the tests on an ARM server and those of `kcoap-crypto-pq` on every
+  target, and that it builds and runs a sample library from the published packages. When they were written, CI
+  had run neither `kcoap-crypto-pq` nor ARM Linux yet ([checklist](../docs/checklist.md), kmp-8 and kmp-x1). Before
+  this branch goes to `main`, the jobs `linux-arm64-programs`, `linux-arm64`, `apple`, `browser`, `android-device`
+  and `kmp-consumer`, on Linux and on macOS, must have passed with them. If one has not, change the sentences:
+  `grep -rn -e 'ARM server' -e 'on every target' -e 'every common test' web/public` lists most of them.
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
   `/releases/`, the JVM guide's next steps and the rule in TEMPLATE.md link it.
 - The release-freeze meter on `/releases/`, with its legend, the table of work packages and the date beside them:
   the record of what 0.1.0 waited for, all 13 merged by 6 November 2026 (TEMPLATE.md, section 7).
 - What nobody has tested or read yet, which several pages say: a run on a physical phone or on a Raspberry Pi,
-  a real browser through the proxy, an audit of kcoap or of `kcoap-crypto-pq`.
-  `grep -rn -i -e raspberry -e physical -e audited web/public` lists most of the places.
+  Safari, a real browser through the proxy, `coaps+ws` against a TLS server on Apple's targets, in browsers and on
+  Node.js, an audit of kcoap.
+  `grep -rn -i -e raspberry -e physical -e safari -e 'TLS server' -e audit web/public` lists most of the places.
 - The Swift smoke test, which passes in CI since its first run on 6 November 2026.
 - The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.

@@ -431,16 +431,18 @@ Diagrams added for these pages: `fig-vectors`, `fig-failclosed`, `fig-proxy`, `f
 ## 6. Anchors the other pages link to
 
 `/features/` must have these ids, most of them for a highlight card on the home page: `vectors`, `interop`,
-`post-quantum`, `keys`, `q-block`, `fail-closed`, `proxy`, `sans-io`, `platforms`, `crypto`.
+`post-quantum`, `keys`, `q-block`, `fail-closed`, `proxy`, `sans-io`, `platforms`, `crypto`, and `audit`, the
+sentence that nobody outside the project has audited kcoap: a guide links it instead of saying so of one module only.
+`/` must have `status`, which its hero and `/start/` link.
 
 ## 7. Dated facts to update
 
 The release-freeze meter on `/releases/` records what 0.1.0 waited for: all 13 work packages, merged by
-6 November 2026, C3 last (`docs/releasing.md` "Release freeze"). It stays as that record, together with the
-table of work packages below it.
+6 November 2026, C3 last (`docs/releasing.md` "Release freeze"). It stays as that record at the end of the
+page, together with the table of work packages below it.
 
 The release itself is a dated fact on several pages: the footer’s status line on every page (section 4), the
 hero’s status line and the release card with its list of what is new on the home page, the install steps on
-`/start/` and in the platform guides, and on `/releases/` the fact tiles, the static note about the latest
-release, the “What 0.1.0 needed” list and the badges of the channels. Update them with each release.
-`web/README.md` lists the same places and the other states the pages describe.
+`/start/` and in the platform guides, and on `/releases/` the fact tiles, the sentence on what is new, the static
+note about the latest release, the “What 0.1.0 needed” list and the badges of the channels. Update them with each
+release. `web/README.md` lists the same places and the other states the pages describe.
