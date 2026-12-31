@@ -82,7 +82,7 @@ class MlDsaTest {
         assertEquals(vector.SIGNATURE_SHA256, backend.digest(HashAlgorithm.SHA_256, signature).toHex())
     }
 
-    /** FIPS 204 §3.6.2: a signature of another length is wrong, and a key of another length an error of the caller. */
+    /** FIPS 204 §3.6.2 has false for either length. For a key that is none, `CryptoBackend.verify` throws instead. */
     @Test
     fun wrongLengthsAreRefused() = runTest {
         for (algorithm in algorithms) {

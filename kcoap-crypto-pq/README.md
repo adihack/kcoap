@@ -56,7 +56,8 @@ dependencies {
   check of decapsulation keys (§7.3), and the encoding of an ML-DSA signature with its hint (FIPS 204 Algorithm 21). A
   tampered ciphertext of the right length is not an error: it decapsulates to the implicit-rejection secret
   `J(z || c)`, so the failure shows up when the derived keys are used.
-- `verify` returns false for a wrong or malformed signature and throws only for a public key of the wrong length.
+- `verify` returns false for a wrong or malformed signature and throws only for a public key of the wrong length, as
+  every `CryptoBackend` does. FIPS 204 §3.6.2 has false for that, too.
 - All randomness (`d || z`, `m`, `ξ`, `rnd`) comes from `classical.randomBytes` and is wiped after use, so a backend with
   fixed random bytes replays known-answer vectors. A random source that returns the wrong number of bytes is rejected.
 - The backend has no state: any number of threads may use one. An operation does not suspend while it computes, so in a
@@ -182,6 +183,11 @@ things. Take them as orders of magnitude:
   them. This module does not look for them.
 
 ## Verified by
+
+The common tests are made for every target, and CI runs them there. By 2026-12-31, before its first run, they had passed
+on the JVM, on Linux, on Node.js and in Firefox (js and wasmJs), and on an emulator of Android 16, but had not run on
+Apple's targets, in Chrome or on older Android ([kmp-8](../docs/checklist.md#kotlin-multiplatform) has the present
+state).
 
 - The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) on every target: the capability
   contract, the hostile inputs, NIST's ACVP vectors, and Project Wycheproof's cases for the values that turn up too

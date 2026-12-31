@@ -50,7 +50,9 @@ ML-DSA verification first, as the roadmap had it, which would not have run a han
 
 ## Consequences
 
-- Suite -24 runs on every target, tested between two kcoap peers on each and against libedhoc on the JVM.
+- Suite -24 is there on every target. Its tests between two kcoap peers are common code. By the date above they had
+  passed on the JVM, Linux, Node.js, Firefox and Android 16, and not yet run on Apple's targets, in Chrome and on older
+  Android. On the JVM it is tested against libedhoc.
 - About 1,500 lines of cryptography are kcoap's to keep correct and to keep free of side channels. A new version of a
   compiler can break the second without a test failing. What the Linux compiler made of the code was looked at once
   (README), and it had to be: LLVM had turned the choice between the shared secret and the rejection secret into a
