@@ -86,23 +86,29 @@
           <li>An app with <code>minSdk</code> 26 or higher, built with the Android Gradle plugin. The sample uses AGP 9.4.1 with compileSdk and targetSdk 36.</li>
           <li>Kotlin 2.4 or newer. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build’s classpath; the sample puts 2.5.0 there, the version kcoap is built with.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">On emulators, not on a phone</span>
-          <p>kcoap 0.2.0 is on Maven Central. Its tests run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
+          <p>The tests of kcoap 0.2.0-rc1 run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
           <li>
-            <h3>Check the repositories</h3>
-            <p>kcoap comes from Maven Central, which the <code>settings.gradle.kts</code> of a new Android project already lists.</p>
+            <h3>Add the repository</h3>
+            <p>The <code>settings.gradle.kts</code> of a new Android project lists <code>google()</code> and <code>mavenCentral()</code>. Add GitHub Packages, where kcoap is; the <a href="/start/#token">token</a> stays in <code>~/.gradle/gradle.properties</code>.</p>
 <div class="code-block"><p class="code-block-label">settings.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">dependencyResolutionManagement</span> {
     <span class="tok-f">repositories</span> {
         <span class="tok-f">google</span>()
-        <span class="tok-f">mavenCentral</span>()  <span class="tok-c">// kcoap</span>
+        <span class="tok-f">mavenCentral</span>()
+        <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+            name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+            <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+            <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+        }
     }
 }</code></pre></div>
           </li>
@@ -123,7 +129,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -135,7 +141,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.2.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -268,8 +274,8 @@ kcoap = [
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:…:0.2.0</code></dt>
-          <dd>Check that the repositories in <code>settings.gradle.kts</code> include <code>mavenCentral()</code>. With <code>RepositoriesMode.FAIL_ON_PROJECT_REPOS</code>, repositories in a module’s build file are refused.</dd>
+          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+          <dd>Check that the repositories in <code>settings.gradle.kts</code> include GitHub Packages. With <code>RepositoriesMode.FAIL_ON_PROJECT_REPOS</code>, repositories in a module’s build file are refused.</dd>
           <dt>R8 fails the release build on missing Bouncy Castle classes</dt>
           <dd>Check that <code>kcoap-crypto-default</code> is on the classpath: its jar carries the rules.</dd>
           <dt>Binding the socket fails with a permission error</dt>
@@ -301,7 +307,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

@@ -3,8 +3,9 @@ name: Release
 # Push a tag such as v0.2.0 to release that version. First the notes job checks that the tag exists and points at this
 # commit, and takes the version's summary from CHANGELOG.md; without either, nothing is tested or published. Then every
 # test runs, the artifacts are published (Maven Central when its secrets are configured, then GitHub Packages), GitHub
-# attests which commit and workflow the ones for Maven Central were built from, a GitHub Release is created with that
-# summary followed by generated notes, and the API reference is deployed to GitHub Pages.
+# attests which commit and workflow the ones for Maven Central were built from, a sample is built from GitHub Packages, a
+# GitHub Release is created with that summary followed by generated notes, and the API reference is deployed to GitHub
+# Pages. A pre-release such as v0.2.0-rc1 takes the same way, but for Maven Central: it goes to GitHub Packages only.
 #
 # When a job fails, "Re-run failed jobs" goes on from there: what is published already is not published again. A run
 # started by hand is for a tag whose own run can no longer be re-run; start it from the tag. See docs/releasing.md.
@@ -110,10 +111,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
-      # Secrets cannot appear in a step condition, so the job records whether Maven Central is set up.
-      HAS_MAVEN_CENTRAL: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' }}
+      # Whether this version goes to Maven Central. Not a pre-release: a month's quota there holds one release
+      # (docs/releasing.md). And only if it is set up: secrets cannot appear in a step's condition, so the job says it.
+      TO_MAVEN_CENTRAL: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && !contains(needs.notes.outputs.version, '-') }}
     outputs:
-      # With the attempt's number: another attempt uploads another bundle. Empty when Maven Central is not set up.
+      # With the attempt's number: another attempt uploads another bundle. Empty when nothing goes to Maven Central.
       checksums: ${{ steps.checksums.outcome == 'success' && format('checksums-{0}', github.run_attempt) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +127,7 @@ jobs:
           # What is released is compiled here, from this commit: no output of an earlier run on main.
           cache-disabled: true
       - name: Maven Central
-        if: env.HAS_MAVEN_CENTRAL == 'true'
+        if: env.TO_MAVEN_CENTRAL == 'true'
         env:
           KCOAP_VERSION: ${{ needs.notes.outputs.version }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -138,7 +140,7 @@ jobs:
           ./gradlew publishToMavenCentral -Pkcoap.version="$KCOAP_VERSION" | tee "$RUNNER_TEMP/upload.log"
       # The Central Portal checks an upload after it has taken it. What it refuses must not go on to GitHub Packages.
       - name: Maven Central's checks
-        if: env.HAS_MAVEN_CENTRAL == 'true'
+        if: env.TO_MAVEN_CENTRAL == 'true'
         env:
           KCOAP_VERSION: ${{ needs.notes.outputs.version }}
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -151,7 +153,7 @@ jobs:
       # release: a new attempt of this job would upload everything again.
       - id: checksums
         name: Checksums of what was uploaded
-        if: env.HAS_MAVEN_CENTRAL == 'true'
+        if: env.TO_MAVEN_CENTRAL == 'true'
         continue-on-error: true
         run: |
           mkdir "$RUNNER_TEMP/bundle"
@@ -167,9 +169,15 @@ jobs:
           name: checksums-${{ github.run_attempt }}
           path: ${{ runner.temp }}/checksums.txt
           if-no-files-found: error
-      - name: Maven Central is not set up
-        if: env.HAS_MAVEN_CENTRAL != 'true'
-        run: echo "::warning::The Maven Central secrets are not set, so this release goes to GitHub Packages only."
+      - name: Not to Maven Central
+        if: env.TO_MAVEN_CENTRAL != 'true'
+        env:
+          KCOAP_VERSION: ${{ needs.notes.outputs.version }}
+        run: |
+          case "$KCOAP_VERSION" in
+              *-*) echo "::notice::$KCOAP_VERSION is a pre-release, so it goes to GitHub Packages only (docs/releasing.md)." ;;
+              *) echo "::warning::The Maven Central secrets are not set, so this release goes to GitHub Packages only." ;;
+          esac
 
   # Signs a statement that this workflow built these files from this commit; docs/releasing.md says how to check it. A job
   # of its own, so that the build, with everything it downloads, never holds the permission to sign.
@@ -218,9 +226,36 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew publishAllPublicationsToGitHubPackagesRepository -Pkcoap.version="$KCOAP_VERSION"
 
+  # What is on GitHub Packages now, used as an application would: the multiplatform sample takes every kcoap module from
+  # there, compiles for every target and runs its tests on the JVM, Linux, js and wasmJs. Only then is it announced.
+  install:
+    name: Install from GitHub Packages
+    needs: [notes, publish-github-packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/image-jdk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Nothing of an earlier run may stand in for what the repository serves.
+          cache-disabled: true
+      - env:
+          KCOAP_VERSION: ${{ needs.notes.outputs.version }}
+          ORG_GRADLE_PROJECT_kcoapUsername: ${{ github.actor }}
+          ORG_GRADLE_PROJECT_kcoapPassword: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew --console=plain -p samples/kmp-consumer build -Pkcoap.version="$KCOAP_VERSION" \
+              -Pkcoap.repository="https://maven.pkg.github.com/$GITHUB_REPOSITORY"
+
   release:
     name: GitHub Release
-    needs: [notes, publish-central, publish-github-packages]
+    needs: [notes, publish-central, install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -241,7 +276,7 @@ jobs:
 
   docs-build:
     name: API reference
-    needs: [publish-central, publish-github-packages]
+    needs: [publish-central, install]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:

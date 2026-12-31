@@ -31,7 +31,9 @@ works like HTTP, with requests, responses and URIs, but in small messages over U
 a resource changes. OSCORE (RFC 8613) encrypts the messages end to end, also through proxies, and EDHOC (RFC 9528)
 agrees on the keys for that. kcoap has all three, for clients and servers.
 
-> **Do not use 0.1.0.** Version 0.2.0 closes more than 40 weaknesses in it ([changelog](CHANGELOG.md)).
+> **The latest release is 0.2.0-rc1**, the release candidate of 0.2.0. Try it in your application and
+> [tell what you find](https://github.com/adihack/kcoap/issues/new/choose). **Do not use 0.1.0**, the version on Maven
+> Central: 0.2.0-rc1 closes more than 40 weaknesses in it ([changelog](CHANGELOG.md)).
 
 ## What works and what does not
 
@@ -58,16 +60,24 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
 
 ## Installation
 
-kcoap is on Maven Central. The bill of materials, `kcoap-bom`, gives every kcoap module the same version:
+0.2.0-rc1 is on GitHub Packages, which asks for a token even for public packages:
+[make one](https://github.com/settings/tokens/new?scopes=read:packages&description=kcoap) that can only read packages, and
+put `kcoapUsername=<your GitHub name>` and `kcoapPassword=<the token>` into `~/.gradle/gradle.properties`. Maven Central
+gets kcoap again with 0.2.0. The bill of materials, `kcoap-bom`, gives every kcoap module the same version:
 
 ```kotlin
 // build.gradle.kts of a JVM or Android project
 repositories {
-    mavenCentral()
+    mavenCentral() // what kcoap builds on
+    maven("https://maven.pkg.github.com/adihack/kcoap") {
+        name = "kcoap" // so Gradle takes kcoapUsername and kcoapPassword
+        credentials(PasswordCredentials::class)
+        content { includeGroup("dev.kcoap") }
+    }
 }
 
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.2.0"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
     implementation("dev.kcoap:kcoap-edhoc-oscore")   // EDHOC and OSCORE over CoAP; brings the CoAP stack
     implementation("dev.kcoap:kcoap-crypto-default") // the platform's cryptography
     implementation("dev.kcoap:kcoap-transport-ktor") // UDP and TCP sockets
@@ -76,8 +86,8 @@ dependencies {
 
 This needs Java 17 or Android 8.0 (API level 26) or newer, and Kotlin 2.4, or 2.5 in a project that also builds for
 other platforms. For plain CoAP, `kcoap-coap` and `kcoap-transport-ktor` are enough. [Getting
-started](docs/getting-started.md) has the modules for each use case and platform, with Kotlin Multiplatform and Maven
-builds.
+started](docs/getting-started.md#add-kcoap-to-a-build) has the modules for each use case and platform, with Kotlin
+Multiplatform, Android and Maven builds, and the way without a token.
 
 ## Quick start
 

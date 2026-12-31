@@ -280,10 +280,16 @@ Pull request #1 brought `feat/protocol-core` into `main` on 6 November 2026. Dev
 
 ## With each release
 
-The site deploys when `main` changes, not when a tag is pushed, so it names a new version only once the
-Central Portal deployment is published and the artifacts are on Maven Central
-([releasing](../docs/releasing.md#after-the-release)). Then, with the version from
-[getting started](../docs/getting-started.md#add-kcoap-to-a-build):
+The site deploys when `main` changes, not when a tag is pushed, so it names a new version only once its artifacts can be
+installed: a release candidate when the release workflow has passed, a final release when the Central Portal deployment
+is published and the artifacts are on Maven Central ([releasing](../docs/releasing.md#after-the-release)). Then, with the
+version from [getting started](../docs/getting-started.md#add-kcoap-to-a-build):
+
+- **Where the artifacts are.** A release candidate is on GitHub Packages only, a final release also on Maven Central,
+  with no token. So the final 0.2.0 takes these out again: the `maven("https://maven.pkg.github.com/…")` block in every
+  `repositories` of `/`, `/start/` and the guides, the step "Get a token for GitHub Packages" and its troubleshooting
+  entry on `/start/`, and the last bullet under "Prerequisites" in each guide.
+  `grep -rn -e 'GitHub Packages' -e '#token' web/public` lists them.
 
 - The install steps on `/` and `/start/` and in the six platform guides: the BOM in the Kotlin DSL and the
   version in the version catalogs, and the troubleshooting entries that name the version.
@@ -310,16 +316,12 @@ Central Portal deployment is published and the artifacts are on Maven Central
 
 Some pages state the project's state on a given day. Update them when it changes:
 
-- The release: 0.2.0, on Maven Central and GitHub Packages. Its date is not set yet: write it in the *Released* tile
-  of `/releases/` and `/start/` before this branch goes to `main`
-  ([with each release](#with-each-release)). The changelog's heading says 25 December 2026, a day that passed
-  without the release.
+- The release: 0.2.0-rc1, on GitHub Packages, of 31 December 2026 ([with each release](#with-each-release)).
 - **What CI has run.** The pages say that CI runs the tests on an ARM server and those of `kcoap-crypto-pq` on every
-  target, and that it builds and runs a sample library from the published packages. When they were written, CI
-  had run neither `kcoap-crypto-pq` nor ARM Linux yet ([checklist](../docs/checklist.md), kmp-8 and kmp-x1). Before
-  this branch goes to `main`, the jobs `linux-arm64-programs`, `linux-arm64`, `apple`, `browser`, `android-device`
-  and `kmp-consumer`, on Linux and on macOS, must have passed with them. If one has not, change the sentences:
-  `grep -rn -e 'ARM server' -e 'on every target' -e 'every common test' web/public` lists most of them.
+  target, and that it builds and runs a sample library from the published packages. Every one of these jobs passed on
+  `main` at `518201d0`, on 31 December 2026.
+- ES384 on Linux, whose timing leak is not fixed yet: the OpenSSL note in the Linux guide, for as long as
+  [SECURITY.md](../SECURITY.md#not-fixed-es384-signatures-on-linux-native) has it.
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
   `/releases/`, the JVM guide's next steps and the rule in TEMPLATE.md link it.

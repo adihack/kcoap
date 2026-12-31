@@ -2,6 +2,7 @@
 # scripts/check-vulnerabilities: the identifier, the library with the version that was looked at, and why. SECURITY.md
 # has the policy. Before you add a line, read the advisory and say what makes the code unreachable, not that it is of
 # low severity. An entry ends with the version it names: the check asks for its deletion after an update.
+# CVE-2026-54872 is the one exception: kcoap reaches that code, and SECURITY.md says so to its users.
 #
 # OpenSSL is libcrypto.a in cryptography-provider-openssl3-prebuilt, linked into Linux executables that use
 # kcoap-crypto-default. cryptography-kotlin 0.6.0 calls only its EVP, OSSL_PARAM, OSSL_DECODER, OSSL_ENCODER, EC, BN,
@@ -51,7 +52,7 @@ CVE-2026-42772 openssl:3.6.0 libssl, which has QUIC, is not linked
 CVE-2026-45445 openssl:3.6.0 AES-OCB and EVP_Cipher() are not used
 CVE-2026-45446 openssl:3.6.0 AES-SIV and AES-GCM-SIV are not used
 CVE-2026-45447 openssl:3.6.0 PKCS#7 is not used
-CVE-2026-54872 openssl:3.6.0 P-256 and P-384 have constant-time code of their own; other prime curves are not used
+CVE-2026-54872 openssl:3.6.0 REACHED by ES384 signatures and kept: SECURITY.md, "Not fixed: ES384 signatures on Linux native"
 CVE-2026-54873 openssl:3.6.0 libssl, which has QUIC, is not linked
 CVE-2026-54874 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
 CVE-2026-54875 openssl:3.6.0 SM2 is not used

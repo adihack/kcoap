@@ -93,13 +93,25 @@ finds "a citation of a row that does not exist" 'docs/platforms.md: cites kmp-99
 finds "SECURITY.md names an old release" 'SECURITY.md: does not say "The latest release is' \
   SECURITY.md 'The latest release is \S+' 'The latest release is 0.0.9.'
 finds "the install instructions name an old release" 'README.md: installs 0.0.9' \
-  README.md 'kcoap-bom:[0-9.]+' 'kcoap-bom:0.0.9'
+  README.md 'kcoap-bom:[0-9][-.\w]*' 'kcoap-bom:0.0.9'
 finds "a module's README installs an old release" 'kcoap-crypto-bc/README.md: installs 0.0.9 instead of' \
   kcoap-crypto-bc/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.0.9"'
 finds "a module's README installs a release without the module" 'kcoap-crypto-pq/README.md: installs 0.1.0 instead of' \
   kcoap-crypto-pq/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.1.0"'
 finds "a module's README stays at the first release with it" 'kcoap-crypto-pq/README.md: installs 0.2.0 instead of 0.99.0' \
   kcoap-crypto-pq/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.2.0"' \
+  CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0 - 2099-01-01'
+finds "a release candidate is the latest release" 'SECURITY.md: does not say "The latest release is 0.99.0-rc1."' \
+  CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0-rc1 - 2099-01-01'
+finds "a module's README stays at the candidate of the release" \
+  'kcoap-crypto-bc/README.md: installs 0.99.0-rc2 instead of 0.99.0' \
+  kcoap-crypto-bc/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.99.0-rc2"' \
+  CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0 - 2099-01-01'
+finds "a release candidate is said to be on Maven Central" 'README.md: installs 0.99.0-rc1 without GitHub Packages' \
+  README.md 'maven\("https://maven.pkg.github.com/[^"]*"\)|\A' '' \
+  CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0-rc1 - 2099-01-01'
+finds "a release is still taken from GitHub Packages" 'docs/getting-started.md: installs 0.99.0 from GitHub Packages' \
+  docs/getting-started.md '\Z' '\nmaven("https://maven.pkg.github.com/x")\n' \
   CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0 - 2099-01-01'
 
 echo

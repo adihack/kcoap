@@ -5,7 +5,7 @@ off every kcoap dependency:
 
 ```kotlin
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.2.0"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
     implementation("dev.kcoap:kcoap-coap")
     implementation("dev.kcoap:kcoap-crypto-default")
 }
@@ -13,8 +13,8 @@ dependencies {
 
 kcoap's modules share internal plumbing (`@InternalKcoapApi`), so a build must use one version for all of them
 ([versioning](../docs/versioning.md#version-numbers)); the BOM makes that the default, also for the modules that
-arrive as dependencies of others. Which modules a use case needs is in
-[getting started](../docs/getting-started.md).
+arrive as dependencies of others. Which modules a use case needs, and which repository has them, is in
+[getting started](../docs/getting-started.md#add-kcoap-to-a-build).
 
 ## What it constrains
 
@@ -31,7 +31,7 @@ For every published module, two artifacts at the BOM's version:
       <dependency>
         <groupId>dev.kcoap</groupId>
         <artifactId>kcoap-bom</artifactId>
-        <version>0.2.0</version>
+        <version>0.2.0-rc1</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

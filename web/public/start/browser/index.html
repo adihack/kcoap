@@ -87,12 +87,13 @@
           <li>A JDK 17 or newer, to run Gradle.</li>
           <li>A CoAP server that speaks WebSockets: a kcoap server on the JVM or Linux, as below. It can be <a href="/features/#proxy">the proxy</a> in front of UDP devices too.</li>
           <li>The build sets no minimum browser version. Kotlin/Wasm needs a browser with WebAssembly garbage collection.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
-          <p>kcoap 0.2.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox and on Node.js, and the js WebSocket client in Chrome against a JVM server. Safari has not been tried. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
+          <p>kcoap 0.2.0-rc1 is on GitHub Packages, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox and on Node.js, and the js WebSocket client in Chrome against a JVM server. Safari has not been tried. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -111,6 +112,11 @@
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -125,7 +131,7 @@
     }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor-websocket"</span>)
@@ -141,7 +147,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -168,6 +174,11 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -301,7 +312,7 @@ peers.<span class="tok-f">install</span>(client, device, protection)
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

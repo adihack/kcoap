@@ -6,13 +6,18 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
-Nothing has changed since 0.2.0 yet.
+Nothing has changed since 0.2.0-rc1 yet.
 
-## 0.2.0 - 2026-12-25
+## 0.2.0-rc1 - 2026-12-31
+
+**This is the release candidate of 0.2.0**, to try kcoap in real applications. It is complete and went through the same
+tests as any release, but it is on GitHub Packages only, not on Maven Central
+([how to add it](docs/getting-started.md#add-kcoap-to-a-build)). What these applications show decides what changes before
+0.2.0.
 
 **Highlights.** kcoap is a Kotlin library for CoAP, the web protocol for small devices and weak networks. OSCORE
 protects the messages end to end, and EDHOC agrees on the keys. Clients and servers run on the JVM, Android, iOS, macOS
-and Linux, and clients also in browsers and on Node.js, through a proxy. New in 0.2.0:
+and Linux, and clients also in browsers and on Node.js, through a proxy. New since 0.1.0:
 
 - Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
@@ -27,8 +32,8 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
 
 **Do not use 0.1.0.** *Security* lists more than 40 weaknesses in it. With some, anybody who reaches a server can stop
-it; with others, somebody on the path gets past the protection that you switched on. 0.2.0 closes them, but for what is
-marked *Not fixed*.
+it; with others, somebody on the path gets past the protection that you switched on. 0.2.0-rc1 closes them, but for
+what is marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
@@ -38,7 +43,7 @@ audited it. The [README](README.md#protocol-support) has the state of each proto
 [checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
-0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
+0.1.0 server answers 4.08 when a newer client uploads a body in blocks with If-None-Match.
 
 The reasons behind most entries are in the [long version of this
 file](https://github.com/adihack/kcoap/blob/254dde0fa8a1cee63d441c64a0a17f4b9ac5de01/CHANGELOG.md) of 2026-12-25.
@@ -212,6 +217,12 @@ TLS for `coaps+tcp`, JVM and Android (kcoap-transport-ktor):
   `SSLException` now, the cause of a request's `CONNECTION_CLOSED`.
 - **A `CertificatePinner` of your own could see certificates that the server had made itself**, next to its valid one.
   The chain now ends at a trust anchor. `CertificatePinner.publicKeySha256` was not affected.
+
+Linux native (kcoap-crypto-default):
+
+- **Signing with ES384 has a small timing leak in OpenSSL, CVE-2026-54872. Not fixed:** no release of cryptography-kotlin
+  has the fixed OpenSSL 3.6.5 yet. *Migration:* sign with a P-256 or Ed25519 key if somebody could time the signatures
+  very exactly ([what it is](SECURITY.md#not-fixed-es384-signatures-on-linux-native)).
 
 Every library that ships with kcoap is checked for known vulnerabilities each day now.
 [SECURITY.md](SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses) says what that means for the 61 in the OpenSSL

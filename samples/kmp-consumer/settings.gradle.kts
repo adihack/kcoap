@@ -14,6 +14,10 @@ pluginManagement {
 // of the last one.
 val localMavenRepository: String? = providers.systemProperty("maven.repo.local").orNull
 
+// -Pkcoap.repository=<url> takes kcoap from there instead: the release workflow builds this sample from GitHub Packages
+// once a release is on it. The Gradle properties kcoapUsername and kcoapPassword hold what it asks for.
+val kcoapRepository: String? = providers.gradleProperty("kcoap.repository").orNull
+
 dependencyResolutionManagement {
     // Not FAIL_ON_PROJECT_REPOS, as in the other samples: the Kotlin plugin adds repositories for Node.js, Yarn and
     // Binaryen to the project, for js and wasmJs. Gradle ignores them and takes those below.
@@ -22,7 +26,16 @@ dependencyResolutionManagement {
         // kcoap, as publishToMavenLocal left it, and from nowhere else: a kcoap module the commit did not publish
         // fails resolution instead of coming from Maven Central. Nothing else comes from the local repository.
         exclusiveContent {
-            forRepository { mavenLocal() }
+            forRepository {
+                if (kcoapRepository == null) {
+                    mavenLocal()
+                } else {
+                    maven(kcoapRepository) {
+                        name = "kcoap"
+                        credentials(PasswordCredentials::class)
+                    }
+                }
+            }
             filter { includeGroup("dev.kcoap") }
         }
         mavenCentral()

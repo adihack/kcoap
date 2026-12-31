@@ -86,6 +86,7 @@
           <li>An x86-64 Linux machine or a Mac with Apple silicon to build on, with a JDK 17 or newer for Gradle. The Kotlin/Native toolchain downloads itself. It does not run on ARM Linux, so a program for a Raspberry Pi is built on another machine.</li>
           <li>Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>A gateway to run on: x86-64, or <a href="#arm">64-bit ARM with a 64-bit system</a>.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="setup">Set up</h2>
@@ -102,6 +103,11 @@
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -109,7 +115,7 @@
     <span class="tok-f">linuxArm64</span> { binaries.<span class="tok-f">executable</span>() }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
@@ -124,7 +130,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -151,6 +157,11 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -202,6 +213,7 @@ ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre
 
         <h2 id="notes">Platform notes</h2>
         <h3>OpenSSL</h3>
+        <p>Signing with a P-384 key (ES384) has a small timing leak in this OpenSSL, CVE-2026-54872, that is <strong>not fixed yet</strong>. Give the gateway a P-256 or Ed25519 key if somebody could time its signatures very exactly: <a href="https://github.com/adihack/kcoap/blob/main/SECURITY.md#not-fixed-es384-signatures-on-linux-native">who is affected</a>.</p>
         <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updating the system does not update it: a fixed OpenSSL comes with a newer cryptography-kotlin, which you can ask for in your own build too, and with a new build of your program. <a href="https://github.com/adihack/kcoap/blob/main/SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses">SECURITY.md</a> says which version is linked in, and what the vulnerabilities known in it mean for kcoap.</p>
         <h3 id="arm">What an ARM device needs</h3>
         <p>A 64-bit system with glibc 2.25 or newer: Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS, where <code>dpkg --print-architecture</code> says <code>arm64</code>. Not a 32-bit system, and not one on musl, such as Alpine or OpenWrt.</p>
@@ -214,7 +226,7 @@ ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre
           <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
           <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
           <dt>Could not find <code>dev.kcoap:…</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in your repositories.</dd>
+          <dd>Check that GitHub Packages is in your repositories.</dd>
           <dt><code>Dispatchers.IO</code> does not resolve</dt>
           <dd>On Kotlin/Native it needs <code>import kotlinx.coroutines.IO</code>. <code>Dispatchers.Default</code> works without it.</dd>
           <dt><code>Cannot resolve '…': the default resolver takes IP literals and localhost only</code></dt>
@@ -244,7 +256,7 @@ ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

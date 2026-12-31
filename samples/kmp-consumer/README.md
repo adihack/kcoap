@@ -45,6 +45,8 @@ scripts/linux-arm64-tests samples/kmp-consumer
 ```
 
 `-Pkcoap.version` and `-Dmaven.repo.local` work as in the [JVM sample](../jvm-consumer/README.md#building-it), and
-here too `dev.kcoap` comes from the local Maven repository only. After an update of Kotlin, `./gradlew -p
+here too `dev.kcoap` comes from the local Maven repository only. `-Pkcoap.repository=<url>` names another one, whose user
+and password are the Gradle properties `kcoapUsername` and `kcoapPassword`: the release workflow builds the sample from
+GitHub Packages that way. After an update of Kotlin, `./gradlew -p
 samples/kmp-consumer kotlinUpgradeYarnLock kotlinWasmUpgradeYarnLock` writes the npm packages that its plugin asks for
 into `kotlin-js-store`.

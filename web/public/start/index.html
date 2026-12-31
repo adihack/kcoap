@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Getting started · kcoap</title>
-<meta name="description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta name="description" content="Add kcoap 0.2.0-rc1 from GitHub Packages: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <link rel="canonical" href="https://kcoap.dev/start/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="Getting started · kcoap">
-<meta property="og:description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta property="og:description" content="Add kcoap 0.2.0-rc1 from GitHub Packages: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <meta property="og:url" content="https://kcoap.dev/start/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Getting started · kcoap">
-<meta name="twitter:description" content="Add kcoap 0.2.0 from Maven Central: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
+<meta name="twitter:description" content="Add kcoap 0.2.0-rc1 from GitHub Packages: the modules each use case needs, one version for all of them through kcoap-bom, and a guide for each platform.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -66,12 +66,12 @@
       </ol></nav>
       <p class="eyebrow">Get started</p>
       <h1>Get started with kcoap</h1>
-      <p class="lede">kcoap 0.2.0 is on Maven Central. Add the modules you need through the bill of materials, then follow the guide for your platform. kcoap is in development, and nobody outside the project has audited it: <a href="/#status">where it stands</a>.</p>
+      <p class="lede">kcoap 0.2.0-rc1, the release candidate of 0.2.0, is on GitHub Packages. Get a token, add the modules you need through the bill of materials, then follow the guide for your platform. kcoap is in development, and nobody outside the project has audited it: <a href="/#status">where it stands</a>.</p>
       <ul class="fact-tiles" aria-label="Install status">
-        <li class="fact-tile"><span class="fact-tile-label">Version</span><span class="fact-tile-value"><code>0.2.0</code></span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">Date not set yet</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Version</span><span class="fact-tile-value"><code>0.2.0-rc1</code></span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Released</span><span class="fact-tile-value">31 December 2026</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Group</span><span class="fact-tile-value"><code>dev.kcoap</code></span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Repository</span><span class="fact-tile-value">Maven Central</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Repository</span><span class="fact-tile-value">GitHub Packages</span></li>
       </ul>
     </div>
   </section>
@@ -104,7 +104,7 @@
         </div>
         <div class="card">
         <dl class="facts mb-0">
-          <dt>Repository</dt><dd>Maven Central, which also has every library kcoap depends on. kcoap needs no other repository and no token.</dd>
+          <dt>Repository</dt><dd>GitHub Packages for kcoap 0.2.0-rc1, with a <a href="#token">token</a>, and Maven Central for the libraries it depends on. Of kcoap, Maven Central has only 0.1.0, which nobody should use, and gets 0.2.0 when that is out.</dd>
           <dt>JVM bytecode</dt><dd>Java 17. Your project compiles to Java 17 or newer.</dd>
           <dt>Kotlin</dt><dd>2.4 or newer for the JVM and Android, 2.5 or newer for every other platform. kcoap is built with Kotlin 2.5.0, and the samples use it.</dd>
           <dt>Android</dt><dd>API level 26 (Android 8.0) or later.</dd>
@@ -121,22 +121,34 @@
     <div class="container container-narrow">
       <div class="section-head">
         <p class="eyebrow">Install</p>
-        <h2 id="install-title">Two steps, on every platform</h2>
+        <h2 id="install-title">Three steps, on every platform</h2>
         <p class="lede">These steps are the same for every target. The platform guides repeat them with the build file that target needs.</p>
       </div>
       <ol class="steps">
         <li>
+          <h3 id="token">Get a token for GitHub Packages</h3>
+          <p>GitHub asks for a token even for public packages. <a href="https://github.com/settings/tokens/new?scopes=read:packages&amp;description=kcoap">Make a personal access token (classic)</a> with nothing but <code>read:packages</code>, and keep it out of your project, in Gradle’s own directory:</p>
+<div class="code-block"><p class="code-block-label">~/.gradle/gradle.properties</p><pre tabindex="0"><code>kcoapUsername=your-github-name
+kcoapPassword=the-token</code></pre></div>
+          <p>In CI, the environment variables <code>ORG_GRADLE_PROJECT_kcoapUsername</code> and <code>ORG_GRADLE_PROJECT_kcoapPassword</code> do the same. Without a token you can <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#without-a-token">build the release yourself</a>, with one command.</p>
+        </li>
+        <li>
           <h3>Add the modules you need</h3>
-          <p>kcoap comes from <code>mavenCentral()</code>. Import the bill of materials, <code>kcoap-bom</code>, and name the modules without a version: they share internal plumbing, so a build uses one version for all of them, and the BOM sets it, also for the modules they bring along and when a library brings a newer kcoap.</p>
+          <p>In a project from Android Studio, the repositories go into <code>settings.gradle.kts</code>, under <code>dependencyResolutionManagement</code>. Import the bill of materials, <code>kcoap-bom</code>, and name the modules without a version: they share internal plumbing, so a build uses one version for all of them, and the BOM sets it, also for the modules they bring along and when a library brings a newer kcoap.</p>
           <div class="tabs" data-tabs data-tab-group="gradle" data-tabs-label="Build file format">
             <div class="tab-panel" data-tab-label="Kotlin DSL">
               <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)            <span class="tok-c">// client, server</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)  <span class="tok-c">// UDP, TCP</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)  <span class="tok-c">// cryptography</span>
@@ -147,7 +159,7 @@
             <div class="tab-panel" data-tab-label="Version catalog">
               <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.2.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -167,6 +179,11 @@ kcoap = [
 ]</code></pre></div>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">dependencies</span> {
@@ -249,8 +266,10 @@ kcoap = [
         <h2 id="trouble-title">If the build cannot find kcoap</h2>
       </div>
       <dl class="qa-list">
-        <dt>Could not find <code>dev.kcoap:…:0.2.0</code></dt>
-        <dd>Check that <code>mavenCentral()</code> is in your repositories. In a settings file with <code>dependencyResolutionManagement</code>, the repositories go there. <code>kcoap-dtls</code> is not published, so no build finds it.</dd>
+        <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+        <dd>Check that GitHub Packages is in your repositories, as <a href="#install-title">above</a>. In a settings file with <code>dependencyResolutionManagement</code>, the repositories go there. <code>kcoap-dtls</code> is not published, so no build finds it.</dd>
+        <dt>Gradle properties are missing for “kcoap” credentials, or status code 401</dt>
+        <dd>Gradle found no <code>kcoapUsername</code> and <code>kcoapPassword</code>, or GitHub refused them: check the <a href="#token">token</a>, that it has not expired and that it has <code>read:packages</code>.</dd>
         <dt>Some kcoap classes are missing at runtime</dt>
         <dd>Check that every kcoap module has the same version: import <code>kcoap-bom</code> and leave the version off the modules. <code>./gradlew dependencies</code> shows the version each one resolved to.</dd>
         <dt>Still stuck</dt>
@@ -265,7 +284,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

@@ -12,7 +12,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 |---|---|
 | [README](../README.md) | What kcoap is, what works and what does not, and the state of every protocol |
 | [Getting started](getting-started.md) | Which modules each use case needs (client, server, OSCORE, EDHOC, post-quantum, each transport, each platform), adding them with one version through `kcoap-bom`, and a first client and server, OSCORE and EDHOC, compiled and run by the tests |
-| [Installation](../README.md#installation) | The `dev.kcoap` coordinates on Maven Central and the BOM |
+| [Installation](../README.md#installation) | Where kcoap's artifacts are, and the BOM |
 | [Quick start](../README.md#quick-start) | A first server and client, then OSCORE, then EDHOC, in a few lines each |
 | [Platforms](platforms.md) | The minimum versions per target, the algorithms and EDHOC suites each target runs, the TLS each runtime has (client and server) and the ways to terminate it, the mobile lifecycle |
 

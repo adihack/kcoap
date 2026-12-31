@@ -87,12 +87,13 @@
           <li>A JDK 17 or newer, to run Gradle.</li>
           <li>Kotlin 2.5 or newer in the shared module; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>The build sets no iOS or macOS deployment target yet, so none is documented.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">No Swift package yet</span>
-          <p>kcoap 0.2.0 is on Maven Central, its iOS and macOS artifacts included. There is no XCFramework and no Swift Package Manager package. kcoap’s public suspend functions list <code>KcoapException</code> in <code>@Throws</code>, so their failures reach Swift as an <code>NSError</code>; a Swift smoke test in the macOS CI job checks that, and has passed since its first run on 6 November 2026. CI runs the common tests on macOS and the iOS simulator; nothing has run on an iPhone yet.</p>
+          <p>kcoap 0.2.0-rc1 is on GitHub Packages, its iOS and macOS artifacts included. There is no XCFramework and no Swift Package Manager package. kcoap’s public suspend functions list <code>KcoapException</code> in <code>@Throws</code>, so their failures reach Swift as an <code>NSError</code>; a Swift smoke test in the macOS CI job checks that, and has passed since its first run on 6 November 2026. CI runs the common tests on macOS and the iOS simulator; nothing has run on an iPhone yet.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -109,6 +110,11 @@
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -119,7 +125,7 @@
 
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-c">// UDP and TCP, and the WebSocket client on URLSession</span>
@@ -136,7 +142,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -165,6 +171,11 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -253,9 +264,9 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
           <dt>The app crashes on a malformed URI</dt>
           <dd>A malformed URI string is an <code>IllegalArgumentException</code>. The suspend functions of <code>CoapClient</code> that take the URI as a string list it in <code>@Throws</code>, so Swift can catch it when it calls them directly. A function of your own needs it in its <code>@Throws</code> too, as above.</dd>
           <dt>Could not find <code>dev.kcoap:kcoap-coap-iosarm64</code> or a similar artifact</dt>
-          <dd>Since 0.2.0 there are no artifacts for single Apple targets. Name the module, <code>dev.kcoap:kcoap-coap</code>, without the target.</dd>
-          <dt>Could not find <code>dev.kcoap:…:0.2.0</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in the shared module’s repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
+          <dd>Since 0.2.0-rc1 there are no artifacts for single Apple targets. Name the module, <code>dev.kcoap:kcoap-coap</code>, without the target.</dd>
+          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+          <dd>Check that GitHub Packages is in the shared module’s repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>No variant for an Intel Mac or the Intel simulator</dt>
           <dd>kcoap builds only <code>iosArm64</code>, <code>iosSimulatorArm64</code> and <code>macosArm64</code>. Use an Apple silicon Mac.</dd>
           <dt>Requests to a device on the LAN never arrive</dt>
@@ -283,7 +294,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>
