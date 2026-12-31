@@ -16,25 +16,25 @@ internal fun packHints(hints: Array<IntArray>, omega: Int, into: ByteArray) {
 }
 
 /**
- * HintBitUnpack (FIPS 204 Algorithm 21) of the last `omega + k` bytes of [from], or null when they are not what
- * [packHints] writes: a count that goes back or exceeds [omega], positions that do not rise, or a byte after the last
- * position that is not zero. Without these checks one signature would have several encodings.
+ * HintBitUnpack (FIPS 204 Algorithm 21) of the last `omega + hints.size` bytes of [from] into [hints], all zeros
+ * before. False when they are not what [packHints] writes: a count that goes back or exceeds [omega], positions that do
+ * not rise, or a byte after the last position that is not zero. Without these checks one signature would have several
+ * encodings.
  */
-internal fun unpackHints(from: ByteArray, k: Int, omega: Int): Array<IntArray>? {
-    val offset = from.size - omega - k
-    val hints = Array(k) { IntArray(N) }
+internal fun unpackHints(from: ByteArray, omega: Int, hints: Array<IntArray>): Boolean {
+    val offset = from.size - omega - hints.size
     var index = 0
-    for (i in 0 until k) {
+    for (i in hints.indices) {
         val end = from[offset + omega + i].toInt() and 0xFF
-        if (end < index || end > omega) return null
+        if (end < index || end > omega) return false
         var previous = -1
         while (index < end) {
             val position = from[offset + index++].toInt() and 0xFF
-            if (position <= previous) return null
+            if (position <= previous) return false
             hints[i][position] = 1
             previous = position
         }
     }
-    while (index < omega) if (from[offset + index++] != 0.toByte()) return null
-    return hints
+    while (index < omega) if (from[offset + index++] != 0.toByte()) return false
+    return true
 }

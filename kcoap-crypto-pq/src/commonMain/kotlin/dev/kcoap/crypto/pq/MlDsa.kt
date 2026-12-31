@@ -13,6 +13,7 @@ import dev.kcoap.crypto.SoftwarePrivateKey
  *
  * Every function here is deterministic: the caller draws the randomness FIPS 204 asks for (`ξ` for key generation,
  * `rnd` for signing) and passes it in, which is what lets NIST's vectors replay through the public backend.
+ * It takes its buffers from [Secrets] of its own, or from those a test passes in to look at them afterwards.
  *
  * Private keys come in the two encodings of [KeyType], told apart by their length:
  *  - the 32-byte seed `ξ` of ML-DSA.KeyGen (Algorithm 1), which is expanded on every use;
@@ -60,12 +61,16 @@ internal enum class MlDsa(
     private val challengeLength = algorithm.signatureLength - 32 * zWidth * l - omega - k
 
     /** ML-DSA.KeyGen (Algorithm 1) for an already drawn [seed] `ξ`, which becomes the private key. */
-    fun generateKeyPair(seed: ByteArray): KeyPair = withSecrets { secrets ->
+    fun generateKeyPair(seed: ByteArray, secrets: Secrets = Secrets()): KeyPair = withSecrets(secrets) {
         KeyPair(expandSeed(seed, secrets).publicKey, SoftwarePrivateKey(keyType, seed))
     }
 
     /** Wraps a seed or an expanded private key with its public key, after checking that both belong together. */
-    fun importKeyPair(privateKey: ByteArray, publicKey: ByteArray): KeyPair = withSecrets { secrets ->
+    fun importKeyPair(
+        privateKey: ByteArray,
+        publicKey: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): KeyPair = withSecrets(secrets) {
         requirePublicKeyLength(publicKey)
         require(expand(privateKey, secrets).publicKey.contentEquals(publicKey)) {
             "$keyType private key does not belong to the public key"
@@ -74,19 +79,37 @@ internal enum class MlDsa(
     }
 
     /** ML-DSA.Sign (Algorithm 2) with an empty context: hedged by the 32 random bytes of [rnd]. */
-    fun sign(privateKey: ByteArray, data: ByteArray, rnd: ByteArray): ByteArray = withSecrets { secrets ->
-        Signer(expand(privateKey, secrets), data, rnd, secrets).sign()
+    fun sign(
+        privateKey: SoftwarePrivateKey,
+        data: ByteArray,
+        rnd: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): ByteArray = withSecrets(secrets) {
+        Signer(expand(secrets.materialOf(privateKey), secrets), data, rnd, secrets).sign()
     }
 
     /**
-     * ML-DSA.Verify (Algorithm 3) with an empty context. False for a signature that is wrong or malformed. Its time may
-     * depend on its input, which is public.
+     * ML-DSA.Verify (Algorithm 3) with an empty context. False for a signature that is wrong or malformed.
+     *
+     * Its time may depend on its input. What it computes from that is wiped all the same, since a message or a signature
+     * can be confidential (§3.6.3), as those of EDHOC are, which travel encrypted.
      */
-    fun verify(publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean {
+    fun verify(
+        publicKey: ByteArray,
+        data: ByteArray,
+        signature: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): Boolean {
         requirePublicKeyLength(publicKey)
         if (signature.size != algorithm.signatureLength) return false
-        val hints = unpackHints(signature, k, omega) ?: return false
-        val z = Array(l) { IntArray(N) }
+        return withSecrets(secrets) { isSignature(publicKey, data, signature, secrets) }
+    }
+
+    /** ML-DSA.Verify_internal (Algorithm 8). The matrix may stay in memory (§3.6.3). */
+    private fun isSignature(publicKey: ByteArray, data: ByteArray, signature: ByteArray, secrets: Secrets): Boolean {
+        val hints = secrets.polynomials(k)
+        if (!unpackHints(signature, omega, hints)) return false
+        val z = secrets.polynomials(l)
         for (j in 0 until l) {
             unpackBits(signature, challengeLength + 32 * zWidth * j, zWidth, z[j])
             for (n in 0 until N) z[j][n] = gamma1 - z[j][n]
@@ -94,20 +117,21 @@ internal enum class MlDsa(
             for (n in 0 until N) z[j][n] = addQ(z[j][n])
             mlDsaNtt(z[j])
         }
-        val shake256 = KeccakSponge.shake256()
-        val tr = ByteArray(TR_LENGTH)
+        val shake256 = secrets.sponge(KeccakSponge.shake256())
+        val tr = secrets.bytes(TR_LENGTH)
         shake256.hash(publicKey, output = tr)
-        val mu = ByteArray(MU_LENGTH)
+        val mu = secrets.bytes(MU_LENGTH)
         shake256.hash(tr, EMPTY_CONTEXT, data, output = mu)
-        val received = signature.copyOf(challengeLength)
-        val challenge = IntArray(N)
-        sampleInBall(tau, shake256, received, challenge)
+        val received = secrets.bytes(challengeLength)
+        signature.copyInto(received, endIndex = challengeLength)
+        val challenge = secrets.polynomial()
+        sampleInBall(tau, shake256, received, secrets.bytes(CHALLENGE_BYTES), challenge)
         mlDsaNtt(challenge)
         // w' = A * z - c * t1 * 2^d, row by row, and w1' = UseHint(h, w')
         val matrix = expandMatrix(publicKey)
-        val w1 = ByteArray(32 * w1Width * k)
-        val t1 = IntArray(N)
-        val w = IntArray(N)
+        val w1 = secrets.bytes(32 * w1Width * k)
+        val t1 = secrets.polynomial()
+        val w = secrets.polynomial()
         for (i in 0 until k) {
             unpackBits(publicKey, 32 + 32 * T1_WIDTH * i, T1_WIDTH, t1)
             // The product with -t1 is added.
@@ -119,7 +143,7 @@ internal enum class MlDsa(
             for (n in 0 until N) w[n] = useHint(hints[i][n], w[n], gamma2)
             packBits(w, w1Width, w1, 32 * w1Width * i)
         }
-        val computed = ByteArray(challengeLength)
+        val computed = secrets.bytes(challengeLength)
         shake256.hash(mu, w1, output = computed)
         return constantTimeEquals(received, computed)
     }
@@ -255,6 +279,7 @@ internal enum class MlDsa(
         private val maskBytes = secrets.bytes(32 * zWidth)
         private val w1 = secrets.bytes(32 * w1Width * k)
         private val challengeHash = secrets.bytes(challengeLength)
+        private val challengeBytes = secrets.bytes(CHALLENGE_BYTES)
         private val challenge = secrets.polynomial()
         private val z = secrets.polynomials(l)
         private val y = secrets.polynomials(l)
@@ -306,7 +331,7 @@ internal enum class MlDsa(
                 packBits(high[i], w1Width, w1, 32 * w1Width * i)
             }
             shake256.hash(mu, w1, output = challengeHash)
-            sampleInBall(tau, shake256, challengeHash, challenge)
+            sampleInBall(tau, shake256, challengeHash, challengeBytes, challenge)
             mlDsaNtt(challenge)
         }
 

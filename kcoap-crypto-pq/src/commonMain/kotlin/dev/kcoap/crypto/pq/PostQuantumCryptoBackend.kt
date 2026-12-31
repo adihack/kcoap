@@ -90,15 +90,16 @@ public class PostQuantumCryptoBackend(private val classical: CryptoBackend) : Cr
         require(privateKey.type == algorithm.keyType) {
             "$algorithm needs a ${algorithm.keyType} key, got ${privateKey.type}"
         }
-        return privateKey.withMaterial { material ->
-            withRandomBytes(MlDsa.RND_LENGTH) { rnd -> dsa.sign(material, data, rnd) }
-        }
+        val key = privateKey.inMemory()
+        return withRandomBytes(MlDsa.RND_LENGTH) { rnd -> dsa.sign(key, data, rnd) }
     }
 
     /**
-     * ML-DSA.Verify (FIPS 204 Algorithm 3). Returns false for a wrong or malformed signature.
+     * ML-DSA.Verify (FIPS 204 Algorithm 3). Returns false for a wrong or malformed signature. Not in constant time: how
+     * long it takes depends on [publicKey], [data] and [signature]. What it computes from them is wiped.
      *
-     * @throws IllegalArgumentException when [publicKey] does not have the length of the algorithm's key type.
+     * @throws IllegalArgumentException when [publicKey] does not have the length of the algorithm's key type, for which
+     *   FIPS 204 §3.6.2 has false.
      */
     override suspend fun verify(
         algorithm: SignatureAlgorithm,
@@ -129,7 +130,7 @@ public class PostQuantumCryptoBackend(private val classical: CryptoBackend) : Cr
      */
     override suspend fun decapsulate(privateKey: PrivateKey, ciphertext: ByteArray): ByteArray {
         val kem = MlKem.of(privateKey.type) ?: return classical.decapsulate(privateKey, ciphertext)
-        return privateKey.withMaterial { material -> kem.decapsulate(material, ciphertext) }
+        return kem.decapsulate(privateKey.inMemory(), ciphertext)
     }
 
     /**
@@ -146,15 +147,6 @@ public class PostQuantumCryptoBackend(private val classical: CryptoBackend) : Cr
         }
     }
 
-    /** Runs [block] on a copy of the raw key and wipes the copy afterwards. */
-    private inline fun <T> PrivateKey.withMaterial(block: (ByteArray) -> T): T {
-        val software = this as? SoftwarePrivateKey
-            ?: throw IllegalArgumentException("${this::class.simpleName} was not created by a software backend")
-        val material = software.encoded()
-        try {
-            return block(material)
-        } finally {
-            material.wipe()
-        }
-    }
+    private fun PrivateKey.inMemory(): SoftwarePrivateKey = this as? SoftwarePrivateKey
+        ?: throw IllegalArgumentException("${this::class.simpleName} was not created by a software backend")
 }

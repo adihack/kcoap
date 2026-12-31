@@ -200,23 +200,29 @@ internal fun sampleBounded(
  * SampleInBall (FIPS 204 Algorithm 29): the challenge with [tau] coefficients of 1 or -1, canonical, from [seed].
  *
  * Its array indexes are the positions of these. The challenge of a signature is public. That of a round that signing
- * throws away is not published, but it comes from a hash of the commitment w1 and tells nothing about the key.
+ * throws away is not published. Alone it tells nothing about the key, as long as the hash behaves like a random oracle
+ * and the commitment w1 is hard to guess (specification of Dilithium, round 3, §5.5). With the z of that round it would.
+ *
+ * @param bytes room for [CHALLENGE_BYTES]: those of the signs, and one for a position.
  */
-internal fun sampleInBall(tau: Int, shake256: KeccakSponge, seed: ByteArray, into: IntArray) {
-    val signs = ByteArray(8)
-    val position = ByteArray(1)
+internal fun sampleInBall(tau: Int, shake256: KeccakSponge, seed: ByteArray, bytes: ByteArray, into: IntArray) {
     into.fill(0)
     shake256.absorb(seed)
-    shake256.squeeze(signs)
+    shake256.squeeze(bytes, 0, SIGN_BYTES)
     for (i in N - tau until N) {
-        do shake256.squeeze(position) while ((position[0].toInt() and 0xFF) > i)
-        val j = position[0].toInt() and 0xFF
+        do shake256.squeeze(bytes, SIGN_BYTES, 1) while ((bytes[SIGN_BYTES].toInt() and 0xFF) > i)
+        val j = bytes[SIGN_BYTES].toInt() and 0xFF
         val bit = i + tau - N
         into[i] = into[j]
-        into[j] = addQ(1 - 2 * ((signs[bit ushr 3].toInt() ushr (bit and 7)) and 1))
+        into[j] = addQ(1 - 2 * ((bytes[bit ushr 3].toInt() ushr (bit and 7)) and 1))
     }
     shake256.wipe()
 }
+
+private const val SIGN_BYTES = 8
+
+/** What [sampleInBall] needs room for. */
+internal const val CHALLENGE_BYTES = SIGN_BYTES + 1
 
 /** The high part of Power2Round (FIPS 204 Algorithm 35) of a canonical [r]; `r - high * 2^13` is the low one. */
 internal fun power2RoundHigh(r: Int): Int = (r + (1 shl (D - 1)) - 1) shr D

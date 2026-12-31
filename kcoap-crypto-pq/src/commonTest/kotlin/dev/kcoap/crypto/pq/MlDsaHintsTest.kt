@@ -3,8 +3,8 @@ package dev.kcoap.crypto.pq
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** HintBitPack and HintBitUnpack (FIPS 204 Algorithms 20 and 21), with an omega of 8 and three polynomials. */
 class MlDsaHintsTest {
@@ -49,12 +49,14 @@ class MlDsaHintsTest {
     }
 
     private fun assertUnpacked(expected: List<List<Int>>, from: ByteArray) {
-        assertEquals(expected, assertNotNull(unpackHints(from, k = 3, omega = 8)).map { it.toList() })
+        val unpacked = Array(3) { IntArray(N) }
+        assertTrue(unpackHints(from, omega = 8, unpacked))
+        assertEquals(expected, unpacked.map { it.toList() })
     }
 
     private fun assertRefused(vararg changes: Pair<Int, Int>) {
         val changed = packed.copyOf()
         for ((index, value) in changes) changed[index] = value.toByte()
-        assertNull(unpackHints(changed, k = 3, omega = 8), changes.joinToString())
+        assertFalse(unpackHints(changed, omega = 8, Array(3) { IntArray(N) }), changes.joinToString())
     }
 }

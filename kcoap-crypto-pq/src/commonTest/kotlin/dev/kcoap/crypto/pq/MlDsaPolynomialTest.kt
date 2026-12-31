@@ -106,7 +106,8 @@ class MlDsaPolynomialTest {
         for (tau in listOf(39, 49, 60)) {
             repeat(20) {
                 val challenge = IntArray(N)
-                sampleInBall(tau, KeccakSponge.shake256(), random.nextBytes(32), challenge)
+                val seed = random.nextBytes(32)
+                sampleInBall(tau, KeccakSponge.shake256(), seed, ByteArray(CHALLENGE_BYTES), challenge)
                 assertEquals(tau, challenge.count { it == 1 || it == q - 1 })
                 assertEquals(N - tau, challenge.count { it == 0 })
             }

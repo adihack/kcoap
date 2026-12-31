@@ -13,6 +13,7 @@ import dev.kcoap.crypto.SoftwarePrivateKey
  *
  * Every function here is deterministic: the caller draws the randomness FIPS 203 asks for (`d || z` for key generation,
  * `m` for encapsulation) and passes it in, which is what lets NIST's vectors replay through the public backend.
+ * It takes its buffers from [Secrets] of its own, or from those a test passes in to look at them afterwards.
  *
  * Private keys come in the two encodings of [KeyType], told apart by their length:
  *  - the 64-byte seed `d || z` of ML-KEM.KeyGen (Algorithm 19), which is expanded on every use;
@@ -43,7 +44,7 @@ internal enum class MlKem(
     private val dkLength = vectorLength + ekLength + 64
 
     /** ML-KEM.KeyGen (Algorithm 19) for an already drawn [seed] `d || z`, which becomes the private key. */
-    fun generateKeyPair(seed: ByteArray): KeyPair = withSecrets { secrets ->
+    fun generateKeyPair(seed: ByteArray, secrets: Secrets = Secrets()): KeyPair = withSecrets(secrets) {
         val dk = expand(seed, secrets)
         KeyPair(encapsulationKeyIn(dk), SoftwarePrivateKey(keyType, seed))
     }
@@ -53,7 +54,11 @@ internal enum class MlKem(
      * belong together. For the expanded key that is not the pair-wise test of §7.1, which needs randomness and may miss
      * a wrong coefficient, but the definition: the noise `e = t - A * s` must be as small as s.
      */
-    fun importKeyPair(privateKey: ByteArray, publicKey: ByteArray): KeyPair = withSecrets { secrets ->
+    fun importKeyPair(
+        privateKey: ByteArray,
+        publicKey: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): KeyPair = withSecrets(secrets) {
         requireEncapsulationKey(publicKey)
         val dk = decapsulationKey(privateKey, secrets)
         val belongs = encapsulationKeyIn(dk).contentEquals(publicKey) &&
@@ -63,7 +68,11 @@ internal enum class MlKem(
     }
 
     /** ML-KEM.Encaps_internal (Algorithm 17) for an already drawn 32-byte [m], after the check of §7.2. */
-    fun encapsulate(publicKey: ByteArray, m: ByteArray): KemEncapsulation = withSecrets { secrets ->
+    fun encapsulate(
+        publicKey: ByteArray,
+        m: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): KemEncapsulation = withSecrets(secrets) {
         requireEncapsulationKey(publicKey)
         // (K, r) = G(m || H(ek))
         val h = ByteArray(32)
@@ -79,11 +88,15 @@ internal enum class MlKem(
      * ML-KEM.Decaps (Algorithm 21). A ciphertext that was tampered with is not an error: the result is then the
      * pseudorandom `J(z || c)` (implicit rejection, Algorithm 18, lines 7 to 11), and nothing tells the two apart.
      */
-    fun decapsulate(privateKey: ByteArray, ciphertext: ByteArray): ByteArray = withSecrets { secrets ->
+    fun decapsulate(
+        privateKey: SoftwarePrivateKey,
+        ciphertext: ByteArray,
+        secrets: Secrets = Secrets(),
+    ): ByteArray = withSecrets(secrets) {
         require(ciphertext.size == algorithm.ciphertextLength) {
             "$algorithm ciphertext must be ${algorithm.ciphertextLength} bytes, got ${ciphertext.size}"
         }
-        val dk = decapsulationKey(privateKey, secrets)
+        val dk = decapsulationKey(secrets.materialOf(privateKey), secrets)
         val ek = encapsulationKeyIn(dk)
         val m = secrets.bytes(32)
         decrypt(dk, ciphertext, m, secrets)
