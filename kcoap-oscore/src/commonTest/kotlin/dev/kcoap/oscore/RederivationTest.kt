@@ -864,7 +864,7 @@ class RederivationTest {
 
     // What the server keeps (Appendix B.2.1)
 
-    /** For 93 seconds at least and three minutes at most, whenever the client began. */
+    /** For 93 seconds at least and 186 at most, whenever the client began. */
     @Test
     fun rfc8613AppendixB2_1AnR2IsTakenForALimitedTime() = runTest {
         for ((wait, isTaken) in listOf(92 to true, 187 to false)) {

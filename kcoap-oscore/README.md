@@ -193,7 +193,7 @@ no longer knows, and when either side has used up its sequence numbers.
 | | |
 |---|---|
 | Recorded messages | None is processed, before or after a restart of either side: the new keys need a random string of the side that restarted |
-| Late messages | The request of step 3 is at most three minutes old, by a clock of the server that may stand still while the device sleeps. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
+| Late messages | The request of step 3 is at most 186 seconds old, by a clock of the server that may stand still while the device sleeps. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
 | Forward secrecy | **None.** Whoever learns the Master Secret can read every session recorded before. EDHOC has it |
 | Random numbers | Both sides depend on them. Without a good source, use a store |
 | Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |

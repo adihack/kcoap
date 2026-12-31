@@ -34,7 +34,7 @@ import kotlinx.coroutines.sync.withLock
  *
  * **What it gives, and what not.**
  * - A request is processed once, also when somebody recorded it and sends it again after a restart. Request #2 is at
- *   most three minutes old, since this server takes an R2 for 93 to 186 seconds ([timeSource]). It is no proof that the
+ *   most 186 seconds old, since this server takes an R2 for 93 to 186 seconds ([timeSource]). It is no proof that the
  *   request was sent just now: somebody on the path can hold it back that long, and any later request for as long as
  *   they like. A resource that needs that sets `RequestFreshness` of kcoap-coap's server.
  * - No forward secrecy: whoever learns a Master Secret can read every session recorded before. EDHOC has that
