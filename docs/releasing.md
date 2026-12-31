@@ -11,8 +11,9 @@ A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/r
 3. **Publish**, in two jobs on macOS runners, because only macOS can build the iOS and macOS artifacts; the same host
    builds the JVM, Linux, JS and Wasm ones. The version is the tag without its `v`.
    - **Maven Central** (`publish-central`) first, when its secrets are configured. `publishToMavenCentral` uploads a
-     deployment and stops: `KcoapPublishing.kt` leaves automatic release off. Publish it by hand once the whole run
-     is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
+     deployment, and `KcoapPublishing.kt` leaves automatic release off. `scripts/check-central-upload` waits until the
+     Portal has checked it; when it is refused, the run stops here and nothing is public. Publish it by hand once the
+     whole run is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
      deployment is validated and lists every module and `kcoap-bom`, then press *Publish*. That cannot be undone. The
      artifacts reach Maven Central about 30 minutes later.
    - **GitHub Packages** (`publish-github-packages`) after it, with the workflow's own token. There every artifact is
@@ -72,7 +73,7 @@ Use **Re-run failed jobs** on the run's page. It keeps the jobs that passed and 
 | Failed job | What is out there | What the new attempt does |
 |---|---|---|
 | `notes`, `test` | nothing | runs again. A test that is wrong needs a new commit, and so the tag moved to it: delete the tag and push it again (an administrator, [below](#release-notes)) |
-| `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
+| `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet. When Maven Central refused it, the job's log has the reasons, and a new attempt needs them fixed: a new commit, and the tag moved to it, as above | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
 | `publish-github-packages` | some of the artifacts | uploads the ones that are missing and skips the ones that are complete (`GitHubPackages.kt`): GitHub Packages takes a file of a released version once, and answers a second upload with an error |
 | `attest`, `release`, `docs-build`, `docs` | everything | runs again; none publishes artifacts |
 

@@ -333,7 +333,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`, `scripts/check-central-upload-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |

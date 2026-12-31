@@ -39,10 +39,11 @@ jobs:
       # convention plugins.
       - name: Unit tests, ABI, common-only, server-engine and Android API checks, build-logic tests
         run: scripts/test unit
-      - name: Tests of the summary scripts and of the release's tag check
+      - name: Tests of the summary scripts and of the release's checks
         run: |
           scripts/summary-test
           scripts/check-release-tag-test
+          scripts/check-central-upload-test
       # --continue: every module below its floor is named, and every module gets into the table.
       - run: ./gradlew --console=plain koverXmlReport koverVerify -Pkcoap.tests=unit --continue
       - name: Coverage summary

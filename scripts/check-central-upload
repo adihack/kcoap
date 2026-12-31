@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Waits until Maven Central has checked an upload, and fails when it refuses it.
+
+    ./gradlew publishToMavenCentral | tee <log>
+    scripts/check-central-upload <log>
+
+release.yml runs it after the upload and before anything else is published. An upload is only a deployment that waits in
+the Central Portal, and the Portal checks it afterwards: signatures, POMs, the files each artifact has to have. The Gradle
+plugin waits for the result only when it also publishes by itself, which kcoap leaves to a person. Without this, a
+release that Maven Central refuses would still go to GitHub Packages, where it cannot be taken back.
+
+The log names the deployment. MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD hold the Portal's user token.
+
+Exit status: 0 when the upload is valid, 1 when it was refused, 2 when that could not be found out. Needs Python 3.9.
+"""
+
+import base64
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+PORTAL = os.environ.get("CENTRAL_PORTAL_URL", "https://central.sonatype.com")
+INTERVAL = float(os.environ.get("CENTRAL_PORTAL_INTERVAL", "10"))  # seconds between two questions
+TIMEOUT = float(os.environ.get("CENTRAL_PORTAL_TIMEOUT", "1200"))  # seconds until it gives up
+
+WAITING = {"PENDING", "VALIDATING"}
+VALID = {"VALIDATED", "PUBLISHING", "PUBLISHED"}
+
+
+def end(status, message):
+    print(f"::{'error' if status else 'notice'}::{message}")
+    sys.exit(status)
+
+
+def status_of(deployment, token):
+    """The Portal's answer about the deployment, or a text that says why there is none."""
+    request = urllib.request.Request(
+        f"{PORTAL}/api/v1/publisher/status?id={deployment}", method="POST", headers={"Authorization": f"Bearer {token}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            answer = json.load(response)
+        return answer if isinstance(answer, dict) else f"an answer that is no object: {answer!r}"
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            end(2, f"The Central Portal did not accept the user token ({error.code}).")
+        return f"HTTP status {error.code}"
+    except (OSError, ValueError) as error:
+        return str(error)
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    with open(sys.argv[1], encoding="utf-8", errors="replace") as log:
+        deployments = set(re.findall(r"deployment id: ([0-9a-fA-F-]{36})\b", log.read()))
+    if len(deployments) != 1:
+        end(2, f"{sys.argv[1]} names {len(deployments)} deployments, not one. Look into the Central Portal.")
+    deployment = deployments.pop()
+    credentials = f"{os.environ['MAVEN_CENTRAL_USERNAME']}:{os.environ['MAVEN_CENTRAL_PASSWORD']}"
+    token = base64.b64encode(credentials.encode()).decode()
+
+    deadline = time.monotonic() + TIMEOUT
+    last = None
+    while True:
+        answer = status_of(deployment, token)
+        state = answer.get("deploymentState") if isinstance(answer, dict) else answer
+        if state != last:
+            print(f"{deployment}: {state}", flush=True)
+            last = state
+        if state in VALID:
+            end(0, f"Maven Central found deployment {deployment} valid. It is not published yet (docs/releasing.md).")
+        if state == "FAILED":
+            print(json.dumps(answer.get("errors"), indent=2, ensure_ascii=False))
+            end(1, f"Maven Central refused deployment {deployment}, for the reasons above. Nothing was published. Drop it "
+                   "in the Central Portal.")
+        if time.monotonic() >= deadline:
+            end(2, f"Maven Central did not finish checking deployment {deployment}: {state}. Look into the Central Portal, "
+                   "drop the deployment and run the failed jobs again.")
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()
