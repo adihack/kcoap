@@ -100,6 +100,14 @@ internal object ProxiedOptions {
     }
 
     /**
+     * Whether a response with [options] goes to the client even if that asked for none, as a server may do (RFC 7967
+     * §1.1): one with Echo, since a client that never sees it cannot be served, and an OSCORE message, as the proxy
+     * does not know what it says.
+     */
+    fun ignoresNoResponse(options: OptionSet): Boolean =
+        CoapOptions.ECHO.number in options || CoapOptions.OSCORE.number in options
+
+    /**
      * The whole [response] of a server as it goes on to the client, or null when it cannot (§5.7.1): for an unsafe
      * option that the proxy does not know, or a 2.31, which answers a block and no request (RFC 7959 §2.9.1).
      */

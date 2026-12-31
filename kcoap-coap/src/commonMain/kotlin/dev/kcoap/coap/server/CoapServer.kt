@@ -470,7 +470,10 @@ public class CoapServer private constructor(
             }
         }
         val target = Target(resource, AccessPolicy.Public, freshness = null, resource.echoValues)
-        return handled(inbound, request, effective, control, null, target, key, now)
+        val reply = handled(inbound, request, effective, control, null, target, key, now)
+        val goesAnyway = reply.observation == null && ProxiedOptions.ignoresNoResponse(reply.response.options)
+        if (!goesAnyway) return reply
+        return Reply.Single(reply.response, isChallenge = reply.isChallenge, ignoresNoResponse = true)
     }
 
     /**
