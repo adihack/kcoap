@@ -1,11 +1,11 @@
-# What 0.2.0 does, and what is left
+# What 0.2.0 does, and what it leaves out
 
 0.2.0 makes what 0.1.0 shipped hold up against hostile, slow and broken peers. It began on 2026-12-24 with a review of
 0.1.0 that found more than 90 defects, although the tests covered 98.7 % of the lines: most sat where no test went, on
 real sockets of native targets, with peers that stop reading, and with input that parses but makes no sense. The
 [changelog](../CHANGELOG.md) says what changed for users, and the [roadmap](roadmap.md) what comes after 0.2.0. This page
 explains the names of the work packages, which the [checklist](checklist.md) and the [decision records](adr/README.md)
-use, and lists what is left before the release.
+use, and says what 0.2.0 leaves out.
 
 ## Work packages, all merged
 
@@ -49,14 +49,6 @@ under load and against peers that somebody else wrote.
 | **Unstable tests** | Why some tests failed once in a while: five faults of the library in connections that end | merged |
 | **ktor 3.6.3** | The update from 3.6.1, and what the documents say about ktor checked again | merged |
 | **Cross-reviews** | Security, the transports and the CoAP core read once more, and what that found fixed | merged |
-
-## Before the release
-
-- One CI run of the release's commit without a failure, cross-tests included.
-- The ABI dumps compared with those of `v0.1.0`, and a migration note in the changelog for every line that is gone.
-  Done on 2026-12-25; a later change of the dumps needs the same.
-- A release candidate, since the release workflow changed and has not run yet
-  ([before you tag](releasing.md#before-you-tag)).
 
 ## Not in 0.2.0
 

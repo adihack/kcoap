@@ -6,30 +6,53 @@ on the loopback interface with the platform's cryptography, by
 `kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt` (on free ports
 instead of 5683).
 
-> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Do not use it for more than trying
-> kcoap out: 0.2.0 closes more than 40 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
-> a migration note, and [versioning](versioning.md) says what each kind of release may change.
+> **Before 1.0, a minor release may break the API.** The latest release is 0.2.0-rc1, the release candidate of 0.2.0. Do
+> not use 0.1.0: 0.2.0-rc1 closes more than 40 weaknesses in it. Every breaking change is listed in the
+> [changelog](../CHANGELOG.md) with a migration note, and [versioning](versioning.md) says what each kind of release may
+> change.
 
 ## Add kcoap to a build
 
-kcoap is on Maven Central under the verified `dev.kcoap` namespace. Import the bill of materials, `kcoap-bom`, and
-add the modules without versions. kcoap's modules share internal plumbing, so a build uses one version for all of
-them, and the BOM sets it for the modules you name and for those they bring along; a library built on a newer kcoap
-moves them all to its version together ([kcoap-bom](../kcoap-bom/README.md#version-alignment)):
+0.2.0-rc1 is on [GitHub Packages](https://github.com/adihack/kcoap/packages), under the group `dev.kcoap`. Maven Central
+has 0.1.0 only and gets kcoap again with 0.2.0. GitHub asks for a token even for public packages. Make a [personal access
+token (classic)](https://github.com/settings/tokens/new?scopes=read:packages&description=kcoap) with nothing but
+`read:packages`, and keep it out of your project, in Gradle's own directory:
+
+```properties
+# ~/.gradle/gradle.properties
+kcoapUsername=<your GitHub name>
+kcoapPassword=<the token>
+```
+
+In CI, the environment variables `ORG_GRADLE_PROJECT_kcoapUsername` and `ORG_GRADLE_PROJECT_kcoapPassword` do the same.
+There is also a way [without a token](#without-a-token).
+
+Import the bill of materials, `kcoap-bom`, and add the modules without versions. kcoap's modules share internal
+plumbing, so a build uses one version for all of them, and the BOM sets it for the modules you name and for those they
+bring along; a library built on a newer kcoap moves them all to its version together
+([kcoap-bom](../kcoap-bom/README.md#version-alignment)):
 
 ```kotlin
 // build.gradle.kts of a JVM or Android project
 repositories {
-    mavenCentral()
+    mavenCentral() // what kcoap builds on
+    maven("https://maven.pkg.github.com/adihack/kcoap") {
+        name = "kcoap" // so Gradle takes kcoapUsername and kcoapPassword
+        credentials(PasswordCredentials::class)
+        content { includeGroup("dev.kcoap") }
+    }
 }
 
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.1.0"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
     implementation("dev.kcoap:kcoap-edhoc-oscore")   // EDHOC and OSCORE over CoAP; brings the CoAP stack
     implementation("dev.kcoap:kcoap-crypto-default") // the platform's cryptography
     implementation("dev.kcoap:kcoap-transport-ktor") // UDP and TCP sockets
 }
 ```
+
+In a project from Android Studio, the two repositories go into `settings.gradle.kts` instead, among those of
+`dependencyResolutionManagement`.
 
 [samples/jvm-consumer](../samples/jvm-consumer/README.md) is this build as a project of its own, which CI builds
 against `publishToMavenLocal` and runs: the examples below, from a first client and server to EDHOC, over UDP on
@@ -46,7 +69,7 @@ need Kotlin 2.5:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.1.0"))
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
             implementation("dev.kcoap:kcoap-edhoc-oscore")
             implementation("dev.kcoap:kcoap-crypto-default")
             implementation("dev.kcoap:kcoap-transport-ktor-websocket") // every target, browsers included
@@ -59,8 +82,26 @@ kotlin {
 ```
 
 A Maven build imports the BOM with `<scope>import</scope>` and names the JVM artifacts (`kcoap-coap-jvm`), as the
-[kcoap-bom README](../kcoap-bom/README.md#what-it-constrains) shows. The coordinates are
-`dev.kcoap:<module>:<version>` from `mavenCentral()`.
+[kcoap-bom README](../kcoap-bom/README.md#what-it-constrains) shows. It needs the same repository in its POM and the
+token in `~/.m2/settings.xml`
+([GitHub's guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry)).
+
+### Without a token
+
+Build the release yourself, into the local Maven repository of your computer. That needs a JDK 17 or newer, and takes a
+while the first time, since Gradle downloads the compilers for every platform:
+
+```bash
+git clone --depth 1 --branch v0.2.0-rc1 https://github.com/adihack/kcoap.git
+cd kcoap
+./gradlew publishToMavenLocal -Pkcoap.version=0.2.0-rc1
+```
+
+Then this takes the place of the `maven("https://maven.pkg.github.com/…")` block above:
+
+```kotlin
+mavenLocal { content { includeGroup("dev.kcoap") } }
+```
 
 ## Which modules to add
 
