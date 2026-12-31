@@ -24,6 +24,8 @@ class Attacker(
     private val wire: Wire,
     /** Something else to POST now and then: a path and what goes there, such as an EDHOC message. */
     private val special: ((Random) -> Pair<String, ByteArray>)? = null,
+    /** Whether what it gets is what the server sent, so that it can be checked. */
+    private val isStrict: Boolean = true,
 ) {
     /** How an [Attacker] sends: a datagram, or a frame on a connection. */
     interface Wire {
@@ -79,7 +81,7 @@ class Attacker(
         if (received.size > REMEMBERED) received.removeFirst()
         mutator.remember(message)
         if (message.type == CoapMessageType.ACK || message.type == CoapMessageType.RST) unanswered.remove(message.messageId)
-        if (message.isResponse) world.checking({ "an attacker got $message" }) { verify(message) }
+        if (message.isResponse && isStrict) world.checking({ "an attacker got $message" }) { verify(message) }
         if (!wire.hasMessageIds || message.type != CoapMessageType.CON) return
         when (random.nextInt(8)) {
             in 0..4 -> put(CoapMessage.empty(CoapMessageType.ACK, message.messageId))

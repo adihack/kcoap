@@ -23,6 +23,12 @@ class EndpointFuzzTest {
     @Test
     fun clientsAndServersSurviveChangedConnections() = runTest { fuzz("connectionChanges", 1L..ROUNDS) { connectionChangesRound(it) } }
 
+    @Test
+    fun clientsOfAProxyGetTheirOwnAnswers() = runTest { fuzz("proxyLoss", 1L..ROUNDS) { proxyLossRound(it) } }
+
+    @Test
+    fun aProxySurvivesChangedMessages() = runTest { fuzz("proxyChanges", 1L..ROUNDS) { proxyChangesRound(it) } }
+
     private companion object {
         const val ROUNDS = 8L
     }

@@ -10,6 +10,7 @@ import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -115,7 +116,11 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
     }
 
     /** A server with bounds so small that a round reaches them, and features the seed chooses. */
-    fun serverConfig(usesQBlock: Boolean, security: ServerMessageSecurity? = null) = CoapServerConfig(
+    fun serverConfig(
+        usesQBlock: Boolean,
+        security: ServerMessageSecurity? = null,
+        proxy: ForwardProxy? = null,
+    ) = CoapServerConfig(
         security = security,
         maxBlockSize = listOf(64, 128, 1024).random(random),
         maxRequestBodySize = 4_096,
@@ -134,6 +139,7 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
             maxCachedBodies = 6,
             maxBodiesPerPeer = 3,
         ),
+        proxy = proxy,
     )
 
     fun clientConfig(usesQBlock: Boolean, security: ClientMessageSecurity? = null): CoapClientConfig = CoapClientConfig {
