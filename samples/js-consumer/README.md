@@ -79,8 +79,8 @@ count. Measured for 0.2.0 on 2026-12-31, with Kotlin 2.5.0, ktor 3.6.3 and webpa
 
 | | Measured | Budget (measured + 5 %, rounded up to a KiB) |
 |---|---:|---:|
-| Minified | 1 358 405 bytes (1.30 MiB) | 1 426 432 bytes (1 393 KiB) |
-| gzip -9 | 365 954 bytes (357 KiB) | 385 024 bytes (376 KiB) |
+| Minified | 1 358 824 bytes (1.30 MiB) | 1 427 456 bytes (1 394 KiB) |
+| gzip -9 | 366 358 bytes (358 KiB) | 385 024 bytes (376 KiB) |
 
 0.1.0 measured 1 149 569 and 316 415 bytes, so 0.2.0 adds 209 KB (50 KB with gzip). A build in the middle of the work on
 0.2.0 had 107 KB of that, nearly all of it kcoap's own code and what the compiler generates for it: the limits on what a

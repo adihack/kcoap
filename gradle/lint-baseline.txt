@@ -69,7 +69,7 @@
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EchoValues.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EntityTags.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/HeldBackResponses.kt
-3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/ObservationRegistry.kt
+2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/ObservationRegistry.kt
 33 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/QBlockServer.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/RequestFreshness.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/TransferCache.kt
