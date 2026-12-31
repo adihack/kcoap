@@ -257,7 +257,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
         security: ClientMessageSecurity? = client.config.security,
     ): Body {
         if (asksForLaterBlock(request)) return Body.Whole(CoapResponse.from(first))
-        val canRestart = request.code == CoapCode.GET || request.code == CoapCode.FETCH && request.payloadSize > 0
+        // What is protected already was so by the client of a proxy. The server takes it once: again it is a replay.
+        val isRepeatable = CoapOptions.OSCORE.number !in request.options
+        val isWholeAgain = request.code == CoapCode.GET || (request.code == CoapCode.FETCH && request.payloadSize > 0)
+        val canRestart = isRepeatable && isWholeAgain
         var asked = request
         var restarts = 0
         var head = first

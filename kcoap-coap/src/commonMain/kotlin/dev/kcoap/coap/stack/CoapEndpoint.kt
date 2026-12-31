@@ -118,6 +118,9 @@ public class CoapEndpoint private constructor(
      */
     private val reservedPlaces = HashSet<Endpoint>()
 
+    /** Those of [exchanges] that go before a new one is refused ([markSpare]), the oldest first; under [lock]. */
+    private val spareExchanges = LinkedHashSet<ClientExchange>()
+
     /** The size of [exchanges], written under [lock] and read without it by [stats]. */
     @Volatile
     private var exchangeCount = 0
@@ -282,7 +285,7 @@ public class CoapEndpoint private constructor(
      * [CoapEndpointConfig.tokenGenerator] unless [token] is given, which re-registers or cancels an
      * observation (RFC 7641 §3.3.1, §3.6) and replaces the exchange that had it. The token, and on a datagram
      * link the message type and Message ID, are assigned before [security] protects the request, and kept
-     * afterwards. A response with a critical option outside [recognizedOptions] is rejected
+     * afterwards. A response with a critical option that is not [recognized][isRecognized] is rejected
      * (RFC 7252 §5.4.1). On a link without message types, [confirmable] and [pacing] do not apply.
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
@@ -307,7 +310,7 @@ public class CoapEndpoint private constructor(
         mode: ResponseMode = ResponseMode.Single,
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
-        recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS,
+        isRecognized: (Int) -> Boolean = ClientExchange.BLOCKWISE_OPTIONS::contains,
         isForSecurity: Boolean = false,
         echo: BoundEcho? = null,
     ): ClientExchange {
@@ -317,19 +320,27 @@ public class CoapEndpoint private constructor(
         val link = if (isOnConnection(peer)) connections.reservedLinkFor(peer) else datagramLinkTo(peer)
         val exchange = try {
             link.checkPacing(confirmable, pacing)
-            var refusal: EndpointEvent.LimitReached.Limit? = null
-            lock.withLock {
-                // Checked under the lock that the terminal transition takes, so no exchange is added after they
-                // were all failed: it fails at once instead of waiting for a response that never comes.
-                ensureOpen()
-                val takesReserved = isForSecurity && peer !in reservedPlaces
-                refusal = if (takesReserved) null else exchangeBound(peer, token)
-                if (refusal == null) {
-                    register(link, token, mode, recognizedOptions, awaitsProtection = security != null, takesReserved)
-                } else {
-                    null
+            var registered: ClientExchange? = null
+            while (registered == null) {
+                var refusal: EndpointEvent.LimitReached.Limit? = null
+                var spare: ClientExchange? = null
+                lock.withLock {
+                    // Checked under the lock that the terminal transition takes, so no exchange is added after they
+                    // were all failed: it fails at once instead of waiting for a response that never comes.
+                    ensureOpen()
+                    val takesReserved = isForSecurity && peer !in reservedPlaces
+                    refusal = if (takesReserved) null else exchangeBound(peer, token)
+                    when (val limit = refusal) {
+                        null -> {
+                            val awaitsProtection = security != null
+                            registered = register(link, token, mode, isRecognized, awaitsProtection, takesReserved)
+                        }
+                        else -> spare = takeSpare(peer, limit)
+                    }
                 }
-            } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
+                refusal?.let { (spare ?: throw tooManyExchanges(peer, it)).cancel() }
+            }
+            registered
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }
             throw e
@@ -444,14 +455,14 @@ public class CoapEndpoint private constructor(
         link: PeerLink,
         token: ByteArray?,
         mode: ResponseMode,
-        recognizedOptions: Set<Int>,
+        isRecognized: (Int) -> Boolean,
         awaitsProtection: Boolean,
         takesReserved: Boolean,
     ): ClientExchange {
         val peer = link.peer
         val chosen = token ?: allocateToken(peer)
         val logger = log.with("peer" to peer, "token" to chosen.toHex())
-        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, awaitsProtection, logger)
+        val exchange = ClientExchange(this, link, chosen, mode, isRecognized, awaitsProtection, logger)
         val previous = exchanges.put(exchange.key, exchange)
         if (previous == null) {
             exchange.hasReservedPlace = takesReserved
@@ -464,9 +475,23 @@ public class CoapEndpoint private constructor(
         return exchange
     }
 
+    /**
+     * [exchange] waits for a response that most likely comes on another one, so it is given up when a new exchange
+     * finds no room ([CoapEndpointConfig.maxExchangesPerPeer], [CoapEndpointConfig.maxExchanges]).
+     */
+    internal suspend fun markSpare(exchange: ClientExchange): Unit = lock.withLock {
+        if (exchanges[exchange.key] === exchange) spareExchanges += exchange
+    }
+
+    /** Called under [lock]: the oldest spare exchange that makes room below [limit] for one with [peer], or null. */
+    private fun takeSpare(peer: Endpoint, limit: EndpointEvent.LimitReached.Limit): ClientExchange? =
+        spareExchanges.firstOrNull { limit == EndpointEvent.LimitReached.Limit.EXCHANGES || it.peer == peer }
+            ?.also { spareExchanges -= it }
+
     /** Called under [lock]: [exchange] leaves the registry. */
     private fun unregister(exchange: ClientExchange) {
         exchanges.remove(exchange.key)
+        spareExchanges -= exchange
         exchangeCount = exchanges.size
         if (exchange.hasReservedPlace) {
             reservedPlaces -= exchange.peer

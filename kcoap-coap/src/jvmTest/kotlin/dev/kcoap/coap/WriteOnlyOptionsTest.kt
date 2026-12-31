@@ -20,6 +20,7 @@ class WriteOnlyOptionsTest {
             private val access: AccessPolicy,
             private val freshness: RequestFreshness,
             private val payloadDumps: Boolean,
+            private val proxy: CoapUri,
             private val mySecurity: ClientMessageSecurity,
         ) {
     """.trimIndent()
@@ -28,6 +29,7 @@ class WriteOnlyOptionsTest {
         "fun client() = CoapClientConfig { security = security }",
         "fun clientWithThis() = CoapClientConfig { this.security = security }",
         "fun clientBuilder() = CoapClientConfig.Builder().apply { security = security }.build()",
+        "fun behindAProxy() = CoapClientConfig { proxy = proxy }",
         "fun ResourceBuilder.access() = resource(\"door\") { access = access }",
         "fun ResourceBuilder.freshness() = resource(\"door\") { freshness = freshness }",
         "fun logging() = KcoapLogging.configure { payloadDumps = payloadDumps }",
@@ -37,6 +39,7 @@ class WriteOnlyOptionsTest {
         "fun qualified() = CoapClientConfig { security = this@App.security }",
         "fun otherName() = CoapClientConfig { security = mySecurity }",
         "fun parameter(security: ClientMessageSecurity) = CoapClientConfig { this.security = security }",
+        "fun gateway() = CoapClientConfig { proxy = this@App.proxy }",
         "fun setter(builder: CoapClientConfig.Builder) { builder.security = security }",
         "fun ResourceBuilder.door() = resource(\"door\") { access = this@App.access; freshness = this@App.freshness }",
         "fun logs() = KcoapLogging.configure { payloadDumps = this@App.payloadDumps }",
@@ -44,7 +47,8 @@ class WriteOnlyOptionsTest {
 
     @Test
     fun anOptionThatProtectsCannotBeAssignedToItself() {
-        val imports = listOf("coap.client", "coap.security", "coap.server", "log").map { "import dev.kcoap.$it.*" }
+        val packages = listOf("coap", "coap.client", "coap.security", "coap.server", "log")
+        val imports = packages.map { "import dev.kcoap.$it.*" }
         val lines = imports + application.lines() + mustNotCompile + mustCompile + "}"
 
         val output = compile(lines.joinToString("\n"))

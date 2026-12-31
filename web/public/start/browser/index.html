@@ -245,7 +245,7 @@ security.<span class="tok-f">install</span>(client, gateway, protection)
 <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coaps+ws://gateway.example/lights"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The README’s quick start with the WebSocket connector; names checked. EDHOC over a real WebSocket in a browser has not run anywhere yet: the full-stack EDHOC test runs in Chrome and Firefox, on js and wasmJs, over the in-memory network.</span></p>
         <ul>
-          <li><strong>Prefer EDHOC to pre-shared keys in a browser.</strong> Pre-shared OSCORE keys need durable sequence numbers, and a user can clear a site’s storage at any time. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The IndexedDB recipe</a> exists, but is not compiled or tested.</li>
+          <li><strong>Prefer EDHOC to pre-shared keys in a browser.</strong> Pre-shared OSCORE keys need durable sequence numbers, and a user can clear a site’s storage at any time. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The IndexedDB recipe</a> exists, but is not compiled or tested. From 0.2.0 on <code>ClientRederivation</code> needs no storage, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
           <li><strong>Through a proxy</strong>, such as libcoap’s <code>coap-server</code> forwarding to UDP devices, OSCORE and EDHOC stay end to end; TLS ends at the proxy. CI runs this path with a WebSocket-only kcoap client on the JVM through libcoap 4.3.5b’s forward-proxy to a UDP device, with OSCORE, EDHOC and the combined request; not yet from a real browser. kcoap’s client has no proxy setting yet: the test adds the Proxy-Scheme and Uri-Host options itself.</li>
           <li><strong>Limits of libcoap’s proxy</strong> (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0009-browser-topology-interop.md">ADR 0009</a>): devices must listen on port 5683; request bodies must fit one message on each side, so post-quantum EDHOC does not cross it; and every browser behind it is one peer to the device, so EDHOC’s per-peer limits cover the whole gateway.</li>
         </ul>
@@ -256,7 +256,7 @@ security.<span class="tok-f">install</span>(client, gateway, protection)
           <li>ChaCha20-Poly1305, so EDHOC suites 4 and 5 are neither offered nor accepted in a browser.</li>
           <li>AES-ECB: the AES block under CCM comes from AES-CTR, one asynchronous call per block.</li>
           <li>192-bit AES keys in Chromium, and X25519 and Ed25519 in browsers that predate them.</li>
-          <li>ML-KEM and ML-DSA: no post-quantum EDHOC in a browser yet.</li>
+          <li>ML-KEM and ML-DSA. From 0.2.0 on <code>kcoap-crypto-pq</code> brings them, and with them post-quantum EDHOC.</li>
         </ul>
         <p>kcoap asks the backend before it offers anything: <code>crypto.supports(...)</code> and <code>CipherSuite.isSupportedBy(crypto, method)</code> answer the same question on every platform. <a href="/features/#crypto">How capability checks work</a>.</p>
         <h3>Not done yet in browsers</h3>

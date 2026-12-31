@@ -4,7 +4,7 @@
 # without its output, and a source that is no longer there are found.
 #
 # The sources are RFCs, which never change, and files of pinned commits. Exits 0 when every file is the same, 1 when
-# one differs, is missing or comes from no script. Needs bash, git, curl, unzip, python3 and pdftotext (the package
+# one differs, is missing or comes from no script. Needs bash, git, curl, tar, unzip, python3 and pdftotext (the package
 # poppler-utils), and the network.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -132,6 +132,14 @@ public abstract class CoapResource(public val name: String) {
     }
 
     /**
+     * Has this resource belong to the tree below [root] without being a child there, so no request and no link finds
+     * it.
+     */
+    internal fun hideBelow(root: CoapResource) {
+        check(parentRef.compareAndSet(null, root)) { "$name already has a parent" }
+    }
+
+    /**
      * Removes and returns the child called [name]. Its observers, and those of its children, get a 4.04
      * notification and are removed (RFC 7641 §3.2).
      */

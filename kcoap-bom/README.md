@@ -20,8 +20,8 @@ arrive as dependencies of others. Which modules a use case needs is in
 
 For every published module, two artifacts at the BOM's version:
 
-- the Kotlin Multiplatform module, `dev.kcoap:<module>`, which a Gradle build resolves to the artifact of each of
-  its targets (JVM, Android, Apple, Linux, js, wasmJs) through its module metadata;
+- the Kotlin Multiplatform module, `dev.kcoap:<module>`, whose archive a Gradle build uses for Apple, Linux, js and
+  wasmJs, and whose module metadata leads it to the jar for the JVM and Android;
 - its JVM artifact, `dev.kcoap:<module>-jvm`, which Maven builds name directly, since Maven reads no Gradle
   module metadata:
 

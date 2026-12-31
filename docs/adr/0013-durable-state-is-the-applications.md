@@ -42,5 +42,6 @@ proposed per-target store modules in the core.
 ## As built (0.2.0)
 
 `InMemoryContextRepository` holds the contexts that peers establish within a bound now, and evicts those not used lately
-([0019](0019-revocation.md)). A server that wants contexts to survive a restart, or another way to choose, still supplies
-its own repository.
+([0019](0019-revocation.md)). With `ServerRederivation` and `ClientRederivation` there is nothing to keep
+([0027](0027-oscore-rederivation.md)). A server that wants contexts to survive a restart, or another way to choose,
+still supplies its own repository.

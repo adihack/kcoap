@@ -757,6 +757,51 @@ abstract class OscoreOverLinksTest {
         assertTrue(setup.seen.isEmpty())
     }
 
+    /**
+     * RFC 8613 §4.1.3.2: the address is not protected, so somebody on the path can bring a request for one server to
+     * another. It is not processed there, since the other one has a context of its own, here with the same IDs.
+     */
+    @Test
+    fun rfc8613Section4_1_3_2ARequestForAnotherServerIsNotProcessed() = runTest {
+        val secret = "another server's secret".encodeToByteArray()
+        val other = SecurityContextParameters(secret, senderId = byteArrayOf(0x0b), recipientId = byteArrayOf(0x0a))
+        val setup = setup(ephemeralContext(other, crypto))
+        val client = protectedClient(setup)
+
+        val failure = assertIs<CoapException>(runCatching { client.post(setup.uri("/hatch")) }.exceptionOrNull())
+
+        assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, failure.reason)
+        assertEquals(CoapCode.BAD_REQUEST, assertNotNull(failure.response).code, "Decryption failed")
+        assertEquals(0, setup.door.hatchOpened)
+    }
+
+    /**
+     * RFC 8613 §4.3 lets an endpoint protect signaling messages, which kcoap does not. A peer's protected Ping has the
+     * outer code POST, so it is a request like any other here: it verifies, names no method, and nothing runs.
+     */
+    @Test
+    fun rfc8613Section4_3AProtectedPingIsAnsweredAsARequest() = runTest {
+        val setup = setup()
+        val oscore = OscoreClient(ephemeralContext(clientParameters, crypto))
+        val client = setup.client(
+            backgroundScope,
+            object : ClientMessageSecurity by oscore {
+                override suspend fun protectRequest(
+                    request: CoapMessage,
+                    peer: Endpoint,
+                    maxMessageSize: Int,
+                ): ProtectedRequest? {
+                    val isPing = request.options.uriPath.isEmpty()
+                    val sent = if (isPing) request.toBuilder().apply { code = CoapCode.PING }.build() else request
+                    return oscore.protectRequest(sent, peer, maxMessageSize)
+                }
+            },
+        )
+
+        assertEquals(CoapCode.NOT_FOUND, client.get(setup.uri("/")).code)
+        assertEquals("on", client.get(setup.uri("/lights")).payloadAsText(), "the server goes on")
+    }
+
     private companion object {
         /** Larger than one message on either link, so it goes in blocks: datagrams of 1152, BERT blocks of 8 KiB. */
         const val BIG = 20_000

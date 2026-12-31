@@ -153,7 +153,8 @@ internal class QBlockSupport(
         val response = try {
             // A call of its own: the one it goes ahead of may be meant to go unprotected, such as an EDHOC handshake.
             withContext(ProtectedCall()) {
-                client.exchange(peer, request, confirmable = true, recognized = QBlockClient.RECOGNIZED_OPTIONS)
+                val recognized = QBlockClient.RECOGNIZED_OPTIONS
+                client.exchange(peer, request, confirmable = true, isRecognized = recognized::contains)
             }
         } catch (e: CoapException) {
             return when (e.reason) {

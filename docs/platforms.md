@@ -7,12 +7,13 @@ same everywhere: every core module is common Kotlin, and only the adapters aroun
 fewer targets ([target-architecture.md](target-architecture.md) §3.10). Which modules a use case needs is in
 [getting started](getting-started.md#which-modules-to-add).
 
-Three sample consumers, each a Gradle build of its own that takes kcoap from Maven Local as an application would,
-are built in CI: [samples/jvm-consumer](../samples/jvm-consumer/README.md) (a JVM application through `kcoap-bom`,
-CoAP, OSCORE and EDHOC over UDP on loopback), [samples/android-consumer](../samples/android-consumer/README.md) (an
-Android app at minSdk 26 with R8) and [samples/js-consumer](../samples/js-consumer/README.md) (a browser page with
-OSCORE over CoAP over WebSockets, its production bundle under a [size budget](#bundle-size) and run in headless
-Chrome).
+Four sample consumers, each a Gradle build of its own that takes kcoap from Maven Local as an application would, are
+built in CI: [samples/jvm-consumer](../samples/jvm-consumer/README.md) (a JVM application through `kcoap-bom`, CoAP,
+OSCORE and EDHOC over UDP on loopback), [samples/android-consumer](../samples/android-consumer/README.md) (an Android
+app at minSdk 26 with R8), [samples/kmp-consumer](../samples/kmp-consumer/README.md) (a library for all of kcoap's
+targets, which runs EDHOC and OSCORE on each that CI can run) and
+[samples/js-consumer](../samples/js-consumer/README.md) (a browser page with OSCORE over CoAP over WebSockets, its
+production bundle under a [size budget](#bundle-size) and run in headless Chrome).
 
 ## Targets and minimum versions
 
@@ -20,16 +21,18 @@ Chrome).
 |---|---|---|---|
 | `jvm` | JVM servers and desktops | Java 17 | The jvm classes are Java 17 bytecode (`jvmTarget`, `-Xjdk-release=17` in `KcoapBuild.kt`): they run on Java 17 or newer, and a consumer compiles to Java 17 or newer, since Kotlin inlines kcoap's inline functions only into bytecode of the same target or newer. CI runs the tests on Java 21, and builds [samples/jvm-consumer](../samples/jvm-consumer/README.md) to Java 17 bytecode against the published artifacts |
 | `jvm` | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml). `checkAndroidApi` checks every jvm jar against the API 26 signature and `checkAndroidApiDependencies` the libraries behind them; CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 with R8 and lint, and runs [kcoap's tests](testing.md#on-an-android-device) and the shrunk sample on emulators at API levels 26, 29, 33 and 36. Not run on a physical device or on ARM |
-| `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.4.21 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
+| `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.5.0 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
-| `linuxX64` | Linux gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider). `linuxArm64` is planned (roadmap E5) |
-| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.4.21 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
+| `linuxX64` | Linux servers and gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider) |
+| `linuxArm64` | Linux gateways with a 64-bit ARM processor and a 64-bit system, such as a Raspberry Pi | glibc 2.25 | As `linuxX64`, from the same code. CI runs the common tests on an ARM server ([testing](testing.md#on-arm-linux)). [How to build for a device, and what it needs](#a-device-with-arm-linux) |
+| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
 | `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
-A consuming project needs Kotlin 2.3 or newer: kcoap is built with Kotlin 2.4.21, and a Kotlin compiler reads
-metadata at most one minor version ahead of its own ([versioning](versioning.md#platform-and-toolchain-minimums),
-which also says how a raised minimum is released). Building kcoap itself needs a JDK 17 or newer, and a Mac with
-Xcode for the Apple artifacts.
+A project for the JVM or Android needs Kotlin 2.4 or newer: kcoap is built with Kotlin 2.5.0, and a Kotlin compiler
+reads metadata at most one minor version ahead of its own. A project for any other target needs Kotlin 2.5, the first
+to read the archives that kcoap publishes for them ([ADR 0024](adr/0024-kotlin-archives.md);
+[versioning](versioning.md#platform-and-toolchain-minimums) says how a raised minimum is released). Building kcoap
+itself needs a JDK 17 or newer, and a Mac with Xcode for the Apple artifacts.
 
 Not built ([target-architecture.md](target-architecture.md) §3.10 and §5): `mingwX64` (not without a Windows CI
 runner), tvOS and watchOS (on demand), the x64 Apple targets and `androidNative` (not planned; Android apps use the
@@ -40,11 +43,83 @@ would ship to browsers.
 
 | Tier | Targets | Modules |
 |---|---|---|
-| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
-| SOCKETS | `jvm`, the Apple targets, `linuxX64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
+| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
+| SOCKETS | `jvm`, the Apple targets, `linuxX64`, `linuxArm64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
 | JVM_LIBRARY | `jvm` | kcoap-crypto-bc |
 
 kcoap-bom has no code; kcoap-dtls (UNIVERSAL) is built and tested but not published until its engine exists.
+
+### A device with ARM Linux
+
+Kotlin has no compiler that runs on ARM Linux. A program for it is built on x64 Linux or on a Mac with Apple silicon, and
+copied to the device as one file. Kotlin builds for it on x64 Windows too, which was not tried with kcoap. A project named
+`gateway`:
+
+```kotlin
+// build.gradle.kts
+plugins {
+    kotlin("multiplatform") version "2.5.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    linuxArm64 {
+        binaries.executable() // starts the main() that is in no package
+    }
+    sourceSets {
+        linuxArm64Main.dependencies {
+            // Newer than 0.1.0, which does not have this target.
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:<version>"))
+            implementation("dev.kcoap:kcoap-edhoc-oscore")
+            implementation("dev.kcoap:kcoap-crypto-default")
+            implementation("dev.kcoap:kcoap-transport-ktor")
+        }
+    }
+}
+```
+
+```kotlin
+// src/linuxArm64Main/kotlin/Main.kt
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.transport.ktor.KtorUdpTransport
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+
+fun main() = runBlocking<Unit> {
+    CoapServer(KtorUdpTransport.bind("0.0.0.0", 5683), this) {
+        resource("hello") { get { CoapResponse.content("Hello") } }
+    }
+    awaitCancellation()
+}
+```
+
+```bash
+./gradlew linkReleaseExecutableLinuxArm64
+scp build/bin/linuxArm64/releaseExecutable/gateway.kexe pi@raspberrypi:
+ssh pi@raspberrypi 'chmod +x gateway.kexe && ./gateway.kexe'
+```
+
+A project with more targets keeps the shared code and dependencies in `commonMain`, as [getting
+started](getting-started.md#add-kcoap-to-a-build) shows. What the file needs of the device:
+
+| | Needs | How that is known |
+|---|---|---|
+| System | a 64-bit one with glibc 2.25 or newer, such as Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS (`dpkg --print-architecture` says `arm64`) | the symbols that the program asks for: `getentropy`, for OpenSSL, is of 2.25. In an emulator kcoap's tests ran with the glibc of 2.25, 2.27 and 2.39; with 2.23 those that link OpenSSL do not start. Not musl, so not Alpine or OpenWrt |
+| Libraries | glibc's own, `libgcc_s.so.1` and `libcrypt.so.1`, as on x64 | Debian and Ubuntu have them installed. Some other systems have `libcrypt.so.1` in a package of its own |
+| OpenSSL | nothing installed | 3.6.0 is linked in. As on x64, it reads the system's `/etc/ssl/openssl.cnf` if there is one. Where that file allows FIPS algorithms only, OSCORE and EDHOC fail: start the program with `OPENSSL_CONF=/dev/null` in its environment there |
+| Kernel | Linux 4.9 or newer | what Kotlin's toolchain is made for; the program says so itself. Not tried with a kernel that old |
+| Memory pages | 4, 16 or 64 KB | the parts of the program are aligned to 64 KB, which `scripts/linux-arm64-tests` reads from every test program; neither the emulator nor CI's machine would refuse one that is not. With 4 KB alignment a program would not start on a Raspberry Pi 5, whose usual kernel has pages of 16 KB |
+| Processor | any 64-bit ARM one (ARMv8.0-A) | the instructions beyond that are all in OpenSSL, such as those for AES and SHA and the vectors of SVE, and it asks the kernel first. A Raspberry Pi 4 and older ones have none for AES, so encryption is slower there |
+
+By this it should run on every Raspberry Pi with a 64-bit system: the 3, 4, 5, 400, 500, Zero 2 W and the Compute
+Modules from 3 on. **No such board was tested**: the tests run on a server's ARM processor in CI, and in an emulator. It
+does not run on the older boards, nor on a 32-bit Raspberry Pi OS, which many of the newer ones have. For Kotlin,
+`linuxArm64` is a target of tier 2, which JetBrains builds but may not test
+([Kotlin's list](https://kotlinlang.org/docs/native-target-support.html)).
 
 ## Algorithms and EDHOC suites per target
 
@@ -60,7 +135,8 @@ copied from runs of
 ./gradlew :kcoap-crypto-bc:jvmTest --tests 'dev.kcoap.crypto.bc.BouncyCastleConformanceTest'
 ```
 
-on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3):
+on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3). Those of `linuxArm64` came later, with the
+target, from `scripts/linux-arm64-tests kcoap-crypto-default` in an emulator:
 
 ```
 [jvmTest] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM, CHACHA20_POLY1305; no none
@@ -73,6 +149,11 @@ on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3):
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: KEMs yes none; no ML_KEM_512, ML_KEM_768, ML_KEM_1024
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: hashes yes SHA_256, SHA_384, SHAKE256; no none
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM, CHACHA20_POLY1305; no none
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: key types yes X25519, X448, P256, P384, ED25519; no ML_KEM_512, ML_KEM_768, ML_KEM_1024, ML_DSA_44, ML_DSA_65, ML_DSA_87
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: KEMs yes none; no ML_KEM_512, ML_KEM_768, ML_KEM_1024
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: hashes yes SHA_256, SHA_384, SHAKE256; no none
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM; no CHACHA20_POLY1305
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: key types yes X25519, X448, P256, P384, ED25519; no ML_KEM_512, ML_KEM_768, ML_KEM_1024, ML_DSA_44, ML_DSA_65, ML_DSA_87
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
@@ -94,19 +175,23 @@ The Bouncy Castle lines are `BouncyCastleCryptoBackend` around `DefaultCryptoBac
 lines are Node.js's WebCrypto (24.16.0 and 26.2.0); the AES-CCM answers there come from the common-code CCM on
 WebCrypto's AES-CTR, and SHAKE256 from the common-code Keccak, on every target.
 
+`PostQuantumCryptoBackend` of [`kcoap-crypto-pq`](../kcoap-crypto-pq/README.md) around any of these backends answers yes
+for the three ML-KEM and the three ML-DSA parameter sets and leaves the other answers as they are. It is common code and
+asks nothing of the platform, so it adds suite -24 on every target.
+
 The same as a matrix, with the EDHOC cipher suites that follow from it (`CipherSuite.isSupportedBy(crypto, method)`:
 the suite's AEADs, hashes, key exchange and, for a method where a side signs, its signature algorithm):
 
-| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android | Android with `kcoap-crypto-bc` |
+| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64`, `linuxArm64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android | Android with `kcoap-crypto-bc` |
 |---|---|---|---|---|---|---|---|---|
 | AES-CCM (all eight COSE variants), AES-GCM 128/192/256 | yes | yes | yes | yes | CI only | yes, but no 192-bit AES keys in Chrome | yes | yes |
 | ChaCha20/Poly1305 | yes | yes | yes | **no** | CI only | **no** (WebCrypto has none) | from Android 10 (API 29) on | **yes** |
 | P-256, P-384 with ECDH and ECDSA | yes | yes | yes | yes | CI only | yes | yes | yes |
 | X25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | on Android 16 (API 36); **no** on 13 and before | **yes** |
 | Ed25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | **no**, on 16 neither | **yes** |
-| ML-KEM-512/768/1024, ML-DSA-44/65/87 | no | **yes** | no | no | CI only | no | no | **yes** |
+| ML-KEM-512/768/1024, ML-DSA-44/65/87 | with `kcoap-crypto-pq` | **yes** | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | **yes** |
 | SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | yes | yes |
-| **EDHOC suites** | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
+| **EDHOC suites**, and -24 wherever `kcoap-crypto-pq` is added | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
 
 - **Apple: CI only.** The Apple targets run the same suite in the CI `apple` job, whose log carries their report
   lines; this page was written on Linux and does not copy them.
@@ -127,8 +212,9 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
   AES keys of 192 bits, which no EDHOC suite needs, and Firefox takes them. Safari is not measured. WebCrypto's
   coverage differs per browser and version, so `supports(...)` asks at runtime, and the backend memoizes per instance.
 - **Suite 25** (X448, Ed448, SHAKE256) runs nowhere: kcoap's crypto layer does not model Ed448. Suite -24 is
-  libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44); a pure-Kotlin ML-KEM and
-  ML-DSA for the other targets is roadmap E3.
+  libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44). No platform has its
+  algorithms through cryptography-kotlin; they come from `kcoap-crypto-pq` on every target, or from `kcoap-crypto-bc` on
+  the JVM and Android ([which when](../kcoap-crypto-pq/README.md#which-module-when)).
 
 EDHOC asks these questions itself: an Initiator offers and a Responder accepts only the suites the backend runs, and
 a Responder that cannot run the selected suite answers with error code 2 and the suites it can
@@ -139,7 +225,7 @@ prints its device's answers ([samples/android-consumer](../samples/android-consu
 ## UDP and TCP sockets per target
 
 `kcoap-transport-ktor` offers the same transports on every target that has sockets, and the same tests run on the
-JVM, on `linuxX64` and, in the macOS CI job, on `macosArm64` and the iOS simulator. Underneath they differ:
+JVM, on `linuxX64` and, in CI, on `linuxArm64`, `macosArm64` and the iOS simulator. Underneath they differ:
 
 | | JVM, Android | Linux native, Apple |
 |---|---|---|
@@ -328,17 +414,17 @@ kcoap-transport-ktor-websocket, through `kcoap-bom`), compiled by the Kotlin/JS 
 production mode, and its `checkBundleSize`, part of its `check` and of the CI `js-consumer` job, fails when the bundle
 exceeds the budget in [bundle-budget.properties](../samples/js-consumer/bundle-budget.properties):
 
-| `js` bundle | Measured (0.2.0, 2026-12-25) | Budget |
+| `js` bundle | Measured (0.2.0, 2026-12-31) | Budget |
 |---|---:|---:|
-| Minified, as served | 1 311 676 bytes (1.25 MiB) | 1 377 280 bytes (1 345 KiB) |
-| gzip, level 9 | 349 727 bytes (342 KiB) | 367 616 bytes (359 KiB) |
+| Minified, as served | 1 328 944 bytes (1.27 MiB) | 1 395 712 bytes (1 363 KiB) |
+| gzip, level 9 | 358 627 bytes (350 KiB) | 376 832 bytes (368 KiB) |
 
 - **Margin.** The budget is the measurement plus 5 %, rounded up to a whole KiB: room for the work packages still to
   come in kcoap-coap and for dependency updates, while a new module or library in the bundle (EDHOC adds two) fails
   the check. The measurement is every `.js` file webpack writes, without source maps; gzip is `java.util.zip` at
-  level 9, within a few bytes of `gzip -9`. Kotlin 2.4.21, ktor 3.6.3, webpack 5 as the sample's
+  level 9, within a few bytes of `gzip -9`. Kotlin 2.5.0, ktor 3.6.3, webpack 5 as the sample's
   `kotlin-js-store/yarn.lock` pins it.
-- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 14 % larger (11 % with gzip), most of it
+- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 16 % larger (13 % with gzip), most of it
   kcoap's own code ([the sample's README](../samples/js-consumer/README.md#bundle-size)).
 - **Where the bytes go**, from the source map, approximately: kcoap's modules about 19 %, ktor's client and HTTP code
   10.5 %, kotlinx-coroutines 6 %, kotlinx-serialization and cryptography-kotlin 3 % each, the standard library and
@@ -386,6 +472,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
 - **A response cache may think too little time has passed.** A client with `CoapClientConfig.responseCache` ages what it
   keeps by the endpoint's monotonic clock, which on Android stands still in deep sleep and may elsewhere, so what was
   fresh before a long sleep can still look fresh after it.
+- **So may the limits of OSCORE without a store** (`ServerRederivation`, `ClientRederivation`). The server takes the
+  request that brings new keys for 186 seconds at most, and a sleep does not count. On the client a POST or PATCH may
+  fail once more after a long sleep.
 
 **What the app must do.**
 
@@ -397,7 +486,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
   `SecurityContext` per process; an app with several servers needs a store for each
   ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);
-  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). EDHOC-derived contexts are
+  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). With `ClientRederivation` the
+  app stores nothing, if the server has Appendix B.2 too
+  ([getting started](getting-started.md#oscore-with-pre-shared-keys)). EDHOC-derived contexts are
   fresh per handshake and use `EphemeralSequenceNumberStore`; after a restart the app runs EDHOC again.
 - **Android.** In Doze and App Standby the system suspends network access outside maintenance windows, so
   retransmissions run out and requests fail with `TRANSMISSION_TIMEOUT` or `RESPONSE_TIMEOUT`; observations wait

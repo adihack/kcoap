@@ -5,8 +5,32 @@ requests and responses that survives proxies and transport changes.
 
 ## Using it
 
+With a pre-shared key and nothing to store: both sides derive new keys from it when they first meet and after a restart
+of either one ([below](#keys-that-are-new-after-each-restart)):
+
 ```kotlin
 val crypto = DefaultCryptoBackend()
+
+// Server: one entry for each client, with a Master Secret and a Recipient ID of its own.
+val clients = ServerRederivation(
+    listOf(
+        SecurityContextParameters(masterSecret, senderId = byteArrayOf(0x01), recipientId = byteArrayOf(0x00)),
+    ),
+    crypto,
+)
+val server = OscoreServer(clients)
+
+// Client: one object for each server, for as long as the process runs.
+val association = ClientRederivation(
+    SecurityContextParameters(masterSecret, senderId = byteArrayOf(0x00), recipientId = byteArrayOf(0x01)),
+    crypto,
+)
+val client = OscoreClient(association)
+```
+
+Or with a context of your own, whose sequence numbers a store keeps:
+
+```kotlin
 val context = SecurityContext.derive(
     SecurityContextParameters(
         masterSecret = secret,
@@ -25,6 +49,8 @@ val client = OscoreClient(context)
 val repository = InMemoryContextRepository().apply { add(serverContext) }
 val server = OscoreServer(repository)
 ```
+
+The [getting-started guide](../docs/getting-started.md#which-way-to-take) says when to take which, and when EDHOC.
 
 Both plug into the CoAP stack through `dev.kcoap.coap.security` (`ClientMessageSecurity`,
 `ServerMessageSecurity`), at the place RFC 8613 Figure 1 puts OSCORE: below Block-wise and Observe,
@@ -118,11 +144,12 @@ Master Secret and Salt when no more contexts are to be derived from them.
 
 AES-CCM is broken when one key encrypts twice under the same nonce, and OSCORE nonces come from the
 Sender Sequence Number. A context that restarts at 0 with the same key reuses nonces, so
-`SecurityContext.derive` has no default store. The caller chooses one:
+`SecurityContext.derive` has no default store. The caller chooses one, or takes `ClientRederivation` and
+`ServerRederivation`, whose keys are never the same twice:
 
 | Where the keys come from | `sequenceStore` | `FreshnessPolicy.AUTO` (the default) |
 |---|---|---|
-| A provisioned Master Secret, used across restarts | a durable store (recipes below) | the first request after every start is answered with an Echo challenge (Appendix B.1.2) |
+| A provisioned Master Secret, used across restarts, without Appendix B.2 | a durable store (recipes below) | the first request after every start is answered with an Echo challenge (Appendix B.1.2) |
 | EDHOC (`EdhocSession.oscoreContext()` in `kcoap-edhoc-oscore`) | `EphemeralSequenceNumberStore`, its default; the context ends with the process, so run EDHOC again after a restart | trusted from the start: the keys are new |
 | Tests | `EphemeralSequenceNumberStore` | trusted, unless the same store derives the context again |
 
@@ -147,6 +174,58 @@ Sender Sequence Number. A context that restarts at 0 with the same key reuses no
   a context that has sent messages to an empty store, where it starts at 0 again. Give it a copy of the old one, or
   new keys. If kcoap 0.1.0 wrote the old one for several servers, only new keys will do: that version did not
   notice, and may have kept the lower number.
+
+### Keys that are new after each restart
+
+RFC 8613 Appendix B.2 ([ADR 0027](../docs/adr/0027-oscore-rederivation.md)). It is off unless you use
+`ServerRederivation` and `ClientRederivation`, and both sides need it. The other side can also be libcoap, with
+`rfc8613_b_2`.
+
+1. The client sends its first request under keys made of the Master Secret and a random string.
+2. The server does not know that context. It verifies the request, passes it to nobody, and answers with a protected
+   4.01 and a random string of its own.
+3. The client makes new keys of both strings and one more, and sends the request again. The server processes it, and
+   both go on with these keys.
+
+kcoap-coap's client does step 3 by itself. The same happens when a server that restarted gets a request in a context it
+no longer knows, and when either side has used up its sequence numbers.
+
+| | |
+|---|---|
+| Recorded messages | None is processed, before or after a restart of either side: the new keys need a random string of the side that restarted |
+| Late messages | The request of step 3 is at most 186 seconds old, by a clock of the server that may stand still while the device sleeps. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
+| Forward secrecy | **None.** Whoever learns the Master Secret can read every session recorded before. EDHOC has it |
+| Random numbers | Both sides depend on them. Without a good source, use a store |
+| Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |
+| A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
+| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP. Ask for a response from time to time |
+| Q-Block | A body waits for a request under way that brings the first keys, for 93 seconds at most, and goes in RFC 7959 blocks if there is none. A restart of the server ends one that is under way |
+| Two processes with one Sender ID | They take the context away from each other with every request |
+| On the wire | 25 bytes in each request, and one more round trip for the first request after a restart; two more with libcoap's server, which asks for an Echo option as well unless `rfc8613_b_1_2` is off |
+
+**What an attacker can cause.** The server keeps one context and two keys at most for each client you added, whatever
+arrives, and only a request that answers the server's own random string replaces a context. A forged request with a
+known `kid` costs it a key derivation and a failed decryption, and a recorded one two derivations and an answer. The
+client believes nothing that does not verify.
+
+**With libcoap**, a restart costs more:
+
+- *Its server restarted.* It answers the next request with an unprotected error or not at all, so that one fails with
+  `UNVERIFIED_RESPONSE` or a timeout. The one after it brings the new keys, but a POST or PATCH fails once more. When
+  requests keep failing, call `ClientRederivation.renew()` and go on with a new `CoapClient`: libcoap expects a client
+  to begin once in a session, and that is its address and port.
+- *kcoap's server restarted.* libcoap's client runs the exchange when a session begins, so one that goes on running
+  needs a new session. The interop tests start a new `coap-client` each time and do not cover that.
+
+`ServerRederivation.add` and `remove` change the clients while the server runs. All of them are in memory: it does not
+look clients up in a database. It is a repository of its own. A server that has contexts with a store or from EDHOC as
+well needs a `SecurityContextRepository` that asks for those first, and Recipient IDs that no two clients share:
+
+```kotlin
+val both = SecurityContextRepository { recipientId, idContext ->
+    contexts.find(recipientId, idContext) ?: clients.find(recipientId, idContext)
+}
+```
 
 ### Writing a durable store
 
@@ -272,8 +351,8 @@ Even then, a user can clear site data.
 
 A store that loses its data returns null for a context that was used before, and the context starts
 at 0 again. The library cannot detect this. Deployments that cannot keep storage reliable, such as
-browsers holding a pre-shared Master Secret, need keys that are new per session: EDHOC, or Appendix
-B.2 once it is implemented.
+browsers holding a pre-shared Master Secret, need keys that are new per session: EDHOC, or
+[Appendix B.2](#keys-that-are-new-after-each-restart).
 
 ## What is implemented
 
@@ -286,6 +365,7 @@ B.2 once it is implemented.
 | §4.1.3.3 | Proxy-Uri decomposition |
 | §4.1.3.4, §8.2.1, §8.4.1 | Inner Block-wise, and Outer Block-wise of proxies: the CoAP stack does both, above and below this module ([ADR 0022](../docs/adr/0022-outer-blocks.md)). MAX_UNFRAGMENTED_SIZE is `CoapEndpointConfig.maxUnfragmentedSize`: larger messages go in Inner Blocks, and are dropped when a proxy's blocks add up to more |
 | §4.1.3.5 | Observe: Inner and Outer, FETCH / 2.05 outer codes, notification Partial IVs, freshness and replay of notifications. Without Inner Q-Block notifications are taken in strictly increasing Partial IV order. With it, freshness is per body (§4.1.3.5.2): the body whose block holds the highest Partial IV is the freshest, and its other blocks are taken in any order. The notification without a Partial IV counts as the oldest, so once a later one was taken it is dropped |
+| §4.1.3.6 | A request that wants no response says so in an Outer No-Response too when it goes to a proxy, which would keep a place for the answer otherwise |
 | §4.1.3.7 | A message that has an OSCORE option already is not protected again (`OscoreError.ALREADY_PROTECTED`) |
 | §4.2 | Outer Code POST / 2.04 |
 | §5 | COSE_Encrypt0, nonce construction, AAD (Enc_structure over aad_array) |
@@ -294,8 +374,11 @@ B.2 once it is implemented.
 | §8 | Request and response protection and verification, error responses with the RFC's diagnostics (`OscoreError`, whose set may gain constants, so a `when` over it keeps an `else` branch). Unprotected responses are not authenticated: the client passes the unprotected 4.xx and 5.xx errors (§8.2) on to a request that takes one response, and to a request carrying Inner Q-Block only 4.00, 4.01 and 5.xx without Echo or a block option, which end its body; every other one would steer the body from outside OSCORE (RFC 9177 §11) and is dropped |
 | App. B.1.1 | Sequence-number persistence through the application's `SequenceNumberStore`: blocks reserved ahead, each durable before its first number is used; a failed or cancelled write hands out nothing and is retried |
 | App. B.1.2 | Echo freshness proof for contexts whose replay window may be lost (`FreshnessPolicy`, `AUTO` by default), surfaced to the stack as `UnprotectedRequest.challenge` |
+| App. B.2 | New keys after a restart of either side (`ServerRederivation`, `ClientRederivation`), with the R2 of B.2.1, which a server recognizes without a list of them. Response #1 is an `UnprotectedRequest.challenge`, too |
 
-Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
+Not yet: OSCORE over HTTP (§11). Left out: protected signaling messages (§4.3, a MAY;
+[ADR 0027](../docs/adr/0027-oscore-rederivation.md)). kcoap sends them unprotected and answers a protected one with an
+error.
 
 ## Verified by
 
@@ -332,6 +415,12 @@ Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
     still proves freshness;
   - a store that fails while a context is derived is the cause of an `OscoreException` before any key exists, and a
     backend that cannot build the AEAD gets its keys wiped.
+- Appendix B.2 (`RederivationTest`, `RederivationOverLinksTest`, `RederivationStressTest`, every target): each step
+  against a peer that does what the text says and is written out in the test; copies of both requests before and after a
+  restart, on several threads, and with one held between two steps while another finishes; forged, malformed and late
+  random strings; what a message costs the server, and that nothing of it stays. Through client and server, over
+  datagrams and connections: a restart of the server during an upload in blocks, an observation and a Q-Block upload;
+  requests at the same time; `RequestFreshness`; No-Response.
 - `EphemeralSequenceNumberStore` shared by parallel contexts on `Dispatchers.Default`: every number once,
   and none used before it was stored.
 - `InMemoryContextRepository` as a `MutableSecurityContextRepository`: replacing `add`, `addIfAbsent` that never
@@ -340,13 +429,16 @@ Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
   (`InMemoryContextRepositoryTest`).
 - Observations through kcoap-coap's server, over datagrams and connections: they end when their context is removed, replaced
   or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
+- Through kcoap's forward proxy (`OscoreThroughProxyTest`): the Appendix B.1.2 challenge, bodies in blocks, observations
+  of two clients and their deregistration, a client that is gone, requests that want no response, and loss on both sides.
 - The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
   above DEBUG (`OscoreLoggingTest`).
 - The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
-  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers.
+  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers,
+  and contexts that are lost and derived anew all the time (Appendix B.2).
 - The OSCORE interop test specification of the CoRE WG, cases 0 to 17 in both roles against libcoap
   (`OscoreTestSpecInteropTest`): the exchanges, an ID Context, and the errors of §8.2 and §8.4.
-- Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2
-  challenges both ways, and Q-Block under OSCORE: Inner Block1 and Block2 with the defaults; libcoap's single
-  protected response per request, which breaks Q-Block2 bodies once `withMessageSecurity` is on, is pinned
-  (`interop/README.md`).
+- Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2 challenges both ways,
+  Appendix B.2 with restarts of either side (`RederivationInteropTest`), and Q-Block under OSCORE: Inner Block1 and
+  Block2 with the defaults; libcoap's single protected response per request, which breaks Q-Block2 bodies once
+  `withMessageSecurity` is on, is pinned (`interop/README.md`).

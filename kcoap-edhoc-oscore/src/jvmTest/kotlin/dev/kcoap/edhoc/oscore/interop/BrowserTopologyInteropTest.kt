@@ -8,6 +8,7 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.security.ResponseVerification
@@ -70,8 +71,8 @@ import org.junit.jupiter.api.TestInfo
  * forward-proxy (RFC 7252 §5.7.2) that takes `coap+ws` in (RFC 8323 §4) and sends `coap` out ([LibcoapProxy]).
  * OSCORE and EDHOC run end to end between the two kcoap sides; the proxy sees only the outer messages.
  *
- * Each request names the device by Proxy-Scheme and Uri-Host ([ProxyRoute]), so under OSCORE the proxy reads its
- * target from Class U options and the path stays encrypted (RFC 8613 §4.1.3.3). The device authorizes on who the
+ * Each request names the device by Proxy-Scheme and Uri-Host (`CoapClientConfig.proxy`), so under OSCORE the proxy reads
+ * its target from Class U options and the path stays encrypted (RFC 8613 §4.1.3.3). The device authorizes on who the
  * client is ([UdpDevice]): the [OscoreIdentity] of a provisioned context, or the [EdhocIdentity] EDHOC
  * established, never on the peer address, which is the proxy's for every client.
  *
@@ -123,21 +124,18 @@ class BrowserTopologyInteropTest {
             admitted = setOf(browserIdentity),
         )
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val recording = RecordingClientSecurity(OscoreClient(clientContext(sender = BROWSER_ID, recipient = DEVICE_ID)))
         // Q-Block on (PROBE), as an application might set it: over WebSockets and under OSCORE the client still keeps
         // it off by default, so protected bodies go in inner RFC 7959 blocks, which an OSCORE-unaware proxy passes on.
         val qBlock = QBlockClientConfig(QBlockMode.PROBE)
-        val browser = webSocketClient(
-            CoapClientConfig {
-                security = recording
-                this.qBlock = qBlock
-            },
-        )
+        val browser = webSocketClient(proxy) {
+            security = recording
+            this.qBlock = qBlock
+        }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            val lights = browser.request(route.viaProxyScheme(get("lights")))
+            val lights = browser.request(get("lights"))
             assertEquals(CoapCode.CONTENT, lights.code, lights.payloadAsText())
             assertEquals("on", lights.payloadAsText())
 
@@ -163,6 +161,7 @@ class BrowserTopologyInteropTest {
             assertEquals(2, received.size, "the request and its repeat reached the proxy as outer POSTs: $messages")
             assertTrue(received.all { it.has("Proxy-Scheme") && it.has("Uri-Host") && it.has("Oscore") }, "$received")
             assertTrue(received.none { it.has("Uri-Path") }, "the path stays encrypted: $received")
+            assertTrue(received.none { it.has("Uri-Port") }, "the proxy has the same port: $received")
             val forwarded = messages.filter { !it.isWebSocket && it.code == "POST" }
             assertEquals(2, forwarded.size, "both went on over UDP: $messages")
             assertTrue(
@@ -173,12 +172,9 @@ class BrowserTopologyInteropTest {
             // Q-Block stays off: the 3000-byte body comes in inner Block2 blocks, one protected exchange each, and goes
             // back in inner Block1 blocks. Every outer message fits one message on both sides, so the proxy never
             // reassembles a body (docs/adr/0009: libcoap 4.3.5b's proxy corrupts request bodies of several blocks).
-            val firmware = browser.request(route.viaProxyScheme(get("firmware")))
+            val firmware = browser.request(get("firmware"))
             assertContentEquals(UdpDevice.firmware, firmware.payload)
-            val upload = route.viaProxyScheme(
-                CoapRequest.Builder(CoapCode.PUT, get("firmware").uri).apply { payload = UdpDevice.firmware }.build(),
-            )
-            assertEquals(CoapCode.CHANGED, browser.request(upload).code)
+            assertEquals(CoapCode.CHANGED, browser.put(get("firmware").uri, UdpDevice.firmware).code)
             assertContentEquals(UdpDevice.firmware, start.uploads.single())
             val firmwareRequests = recording.exchanges.map { it.request }.filter { it.options.path == "/firmware" }
             val (downloads, uploads) = firmwareRequests.partition { it.code == CoapCode.GET }
@@ -192,11 +188,11 @@ class BrowserTopologyInteropTest {
 
             // Another client that OSCORE authenticates, but whose identity is not admitted: a protected 4.03.
             val otherContext = clientContext(sender = OTHER_ID, recipient = DEVICE_ID_FOR_OTHER)
-            val other = webSocketClient(CoapClientConfig { security = OscoreClient(otherContext) })
-            assertEquals(CoapCode.FORBIDDEN, other.request(route.viaProxyScheme(get("lights"))).code)
+            val other = webSocketClient(proxy) { security = OscoreClient(otherContext) }
+            assertEquals(CoapCode.FORBIDDEN, other.request(get("lights")).code)
             // A client without OSCORE: the unprotected 4.01 of a server with message security (ADR 0008).
-            val plain = webSocketClient(CoapClientConfig.Default)
-            assertEquals(CoapCode.UNAUTHORIZED, plain.request(route.viaProxyScheme(get("lights"))).code)
+            val plain = webSocketClient(proxy)
+            assertEquals(CoapCode.UNAUTHORIZED, plain.request(get("lights")).code)
             assertEquals(1, start.lights.size, "the handler ran for the admitted client only")
         }
     }
@@ -207,19 +203,17 @@ class BrowserTopologyInteropTest {
         val peers = Peers.create(crypto)
         val start = startDevice(peers, admittedCredentials = setOf(peers.client.credential))
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val security = PeerSecurity()
-        val browser = webSocketClient(CoapClientConfig { this.security = security })
+        val browser = webSocketClient(proxy) { this.security = security }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            // The handshake states its requests for the device; the route sends them to the proxy.
-            val handshake = handshakeThrough(route, browser, peers.initiatorConfig())
-            val session = handshake.run()
-            // Through a proxy the client's peer is the proxy: the protection is installed for its endpoint.
-            val proxyEndpoint = security.install(browser, proxy.webSocketUri, OscoreClient(session.oscore))
-            assertEquals(Endpoint.WebSocket.of("127.0.0.1", proxy.webSocketPort), proxyEndpoint)
-            val lights = browser.request(route.viaProxyScheme(get("lights")))
+            // The handshake states its requests for the device; the client sends them to the proxy.
+            val session = handshake(browser, peers.initiatorConfig()).run()
+            // Through a proxy the client's peer is the proxy, but the protection is the device's.
+            val proxyEndpoint = security.install(browser, device, OscoreClient(session.oscore))
+            assertEquals(EndpointResolver.Default.resolve(proxy.webSocketUri), proxyEndpoint)
+            val lights = browser.request(get("lights"))
             assertEquals("on", lights.payloadAsText())
 
             val identity = assertIs<EdhocIdentity>(start.lights.single().identity)
@@ -258,18 +252,17 @@ class BrowserTopologyInteropTest {
         // The responder trusts the client's credential, so EDHOC completes; /lights admits no credential.
         val start = startDevice(peers, admittedCredentials = emptySet())
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val security = PeerSecurity()
-        val browser = webSocketClient(CoapClientConfig { this.security = security })
+        val browser = webSocketClient(proxy) { this.security = security }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            val session = handshakeThrough(route, browser, peers.initiatorConfig()).run()
+            val session = handshake(browser, peers.initiatorConfig()).run()
             assertEquals(peers.client.credential, start.established.single().peerCredential)
             val recording = RecordingClientSecurity(OscoreClient(session.oscore))
-            security.install(browser, proxy.webSocketUri, recording)
+            security.install(browser, device, recording)
 
-            assertEquals(CoapCode.FORBIDDEN, browser.request(route.viaProxyScheme(get("lights"))).code)
+            assertEquals(CoapCode.FORBIDDEN, browser.request(get("lights")).code)
             // Protected: an outer 2.04 with the OSCORE option crossed the proxy (RFC 8613 §4.2), and the 4.03 is
             // what verification found inside.
             val exchange = recording.exchanges.single()
@@ -300,14 +293,13 @@ class BrowserTopologyInteropTest {
             admitted = setOf(identity(BROWSER_ID)),
         )
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val recording = RecordingClientSecurity(OscoreClient(clientContext(sender = BROWSER_ID, recipient = DEVICE_ID)))
-        val browser = webSocketClient(CoapClientConfig { security = recording })
+        val browser = webSocketClient(proxy) { security = recording }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
             val states = Channel<CoapResponse>(Channel.UNLIMITED)
-            val observing = launch { browser.observe(route.viaProxyScheme(get("state"))).collect { states.send(it) } }
+            val observing = launch { browser.observe(get("state")).collect { states.send(it) } }
             for (expected in 0..2) {
                 val notification = states.receive()
                 assertEquals(CoapCode.CONTENT, notification.code)
@@ -346,16 +338,15 @@ class BrowserTopologyInteropTest {
         val peers = Peers.staticDiffieHellman(crypto)
         val start = startDevice(peers, admittedCredentials = setOf(peers.client.credential))
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val security = PeerSecurity()
-        val browser = webSocketClient(CoapClientConfig { this.security = security })
+        val browser = webSocketClient(proxy) { this.security = security }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            val handshake = handshakeThrough(route, browser, peers.initiatorConfig())
+            val handshake = handshake(browser, peers.initiatorConfig())
             val (session, protection) = handshake.runCombined()
-            security.install(browser, proxy.webSocketUri, protection)
-            val lights = browser.request(route.viaProxyScheme(get("lights")))
+            security.install(browser, device, protection)
+            val lights = browser.request(get("lights"))
             assertEquals("on", lights.payloadAsText())
             assertFalse(protection.isMessage3Pending())
 
@@ -389,12 +380,11 @@ class BrowserTopologyInteropTest {
         // A device that trusts no client credential: it refuses message_3 with an EDHOC error message in a 4.00.
         val start = startDevice(peers, responderTrusts = TrustedCredentials(crypto, emptyList()))
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
-        val browser = webSocketClient(CoapClientConfig { security = PeerSecurity() })
+        val browser = webSocketClient(proxy) { security = PeerSecurity() }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            val handshake = handshakeThrough(route, browser, peers.initiatorConfig())
+            val handshake = handshake(browser, peers.initiatorConfig())
             assertFailsWith<EdhocPeerErrorException> { handshake.run() }
             assertTrue(start.established.isEmpty())
             // The 4.00 with the EDHOC error message (RFC 9528 Appendix A.2.3), passed on with its Content-Format.
@@ -420,16 +410,14 @@ class BrowserTopologyInteropTest {
         val namedPort = DatagramSocket(0).use { it.localPort }
         val named = startDevice(peers, port = namedPort, greeting = "named")
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
-        val browser = webSocketClient(CoapClientConfig.Default)
+        val browser = webSocketClient(proxy)
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
             val target = CoapUri(CoapScheme.COAP, loopback, namedPort, listOf("hello"))
-            val request = route.viaProxyScheme(CoapRequest.Builder(CoapCode.GET, target).build())
-            assertEquals(namedPort, request.options.uriPort, "the request names its port")
             // The device on 5683 got it, without its path: GET / of a server with message security, so 4.01.
-            assertEquals(CoapCode.UNAUTHORIZED, browser.request(request).code)
+            assertEquals(CoapCode.UNAUTHORIZED, browser.get(target).code)
+            assertTrue("Uri-Port:$namedPort" in proxy.logs(), "the request names its port")
             assertTrue(named.security.arrivals.isEmpty(), "nothing reached port $namedPort")
             val arrived = start.security.arrivals.single().arrived
             assertEquals(0, arrived.options.uriPort, "the zeroed target's Uri-Port")
@@ -456,13 +444,12 @@ class BrowserTopologyInteropTest {
             admitted = setOf(identity(BROWSER_ID)),
         )
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val recording = RecordingClientSecurity(OscoreClient(clientContext(sender = BROWSER_ID, recipient = DEVICE_ID)))
-        val browser = webSocketClient(CoapClientConfig { security = recording })
+        val browser = webSocketClient(proxy) { security = recording }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            assertContentEquals(UdpDevice.firmware, browser.request(route.viaProxyScheme(get("firmware"))).payload)
+            assertContentEquals(UdpDevice.firmware, browser.request(get("firmware")).payload)
             val blocks = recording.exchanges.size
             val messages = proxy.awaitMessages { all -> all.count { it.isWebSocket && it.code == "2.04" } == blocks }
             val fromDevice = messages.filter { !it.isWebSocket && it.code == "2.04" }
@@ -493,9 +480,12 @@ class BrowserTopologyInteropTest {
             admitted = setOf(identity(BROWSER_ID)),
         )
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val recording = RecordingClientSecurity(OscoreClient(clientContext(sender = BROWSER_ID, recipient = DEVICE_ID)))
-        val browser = webSocketClient(
+        val browser = webSocketClient(proxy) {
+            security = recording
+            requestTimeout = 3.seconds
+        }
+        val withoutSetting = webSocketClient(
             CoapClientConfig {
                 security = recording
                 requestTimeout = 3.seconds
@@ -504,7 +494,7 @@ class BrowserTopologyInteropTest {
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
-            val dropped = assertFailsWith<CoapException> { browser.request(route.viaProxyUri(get("lights"))) }
+            val dropped = assertFailsWith<CoapException> { withoutSetting.request(viaProxyUri(get("lights"), proxy)) }
             assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, dropped.reason)
             val sent = recording.exchanges.single().sent
             assertEquals("coap://$loopback", sent.options.proxyUri, "the outer Proxy-Uri keeps scheme and authority")
@@ -512,7 +502,7 @@ class BrowserTopologyInteropTest {
             assertTrue("OSCORE: Not enabled" in proxy.logs(), "the proxy tried to decrypt it")
             assertTrue(start.security.arrivals.isEmpty(), "nothing reached the device")
 
-            assertEquals("on", browser.request(route.viaProxyScheme(get("lights"))).payloadAsText())
+            assertEquals("on", browser.request(get("lights")).payloadAsText())
         }
     }
 
@@ -534,14 +524,13 @@ class BrowserTopologyInteropTest {
             admitted = setOf(identity(BROWSER_ID)),
         )
         val proxy = startProxy()
-        val route = ProxyRoute(proxy.webSocketUri)
         val security = OscoreClient(clientContext(sender = BROWSER_ID, recipient = DEVICE_ID))
-        val browser = webSocketClient(CoapClientConfig { this.security = security })
+        val browser = webSocketClient(proxy) { this.security = security }
 
         withTimeout(60.seconds) {
             awaitProxy(browser, proxy)
             // The first notification, then the collector stops and the client deregisters (the default).
-            assertEquals("state 0", browser.observe(route.viaProxyScheme(get("state"))).first().payloadAsText())
+            assertEquals("state 0", browser.observe(get("state")).first().payloadAsText())
             val observeRequests = awaitArrivals(start) { all -> all.count { it.options.observe != null } == 2 }
                 .filter { it.options.observe != null }
             val (registration, deregistration) = observeRequests
@@ -569,15 +558,22 @@ class BrowserTopologyInteropTest {
         }
     }
 
-    /** A GET of [path] on the device, as the browser states it before [ProxyRoute] sends it to the proxy. */
+    /** A GET of [path] on the device, whose client sends it to the proxy. */
     private fun get(path: String): CoapRequest {
         val segments = path.split('/').filter { it.isNotEmpty() }
         return CoapRequest.Builder(CoapCode.GET, CoapUri(device.scheme, device.host, device.port, segments)).build()
     }
 
-    /** EDHOC with the device, whose requests [client] sends through the proxy that [route] names. */
-    private fun handshakeThrough(route: ProxyRoute, client: CoapClient, config: EdhocInitiatorConfig) =
-        EdhocClientHandshake(config, crypto, device) { client.request(route.viaProxyScheme(it)) }
+    /**
+     * [request] sent to [proxy] by a client without the setting, its target in one Proxy-Uri option. kcoap-oscore takes
+     * it apart as RFC 8613 §4.1.3.3 says and sends an outer Proxy-Uri with the scheme and authority.
+     */
+    private fun viaProxyUri(request: CoapRequest, proxy: LibcoapProxy): CoapRequest =
+        CoapRequest.Builder(request.method, proxy.webSocketUri).options { proxyUri(request.uri.toString()) }.build()
+
+    /** EDHOC with the device through the proxy of [client]. */
+    private fun handshake(client: CoapClient, config: EdhocInitiatorConfig) =
+        EdhocClientHandshake.over(client, device, config, crypto)
 
     private suspend fun startDevice(
         peers: Peers,
@@ -601,6 +597,15 @@ class BrowserTopologyInteropTest {
     private fun startProxy(): LibcoapProxy = LibcoapProxy.start(loopback).also { proxy ->
         cleanUps += { proxy.closeKeepingLog(File("build/interop-logs/$testName-proxy.log")) }
     }
+
+    /** A client that sends everything to [proxy], as a browser has to (`CoapClientConfig.proxy`). */
+    private fun webSocketClient(proxy: LibcoapProxy, configure: CoapClientConfig.Builder.() -> Unit = {}): CoapClient =
+        webSocketClient(
+            CoapClientConfig {
+                this.proxy = proxy.webSocketUri
+                configure()
+            },
+        )
 
     private fun webSocketClient(config: CoapClientConfig): CoapClient =
         CoapClient(listOf(KtorWebSocketConnector()), scope, config).also { cleanUps += { it.close() } }

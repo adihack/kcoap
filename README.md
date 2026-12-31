@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/adihack/kcoap/actions/workflows/ci.yml"><img src="https://github.com/adihack/kcoap/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin 2.4.21"></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin 2.5.0"></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/platforms-JVM%20%7C%20Android%20%7C%20Apple%20%7C%20Linux%20%7C%20Web-0B6E79" alt="Platforms: JVM, Android, Apple, Linux, Web"></a>
 </p>
 
@@ -42,18 +42,19 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
 - **The API may still change.** Until 1.0, a minor release may break it, with a migration note in the changelog
   ([versioning](docs/versioning.md)).
 - **There is no DTLS, so no `coaps://`.** Over UDP, OSCORE protects the messages.
-- **OSCORE with pre-shared keys needs a store for its sequence numbers that you bring**
-  ([recipes](kcoap-oscore/README.md#writing-a-durable-store)), and a client needs one for each server. Whoever starts
-  from zero again with the same keys breaks the encryption. EDHOC makes new keys each time and needs no store.
+- **OSCORE with pre-shared keys has no forward secrecy**: whoever learns the key can read what was recorded before.
+  EDHOC has it. With a peer that lacks Appendix B.2 of OSCORE you also need a store for the sequence numbers
+  ([which way to take](docs/getting-started.md#which-way-to-take)): whoever starts from zero again with the same keys
+  breaks the encryption.
 - **TLS depends on the platform.** `coaps+tcp` has a client and a server on the JVM and Android, with certificates only,
   and neither on Apple and Linux native. `coaps+ws` has a client, on Apple and the web by default and elsewhere with an
   `HttpClient` of yours that checks the server's name; a server needs something in front that ends TLS
   ([TLS per runtime](docs/platforms.md#tls-support-per-runtime)).
-- **Certificates** can be pinned or validated up to an authority of yours in EDHOC.
+- **Certificates** can be pinned or validated up to an authority of yours in EDHOC, and CBOR Web Tokens likewise.
   [Revocation is not checked](kcoap-crypto/README.md#certificates), and RSA is not supported there.
 - **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more.
-- **Missing from the RFCs:** proxying and multicast in CoAP, Appendix B.2 of OSCORE, the reverse message flow and CWT
-  credentials in EDHOC. The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
+- **Missing from the RFCs:** multicast and HTTP proxies in CoAP, OSCORE over HTTP, and the reverse message flow in EDHOC.
+  The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
 ## Installation
 
@@ -73,9 +74,10 @@ dependencies {
 }
 ```
 
-This needs Kotlin 2.3 or newer, and Java 17 or Android 8.0 (API level 26) or newer. For plain CoAP, `kcoap-coap` and
-`kcoap-transport-ktor` are enough. [Getting started](docs/getting-started.md) has the modules for each use case and
-platform, with Kotlin Multiplatform and Maven builds.
+This needs Java 17 or Android 8.0 (API level 26) or newer, and Kotlin 2.4, or 2.5 in a project that also builds for
+other platforms. For plain CoAP, `kcoap-coap` and `kcoap-transport-ktor` are enough. [Getting
+started](docs/getting-started.md) has the modules for each use case and platform, with Kotlin Multiplatform and Maven
+builds.
 
 ## Quick start
 
@@ -101,15 +103,15 @@ fun main() = runBlocking {
 }
 ```
 
-That is not protected. With OSCORE, both sides have a security context, made from a key that they share
-([how](docs/getting-started.md#oscore-with-pre-shared-keys)):
+That is not protected. With OSCORE, both sides share a key, and derive new ones from it after each restart, so that they
+have nothing to store ([how](docs/getting-started.md#oscore-with-pre-shared-keys)):
 
 ```kotlin
-val contexts = InMemoryContextRepository().apply { add(serverContext) }
+val clients = ServerRederivation(listOf(serverParameters), crypto) // the key and the IDs of each client
 val server = CoapServer(
     KtorUdpTransport.bind("0.0.0.0", 5683),
     scope,
-    CoapServerConfig(security = OscoreServer(contexts)),
+    CoapServerConfig(security = OscoreServer(clients)),
 ) {
     resource("lights") { // OSCORE requests only, the default with `security`
         get { CoapResponse.content("on for ${securityIdentity?.description}") }
@@ -123,7 +125,7 @@ val server = CoapServer(
 val client = CoapClient(
     KtorUdpTransport.bind(),
     scope,
-    CoapClientConfig { security = OscoreClient(clientContext) },
+    CoapClientConfig { security = OscoreClient(ClientRederivation(clientParameters, crypto)) },
 )
 println(client.get("coap://192.0.2.1/lights").payloadAsText())
 ```
@@ -155,21 +157,21 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 
 | Protocol | RFC | State | Verified by |
 |---|---|---|---|
-| CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: proxying (§5.7) and multicast (§8) to do; DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
+| CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: multicast (§8) to do, and a cache in the forward proxy (§5.7); DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
 | Link format, `/.well-known/core` | 6690 | done | RFC 6690 §5 examples; libcoap discovery both directions |
 | Observe | 7641 | partial: a client does not register again when Max-Age ends (MAY, §3.3.1) | `ObserveTest`, `RevocationTest`, `ObservationContextTest`; libcoap over UDP, TCP and WebSockets |
 | Block-wise transfers | 7959 | partial: a notification does not keep to the block size that a proxy asked for under OSCORE | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
-| Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
+| Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (caching and HTTP proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
 | FETCH, PATCH, iPATCH | 8132 | done | `BodyFormatTest`, `FetchBodyTest`, `RequestResponseTest`, `ObserveTest`; libcoap both directions |
 | No-Response | 7967 | done | `NoResponseTest`, `RequestResponseTest`, `EdgeCaseTest`; libcoap as the server |
 | Echo, Request-Tag | 9175 | done: address verification against amplification, opt-in for single responses; resources that ask for fresh requests (§2.3) | `MessageSecurityTest`, `BlockwiseTest`, `AmplificationTest`, `RequestFreshnessTest`, `EchoReuseTest`; libcoap |
-| Hop-Limit | 8768 | partial: the option and 5.08 exist; the processing belongs to proxies, which kcoap does not have yet | `CoapModelTest` |
+| Hop-Limit | 8768 | done, in the forward proxy | `ProxyHopLimitTest`; libcoap's client against the proxy |
 | CoAP over TCP and WebSockets: CSM, Ping/Pong, Release, Abort, BERT, Observe | 8323 | partial: `coaps+tcp` on the JVM and Android only, client and server, with certificates; `coaps+ws` as a client only, on the ktor engine's TLS where it authenticates the server (by default Apple and browsers; on the JVM with an application's `HttpClient`); both cross-tested ([platforms](docs/platforms.md#tls-support-per-runtime)) | RFC 8323 figures byte for byte; in-memory and loopback tests; libcoap both directions over TCP and WebSockets |
-| OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |
-| EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25, CWT and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
-| Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done (JVM, Android) | round trips with real ML-KEM and ML-DSA; libedhoc (liboqs) both roles |
+| OSCORE | 8613 | partial: HTTP to do; signaling over TCP stays unprotected ([ADR 0027](docs/adr/0027-oscore-rederivation.md)) | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack, Appendix B.2 included |
+| EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25 and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
+| Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done | handshakes with real ML-KEM and ML-DSA in the common tests; libedhoc (liboqs) both roles, from the JVM |
 | EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do | RFC 9668 Figure 4 byte for byte; full-stack tests; aiocoap and Californium both roles |
-| ML-KEM, ML-DSA | FIPS 203, 204 | done (JVM, Android) | NIST ACVP vectors |
+| ML-KEM, ML-DSA | FIPS 203, 204 | done: kcoap's own code on every platform, which nobody outside has audited, and Bouncy Castle's on the JVM and Android | vectors of NIST and Wycheproof; the two against each other |
 | DTLS 1.2 | 6347, 7925, 9146 | interfaces only; the engine comes last | — |
 
 ## How it is tested
@@ -195,16 +197,19 @@ only the cipher suites that run there.
 | `jvm` | Java 17 or newer | JCA | all | Java 21 on Linux |
 | `jvm` | Android 8.0 (API level 26) or newer | the system's JCA providers | all | emulators at API levels 26, 29, 33 and 36; not on a phone |
 | `iosArm64`, `iosSimulatorArm64`, `macosArm64` | iOS and macOS | CryptoKit, CommonCrypto | all but `kcoap-crypto-bc` | macOS and the iOS simulator; not on an iPhone |
-| `linuxX64` | Linux | OpenSSL 3, linked in | all but `kcoap-crypto-bc` | Linux |
+| `linuxX64`, `linuxArm64` | Linux on x64 and on 64-bit ARM, such as a Raspberry Pi with a 64-bit system | OpenSSL 3, linked in | all but `kcoap-crypto-bc` | Linux, on x64 and on an ARM server; not on a Raspberry Pi |
 | `js`, `wasmJs` | browsers, Node.js | WebCrypto | all but `kcoap-crypto-bc`, `kcoap-transport-ktor` and `kcoap-transport-ktor-websocket-server` | Node.js, headless Chrome and Firefox; not Safari |
 
 - **Android** has no Ed25519, and X25519 only on the newest versions. EDHOC runs suites 2, 3 and 24 there,
   5 from Android 10 on, and the others with [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) added. An app needs no R8
   rules of its own ([sample](samples/android-consumer/README.md)).
-- **Browsers** have no UDP, so a page reaches devices through a proxy such as libcoap's `coap-server`, with OSCORE and
-  EDHOC end to end ([how](docs/architecture.md#browsers), [sample](samples/js-consumer/README.md)). WebCrypto has no
-  ChaCha20/Poly1305, so EDHOC suites 4 and 5 do not run there.
-- **Post-quantum EDHOC** runs on the JVM and Android only, with `kcoap-crypto-bc`.
+- **Browsers** have no UDP, so a page reaches devices through a proxy, a [kcoap
+  server](docs/guide-client-server.md#a-proxy-for-other-servers) or, for devices on the proxy's own port, libcoap's
+  `coap-server`, with OSCORE and EDHOC end to end ([how](docs/architecture.md#browsers),
+  [sample](samples/js-consumer/README.md)). WebCrypto has no ChaCha20/Poly1305, so EDHOC suites 4 and 5 do not run
+  there.
+- **Post-quantum EDHOC** runs everywhere with [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) added, and on the JVM and
+  Android faster with `kcoap-crypto-bc`.
 - **Windows** is not tested.
 
 [Platforms](docs/platforms.md) has the minimum versions, the algorithms per platform, and what a mobile app must handle
@@ -222,6 +227,7 @@ The modules that an application adds:
 | [`kcoap-edhoc-oscore`](kcoap-edhoc-oscore/README.md) | EDHOC over CoAP, then OSCORE; brings the two above |
 | [`kcoap-crypto-default`](kcoap-crypto-default/README.md) | The platform's cryptography, through cryptography-kotlin |
 | [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Bouncy Castle for the JVM and Android: ML-KEM, ML-DSA, and what Android lacks |
+| [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) | ML-KEM and ML-DSA for every platform, in common Kotlin |
 | [`kcoap-transport-ktor`](kcoap-transport-ktor/README.md) | UDP and TCP, and on the JVM and Android `coaps+tcp` |
 | [`kcoap-transport-ktor-websocket`](kcoap-transport-ktor-websocket/README.md) | The WebSocket client, browsers included |
 | [`kcoap-transport-ktor-websocket-server`](kcoap-transport-ktor-websocket-server/README.md) | The WebSocket server, standalone or in a ktor application |

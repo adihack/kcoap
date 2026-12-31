@@ -94,6 +94,13 @@ finds "SECURITY.md names an old release" 'SECURITY.md: does not say "The latest 
   SECURITY.md 'The latest release is \S+' 'The latest release is 0.0.9.'
 finds "the install instructions name an old release" 'README.md: installs 0.0.9' \
   README.md 'kcoap-bom:[0-9.]+' 'kcoap-bom:0.0.9'
+finds "a module's README installs an old release" 'kcoap-crypto-bc/README.md: installs 0.0.9 instead of' \
+  kcoap-crypto-bc/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.0.9"'
+finds "a module's README installs a release without the module" 'kcoap-crypto-pq/README.md: installs 0.1.0 instead of' \
+  kcoap-crypto-pq/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.1.0"'
+finds "a module's README stays at the first release with it" 'kcoap-crypto-pq/README.md: installs 0.2.0 instead of 0.99.0' \
+  kcoap-crypto-pq/README.md 'val kcoap = "[^"]*"' 'val kcoap = "0.2.0"' \
+  CHANGELOG.md '^## Unreleased$' '## Unreleased\n\n## 0.99.0 - 2099-01-01'
 
 echo
 if [ "$failures" -eq 0 ]; then

@@ -1,0 +1,29 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, js, linuxArm64, linuxX64, macosArm64, wasmJs]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <dev.kcoap:kcoap-crypto-pq>
+final class dev.kcoap.crypto.pq/PostQuantumCryptoBackend : dev.kcoap.crypto/CryptoBackend { // dev.kcoap.crypto.pq/PostQuantumCryptoBackend|null[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend) // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.<init>|<init>(dev.kcoap.crypto.CryptoBackend){}[0]
+
+    final suspend fun aead(dev.kcoap.crypto/AeadAlgorithm, kotlin/ByteArray): dev.kcoap.crypto/Aead // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.aead|aead(dev.kcoap.crypto.AeadAlgorithm;kotlin.ByteArray){}[0]
+    final suspend fun aesBlockCipher(kotlin/ByteArray): dev.kcoap.crypto/AesBlockCipher // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.aesBlockCipher|aesBlockCipher(kotlin.ByteArray){}[0]
+    final suspend fun decapsulate(dev.kcoap.crypto/PrivateKey, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.decapsulate|decapsulate(dev.kcoap.crypto.PrivateKey;kotlin.ByteArray){}[0]
+    final suspend fun digest(dev.kcoap.crypto/HashAlgorithm, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.digest|digest(dev.kcoap.crypto.HashAlgorithm;kotlin.ByteArray){}[0]
+    final suspend fun encapsulate(dev.kcoap.crypto/KemAlgorithm, kotlin/ByteArray): dev.kcoap.crypto/KemEncapsulation // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.encapsulate|encapsulate(dev.kcoap.crypto.KemAlgorithm;kotlin.ByteArray){}[0]
+    final suspend fun generateKeyPair(dev.kcoap.crypto/KeyType): dev.kcoap.crypto/KeyPair // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.generateKeyPair|generateKeyPair(dev.kcoap.crypto.KeyType){}[0]
+    final suspend fun hmac(dev.kcoap.crypto/HashAlgorithm, kotlin/ByteArray, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.hmac|hmac(dev.kcoap.crypto.HashAlgorithm;kotlin.ByteArray;kotlin.ByteArray){}[0]
+    final suspend fun importKeyPair(dev.kcoap.crypto/KeyType, kotlin/ByteArray, kotlin/ByteArray): dev.kcoap.crypto/KeyPair // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.importKeyPair|importKeyPair(dev.kcoap.crypto.KeyType;kotlin.ByteArray;kotlin.ByteArray){}[0]
+    final suspend fun keyAgreement(dev.kcoap.crypto/PrivateKey, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.keyAgreement|keyAgreement(dev.kcoap.crypto.PrivateKey;kotlin.ByteArray){}[0]
+    final suspend fun randomBytes(kotlin/Int): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.randomBytes|randomBytes(kotlin.Int){}[0]
+    final suspend fun sign(dev.kcoap.crypto/SignatureAlgorithm, dev.kcoap.crypto/PrivateKey, kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.sign|sign(dev.kcoap.crypto.SignatureAlgorithm;dev.kcoap.crypto.PrivateKey;kotlin.ByteArray){}[0]
+    final suspend fun supports(dev.kcoap.crypto/AeadAlgorithm): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.supports|supports(dev.kcoap.crypto.AeadAlgorithm){}[0]
+    final suspend fun supports(dev.kcoap.crypto/HashAlgorithm): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.supports|supports(dev.kcoap.crypto.HashAlgorithm){}[0]
+    final suspend fun supports(dev.kcoap.crypto/KemAlgorithm): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.supports|supports(dev.kcoap.crypto.KemAlgorithm){}[0]
+    final suspend fun supports(dev.kcoap.crypto/KeyType): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.supports|supports(dev.kcoap.crypto.KeyType){}[0]
+    final suspend fun supports(dev.kcoap.crypto/SignatureAlgorithm): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.supports|supports(dev.kcoap.crypto.SignatureAlgorithm){}[0]
+    final suspend fun verify(dev.kcoap.crypto/SignatureAlgorithm, kotlin/ByteArray, kotlin/ByteArray, kotlin/ByteArray): kotlin/Boolean // dev.kcoap.crypto.pq/PostQuantumCryptoBackend.verify|verify(dev.kcoap.crypto.SignatureAlgorithm;kotlin.ByteArray;kotlin.ByteArray;kotlin.ByteArray){}[0]
+}

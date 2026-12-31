@@ -37,9 +37,14 @@ updates:
     groups:
       interop:
         patterns: ['*']
-    # The digest of 24.04 moves on; another release of Ubuntu is a change of the peers, to be made with the cross-tests.
+    # The digests move on; another release of Ubuntu, Python or Java is a change of the peers, to be made with the
+    # cross-tests. aiocoap's lakers, for one, has wheels up to a certain Python only.
     ignore:
       - dependency-name: ubuntu
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: python
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: eclipse-temurin
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
 
   # gradle/libs.versions.toml, which build-logic and the samples read too, and the Gradle wrapper.

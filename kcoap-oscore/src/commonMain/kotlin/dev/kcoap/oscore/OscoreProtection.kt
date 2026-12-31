@@ -34,7 +34,11 @@ internal class RequestBinding(
      * the request instead ([OscoreClient]).
      */
     val allowsSeveralResponses: Boolean,
-)
+) {
+    /** For the 4.01 that Appendix B.2 protects in another context than the request's, with the nonce of the request. */
+    fun inContext(other: SecurityContext): RequestBinding =
+        RequestBinding(other, requestKid, requestPiv, requestNonce, isObserveRegistration, allowsSeveralResponses)
+}
 
 /** A verified request, and the Echo challenge to answer it with when freshness is not yet proven. */
 internal class VerifiedRequest(val message: CoapMessage, val binding: RequestBinding, val challengeEcho: ByteArray?)
@@ -60,7 +64,7 @@ internal object OscoreProtection {
         val optionValue = OscoreOptionValue(
             partialIv = piv,
             kid = senderId,
-            kidContext = if (context.includeIdContext) context.idContext else null,
+            kidContext = context.kidContext(),
         )
         val isObserve = request.options.observe != null
         val protected = request.toBuilder().apply {
@@ -117,9 +121,14 @@ internal object OscoreProtection {
 
     /**
      * RFC 8613 §8.3. A response without [newPartialIv] reuses the request nonce; notifications after the
-     * first must use a new Partial IV (§8.3.1).
+     * first must use a new Partial IV (§8.3.1). A response carries a [kidContext] only in Appendix B.2.
      */
-    suspend fun protectResponse(binding: RequestBinding, response: CoapMessage, newPartialIv: Boolean): CoapMessage {
+    suspend fun protectResponse(
+        binding: RequestBinding,
+        response: CoapMessage,
+        newPartialIv: Boolean,
+        kidContext: ByteArray? = null,
+    ): CoapMessage {
         val context = binding.context
         val isNotification = response.options.observe != null
         val split = splitResponseOptions(response.options, isNotification)
@@ -141,7 +150,8 @@ internal object OscoreProtection {
         return response.toBuilder().apply {
             // §4.2 and §4.1.3.5: the Outer Code is 2.04 Changed, or 2.05 Content for notifications.
             code = if (isNotification) CoapCode.CONTENT else CoapCode.CHANGED
-            replaceOptions(split.outer.toBuilder().oscore(OscoreOptionValue(partialIv = piv).encode()).build())
+            val optionValue = OscoreOptionValue(partialIv = piv, kidContext = kidContext)
+            replaceOptions(split.outer.toBuilder().oscore(optionValue.encode()).build())
             payload = ciphertext
         }.build()
     }
@@ -245,8 +255,12 @@ internal object OscoreProtection {
      * §4.1: Class E options go inside, Class U options stay outside, options in both classes go inside
      * because this endpoint is not a proxy, and Observe is present on both sides with the same value
      * (§4.1.3.5.1). Proxy-Uri is decomposed (§4.1.3.3). Unknown options are Class E.
+     *
+     * No-Response goes inside, and with a proxy outside as well when it suppresses everything (§4.1.3.6, a MAY). A
+     * proxy that cannot see it waits for a response that does not come, and keeps a place for the request meanwhile.
      */
     private fun splitRequestOptions(options: OptionSet): SplitOptions {
+        val hasProxy = CoapOptions.PROXY_URI.number in options || CoapOptions.PROXY_SCHEME.number in options
         val inner = OptionSet.Builder()
         val outer = OptionSet.Builder()
         for (option in options) {
@@ -255,6 +269,10 @@ internal object OscoreProtection {
                 option.number == CoapOptions.OBSERVE.number -> {
                     inner.add(option)
                     outer.add(option)
+                }
+                option.number == CoapOptions.NO_RESPONSE.number -> {
+                    inner.add(option)
+                    if (hasProxy && options.noResponse == NO_RESPONSE_AT_ALL) outer.add(option)
                 }
                 else -> placeByClass(option, inner, outer)
             }
@@ -299,4 +317,7 @@ internal object OscoreProtection {
     }
 
     private const val OSCORE_VERSION = 1
+
+    /** The No-Response value that suppresses 2.xx, 4.xx and 5.xx (RFC 7967 §2.1). */
+    private const val NO_RESPONSE_AT_ALL = 26
 }

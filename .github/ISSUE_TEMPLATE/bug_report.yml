@@ -42,6 +42,7 @@ body:
         - kcoap-crypto
         - kcoap-crypto-default
         - kcoap-crypto-bc
+        - kcoap-crypto-pq
         - kcoap-crypto-testsuite
         - kcoap-transport
         - kcoap-transport-ktor
@@ -64,7 +65,8 @@ body:
         - iOS device (iosArm64)
         - iOS simulator (iosSimulatorArm64)
         - macOS (macosArm64)
-        - Linux native (linuxX64)
+        - Linux native on x64 (linuxX64)
+        - Linux native on ARM (linuxArm64)
         - Browser, JavaScript (js)
         - Browser, WebAssembly (wasmJs)
         - Node.js (js or wasmJs)
@@ -75,7 +77,7 @@ body:
     attributes:
       label: Environment
       description: The versions that matter for this bug.
-      placeholder: JDK 21, Android API 34, Kotlin 2.4.21, Chrome 140
+      placeholder: JDK 21, Android API 34, Kotlin 2.5.0, Chrome 140
   - type: textarea
     id: what-happened
     attributes:

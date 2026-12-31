@@ -7,7 +7,9 @@
 //  - iosArm64 / iosSimulatorArm64: iPhone apps, through the app's own Kotlin framework; a prebuilt
 //    XCFramework for Swift-only apps comes from a facade module (roadmap E4, docs/adr/0016).
 //  - macosArm64: lets CI run native tests on a macOS host without booting a simulator.
-//  - linuxX64: Linux gateways; runs the common tests as native code on Linux CI.
+//  - linuxX64 / linuxArm64: Linux gateways, from servers to a Raspberry Pi with a 64-bit system. linuxX64 runs the
+//    common tests as native code on Linux CI, and so does linuxArm64 on CI's ARM machine: Kotlin has no compiler for
+//    ARM Linux, so its test programs are linked elsewhere (scripts/test linux-arm64).
 //  - js / wasmJs: browsers and Node.js, with WebCrypto under the default crypto backend.
 //
 // The module is published, with ABI dumps of its public API, unless kcoap.unpublished comes first.

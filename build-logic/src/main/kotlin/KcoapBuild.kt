@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsTargetDsl
 import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec
 import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin
@@ -34,8 +35,8 @@ enum class KcoapTargets {
     UNIVERSAL,
 
     /**
-     * JVM (servers and Android), iOS, macOS and Linux (gateways; also runs the native tests on Linux CI),
-     * for adapters that open sockets: ktor-network for UDP and TCP, a ktor server engine. Never the web:
+     * JVM (servers and Android), iOS, macOS and Linux on x64 and ARM (gateways; also runs the native tests on
+     * Linux CI), for adapters that open sockets: ktor-network for UDP and TCP, a ktor server engine. Never the web:
      * one js artifact serves browsers and Node.js, so sockets there would ship to browsers.
      */
     SOCKETS,
@@ -79,6 +80,12 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
             iosSimulatorArm64()
             macosArm64()
             linuxX64()
+            linuxArm64 {
+                // The test program that runs on an ARM machine (scripts/test linux-arm64), optimised as applications
+                // are: this target's release programs are linked with --gc-sections, which no debug program shows, and
+                // under an emulator a debug one needs minutes where runTest gives a test one.
+                binaries.test(listOf(NativeBuildType.RELEASE))
+            }
         }
         if (targets == KcoapTargets.UNIVERSAL) {
             js {

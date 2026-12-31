@@ -67,7 +67,7 @@ The critiques' corrections are already applied in this table. "Policy" marks a k
 | 38 | §11; 9175 §2.4, §2.6 | NOT REC. / SHOULD | both | NoSec Q-Block is not recommended; mitigate amplification towards unauthenticated peers | WARN when NoSec. Echo address check before NON bursts larger than 3× the request bytes (SRV-1) |
 | 39 | 7959 §7.1 | SHOULD | srv | Bound the state | Size1 > maxRequestBodySize gets 4.13 with Size1; NUM×size ≥ Size1 or a last block that does not add up gets 4.00; per-peer and global caps give 5.03 with Max-Age |
 | 40 | 8613 §7.4, §8.4 | outside RFC 8613 | cli | OSCORE assumes a single response per request | Several responses are allowed only to requests that carried inner Q-Block1 or Q-Block2: each needs a new Partial IV, checked against a per-request replay window (QB-5) |
-| 41 | §8, §9 | MUST | proxy | Proxy rules | Not applicable (no proxy, coap-core-7) |
+| 41 | §8, §9 | MUST | proxy | Proxy rules | The forward proxy has no Q-Block: a request with one of its options gets 4.02 (coap-core-7) |
 
 ### 1.2 Design
 

@@ -202,7 +202,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <h2 id="security">Keys and state</h2>
         <ul>
           <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Cipher suite 2 (P-256) runs on every platform; Node.js’s WebCrypto has the same gaps as browsers.</li>
-          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Node.js recipe</a> writes with <code>fs.promises</code> and syncs the file handle before the rename. It is not compiled or tested yet.</li>
+          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Node.js recipe</a> writes with <code>fs.promises</code> and syncs the file handle before the rename. It is not compiled or tested yet. From 0.2.0 on <code>ClientRederivation</code> needs no store, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
@@ -214,7 +214,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <ul>
           <li>UDP and TCP adapters for Node.js (deferred).</li>
           <li>An npm package with TypeScript declarations, for use from JavaScript.</li>
-          <li>Post-quantum EDHOC: ML-KEM and ML-DSA come only from <code>kcoap-crypto-bc</code>, which is for the JVM and Android.</li>
+          <li>Post-quantum EDHOC in 0.1.0. From 0.2.0 on <code>kcoap-crypto-pq</code> brings ML-KEM and ML-DSA.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>

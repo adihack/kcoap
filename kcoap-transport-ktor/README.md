@@ -122,22 +122,22 @@ WebSockets are in `kcoap-transport-ktor-websocket`. Planned: multicast, which ne
 
 ## Verification
 
-The UDP and TCP tests are common and use real sockets on IPv4 and IPv6 loopback, on the JVM, `linuxX64`, `macosArm64`
-and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases; `AwkwardUdpPeersTest`
-and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the middle of a message,
-half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` and `ListenerCloseTest` connections that
-outlive their connector or listener; `StalledPeerCloseTest` (JVM) peers that read slowly or never while a connection
-closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an interface of
-the host if it has one with such an address; `HostLookupTest`, `ConnectorLookupTest` and `DnsEndpointResolverTest` host
-names, mostly on virtual time; `EndpointOverRealSocketsTest` a CoAP client and server over all of it. On the native
-targets `PosixSocketTest` fills the process's descriptors up to the selector's limit, and
+The UDP and TCP tests are common and use real sockets on IPv4 and IPv6 loopback, on the JVM, `linuxX64`, `linuxArm64`,
+`macosArm64` and the iOS simulator. `KtorUdpTransportTest` and `KtorTcpTransportTest` have the ordinary cases;
+`AwkwardUdpPeersTest` and `AwkwardTcpPeersTest` empty and largest datagrams, resets before the accept and in the middle
+of a message, half-closed streams, single bytes, and ports bound again; `ConnectorCloseTest` and `ListenerCloseTest`
+connections that outlive their connector or listener; `StalledPeerCloseTest` (JVM) peers that read slowly or never while
+a connection closes; `CancelledCloseTest` transports closed by a cancelled coroutine; `ZoneTest` link-local peers, on an
+interface of the host if it has one with such an address; `HostLookupTest`, `ConnectorLookupTest` and
+`DnsEndpointResolverTest` host names, mostly on virtual time; `EndpointOverRealSocketsTest` a CoAP client and server
+over all of it. On the native targets `PosixSocketTest` fills the process's descriptors up to the selector's limit, and
 `UpstreamKtorNativeSocketsTest` pins why kcoap does not use ktor's native sockets, so that a fix is noticed.
 
 The TLS tests are on the JVM and on [Android emulators](../docs/testing.md#on-an-android-device), with certificates the
 test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
 that stalls, client certificates and resumed sessions. It runs for every pair of the JDK's TLS and Android's, which is
-Conscrypt built for a JVM (2.5.2, a test dependency; skipped where its native library does not load, and required on
+Conscrypt built for a JVM (2.10.0, a test dependency; skipped where its native library does not load, and required on
 Linux x86-64). `AndroidTlsTest` has the connector and the listener on it, and that certificates are not checked on the
 caller's thread, and `TlsEngineStatesTest` what older versions of its engine say. `KtorTlsConnectorTest` has the
 connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and RSA, the validated path, untrusted,

@@ -228,9 +228,9 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
         <h2 id="security">Keys and state on a gateway</h2>
         <ul>
-          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Linux recipe</a> uses POSIX calls with <code>fsync</code> on the file and its directory. It is not compiled or tested on Linux yet.</li>
+          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Linux recipe</a> uses POSIX calls with <code>fsync</code> on the file and its directory. It is not compiled or tested on Linux yet. <code>ClientRederivation</code> and <code>ServerRederivation</code> need no store if both sides have Appendix B.2 of OSCORE (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
           <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 security contexts from EDHOC; lower <code>maxEstablishedContexts</code> on a gateway with little memory.</li>
-          <li><strong>No post-quantum EDHOC on Linux native yet</strong>: ML-KEM and ML-DSA come only from <code>kcoap-crypto-bc</code>, which is for the JVM and Android.</li>
+          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>

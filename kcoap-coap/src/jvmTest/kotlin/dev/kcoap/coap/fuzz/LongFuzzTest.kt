@@ -25,4 +25,10 @@ class LongFuzzTest {
 
     @Test
     fun connectionChanges() = longFuzz("connectionChanges") { connectionChangesRound(it) }
+
+    @Test
+    fun proxyLoss() = longFuzz("proxyLoss") { proxyLossRound(it) }
+
+    @Test
+    fun proxyChanges() = longFuzz("proxyChanges") { proxyChangesRound(it) }
 }

@@ -18,11 +18,11 @@ checked at the exact version kcoap uses.
 | [Gradle wrapper](#build-and-test-tooling) | `gradlew`, `gradlew.bat`, `gradle/wrapper/` | No |
 | [Build plugins and test tools](#build-and-test-tooling) | downloaded by Gradle and Yarn when building | No |
 
-A published kcoap module contains kcoap's compiled code (a jar or a klib per target), a sources jar of
-its main source sets, an empty javadoc jar, a POM and Gradle module metadata. The JVM jar of
-`kcoap-crypto-default` also carries a ProGuard/R8 rules file that kcoap wrote. No third-party code is
-copied into any of them, and third-party data only into `kcoap-crypto-testsuite`: the
-[test vectors](#test-vectors) its conformance suites replay.
+A published kcoap module contains kcoap's compiled code (a jar for the JVM, and an archive with the
+klibs of the other targets), a sources jar of its main source sets, an empty javadoc jar, a POM and
+Gradle module metadata. The JVM jar of `kcoap-crypto-default` also carries a ProGuard/R8 rules file
+that kcoap wrote. No third-party code is copied into any of them, and third-party data only into
+`kcoap-crypto-testsuite`: the [test vectors](#test-vectors) its conformance suites replay.
 
 ## Runtime dependencies
 
@@ -30,12 +30,12 @@ copied into any of them, and third-party data only into `kcoap-crypto-testsuite`
 
 The targets are those of each module's tier
 ([target architecture](target-architecture.md#21-tiers-build-logic-plugin-ids-unchanged) §2.1): **all**
-means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `js` and
-`wasmJs`; **sockets** means all of these except `js` and `wasmJs`.
+means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `linuxArm64`,
+`js` and `wasmJs`; **sockets** means all of these except `js` and `wasmJs`.
 
 | Module | Targets | Third-party libraries it depends on directly |
 |---|---|---|
-| `kcoap-common`, `kcoap-crypto`, `kcoap-cbor`, `kcoap-cose`, `kcoap-transport`, `kcoap-coap-message`, `kcoap-edhoc` | all | the Kotlin standard library only |
+| `kcoap-common`, `kcoap-crypto`, `kcoap-cbor`, `kcoap-cose`, `kcoap-transport`, `kcoap-coap-message`, `kcoap-edhoc`, `kcoap-crypto-pq` | all | the Kotlin standard library only |
 | `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc-oscore`, `kcoap-testkit` | all | kotlinx-coroutines-core |
 | `kcoap-crypto-default` | all | cryptography-kotlin (`cryptography-core`, `cryptography-provider-optimal`), kotlinx-coroutines-core |
 | `kcoap-crypto-bc` | JVM | Bouncy Castle (`bcprov-jdk18on`) |
@@ -53,13 +53,13 @@ use.
 
 | Library | Version | License | Declared in |
 |---|---|---|---|
-| Kotlin standard library (`org.jetbrains.kotlin:kotlin-stdlib`) | 2.4.21 | Apache-2.0 | POM |
+| Kotlin standard library (`org.jetbrains.kotlin:kotlin-stdlib`) | 2.5.0 | Apache-2.0 | POM |
 | kotlinx-coroutines (`org.jetbrains.kotlinx:kotlinx-coroutines-core`) | 1.11.0 | Apache-2.0 | POM |
-| kotlin-test (`org.jetbrains.kotlin:kotlin-test`, `kotlin-test-junit5`) | 2.4.21 | Apache-2.0 | POM |
+| kotlin-test (`org.jetbrains.kotlin:kotlin-test`, `kotlin-test-junit5`) | 2.5.0 | Apache-2.0 | POM |
 | kotlinx-coroutines-test (`org.jetbrains.kotlinx:kotlinx-coroutines-test`) | 1.11.0 | Apache-2.0 | POM |
 | cryptography-kotlin (`dev.whyoleg.cryptography:*`) | 0.6.0 | Apache-2.0 | POM |
 | ktor (`io.ktor:*`) | 3.6.3 | Apache-2.0 | POM |
-| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.86 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
+| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.87 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
 
 These libraries bring others with them. The versions below are those kcoap's build resolves for the
 JVM; an application's build may resolve different ones.
@@ -84,7 +84,7 @@ JVM; an application's build may resolve different ones.
 cryptography: the JDK's providers on the JVM and Android, CryptoKit and CommonCrypto on Apple targets,
 and WebCrypto in browsers and Node.js. Those are part of the platform and are not redistributed.
 
-On `linuxX64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
+On `linuxX64` and `linuxArm64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
 3.6.0 as a static library (`libcrypto.a`, Apache-2.0). It does not ship in kcoap's artifacts, but it is
 linked into every Linux executable that uses `kcoap-crypto-default`, so whoever distributes such an
 executable also distributes OpenSSL. Nothing in kcoap's metadata says so; [SECURITY.md](../SECURITY.md) says how its
@@ -104,10 +104,15 @@ values, so they are not typed in by hand ([testing](testing.md)).
 | RFC 7748 §6.1, RFC 8032 §7.1, RFC 4231 test case 1, RFC 8949 Appendix A, RFC 8613 Appendix C, RFC 8323 figures, RFC 9529 §4, RFC 9668 Figure 4 | single examples written into tests | tests of `kcoap-crypto-default`, `kcoap-crypto-bc`, `kcoap-cbor`, `kcoap-cose`, `kcoap-coap-message`, `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc`, `kcoap-edhoc-oscore` |
 | NIST ACVP-Server, commit `975de31eb83d` (ML-KEM, FIPS 203; ML-DSA, FIPS 204) | generated by `tools/regen-pq-vectors.sh` and `tools/gen_pq_vectors.py` | `kcoap-crypto-testsuite/src/commonMain/.../vectors/` (published) |
 | [Project Wycheproof](https://github.com/C2SP/wycheproof), commit `cb2308fa39a7` (`testvectors_v1`: AES-CCM, AES-GCM, ChaCha20-Poly1305, ECDH and ECDSA on P-256 and P-384, X25519, X448, Ed25519) | 125 cases, generated by `tools/regen-wycheproof-vectors.sh` and `tools/gen_wycheproof_vectors.py` | `kcoap-crypto-testsuite/src/commonMain/.../vectors/WycheproofVectors.kt` (published) |
+| Project Wycheproof, the same commit (`testvectors_v1`: ML-KEM-512/768/1024, ML-DSA-44/65/87) | 98 cases and two keys, generated by the same scripts | `kcoap-crypto-testsuite/src/commonMain/.../vectors/WycheproofPostQuantumVectors.kt` (published); `kcoap-crypto-pq/src/commonTest/.../vectors/MlDsaKeysOutOfRange.kt` |
+| [CCTV](https://github.com/C2SP/CCTV) (`ML-DSA/accumulated`) and [Go](https://github.com/golang/go) (`crypto/mlkem`) | eight digests, each over 100 or 10,000 operations, copied into a test | `kcoap-crypto-pq/src/commonTest/.../AccumulatedVectors.kt` |
 | Project Wycheproof, the same commit (`testvectors_v1`: HKDF with SHA-384) | 35 cases, generated by `tools/regen-wycheproof-vectors.sh` and `tools/gen_hkdf_vectors.py` | `kcoap-crypto-default/src/commonTest/.../vectors/HkdfSha384Vectors.kt` |
-| NIST [KMAC samples](https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/KMAC_samples.pdf) 4 to 6 and 14 cases of the [CAVP](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing) vectors of SHAKE256 | generated by `tools/regen-keccak-vectors.sh` and `tools/gen_keccak_vectors.py` | `kcoap-crypto/src/commonTest/.../vectors/KeccakVectors.kt` |
+| NIST [KMAC samples](https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/KMAC_samples.pdf) 4 to 6 and 32 cases of the [CAVP](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing) vectors of SHAKE256, SHAKE128, SHA3-256 and SHA3-512 | generated by `tools/regen-keccak-vectors.sh` and `tools/gen_keccak_vectors.py` | `kcoap-crypto/src/commonTest/.../vectors/KeccakVectors.kt` |
 | RFC 3610 §8 packet 1, the GCM specification's test cases 2, 8 and 14 (McGrew and Viega), RFC 8439 §2.8.2, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032 §7.1 TEST 1, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4 and FIPS 202 examples, RFC 4231 test case 1 | single known answers written into the suite, each with its source | `kcoap-crypto-testsuite/src/commonMain/.../KnownAnswers.kt` (published) |
 | COSE Working Group examples ([cose-wg/Examples](https://github.com/cose-wg/Examples), commit `53c9d634`): `aes-ccm-examples/aes-ccm-enc-02` to `-08` | key, nonce, `Enc_structure` and ciphertext of each, written into the suite with its source | `kcoap-crypto-testsuite/src/commonMain/.../KnownAnswers.kt` (published) |
+| The same examples: 70 messages for one signer or recipient, which is every one there but the five of `CWT` and `hashsig/hsssig-sig-01` | generated by `tools/regen-cose-vectors.sh` and `tools/gen_cose_vectors.py`, which also checks those of `RFC8152` against the text of RFC 9052 Appendix C | `kcoap-cose/src/commonTest/.../vectors/CoseExamples.kt` |
+| RFC 8392 Appendix A (CWT) | generated by the same scripts from the text of the RFC, since the examples of the Working Group for it differ | `kcoap-cose/src/commonTest/.../vectors/Rfc8392Vectors.kt` |
+| RFC 9964 Appendix A.2 (COSE_Sign1 with ML-DSA) | generated by the same scripts from the text of the RFC | `kcoap-cose/src/commonTest/.../vectors/Rfc9964Vectors.kt` |
 | FIPS 180-4, FIPS 197 Appendix C, FIPS 202, NIST SP 800-185 | single known answers written into tests | tests of `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-bc` |
 | SEC 2 §2.4.2 and §2.5.1 (curve base points) | domain parameters written into tests, with multiples of them computed independently | `kcoap-crypto/src/commonTest/.../EcPoints.kt`, `kcoap-dtls/src/commonTest/.../TestCredentials.kt`, `kcoap-cose` tests |
 | OpenSSL 3.5 (certificate chains, and its verdict on each) | generated with new keys by `tools/make-x509-fixtures.sh` and `tools/gen_x509_fixtures.py`; output of the tool, no code or data of OpenSSL's | `kcoap-crypto/src/commonTest/.../x509/OpensslFixtures.kt` |
@@ -122,21 +127,22 @@ values, so they are not typed in by hand ([testing](testing.md)).
   CBOR. Whether these test vectors count as code components is **unconfirmed**; read as such, the
   Revised BSD License asks that the copyright notice and license conditions stay with them. The
   generated files do not carry them yet: their headers name only the RFC and the generator. A
-  follow-up has `tools/gen_vectors.py` and `tools/gen_edhoc_vectors.py` write each RFC's copyright line
+  follow-up has `tools/gen_vectors.py`, `tools/gen_edhoc_vectors.py` and `tools/gen_cose_vectors.py` write each RFC's copyright line
   and a pointer to the IETF Trust Legal Provisions into the files they generate. The same follow-up covers
   `kcoap-crypto-testsuite`'s `KnownAnswers.kt`, which ships and names each RFC next to its values.
 - **NIST** material: software and data developed by NIST employees is not subject to copyright
   protection in the United States. The ACVP-Server README asks users to acknowledge NIST as the source;
   the generated files and this page do.
 - **Project Wycheproof** is copyright 2016-2026 The Wycheproof Authors and offered under the Apache License 2.0 (its
-  `README.md` and `LICENSE` at the commit above; it has no NOTICE file). The generated file carries the copyright
+  `README.md` and `LICENSE` at the commit above; it has no NOTICE file). The generated files carry the copyright
   line, the license, the commit and what was changed: a selection, written as Kotlin, with the public key of each
-  private key computed and added.
+  private key computed and added, and digests in the place of ML-DSA signatures.
+- **CCTV** has no license file, and the page of its ML-DSA digests names no terms (**unconfirmed**). **Go** is under a
+  BSD license with three clauses. What the test has from them are digests of 32 bytes; its code is kcoap's own.
 - **The GCM specification** (McGrew and Viega, "The Galois/Counter Mode of Operation", submitted to NIST)
   publishes the AES-GCM test cases. No license terms for them were found (**unconfirmed**).
 - **The cose-wg Examples** repository is released under the Unlicense, a public-domain dedication (its
-  `LICENSE` file at commit `53c9d634`, where the AES-CCM examples are unchanged since 2016); it asks for
-  nothing to be kept with the values.
+  `LICENSE` file at commit `53c9d634`); it asks for nothing to be kept with the values.
 - **SEC 2** base points are curve constants, published by the Standards for Efficient Cryptography Group
   and repeated in other standards. No license terms for them were found (**unconfirmed**).
 
@@ -172,9 +178,9 @@ None of these ship in kcoap's artifacts.
 |---|---|---|
 | Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`) | committed, unmodified | Apache-2.0, copyright the original authors (Gradle, Inc.); declared in the scripts' headers and in `META-INF/LICENSE` of the jar, which has no NOTICE file |
 | Gradle plugins: Kotlin, Kover, Dokka, vanniktech maven-publish | downloaded at build time | Apache-2.0 (POMs) |
-| animal-sniffer 1.28 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
+| animal-sniffer 1.30.0 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
 | Android API 26 signature (`net.sf.androidscents.signature:android-api-level-26`) | downloaded at build time | **unconfirmed** (its POM declares none) |
-| Conscrypt 2.5.2 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
+| Conscrypt 2.10.0 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
 | Micrometer 1.18.1 (`io.micrometer:micrometer-core`) | jvmTest of `kcoap-edhoc-oscore`, downloaded at build time | Apache-2.0 (POM) |
 | `ktor-client-okhttp`, with OkHttp and Okio | jvmTest of `kcoap-transport-ktor-websocket`, downloaded at build time | Apache-2.0 (POMs) |
 | Node.js, Yarn, mocha and other npm test tools | downloaded at build time; `kotlin-js-store/yarn.lock` pins the npm packages | their own licenses |

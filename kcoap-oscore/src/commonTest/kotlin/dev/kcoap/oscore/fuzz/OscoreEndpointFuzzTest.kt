@@ -1,5 +1,6 @@
 package dev.kcoap.oscore.fuzz
 
+import dev.kcoap.coap.fuzz.FUZZ_TIMEOUT
 import dev.kcoap.coap.fuzz.fuzz
 import kotlin.test.Test
 import kotlinx.coroutines.test.runTest
@@ -11,7 +12,14 @@ import kotlinx.coroutines.test.runTest
  */
 class OscoreEndpointFuzzTest {
     @Test
-    fun rfc8613Section8NothingThatWasChangedOrReplayedIsAccepted() = runTest { fuzz("oscore", 1L..ROUNDS) { oscoreRound(it) } }
+    fun rfc8613Section8NothingThatWasChangedOrReplayedIsAccepted() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("oscore", 1L..ROUNDS) { oscoreRound(it) }
+    }
+
+    @Test
+    fun rfc8613AppendixB2LosingContextsRepeatsNoEffect() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("rederivation", 1L..ROUNDS) { rederivationRound(it) }
+    }
 
     private companion object {
         const val ROUNDS = 6L

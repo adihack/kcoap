@@ -27,14 +27,22 @@ internal const val TOY_MARK: Int = 65_008
 internal object Toy {
     const val KEY: Byte = 0x5A
 
+    /** What a proxy is told, which stays readable (RFC 8613 §4.1.2). */
+    private val FOR_A_PROXY =
+        setOf(CoapOptions.URI_HOST, CoapOptions.URI_PORT, CoapOptions.PROXY_SCHEME).map { it.number }
+
     fun seal(inner: CoapMessage, outerCode: CoapCode, kid: ByteArray): CoapMessage {
-        val plaintext = UdpMessageCodec.encode(CoapMessage(CoapMessageType.CON, inner.code, 0, ByteArray(0), inner.options, inner.payload))
+        val isProxied = inner.options.proxyScheme != null
+        val (readable, hidden) = inner.options.partition { isProxied && it.number in FOR_A_PROXY }
+        val message = CoapMessage(CoapMessageType.CON, inner.code, 0, ByteArray(0), OptionSet.of(hidden), inner.payload)
+        val plaintext = UdpMessageCodec.encode(message)
         return CoapMessage.build {
             type = inner.type
             messageId = inner.messageId
             token = inner.token
             code = outerCode
             options {
+                addAll(readable)
                 oscore(kid)
                 // RFC 8613 §4.1.3.5: an Outer Observe lets intermediaries see notifications.
                 inner.options.observe?.let { observe(it) }

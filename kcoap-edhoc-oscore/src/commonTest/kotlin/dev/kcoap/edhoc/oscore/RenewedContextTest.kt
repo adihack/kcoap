@@ -13,10 +13,12 @@ import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.edhoc.EdhocSession
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
+import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
@@ -186,6 +188,23 @@ class RenewedContextTest {
         assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
     }
 
+    /** The same for a client that comes back with a renewed token, which is another credential of the same client. */
+    @Test
+    fun aContextFromAKeyUpdateIsReplacedByThatOfARenewedCredential() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts, clientOf = { "device-17" })
+        val session = session(Peers.create(crypto), ownId = 1)
+        val old = listener.establish(session, contexts)
+        session.keyUpdate(crypto.randomBytes(16))
+        val updated = session.oscoreContext(crypto)
+        contexts.remove(old)
+        contexts.addIfAbsent(updated)
+
+        val new = listener.establish(session(Peers.create(crypto), ownId = 2), contexts)
+
+        assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
+    }
+
     /** A Recipient ID that the repository gave to another client since is that client's. */
     @Test
     fun theContextOfAnotherClientWithTheSameRecipientIdStays() = runTest {
@@ -198,6 +217,25 @@ class RenewedContextTest {
         listener.establish(session(peers, ownId = 2), contexts)
 
         assertEquals(true, contexts.has(other))
+    }
+
+    /** The same for one that is not from EDHOC, so that nobody's credential is behind it. */
+    @Test
+    fun aContextOfTheApplicationWithTheSameRecipientIdStays() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val peers = Peers.create(crypto)
+        val old = listener.establish(session(peers, ownId = 1), contexts)
+        contexts.remove(old)
+        val provisioned = SecurityContext.derive(
+            SecurityContextParameters(ByteArray(16) { 1 }, senderId = byteArrayOf(9), recipientId = old.recipientId),
+            crypto, EphemeralSequenceNumberStore(),
+        )
+        contexts.add(provisioned)
+
+        listener.establish(session(peers, ownId = 2), contexts)
+
+        assertEquals(true, contexts.has(provisioned))
     }
 
     /** The repository dropped the old context, and the new one got its Recipient ID. */
@@ -223,6 +261,21 @@ class RenewedContextTest {
             contexts.remove(context)
         }
         assertEquals(8, listener.size(), "16 at most, then those since the last time it was full")
+    }
+
+    /** The look for those that are gone leaves the others alone, so each is still replaced when its client is back. */
+    @Test
+    fun contextsInUseAreNotForgotten() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts)
+        val clients = List(20) { Peers.create(crypto) }
+        val old = clients.mapIndexed { i, peers -> listener.establish(session(peers, ownId = i), contexts) }
+        assertEquals(20, listener.size())
+        assertEquals(old.map { true }, old.map { contexts.has(it) })
+
+        listener.establish(session(clients.first(), ownId = 20), contexts)
+
+        assertEquals(old.map { it !== old.first() }, old.map { contexts.has(it) })
     }
 
     @Test

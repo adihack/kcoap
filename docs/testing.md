@@ -9,19 +9,20 @@ first byte that differs, which pins down the exact step that is wrong.
 
 | Module | Vectors |
 |---|---|
-| `kcoap-crypto` | FIPS 202 (SHAKE256) and NIST CAVP's SHAKE256 vectors around the bounds of its block, NIST SP 800-185 (the three KMAC256 samples) |
+| `kcoap-crypto` | FIPS 202 (SHAKE256) and NIST CAVP's vectors of SHAKE256, SHAKE128, SHA3-256 and SHA3-512 around the bounds of their blocks, NIST SP 800-185 (the three KMAC256 samples) |
 | `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), Project Wycheproof (HKDF with SHA-384), RFC 7748 (X25519 and X448: §5.2 with 1,000 iterations, §6), RFC 8032 §7.1 (Ed25519, all five), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
+| `kcoap-crypto-pq` | The same suites on every target; digests over many operations that others published ([CCTV](https://github.com/C2SP/CCTV) for ML-DSA, Go's `crypto/mlkem` for ML-KEM-768; Bouncy Castle's for the other two sets of ML-KEM): 100 of each set on every target, 10,000 of ML-KEM-768 and ML-DSA-44 on the JVM, and of ML-DSA-65 and 87 every night |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
-| `kcoap-cose` | RFC 8613 C.4 (AAD), RFC 9529 credentials |
+| `kcoap-cose` | RFC 9052 Appendix C and the other examples of the COSE Working Group, for one signer or recipient (70 messages); RFC 8392 Appendix A (every token); RFC 9964 Appendix A.2 (ML-DSA); RFC 8613 C.4 (AAD), RFC 9529 credentials |
 | `kcoap-coap-message` | the example messages of RFC 7252 Appendix A, RFC 7641 Appendix A, RFC 7959 §3.4 and RFC 8323 (73 messages, written and read), the URIs of RFC 7252 Appendix B, RFC 8613 Appendix C messages (codec) |
 | `kcoap-coap` | the message flows of RFC 7959 §3.1 to §3.3, message by message with their block options; RFC 9177 §10 and Appendices A and B (Q-Block) |
 | `kcoap-oscore` | RFC 8613 Appendix C.1–C.8, every intermediate value, both sides |
 | `kcoap-edhoc` | RFC 9529 traces |
 
-Scripts in `tools/` extract the vectors from the RFC text, NIST's files and Wycheproof's; they are not typed in by
-hand. `tools/check-vectors.sh` runs them all in a copy and fails when a committed file under a `vectors/` directory
+Scripts in `tools/` extract the vectors from the RFC text, NIST's files, Wycheproof's and those of the COSE Working
+Group; they are not typed in by hand. `tools/check-vectors.sh` runs them all in a copy and fails when a committed file under a `vectors/` directory
 differs from what they write or comes from none of them. CI runs it when the vectors or the scripts change, and once a
 week (`vectors.yml`).
 
@@ -37,7 +38,9 @@ them logs the report of its own machine.
 ## 2. Differential tests against independent implementations
 
 On the JVM, kcoap's own code is compared with Bouncy Castle on random inputs: AES-CCM for every tag
-and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHAKE256 and KMAC256.
+and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHA-3, SHAKE and KMAC256, and ML-KEM and ML-DSA, where
+each side generates, encapsulates and signs for the other, and both must refuse the same changed public keys and
+signatures and make the same secret of a changed ciphertext.
 
 Certificate chains are judged twice more: by the JDK's PKIX validation, over thousands of chains made in the test that are
 signed correctly and odd in some field (`PkixDifferentialTest`), and by OpenSSL, whose chains and verdicts are committed
@@ -58,7 +61,7 @@ What protects a handshake before the peer is known gets more than changed bytes:
   handshake: early, late, twice, from another session and after an error. No key comes out of anything but a complete run,
   and a call out of order changes nothing.
 - `EdhocMessageFuzzTest` changes the messages of every method with every cipher suite the platform runs, message_4 and the error message
-  included, and `CoseFuzzTest` COSE keys, CWT claims sets and headers.
+  included, and `CoseFuzzTest` COSE keys, messages, CWT claims sets and tokens.
 - `CombinedRequestFuzzTest` changes the EDHOC + OSCORE request of RFC 9668: it is refused cleanly, leaves at most one
   context, and the genuine request it was made from still arrives.
 
@@ -79,7 +82,9 @@ and separate responses under way. Half of the clients have a response cache, and
 | `datagramLoss` | two clients and an attacker; the network loses, repeats, delays and replays datagrams and sends them on from other addresses |
 | `datagramChanges` | the same without the attacker, and messages are changed: type, code, token, Message ID, options added, dropped, repeated and resized, block numbers, sizes and M bits, Observe, payloads, bytes |
 | `connections`, `connectionChanges` | the same two over TCP or WebSocket framing (RFC 8323): frames cut and joined, signaling messages put between them, connections refused and reset |
+| `proxyLoss`, `proxyChanges` | kcoap-coap only: `datagramLoss` and `datagramChanges` with a [forward proxy](guide-client-server.md#a-proxy-for-other-servers) between the clients and the server |
 | `oscore` | `datagramChanges` with OSCORE in front, sometimes with a restarted server, or a client whose context has another key; resources that ask for fresh requests (RFC 9175); replays of any age |
+| `rederivation` | the same, but nobody stores a context (RFC 8613 Appendix B.2): the server loses all of them again and again, and clients give theirs up |
 | `edhoc` | the clients get their OSCORE context from an EDHOC handshake over that network, sequential or combined (RFC 9668), while an attacker POSTs message_1, true and changed; fresh requests as well |
 
 Every body says which request it answers and which part of it each 16 bytes are, so an answer that reaches another
@@ -110,6 +115,9 @@ A failure names its target and seed, and the second command runs that seed alone
 event of the round to `<module>/build/fuzz/<target>-<seed>.log`. What a seed does changes with the fuzzer and with the
 code it runs, so a defect it finds gets a test of its own beside the fix. `nightly.yml` runs it for about 20 minutes
 every night. Gradle never reuses the result of a run with `kcoap.fuzz`, since it cannot see that the seeds are others.
+
+One more test reads `kcoap.fuzz`: `AccumulatedVectorsJvmTest` of kcoap-crypto-pq then also makes the 10,000 signatures
+of ML-DSA-65 and of ML-DSA-87, whatever the number is. The nightly run has it, too.
 
 ## 4. Live interop with libcoap and libedhoc
 
@@ -152,6 +160,7 @@ the job's summary page:
 | `scripts/test interop-strict` | one cross-test without its image, which must fail | Docker |
 | `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
+| `scripts/test linux-arm64 [part of a name]` | the common tests as programs for 64-bit ARM Linux, [on an ARM machine or in an emulator](#on-arm-linux) | on x64 Linux a JDK; on ARM Linux the linked programs |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
 | `scripts/test browser [command]` | the js tests of `kcoap-transport-ktor-websocket` in a headless browser against a JVM listener, then the `js` and `wasmJs` tests of every other module that has them in the same browser ([below](#the-same-tests-on-every-target)) | Chrome, Chromium or Firefox |
 | `scripts/test android [part of a name]` | the JVM and common tests of every module, and the sample app, [on an Android device or emulator](#on-an-android-device) | the Android SDK, and a device or `scripts/android-emulator` |
@@ -176,6 +185,7 @@ run leaves it out nor `-Pkcoap.interop=required` watches it.
 ```
 
 The sample consumers are builds of their own, against `./gradlew publishToMavenLocal`:
+`./gradlew -p samples/kmp-consumer build` ([samples/kmp-consumer](../samples/kmp-consumer/README.md)),
 `./gradlew -p samples/jvm-consumer build run` and, from the POMs alone, `./gradlew -p samples/jvm-consumer/pom-only
 build run` ([samples/jvm-consumer](../samples/jvm-consumer/README.md)),
 `./gradlew -p samples/js-consumer build` with `-Pkcoap.browser=<browser command>` for its browser run
@@ -321,7 +331,8 @@ libraries, without building them.
 JavaScript and Python of the website, the samples and the tools, on every push to `main`, every pull request and once a
 week. It compiles the JVM main source sets for that, since Kotlin is analysed while it compiles; code that only the
 native and web targets have is not seen. A new Kotlin version needs a CodeQL that knows it: the job says so when it does
-not. Findings are in the repository's Security tab and as comments on the pull request.
+not. Until CodeQL supports Kotlin 2.5, this job compiles with 2.4.21, so kcoap's JVM code has to compile with both.
+Findings are in the repository's Security tab and as comments on the pull request.
 
 Three more workflows do not need a build either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
 ([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
@@ -332,14 +343,17 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/linux-arm64-tests-test`, `scripts/check-release-tag-test`, `scripts/check-central-upload-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
+| Test programs for ARM Linux | Linux | `linkReleaseTestLinuxArm64`, and after `publishToMavenLocal` the same for [samples/kmp-consumer](../samples/kmp-consumer/README.md); hands the programs to the next job |
+| Tests on ARM Linux | Linux on ARM | `scripts/test linux-arm64`, then `scripts/linux-arm64-tests samples/kmp-consumer` ([on ARM Linux](#on-arm-linux)) |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |
 | Browser consumer | Linux, with the runner's Chrome | `publishToMavenLocal`, then [samples/js-consumer](../samples/js-consumer/README.md), a build of its own through `kcoap-bom`: `build -Pkcoap.browser=google-chrome`, which bundles the page with webpack in production mode, fails when the bundle exceeds its size budget (`checkBundleSize`), and runs the page's code on the JVM, the minified bundle on Node.js and the bundle in headless Chrome against the sample server, reading a resource with OSCORE over CoAP over WebSockets (WP-P1) |
 | API reference | Linux | `dokkaGenerate` |
 | Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1); it also builds the app with kcoap's own tests |
 | Android device | Linux, with KVM; one job for each of the API levels 26, 29, 33 and 36 | `scripts/android-emulator <level> scripts/android-device-tests` with the apps of the job before: [kcoap's tests on the device](#on-an-android-device), then the sample in both flavors as R8 shrank it (PL-2) |
+| Multiplatform consumer | Linux, and macOS | `publishToMavenLocal`, then [samples/kmp-consumer](../samples/kmp-consumer/README.md), a build of its own for every target of kcoap: `build`, which compiles for all of them against the published archives, runs EDHOC and OSCORE over CoAP in memory and over UDP, and WebSockets, and fails when a target that the runner can run did not (`verifyTourRan`). On Linux that is the JVM, js, wasmJs and linuxX64, on macOS the JVM, js, wasmJs, macosArm64 and the iOS simulator; there it also links the test programs for an iPhone and for ARM Linux |
 | JVM consumer | Linux | `publishToMavenLocal`, then [samples/jvm-consumer](../samples/jvm-consumer/README.md), a build of its own through `kcoap-bom` alone: `build run`, where `verifyKcoapFromBom` fails when a kcoap module on the runtime classpath has a version the BOM does not set, and `run` executes getting started's tour (a CoAP GET, an OSCORE GET, EDHOC then OSCORE over UDP on loopback) compiled to Java 17 bytecode; then the same program from the POMs alone, as Maven reads them (`pom-only`), where a POM dependency that is missing, has the wrong scope or names a multiplatform root artifact fails it (WP-P1) |
 
 Every job has a time limit well above its slowest run, and a token that can only read. Test reports are uploaded as
@@ -368,7 +382,7 @@ On Demand.
 
 ## The same tests on every target
 
-The common tests are one suite for every target: `linuxX64`, `js` and `wasmJs` run the same ones, but for
+The common tests are one suite for every target: `linuxX64`, `linuxArm64`, `js` and `wasmJs` run the same ones, but for
 the few of a platform's own (the job summary has the numbers). The JVM adds its own, such as the
 differential and interop tests. Gradle downloads Node.js for the web tests; the browser test tasks are
 off, because a browser run would need a headless browser wherever `check` runs. In browsers the same compiled
@@ -400,6 +414,45 @@ handshake succeeds. On WebCrypto that leaves out:
 
 What must work everywhere is asserted, not probed: the mandatory AEADs, the classical key types and
 signatures, EDHOC suites 2 and 3 (`PlatformAeadTest`, `CapabilitiesTest`, `CipherSuiteTest`).
+
+## On ARM Linux
+
+Kotlin/Native has no compiler that runs on ARM Linux, and Gradle has no test task for `linuxArm64`. So the test programs
+are linked on x64 and run elsewhere. `allTests` leaves the target out; `check` and `build` compile for it and link nothing.
+
+```bash
+scripts/test linux-arm64                          # links all programs, then runs them in an emulator
+scripts/test linux-arm64 HandshakeTest            # only the tests with that in their name
+
+./gradlew :kcoap-oscore:linkReleaseTestLinuxArm64 # one module
+scripts/linux-arm64-tests kcoap-oscore            # as it was linked last
+```
+
+[`scripts/linux-arm64-tests`](../scripts/linux-arm64-tests) runs the program of every module that builds for Linux, one
+after the other, and writes the results as JUnit XML. It fails when a test fails, and also when a program is missing, ran
+no test, ended before its last test, or is not aligned for memory pages of 64 KB: a Raspberry Pi 5, with pages of 16 KB,
+could not start it, and GitHub's machine, with pages of 4 KB, would not notice. On ARM Linux, where CI runs it, the
+programs run as they are. On x64 Linux it takes the emulator and the glibc 2.25 that Kotlin downloads with its compiler for
+the target. `KCOAP_ARM64_EMULATOR` names others:
+
+```bash
+KCOAP_ARM64_EMULATOR="/path/qemu-aarch64-static -p 16384 -L /path/arm64" scripts/linux-arm64-tests kcoap-coap
+```
+
+`/path/arm64` is a directory with the glibc of an ARM system (the packages `libc6`, `libgcc-s1` and `libcrypt1`), and
+`-p` the size of the memory pages that the emulator tells the program. On a fast desktop machine the 18 programs take 3
+minutes to link and 8 in the emulator, 4 and a half of them for kcoap-coap.
+
+- **These are release programs**, unlike the debug ones of the other native targets. Applications ship that kind, and for
+  this target Kotlin links it in another way, without the code that nothing calls. A debug program is also so slow in an
+  emulator that some tests run into `runTest`'s limit of a minute.
+- **An emulated run says nothing about memory order.** ARM processors reorder what x64 does not, and the emulator on x64
+  does not show it. Only the stress tests on a real ARM processor can: CI's ARM machine, or a Mac.
+- **Nor does it say whether a kernel would load the program.** The emulator starts one that is aligned to 4 KB with every
+  `-p`. For a Raspberry Pi 5 only the script's check of the alignment counts.
+- **What CI runs is linked on x64 Linux from this build.** Releases are built on a Mac. `kmp-consumer` links the sample for
+  ARM Linux there, from the Mac's archives, and nothing runs that program.
+- The cross-tests with other implementations do not run on ARM.
 
 ## On an Android device
 

@@ -7,8 +7,9 @@ import dev.kcoap.coap.stack.DeliveryOwner
 /** What answers one request in a [CoapServer]'s pipeline. */
 internal sealed interface Reply {
     /**
-     * One [response]. [observation] is the observer a registration added; [isChallenge] marks a 4.01 with Echo
-     * that verifies the client's address (RFC 9175 §2.4); [owner] learns how a separate response ended, as a
+     * One [response]. [observation] is the observer a registration added; [isChallenge] marks what goes to an address
+     * that nobody verified in place of a larger answer, once: a 4.01 with Echo that verifies it (RFC 9175 §2.4), or a
+     * short error where the client could not act on that; [owner] learns how a separate response ended, as a
      * Q-Block1 upload learns of a Reset to its 4.08 (RFC 9177 §4.3). [ignoresNoResponse] marks one that goes out even if
      * the client asked for none of its class, as a server may do (RFC 7967 §1.1).
      */

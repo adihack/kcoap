@@ -11,7 +11,10 @@ import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResponseException
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
+import dev.kcoap.coap.server.ForwardProxyConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.RequestFreshness
@@ -31,6 +34,7 @@ import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.ktor.DnsEndpointResolver
 import dev.kcoap.transport.ktor.KtorTcpConnector
 import dev.kcoap.transport.ktor.KtorTcpListener
 import dev.kcoap.transport.ktor.KtorUdpTransport
@@ -201,6 +205,32 @@ class GuideExamplesTest {
         val pages = listOf("https://app.example", "http://localhost:3000") // scheme, host and port
         val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port, allowedOrigins = pages)
         return CoapServer(listOf(listener), scope) { resource("hello") { get { CoapResponse.content("Hello") } } }
+    }
+
+    suspend fun gateway(scope: CoroutineScope, port: Int, device: String): CoapServer {
+        val proxy = ForwardProxy(
+            addresses = listOf(CoapUri.parse("coap+ws://127.0.0.1:$port")), // all that clients may use
+            policy = ProxyTargets {
+                network("10.20.0.0/16") // the devices in this network, on port 5683
+                except("10.20.0.1") // but not the router
+                server("coap://boiler.example.org", within = "10.30.0.0/16") // one by its name, only in that network
+                server(device) // one by its address, such as "coap://192.0.2.7:5684"
+            },
+            upstream = CoapEndpoint(KtorUdpTransport.bind(), scope), // yours to close, after the server
+            config = ForwardProxyConfig { resolver = DnsEndpointResolver() }, // only for targets with names
+        )
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port)
+        return CoapServer(listOf(listener), scope, CoapServerConfig(proxy = proxy)) {
+            resource("status") { get { CoapResponse.content("up") } } // resources of its own, as in any server
+        }
+    }
+
+    suspend fun readThroughGateway(scope: CoroutineScope, port: Int, device: String): String {
+        val config = CoapClientConfig { proxy = CoapUri.parse("coap+ws://127.0.0.1:$port") }
+        val client = CoapClient(listOf(KtorWebSocketConnector()), scope, config)
+        val temperature = client.get("$device/temperature").payloadAsText()
+        client.close()
+        return temperature
     }
 
     val reliableConfig = CoapEndpointConfig {
@@ -514,6 +544,31 @@ class GuideExamplesTest {
             }
             assertEquals(listOf("Hello over Tcp", "Hello over WebSocket", "true"), output)
             assertEquals(66048, reliableConfig.reliable.maxMessageSize)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** The proxy of the guide, with a device on this machine; the name in its list is never looked up here. */
+    @Test
+    fun theProxyExampleWorks() = runBlocking(Dispatchers.IO) {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            withTimeout(30.seconds) {
+                val port = freePort()
+                val gatewayPort = ServerSocket(0).use { it.localPort }
+                val device = CoapServer(KtorUdpTransport.bind("127.0.0.1", port), scope) {
+                    resource("temperature") { get { CoapResponse.content("21.5") } }
+                }
+                val gateway = gateway(scope, gatewayPort, "coap://127.0.0.1:$port")
+                assertEquals("21.5", readThroughGateway(scope, gatewayPort, "coap://127.0.0.1:$port"))
+
+                val client = CoapClient(listOf(KtorWebSocketConnector()), scope)
+                assertEquals("up", client.get("coap+ws://127.0.0.1:$gatewayPort/status").payloadAsText())
+                client.close()
+                gateway.close()
+                device.close()
+            }
         } finally {
             scope.cancel()
         }

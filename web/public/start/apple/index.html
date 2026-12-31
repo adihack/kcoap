@@ -227,8 +227,8 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <h2 id="security">Keys and state in an app</h2>
         <ul>
           <li><strong>EDHOC needs no durable store</strong>: its keys are new for each session. Cipher suite 2 (P-256) runs on every platform.</li>
-          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Apple recipe</a> writes with POSIX calls and <code>F_FULLFSYNC</code>, in Application Support and excluded from backups, never in <code>NSUserDefaults</code>. It is not compiled or tested on Apple yet.</li>
-          <li><strong>No post-quantum EDHOC on Apple yet</strong>: ML-KEM and ML-DSA come only from <code>kcoap-crypto-bc</code>, which is for the JVM and Android.</li>
+          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Apple recipe</a> writes with POSIX calls and <code>F_FULLFSYNC</code>, in Application Support and excluded from backups, never in <code>NSUserDefaults</code>. It is not compiled or tested on Apple yet. From 0.2.0 on <code>ClientRederivation</code> needs no store, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
+          <li><strong>Post-quantum EDHOC</strong> comes with 0.2.0, as <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>

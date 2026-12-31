@@ -39,10 +39,12 @@ jobs:
       # convention plugins.
       - name: Unit tests, ABI, common-only, server-engine and Android API checks, build-logic tests
         run: scripts/test unit
-      - name: Tests of the summary scripts and of the release's tag check
+      - name: Tests of the summary scripts and of the release's checks
         run: |
           scripts/summary-test
+          scripts/linux-arm64-tests-test
           scripts/check-release-tag-test
+          scripts/check-central-upload-test
       # --continue: every module below its floor is named, and every module gets into the table.
       - run: ./gradlew --console=plain koverXmlReport koverVerify -Pkcoap.tests=unit --continue
       - name: Coverage summary
@@ -83,6 +85,63 @@ jobs:
           path: |
             **/build/interop-logs/
             **/build/reports/tests/
+
+  linux-arm64-programs:
+    name: Test programs for ARM Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # Kotlin has no compiler for ARM Linux, so this machine links the test program of every module, and the next job
+      # runs them. Then that of samples/kmp-consumer, which takes kcoap from ~/.m2 (the kmp-consumer job). It is linked
+      # here and not there: the job that runs it would wait for that one's Mac too.
+      - run: ./gradlew --console=plain linkReleaseTestLinuxArm64 publishToMavenLocal
+      - run: ./gradlew --console=plain -p samples/kmp-consumer linkReleaseTestLinuxArm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-arm64-programs
+          # The paths in the artifact begin at the directory they share, the repository's.
+          path: |
+            kcoap-*/build/bin/linuxArm64/releaseTest/test.kexe
+            samples/kmp-consumer/build/bin/linuxArm64/releaseTest/test.kexe
+          if-no-files-found: error
+          retention-days: 3
+
+  linux-arm64:
+    name: Tests on ARM Linux
+    needs: linux-arm64-programs
+    # GitHub reports a skipped job as a success, also to a ruleset that requires it. So this one starts when the programs
+    # were not linked, and fails for want of them.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-arm64-programs
+      # The common, native and Linux tests, the same as on linuxX64. It fails when a module's program is missing, ran no
+      # test or could not be loaded on a Raspberry Pi 5, whose memory pages are larger than this machine's.
+      - run: scripts/test linux-arm64
+      - name: samples/kmp-consumer, from the archives that kcoap publishes
+        if: ${{ !cancelled() }}
+        run: scripts/linux-arm64-tests samples/kmp-consumer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux-arm64-tests
+          path: |
+            **/build/linux-arm64/tests.txt
+            **/build/test-results/linuxArm64Test/
 
   apple:
     name: Native tests (macOS and iOS simulator)
@@ -271,6 +330,40 @@ jobs:
         with:
           name: android-device-${{ matrix.level }}
           path: build/android/
+
+  kmp-consumer:
+    name: Multiplatform consumer (kcoap's archives on every target, ${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            tasks: build
+          # Releases are built on a Mac, so the archives it writes are used here too. The test programs for an iPhone
+          # and for ARM Linux are linked, and nothing here can run them.
+          - system: macOS
+            runner: macos-latest
+            tasks: build linkDebugTestIosArm64 linkReleaseTestLinuxArm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/image-jdk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # kcoap from this commit into ~/.m2, where samples/kmp-consumer, a build of its own, takes it. kcoap publishes one
+      # archive per module for every target but the JVM (docs/adr/0024-kotlin-archives.md), which kcoap's own build and
+      # tests never read. build compiles the sample for every target, runs its tests on those that the runner can run,
+      # and fails when one of these ran none (verifyTourRan).
+      - run: ./gradlew --console=plain publishToMavenLocal
+      - run: ./gradlew --console=plain -p samples/kmp-consumer ${{ matrix.tasks }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: kmp-consumer-${{ matrix.system }}
+          path: samples/kmp-consumer/build/reports/
 
   jvm-consumer:
     name: JVM consumer (kcoap-bom from Maven Local, CoAP, OSCORE and EDHOC on loopback)

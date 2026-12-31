@@ -1,5 +1,14 @@
 package dev.kcoap.coap.fuzz
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * How long the fixed seeds of one target may take. They need seconds, but half a minute on CI's Mac, and more while it
+ * compiles something else: `runTest`'s own minute was not enough there. A call that never ends still fails the test.
+ */
+val FUZZ_TIMEOUT: Duration = 3.minutes
+
 /** An invariant that input from a peer broke. */
 class FuzzViolation(message: String, cause: Throwable? = null) : AssertionError(message, cause)
 

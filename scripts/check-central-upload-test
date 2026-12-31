@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Tests scripts/check-central-upload against a stand-in for the Central Portal on 127.0.0.1.
+
+    scripts/check-central-upload-test
+
+Exits 0 when every case passes. Needs Python 3.9 and nothing else.
+"""
+
+import base64
+import http.server
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+
+SCRIPT = pathlib.Path(__file__).resolve().parent / "check-central-upload"
+DEPLOYMENT = "28570f16-da32-4c14-bd2e-c1acc0782365"
+UPLOADED = f"> Task :publish\nUploaded bundle to Central Portal as USER_MANAGED, deployment id: {DEPLOYMENT}\nBUILD SUCCESSFUL\n"
+TOKEN = "Bearer " + base64.b64encode(b"someone:secret").decode()
+
+
+class Portal(http.server.BaseHTTPRequestHandler):
+    answers = []  # what is left to answer, the last one again and again: a state, an HTTP status or a whole answer
+    asked = []
+
+    def do_POST(self):
+        self.asked.append((self.path, self.headers.get("Authorization")))
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        status, body = 200, answer
+        if isinstance(answer, int):
+            status, body = answer, {}
+        elif isinstance(answer, str):
+            body = {"deploymentId": DEPLOYMENT, "deploymentState": answer}
+        content = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, *arguments):
+        pass
+
+
+REFUSED = {
+    "deploymentId": DEPLOYMENT,
+    "deploymentState": "FAILED",
+    "errors": {"pkg:maven/dev.kcoap/kcoap-coap@0.2.0?type=kar.xz": ["Unknown packaging: kar.xz"]},
+}
+CASES = [
+    # name, Gradle's log, the Portal's answers, expected exit status, what the output has to say
+    ("valid after a while", UPLOADED, ["PENDING", "VALIDATING", "VALIDATING", "VALIDATED"], 0, "found deployment"),
+    ("published by a person in the meantime", UPLOADED, ["PUBLISHING"], 0, "found deployment"),
+    ("refused, with the reasons", UPLOADED, ["VALIDATING", REFUSED], 1, "Unknown packaging: kar.xz"),
+    ("refused without a reason", UPLOADED, ["FAILED"], 1, "refused deployment"),
+    ("an outage in between", UPLOADED, ["PENDING", 503, 502, "VALIDATED"], 0, "HTTP status 503"),
+    ("an answer that is no object", UPLOADED, [["?"], "VALIDATED"], 0, "no object"),
+    ("never finished", UPLOADED, ["VALIDATING"], 2, "did not finish"),
+    ("a state nobody knows", UPLOADED, ["SLEEPING"], 2, "SLEEPING"),
+    ("a wrong token", UPLOADED, [401], 2, "did not accept the user token"),
+    ("no upload in the log", "BUILD SUCCESSFUL\n", ["VALIDATED"], 2, "names 0 deployments"),
+    ("two uploads in the log", UPLOADED + UPLOADED.replace("28570f16", "38570f16"), ["VALIDATED"], 2, "names 2 deployments"),
+]
+
+
+def main():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Portal)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    environment = {
+        **os.environ,
+        "CENTRAL_PORTAL_URL": f"http://127.0.0.1:{server.server_port}",
+        "CENTRAL_PORTAL_INTERVAL": "0.02",
+        "CENTRAL_PORTAL_TIMEOUT": "0.5",
+        "MAVEN_CENTRAL_USERNAME": "someone",
+        "MAVEN_CENTRAL_PASSWORD": "secret",
+    }
+    failures = 0
+    with tempfile.TemporaryDirectory() as directory:
+        for name, log, answers, status, text in CASES:
+            Portal.answers, Portal.asked = list(answers), []
+            path = pathlib.Path(directory, "upload.log")
+            path.write_text(log, encoding="utf-8")
+            run = subprocess.run([sys.executable, SCRIPT, path], env=environment, capture_output=True, text=True, timeout=60)
+            problems = []
+            if run.returncode != status:
+                problems.append(f"exit status {run.returncode} instead of {status}")
+            if text not in run.stdout:
+                problems.append(f"the output lacks {text!r}")
+            if "secret" in run.stdout + run.stderr or TOKEN in run.stdout + run.stderr:
+                problems.append("the output has the token")
+            if any(question != (f"/api/v1/publisher/status?id={DEPLOYMENT}", TOKEN) for question in Portal.asked):
+                problems.append(f"it asked {Portal.asked}")
+            print(f"{'FAILED' if problems else 'passed'}  {name}{': ' if problems else ''}{'; '.join(problems)}")
+            if problems:
+                failures += 1
+                print(run.stdout + run.stderr)
+    print(f"{len(CASES)} cases, {failures} failed")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

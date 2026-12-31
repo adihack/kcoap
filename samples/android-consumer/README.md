@@ -60,7 +60,7 @@ install on an emulator, and R8's mapping in `app/build/outputs/mapping/`.
 
 ## What an app needs
 
-- **Kotlin 2.3 or newer.** kcoap is built with Kotlin 2.4, and a Kotlin compiler reads metadata at most
+- **Kotlin 2.4 or newer.** kcoap is built with Kotlin 2.5, and a Kotlin compiler reads metadata at most
   one minor version ahead of its own. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build's
   classpath; the sample puts kcoap's version there (`build.gradle.kts`).
 - **Java 17 bytecode** (`compileOptions`): kcoap's jvm classes are Java 17, and Kotlin inlines kcoap's
@@ -99,7 +99,7 @@ its tour on the JVM, in both flavors.
 | kotlinx-serialization-core 1.10–1.11, `ClassValueReferences` (through ktor and cryptography-kotlin) | `java.lang.ClassValue` | never | no | guarded by the library, which also ships a `-dontwarn` for it |
 | cryptography-provider-jdk 0.6.0, `JdkDsa$DsaParametersGenerator` | `java.security.spec.DSAGenParameterSpec` | never | no | DSA is unused |
 | cryptography-provider-jdk 0.6.0, `BouncyCastleBridge` | Bouncy Castle; `java.security.interfaces.EdECPrivateKey` and `XECPrivateKey` | Bouncy Castle only with `kcoap-crypto-bc`; the interfaces from API 33 | yes | touches Bouncy Castle only after `Class.forName` finds it at runtime; R8 failed the classical flavor on the missing classes, so `kcoap-crypto-default` now ships `-dontwarn` rules for them. The interfaces are tested only on Ed25519, X25519, Ed448 and X448 keys, and only when Bouncy Castle is present: at API 26, 27, 28 and 29 the capability probes answer beside Bouncy Castle (`BouncyCastleConformanceTest` on emulators) |
-| bcprov-jdk18on 1.86, LDAP certificate store (`X509LDAPCertStoreSpi`, `CrlCache`, `LDAPStoreHelper`) | `javax.naming` | never | no | `kcoap-crypto-bc` uses only the lightweight ML-KEM and ML-DSA classes |
+| bcprov-jdk18on 1.87, LDAP certificate store (`X509LDAPCertStoreSpi`, `CrlCache`, `LDAPStoreHelper`) | `javax.naming` | never | no | `kcoap-crypto-bc` uses only the lightweight ML-KEM and ML-DSA classes |
 | typesafe config 1.4.10 and kotlin-reflect 2.3, through ktor-server | `java.beans`, `java.lang.ClassValue` | never | — | only `kcoap-transport-ktor-websocket-server`, which an Android app does not use |
 
 **minSdk 26 holds.** The violations are all in libraries, on paths kcoap does not reach or guarded at
@@ -111,7 +111,8 @@ baseline for the libraries, and R8 in CI for what a release build keeps.
 ## Verified where
 
 - **Here, without the Android SDK:** the build configures with AGP 9.4.1 and the Kotlin Gradle plugin
-  2.4.21; both release classpaths resolve kcoap from the local Maven repository (through `kcoap-bom`
+  2.4.21, and since 2026-12-31 with 2.5.0;
+  both release classpaths resolve kcoap from the local Maven repository (through `kcoap-bom`
   since WP-P1, which checked the compile and runtime classpaths of both release variants again); each
   variant compiles the intended Kotlin sources; the tour, compiled for the JVM against the published
   artifacts, runs in both flavors (two GETs, one under OSCORE, and a second process restoring sequence

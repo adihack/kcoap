@@ -1,9 +1,11 @@
 package dev.kcoap.edhoc
 
 import dev.kcoap.common.toHex
+import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -26,7 +28,7 @@ import kotlin.test.fail
  * Skipped without Docker or the image.
  */
 class LibedhocInteropTest {
-    private val backend = BouncyCastleCryptoBackend(DefaultCryptoBackend())
+    private val backend: CryptoBackend = BouncyCastleCryptoBackend(DefaultCryptoBackend())
 
     /** The suites libedhoc implements, apart from the post-quantum one tested separately. */
     private val classicalSuites =
@@ -66,17 +68,22 @@ class LibedhocInteropTest {
         )
     }
 
-    /**
-     * libedhoc's suite -24: ML-KEM-512 and ML-DSA-44 from liboqs on its side, from Bouncy Castle on ours, with
-     * credentials as CCS (AKP COSE_Key) and as ML-DSA-44 certificate chains, in both roles.
-     */
+    /** libedhoc's suite -24: ML-KEM-512 and ML-DSA-44 from liboqs on its side, from `kcoap-crypto-pq` on ours. */
     @Test
-    fun postQuantumSuite() = runBlocking {
+    fun postQuantumSuite() = runPostQuantumSuite(PostQuantumCryptoBackend(DefaultCryptoBackend()))
+
+    /** The same with `kcoap-crypto-bc` on our side. */
+    @Test
+    fun postQuantumSuiteWithBouncyCastle() = runPostQuantumSuite(BouncyCastleCryptoBackend(DefaultCryptoBackend()))
+
+    /** Credentials as CCS (AKP COSE_Key) and as ML-DSA-44 certificate chains, in both roles. */
+    private fun runPostQuantumSuite(backend: CryptoBackend) = runBlocking {
         LibedhocPeer.assumeAvailable()
         for (x509 in listOf(false, true)) {
             val method = EdhocMethod.SIGNATURE_SIGNATURE
-            kcoapInitiates(Session(CipherSuite.SUITE_PQC_1, method, x509 = x509, withMessage4 = x509))
-            libedhocInitiates(Session(CipherSuite.SUITE_PQC_1, method, x509 = x509, shortIds = x509))
+            val session = Session(CipherSuite.SUITE_PQC_1, method, x509 = x509, withMessage4 = x509)
+            kcoapInitiates(session, backend = backend)
+            libedhocInitiates(Session(CipherSuite.SUITE_PQC_1, method, x509 = x509, shortIds = x509), backend)
         }
     }
 
@@ -335,10 +342,10 @@ class LibedhocInteropTest {
 
     private class Identities(val initiator: InteropIdentity, val responder: InteropIdentity) {
         companion object {
-            suspend fun create(backend: BouncyCastleCryptoBackend, method: EdhocMethod, suite: CipherSuite) =
+            suspend fun create(backend: CryptoBackend, method: EdhocMethod, suite: CipherSuite) =
                 create(backend, Session(suite, method))
 
-            suspend fun create(backend: BouncyCastleCryptoBackend, session: Session): Identities {
+            suspend fun create(backend: CryptoBackend, session: Session): Identities {
                 val method = session.method
                 return Identities(
                     InteropIdentity.create(
@@ -354,7 +361,11 @@ class LibedhocInteropTest {
         }
     }
 
-    private suspend fun kcoapInitiates(session: Session, ead: EadHandler = EadHandler.None) {
+    private suspend fun kcoapInitiates(
+        session: Session,
+        ead: EadHandler = EadHandler.None,
+        backend: CryptoBackend = this.backend,
+    ) {
         val identities = Identities.create(backend, session)
         LibedhocPeer.start("responder", arguments("responder", session, identities)).use { peer ->
             try {
@@ -372,7 +383,7 @@ class LibedhocInteropTest {
         }
     }
 
-    private suspend fun libedhocInitiates(session: Session) {
+    private suspend fun libedhocInitiates(session: Session, backend: CryptoBackend = this.backend) {
         val identities = Identities.create(backend, session)
         LibedhocPeer.start("initiator", arguments("initiator", session, identities)).use { peer ->
             try {

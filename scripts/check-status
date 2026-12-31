@@ -16,7 +16,8 @@ their readers, and this compares what they say with the rows:
   is not Done, and what it should list is there.
 - docs/checklist.md itself: its summary counts its rows, and "Biggest gaps" names nothing that is Done as a gap.
 - An ID of the checklist that a document cites exists.
-- The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md.
+- The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md, or the first that has the
+  module.
 
 It reads states, not sentences: whether the reasons next to them are true is for a reader to check. The tables below
 say which rows belong to which entry. When a check fails, correct the document that is wrong; when a document has a
@@ -41,7 +42,7 @@ def rows(area, *numbers):
 
 
 # README.md, "Protocol support": the cell "RFC" and the rows behind it. None: the row has a state that no row of the
-# checklist has alone, since it is done for two targets and To do for the others (kmp-8).
+# checklist has alone. The code is done for every target, but kmp-8 also asks for its first run in CI and an audit.
 README = {
     "7252": rows("coap-core", "1-9", "x1-x5"),
     "6690": rows("coap-core", 10),
@@ -65,15 +66,18 @@ README = {
 # the entries with the same rows are taken together.
 RFC_COMPLIANCE = [
     ("Foundations", r"RFC (8949|8742)", rows("foundations", 1)),
+    ("Foundations", r"RFC 9052 §3", rows("foundations", "x1")),
     ("Foundations", r"RFC (9052|9053)", rows("foundations", 2)),
-    ("Foundations", r"RFC 8392", rows("foundations", 2, "x2")),
+    ("Foundations", r"RFC 8392 \(CCS\)", rows("foundations", 2)),
+    ("Foundations", r"RFC 8392", rows("foundations", "x2")),
     ("Foundations", r"RFC 9360", rows("foundations", 2, "x3")),
     ("Foundations", r"RFC 5280", rows("foundations", 3, "x4")),
     ("Foundations", r"", rows("foundations", 3, 4, "x6")),
     ("CoAP", r"RFC 7252 §3", rows("coap-core", 1, 2, "x4")),
     ("CoAP", r"RFC 7252 §5$", rows("coap-core", 3, 4, "x1")),
     ("CoAP", r"RFC 7252 §5\.6", rows("coap-core", 6)),
-    ("CoAP", r"RFC 7252 §5\.7", rows("coap-core", 7, 8)),
+    ("CoAP", r"RFC 7252 §5\.7", rows("coap-core", 7)),
+    ("CoAP", r"RFC 7252 §8", rows("coap-core", 8)),
     ("CoAP", r"RFC 7252 §5\.10\.6", rows("coap-core", "x2")),
     ("CoAP", r"RFC 7252 (§6|§5\.10\.1)|RFC 3986", rows("coap-core", 5)),
     ("CoAP", r"RFC 7252 §11", rows("coap-core", "x3")),
@@ -94,10 +98,13 @@ RFC_COMPLIANCE = [
     ("DTLS and TLS", r"RFC", rows("coap-core", 21)),
     ("OSCORE (RFC 8613)", r"§3", rows("oscore", 1)),
     ("OSCORE (RFC 8613)", r"§4$", rows("oscore", 2)),
+    ("OSCORE (RFC 8613)", r"§4\.1\.3\.2$", rows("oscore", "x2")),
+    ("OSCORE (RFC 8613)", r"§4\.3$", rows("oscore", 6)),
     ("OSCORE (RFC 8613)", r"§5", rows("oscore", 3, 5)),
     ("OSCORE (RFC 8613)", r"§7", rows("oscore", 4)),
     ("OSCORE (RFC 8613)", r"§9", rows("oscore", "x1")),
     ("OSCORE (RFC 8613)", r"§1[01]", rows("oscore", 7)),
+    ("OSCORE (RFC 8613)", r"§12\.6", rows("oscore", "x4")),
     ("OSCORE (RFC 8613)", r"App\. B", rows("oscore", 8)),
     ("OSCORE (RFC 8613)", r"", README["8613"]),
     ("EDHOC (RFC 9528)", r"§3\.2, §5", rows("edhoc", 1)),
@@ -124,7 +131,7 @@ ROADMAP = {
     9: rows("edhoc-oscore", 2, 4), 10: rows("testing-cicd", 3, 4), 11: rows("coap-core", 20),
     12: rows("coap-core", 21), 13: rows("foundations", "x4"), 14: rows("coap-core", 13), 15: rows("oscore", "x6"),
     16: rows("kmp", 2), 17: rows("coap-core", "x9"), 18: rows("kmp", 1, 4), 19: rows("coap-core", 18, "x3"),
-    20: rows("testing-cicd", 7),
+    20: rows("testing-cicd", 7), 21: rows("kmp", "x1"),
 }
 
 # What a document says is missing: the document, how the passage begins, what it names, and the row that says so too.
@@ -133,17 +140,21 @@ MISSING = [
         "DTLS": "coap-core-21", "multicast": "coap-core-8", "proxying": "coap-core-7", "Hop-Limit": "coap-core-17"}),
     ("kcoap-oscore/README.md", "Not yet:", {
         "Appendix B.2": "oscore-8", "outer Block-wise": "oscore-2", "OSCORE over HTTP": "oscore-7"}),
-    ("kcoap-edhoc/README.md", "Not implemented:", {"CWT": "edhoc-3", "C509": "edhoc-3"}),
+    ("kcoap-edhoc/README.md", "Not implemented:", {"C509": "edhoc-3", "x5u": "edhoc-3"}),
     ("kcoap-edhoc-oscore/README.md", "Not yet:", {
         "reverse message flow": "edhoc-oscore-3", "live interop": "edhoc-oscore-7"}),
     ("SECURITY.md", "- features documented as not implemented", {
         "DTLS": "coap-core-21", "Appendix B.2": "oscore-8"}),
     ("docs/roadmap.md", "| 3 |", {"`cnf`": "foundations-2"}),
-    ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "CWT": "edhoc-3"}),
+    ("docs/roadmap.md", "| 6 |", {"suite 25": "edhoc-2", "C509": "edhoc-3"}),
     ("docs/roadmap.md", "| 7 |", {"Outer Block-wise": "oscore-2", "B.2 open": "oscore-8"}),
     ("docs/roadmap.md", "| 8 |", {"proxying": "coap-core-7", "multicast": "coap-core-8"}),
     ("docs/roadmap.md", "| 9 |", {"the reverse flow": "edhoc-oscore-3", "Outer Block1": "edhoc-oscore-4"}),
 ]
+
+# Module READMEs with a version in their install instructions. For a module that the latest release does not have yet, the
+# release it comes with, which the README names until there is a later one.
+INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": "0.2.0"}
 
 STATUSES = ("Done", "Partial", "To do", "Deferred")
 # "coap-core-x3", but not the anchor "#coap-core-and-companions" or a file name such as "edhoc-oscore-1.md".
@@ -354,6 +365,11 @@ def check_release(root):
         for version in set(re.findall(r"dev\.kcoap:kcoap-bom:(\d[\w.-]*\w)", read(root, name))):
             if version != latest[1]:
                 problem(name, f"installs {version}, and the latest release in CHANGELOG.md is {latest[1]}")
+    for name, first in INSTALLED.items():
+        expected = max(latest[1], first or latest[1], key=lambda version: [int(part) for part in version.split(".")])
+        versions = set(re.findall(r'val kcoap = "([^"]*)"', read(root, name)))
+        if versions != {expected}:
+            problem(name, f"installs {', '.join(sorted(versions)) or 'no version'} instead of {expected}")
 
 
 def main():

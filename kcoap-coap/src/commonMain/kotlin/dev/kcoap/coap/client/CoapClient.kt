@@ -8,7 +8,9 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.LinkFormat
+import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.WebLink
+import dev.kcoap.coap.authority
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
@@ -29,15 +31,19 @@ import dev.kcoap.transport.ChannelSecurityKind
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -124,9 +130,18 @@ public class CoapClient private constructor(
     public val endpoint: CoapEndpoint,
     public val config: CoapClientConfig,
     private val ownsEndpoint: Boolean,
+    /**
+     * Which critical options of a response a proxy takes, whose requests are other people's; null for every other
+     * client.
+     */
+    private val forwarded: ((Int) -> Boolean)? = null,
 ) {
     /** A client on an existing [endpoint], which a [dev.kcoap.coap.server.CoapServer] may share. */
     public constructor(endpoint: CoapEndpoint, config: CoapClientConfig = CoapClientConfig.Default) : this(endpoint, config, false)
+
+    /** The client of a [dev.kcoap.coap.server.ForwardProxy] on [upstream], with [config]. */
+    internal constructor(upstream: CoapEndpoint, config: CoapClientConfig, isRecognized: (Int) -> Boolean) :
+        this(upstream, config, ownsEndpoint = false, forwarded = isRecognized)
 
     /** A client on a new endpoint over [transport]; [close] closes both. */
     public constructor(
@@ -152,8 +167,9 @@ public class CoapClient private constructor(
     private val log = endpoint.config.loggerFactory.logger(LogTags.COAP_CLIENT)
     internal val blockwise = BlockwiseClient(this)
 
-    /** Q-Block (RFC 9177), when [CoapClientConfig.qBlock] turns it on. */
-    internal val qBlock: QBlockClient? = if (config.qBlock.isEnabled) QBlockClient(this) else null
+    /** Q-Block (RFC 9177), when [CoapClientConfig.qBlock] turns it on; a proxy need not know those options (§4.1). */
+    internal val qBlock: QBlockClient? =
+        if (config.qBlock.isEnabled && config.proxy == null) QBlockClient(this) else null
 
     /** The Echo values for the next request to each server (RFC 9175 §2.3). */
     private val echoes = EchoMemory()
@@ -163,16 +179,26 @@ public class CoapClient private constructor(
 
     /** Guards [observations]; internal for tests. */
     internal val observationLock = Mutex()
-    private val observations = HashMap<ClientObservation.Key, ClientObservation>()
+    /** In the order they began. */
+    private val observations = LinkedHashMap<ClientObservation.Key, ClientObservation>()
+
+    /** The size of [observations], written under [observationLock] and read without it. */
+    @Volatile
+    internal var observationsHeld: Int = 0
+        private set
 
     internal val requestTimeout: Duration get() = config.requestTimeout ?: endpoint.parameters.exchangeLifetime
 
     /**
      * A logger for what follows on [request] to [peer]. Its path is a field only when the request goes out in clear:
-     * message security encrypts it on the wire (RFC 8613 §4.1).
+     * message security encrypts it on the wire (RFC 8613 §4.1). Nor is it when somebody else asks, through a proxy.
      */
     internal fun loggerFor(peer: Endpoint, request: CoapMessage): Logger =
-        if (config.security == null) log.with("peer" to peer, "path" to request.options.path) else log.with("peer" to peer)
+        if (config.security == null && forwarded == null) {
+            log.with("peer" to peer, "path" to request.options.path)
+        } else {
+            log.with("peer" to peer)
+        }
 
     internal val securityReserve: Int get() = if (config.security != null) config.securityReserve else 0
 
@@ -181,9 +207,10 @@ public class CoapClient private constructor(
      * after verification. The endpoint rejects a response with any other one, and with one it cannot read: a separate
      * response with a Reset, and the request fails with [CoapException.Reason.BAD_RESPONSE]. Requests sent
      * with Q-Block recognize Q-Block1 and Q-Block2 as well ([QBlockClient.RECOGNIZED_OPTIONS]); every other
-     * request rejects them, since a server sends them only to a request that carried one (RFC 9177 §4.1).
+     * request rejects them, since a server sends them only to a request that carried one (RFC 9177 §4.1). The client
+     * of a proxy takes those too that are safe to forward, for its own client to judge (RFC 7252 §5.4.2).
      */
-    internal val recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS
+    internal val isRecognized: (Int) -> Boolean = forwarded ?: ClientExchange.BLOCKWISE_OPTIONS::contains
 
     // ---------------------------------------------------------------- methods
 
@@ -212,11 +239,19 @@ public class CoapClient private constructor(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun request(request: CoapRequest): CoapResponse {
         requireResponse(request)
+        requireNoProxyOption(request)
         return outsideSendLimit { resolveAndSend(request) }
     }
 
     private fun requireResponse(request: CoapRequest) = require(!request.options.wantsNoResponse) {
         "No-Response ${request.options.noResponse} suppresses every response (RFC 7967 §2.1): use send()"
+    }
+
+    /** Two of them would name two targets, or repeat an option that no proxy takes twice (RFC 7252 §5.4.5). */
+    private fun requireNoProxyOption(request: CoapRequest) = require(
+        config.proxy == null || request.options.none { it.number in PROXY_OPTIONS },
+    ) {
+        "The request has a Proxy-Uri or Proxy-Scheme option, and the client a proxy: leave out one of them"
     }
 
     /**
@@ -233,6 +268,10 @@ public class CoapClient private constructor(
      * them: this waits for its turn. A resource that asks for fresh requests (RFC 9175 §2.3) needs a Confirmable one,
      * whose ACK can bring the Echo value.
      *
+     * A [proxy][CoapClientConfig.proxy] over UDP may ask for that value too, before it forwards anything. Then a
+     * Non-confirmable request goes out again with it, after this returned, unless [CoapClientConfig.echoRetry] is off.
+     * If the question is lost the request is too, and nothing tells.
+     *
      * @throws IllegalArgumentException for a request whose No-Response option leaves a class of responses open.
      */
     @Throws(KcoapException::class, CancellationException::class)
@@ -241,6 +280,7 @@ public class CoapClient private constructor(
         require(isSilent || CoapOptions.NO_RESPONSE.number !in request.options) {
             "No-Response ${request.options.noResponse} leaves some responses open (RFC 7967 §2.1): use request()"
         }
+        requireNoProxyOption(request)
         val silent = if (isSilent) request else request.toBuilder().options { noResponse(NO_RESPONSE_AT_ALL) }.build()
         return outsideSendLimit {
             val peer = resolve(silent.uri)
@@ -423,6 +463,7 @@ public class CoapClient private constructor(
     public fun observe(request: CoapRequest): Flow<CoapResponse> = flow {
         require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH can be observed" }
         requireResponse(request)
+        requireNoProxyOption(request)
         val peer = resolve(request.uri)
         val registration = message(request, peer).toBuilder().options { observe(0) }.build()
         val observation = acquire(peer, registration, request.isConfirmable)
@@ -457,7 +498,8 @@ public class CoapClient private constructor(
         observe(CoapUri.parse(uri), configure)
 
     /**
-     * CoAP ping of the server at [uri]: an Empty Confirmable message over UDP (RFC 7252 §4.3), true if it
+     * CoAP ping of the server at [uri], or of [CoapClientConfig.proxy] when there is one, since a ping goes no further than
+     * the next hop: an Empty Confirmable message over UDP (RFC 7252 §4.3), true if it
      * answered with a Reset (or ACK); a Ping over a reliable transport (RFC 8323 §5.4), true if the Pong came.
      */
     @Throws(KcoapException::class, CancellationException::class)
@@ -554,7 +596,8 @@ public class CoapClient private constructor(
         if (config.security == null) send() else withContext(ProtectedCall()) { send() }
 
     /**
-     * The peer for [uri], through [CoapClientConfig.resolver], with its failures translated as its contract
+     * The peer for [target], which [CoapClientConfig.proxy] is when there is one, through [CoapClientConfig.resolver], with
+     * its failures translated as its contract
      * says ([resolvePeer]): a host that cannot be resolved is [CoapException.Reason.UNRESOLVED_HOST], whatever the
      * resolver threw, and only the caller's cancellation passes as one.
      *
@@ -565,9 +608,20 @@ public class CoapClient private constructor(
      * (RFC 8323 §9), and goes ahead only when a connector or listener of the endpoint serves its scheme, which is
      * the transport's word that it runs TLS; and the resolver must then map it to a TLS peer, or the call fails
      * the same way before anything is sent.
+     *
+     * With a proxy all this is said of its URI. For a [target] whose scheme is secure "the request towards the proxy
+     * SHOULD be sent using DTLS except where equivalent lower-layer security is used" (RFC 7252 §5.7).
      */
-    private suspend fun resolve(uri: CoapUri): Endpoint {
+    private suspend fun resolve(target: CoapUri): Endpoint {
         endpoint.closeCause?.let { throw endpoint.closedError(it) }
+        val uri = config.proxy ?: target
+        if (target.scheme.security != ChannelSecurityKind.NONE && uri.scheme.security == ChannelSecurityKind.NONE) {
+            throw CoapException(
+                "A ${target.scheme.scheme} URI needs a proxy that is reached over TLS (RFC 7252 §5.7), " +
+                    "not ${uri.scheme.scheme}; nothing was sent",
+                CoapException.Reason.TRANSPORT_UNAVAILABLE,
+            )
+        }
         when (uri.scheme.security) {
             ChannelSecurityKind.DTLS -> throw CoapException(
                 "${uri.scheme.scheme} needs DTLS (RFC 7252 §9.1), which this endpoint does not have; nothing was sent to ${uri.host}",
@@ -601,32 +655,25 @@ public class CoapClient private constructor(
     }
 
     /**
-     * The `coap+ws` or `coaps+ws` URI with the host and port of this WebSocket's own URI, which has the same default
-     * ports (RFC 8323 §8.3, §8.4), and nothing else of it. Null for a WebSocket whose URI has no host, which no
-     * connector opens.
+     * The request message for [peer] without token and Message ID: URI options (RFC 7252 §6.4), options, body. To a proxy
+     * it has Proxy-Scheme beside the Uri-* options, never Proxy-Uri (§5.10.2): the two say the same, and message security
+     * has to take a Proxy-Uri apart anyway (RFC 8613 §4.1.3.3).
      */
-    private fun Endpoint.WebSocket.authority(): CoapUri? {
-        val authority = uri.substringAfter("://", "").substringBefore('/').substringBefore('?').substringAfterLast('@')
-        return CoapUri.parseOrNull("${scheme.scheme}://$authority")
-    }
-
-    /** The request message for [peer] without token and Message ID: URI options (RFC 7252 §6.4), options, body. */
     private fun message(request: CoapRequest, peer: Endpoint): CoapMessage = CoapMessage.request(request.method) {
         options {
-            addAll(
-                when (peer) {
-                    // Steps 5 and 7: the authority of the URI is named where the resolver mapped it to another one.
-                    is Endpoint.Udp -> request.uri.toOptions(peer.host, peer.port)
-                    is Endpoint.Tcp -> request.uri.toOptions(peer.host, peer.port)
-                    // RFC 8323 §8.5, §8.6: the server knows those of the ws URI, from the Host field and its own port.
-                    is Endpoint.WebSocket ->
-                        peer.authority()?.let { request.uri.toOptions(it.host, it.port) } ?: request.uri.toOptions()
-                    is Endpoint.Secure, is Endpoint.Opaque -> request.uri.toOptions()
-                },
-            )
+            if (config.proxy != null) proxyScheme(request.uri.scheme.scheme)
+            addAll(request.uri.optionsFor(peer))
             addAll(request.options)
         }
         payload = request.payload
+    }
+
+    /** Steps 5 and 7: the authority of this URI is named where [peer], maybe a proxy, has another one. */
+    private fun CoapUri.optionsFor(peer: Endpoint): OptionSet {
+        val (host, port) = peer.authority()
+            // A server that has no authority is taken for the one of the URI. A proxy has to be told: nothing is equal.
+            ?: return if (config.proxy == null) toOptions() else toOptions(destinationHost = "", destinationPort = 0)
+        return toOptions(host, port)
     }
 
     /**
@@ -641,10 +688,10 @@ public class CoapClient private constructor(
         peer: Endpoint,
         request: CoapMessage,
         confirmable: Boolean,
-        recognized: Set<Int> = recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         carried: CarriedEcho? = null,
         security: ClientMessageSecurity? = config.security,
-    ): CoapMessage = checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried, security)) {
+    ): CoapMessage = checkNotNull(exchangeOrNull(peer, request, confirmable, isRecognized, carried, security)) {
         "No response was wanted"
     }
 
@@ -653,16 +700,20 @@ public class CoapClient private constructor(
         peer: Endpoint,
         request: CoapMessage,
         confirmable: Boolean,
-        recognized: Set<Int> = recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         carried: CarriedEcho? = null,
         security: ClientMessageSecurity? = config.security,
     ): CoapMessage? {
         val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
-        var echo = carried?.echo ?: keptEcho(peer).also { carried?.echo = it }
+        var echo = carried?.echo ?: keptEcho(peer, request).also { carried?.echo = it }
+        if (mode == ResponseMode.Unwanted && !confirmable && security == null && mayAskForAddress(peer)) {
+            sendOverhearing(peer, request, isRecognized, echo)
+            return null
+        }
         var repeats = 0
         while (true) {
             val exchange = openExchange(
-                peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo, security = security,
+                peer, request, confirmable, mode, isRecognized = isRecognized, echo = echo, security = security,
             )
             val response = if (mode == ResponseMode.Single) {
                 endpoint.awaitResponse(exchange, requestTimeout)
@@ -677,14 +728,69 @@ public class CoapClient private constructor(
     }
 
     /**
+     * Whether [peer] may answer a request that wants no response all the same, to find out if the client receives at
+     * its address: a proxy that did not forward it, which a `ForwardProxy` with `verifiesClientAddresses` is.
+     */
+    private fun mayAskForAddress(peer: Endpoint): Boolean =
+        config.proxy != null && config.echoRetry && !endpoint.capabilities(peer).verifiesAddress
+
+    /**
+     * Sends the Non-confirmable [request], which wants no response, and returns once it went out. If its peer asks for
+     * an Echo value in the time that a Confirmable one would wait for its ACK, the request goes out once more with
+     * that, or it would be lost, and every later one too.
+     */
+    private suspend fun sendOverhearing(
+        peer: Endpoint,
+        request: CoapMessage,
+        isRecognized: (Int) -> Boolean,
+        echo: BoundEcho?,
+    ) {
+        val mode = ResponseMode.Overheard(CompletableDeferred())
+        val exchange = openExchange(
+            peer, request, confirmable = false, mode, isRecognized = isRecognized, echo = echo, security = null,
+        )
+        var early: ChannelResult<CoapMessage>? = null
+        try {
+            withTimeoutOrNull(requestTimeout) {
+                select<Unit> {
+                    mode.wentOut.onAwait { }
+                    exchange.onReceiveCatching { early = it }
+                }
+            } ?: throw exchange.responseTimeout(requestTimeout)
+            early?.exceptionOrNull()?.let { throw it }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { exchange.cancel() }
+            throw e
+        }
+        endpoint.launchGuarded("repeat an update with the Echo value it was asked for") {
+            val wait = endpoint.parameters.run { ackTimeout * ackRandomFactor }
+            val response = try {
+                (early ?: withTimeoutOrNull(wait) { exchange.receiveCatching() })?.getOrNull()
+            } finally {
+                withContext(NonCancellable) { exchange.finish() }
+            }
+            val asked = response?.let { echoToReturn(exchange, it, repeats = 0) } ?: return@launchGuarded
+            try {
+                openExchange(
+                    peer, request, confirmable = false, ResponseMode.Unwanted, isRecognized = isRecognized,
+                    echo = asked, security = null,
+                )
+            } catch (e: CoapException) {
+                log.debug { "An update to $peer was not repeated with the Echo value it was asked for: ${e.message}" }
+            }
+        }
+    }
+
+    /**
      * What protects the requests that belong to the one [protection] protected, whatever the context is by now
      * ([SameContextSecurity]): nothing when that one went out without.
      */
     internal fun securityOf(protection: ProtectedRequest?, isLast: Boolean = false): ClientMessageSecurity? =
         config.security?.let { current -> protection?.let { SameContextSecurity(it, current, isLast) } }
 
-    /** A value that the server at [peer] sent before asking for one, for the next request to it ([EchoMemory]). */
-    internal fun keptEcho(peer: Endpoint): BoundEcho? = if (config.echoRetry) echoes.take(peer) else null
+    /** A value that the server of [request], which goes to [peer], sent before asking for one ([EchoMemory]). */
+    internal fun keptEcho(peer: Endpoint, request: CoapMessage): BoundEcho? =
+        if (config.echoRetry) echoes.take(peer, request) else null
 
     /**
      * The Echo value to repeat the request of [exchange] with, which [response] answered (RFC 9175 §2.3), or null when
@@ -727,15 +833,15 @@ public class CoapClient private constructor(
         mode: ResponseMode,
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
-        recognizedOptions: Set<Int> = this.recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         echo: BoundEcho? = null,
         security: ClientMessageSecurity? = config.security,
     ): ClientExchange = try {
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo, security)
+        openOnce(peer, request, confirmable, mode, token, pacing, isRecognized, echo, security)
     } catch (e: CoapException) {
         // Nothing went out. A value nobody asked for must not fail a request that fits without it.
         if (echo?.isOptional != true || e.reason != CoapException.Reason.MESSAGE_TOO_LARGE) throw e
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null, security)
+        openOnce(peer, request, confirmable, mode, token, pacing, isRecognized, echo = null, security)
     }
 
     private suspend fun openOnce(
@@ -745,10 +851,11 @@ public class CoapClient private constructor(
         mode: ResponseMode,
         token: ByteArray?,
         pacing: Pacing,
-        recognizedOptions: Set<Int>,
+        isRecognized: (Int) -> Boolean,
         echo: BoundEcho?,
         security: ClientMessageSecurity?,
     ): ClientExchange {
+        currentCoroutineContext()[SentMessages]?.onMessage?.invoke()
         // Kept here too: the timeout or a cancellation may strike when the exchange is open but not returned yet.
         var opened: ClientExchange? = null
         val isForSecurity = currentCoroutineContext()[SendLimit] != null
@@ -756,7 +863,7 @@ public class CoapClient private constructor(
         val protection = security?.let { call?.under(it) ?: it }
         val open = suspend {
             opened = endpoint.openExchange(
-                peer, request, confirmable, protection, mode, token, pacing, recognizedOptions, isForSecurity,
+                peer, request, confirmable, protection, mode, token, pacing, isRecognized, isForSecurity,
                 echo,
             )
         }
@@ -798,33 +905,78 @@ public class CoapClient private constructor(
     }
 
     /** The observation that [registration] asks for, shared by its collectors (RFC 7641 §3.1) and started if need be. */
-    private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
-        val operation = OperationKey.of(peer, identity = null, registration)
+    private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation =
+        checkNotNull(acquire(peer, registration, confirmable, identity = null, holder = null) { emptyList() }) {
+            "Nothing limits a client's own observations"
+        }
+
+    /**
+     * The observation that [registration] asks for on behalf of [identity], which shares none with another; null when
+     * it would be a new one and there is no room. [makeRoom], asked about those there are, says which ones end for
+     * it and with what failure, or null when none may. The caller [releases][release] it for the same [holder].
+     */
+    internal suspend fun acquire(
+        peer: Endpoint,
+        registration: CoapMessage,
+        confirmable: Boolean,
+        identity: Any?,
+        holder: Any?,
+        makeRoom: (Collection<ClientObservation>) -> List<Pair<ClientObservation, CoapException>>?,
+    ): ClientObservation? {
+        val operation = OperationKey.of(peer, identity, registration)
         val key = ClientObservation.Key(operation, scopeNow(peer, registration))
         return observationLock.withLock {
-            val observation = observations.getOrPut(key) {
-                ClientObservation(this, peer, key, registration, confirmable, loggerFor(peer, registration))
-                    .also { it.start() }
+            val existing = observations[key]
+            if (existing == null) {
+                for ((other, cause) in makeRoom(observations.values) ?: return@withLock null) {
+                    observations.remove(other.key)
+                    other.giveWay(cause)
+                }
+            }
+            val logger = loggerFor(peer, registration)
+            val observation = existing ?: ClientObservation(this, peer, key, registration, confirmable, logger).also {
+                observations[key] = it
+                observationsHeld = observations.size
+                it.start()
             }
             observation.subscribers++
+            if (holder != null) observation.holders += holder
             observation
         }
     }
 
-    private suspend fun release(observation: ClientObservation) {
+    internal suspend fun release(observation: ClientObservation, holder: Any? = null) {
         val last = observationLock.withLock {
             observation.subscribers--
+            if (holder != null) observation.holders -= holder
             val last = observation.subscribers == 0
             if (last && observations[observation.key] === observation) observations.remove(observation.key)
+            observationsHeld = observations.size
             last
         }
         if (last) observation.stop()
     }
 
-    /** Later collectors do not join [observation]: it ended, or shows what another context than theirs may see. */
+    /** Later collectors do not join [observation]: it ended. */
     internal suspend fun stopSharing(observation: ClientObservation) {
         observationLock.withLock {
             if (observations[observation.key] === observation) observations.remove(observation.key)
+            observationsHeld = observations.size
+        }
+    }
+
+    /**
+     * The registration of [observation] went out in [scope]: later collectors join it there and no more where it was
+     * looked up. Nobody else joins it when another one has that place by now.
+     */
+    internal suspend fun shareIn(observation: ClientObservation, scope: CacheScope) {
+        observationLock.withLock {
+            if (observations[observation.key] !== observation) return
+            observations.remove(observation.key)
+            val key = observation.key.copy(scope = scope)
+            if (key in observations) return
+            observation.key = key
+            observations[key] = observation
         }
     }
 
@@ -842,6 +994,8 @@ public class CoapClient private constructor(
 
     private companion object {
         const val MAX_ECHO_REPEATS = 2
+
+        val PROXY_OPTIONS = setOf(CoapOptions.PROXY_URI.number, CoapOptions.PROXY_SCHEME.number)
 
         /**
          * How a request fails although each of its messages was answered: over what an answer said, or since the next message

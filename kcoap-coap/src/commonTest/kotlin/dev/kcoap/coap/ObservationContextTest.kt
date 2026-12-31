@@ -129,6 +129,33 @@ class ObservationContextTest {
         }
     }
 
+    /** The registration may bring the context itself (RFC 8613 Appendix B.2). [Changing] stands for that. */
+    @Test
+    fun rfc7641Section3_1CollectorsShareARegistrationInTheContextItWentOutIn() = runTest {
+        for (hasOne in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val state = State()
+            val server = fixture.server(config) { add(state) }
+            val uri = fixture.uri(server, "/state")
+            val (before, after) = listOf(Context(1), Context(2))
+            val security = Changing(after)
+            val client = fixture.client(CoapClientConfig { this.security = security })
+            val received = List(3) { mutableListOf<String>() }
+            if (hasOne) collect(client, uri, received[0])
+
+            security.context = before
+            security.beforeProtecting = { security.context = after }
+            collect(client, uri, received[1])
+            security.beforeProtecting = {}
+            collect(client, uri, received[2])
+            state.change()
+
+            val all = listOf("0 for kid 2", "1 for kid 2")
+            assertEquals<List<List<String>>>(listOf(if (hasOne) all else emptyList(), all, all), received)
+            assertEquals(if (hasOne) 2 else 1, state.observerCount)
+        }
+    }
+
     @Test
     fun rfc7641Section3_1CollectorsShareARegistrationWhenNobodyTellsTheContext() = runTest {
         val fixture = StackFixture(this)

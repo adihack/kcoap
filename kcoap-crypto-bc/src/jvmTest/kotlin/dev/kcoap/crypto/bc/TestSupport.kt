@@ -38,7 +38,7 @@ internal fun expandedKemKey(type: KeyType, seed: ByteArray): ByteArray {
         else -> MLKEMParameters.ml_kem_1024.also { check(type == KeyType.ML_KEM_1024) { "$type is not ML-KEM" } }
     }
     return MLKEMPrivateKeyParameters(parameters, seed.copyOf())
-        .getParametersWithFormat(MLKEMPrivateKeyParameters.EXPANDED_KEY)
+        .withPreferredFormat(MLKEMPrivateKeyParameters.EXPANDED_KEY)
         .encoded
 }
 
@@ -50,7 +50,7 @@ internal fun expandedDsaKey(type: KeyType, seed: ByteArray): ByteArray {
         else -> MLDSAParameters.ml_dsa_87.also { check(type == KeyType.ML_DSA_87) { "$type is not ML-DSA" } }
     }
     return MLDSAPrivateKeyParameters(parameters, seed.copyOf())
-        .getParametersWithFormat(MLDSAPrivateKeyParameters.EXPANDED_KEY)
+        .withPreferredFormat(MLDSAPrivateKeyParameters.EXPANDED_KEY)
         .encoded
 }
 

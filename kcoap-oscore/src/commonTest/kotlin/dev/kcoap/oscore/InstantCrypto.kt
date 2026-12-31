@@ -41,6 +41,9 @@ internal class InstantCrypto(private val delegate: CryptoBackend) : CryptoBacken
         }
     }
 
+    /** The delegate's answer may take a probe of the platform. */
+    override suspend fun supports(algorithm: AeadAlgorithm): Boolean = instant { delegate.supports(algorithm) }
+
     private suspend fun <T> instant(operation: suspend () -> T): T = coroutineScope {
         val keepRunnable = launch {
             while (true) yield()

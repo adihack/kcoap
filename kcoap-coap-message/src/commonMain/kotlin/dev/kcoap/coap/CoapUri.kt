@@ -112,7 +112,14 @@ public class CoapUri(
 
     override fun toString(): String = buildString {
         append(scheme.scheme).append("://")
-        if (':' in host) append('[').append(host).append(']') else append(percentEncode(host, HOST_SAFE))
+        // A host with a colon that is no address, which a peer can put into Uri-Host, is a name like any other (§6.5).
+        if (IpLiteral.parse(withoutZone(host)) != null && ':' in host) {
+            append('[').append(withoutZone(host))
+            if ('%' in host) append('%').append(percentEncode(host.substringAfter('%'), UNRESERVED))
+            append(']')
+        } else {
+            append(percentEncode(host, HOST_SAFE))
+        }
         if (port != scheme.defaultPort) append(':').append(port)
         append(path)
         if (querySegments.isNotEmpty()) {

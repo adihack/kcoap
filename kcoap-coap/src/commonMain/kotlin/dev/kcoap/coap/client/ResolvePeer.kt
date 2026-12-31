@@ -7,7 +7,8 @@ import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.transport.Endpoint
 
 /**
- * The peer for [uri] through this client's [CoapClientConfig.resolver], with the resolver's failures translated as
+ * The peer that requests for [uri] go to: its server, or [CoapClientConfig.proxy] when one is set. This client's
+ * [CoapClientConfig.resolver] finds it, with the resolver's failures translated as
  * the [EndpointResolver] contract says: a [CoapException], such as [CoapException.Reason.UNRESOLVED_HOST], passes
  * unchanged, and any other exception is [CoapException.Reason.UNRESOLVED_HOST] with it as cause. That includes a
  * cancellation of the resolver's own, such as its `withTimeout` expiring, while the caller is still active; the
@@ -18,12 +19,14 @@ import dev.kcoap.transport.Endpoint
  * rather than as an exception that no `@Throws` lists. The host and port are those of [uri] (RFC 7252 §6.4).
  */
 @InternalKcoapApi
-public suspend fun CoapClient.resolvePeer(uri: CoapUri): Endpoint =
-    try {
-        config.resolver.resolve(uri)
+public suspend fun CoapClient.resolvePeer(uri: CoapUri): Endpoint {
+    val next = config.proxy ?: uri
+    return try {
+        config.resolver.resolve(next)
     } catch (e: CoapException) {
         throw e
     } catch (thrown: Throwable) {
         val e = failureOf(thrown)
-        throw CoapException("Cannot resolve ${uri.host}: ${e.message}", CoapException.Reason.UNRESOLVED_HOST, e)
+        throw CoapException("Cannot resolve ${next.host}: ${e.message}", CoapException.Reason.UNRESOLVED_HOST, e)
     }
+}

@@ -106,7 +106,7 @@ internal class InteropIdentity private constructor(
             generator.init(MLDSAKeyGenerationParameters(SecureRandom(), MLDSAParameters.ml_dsa_44))
             val pair = generator.generateKeyPair()
             val privateKey = (pair.private as MLDSAPrivateKeyParameters)
-                .getParametersWithFormat(MLDSAPrivateKeyParameters.EXPANDED_KEY)
+                .withPreferredFormat(MLDSAPrivateKeyParameters.EXPANDED_KEY)
                 .encoded
             val publicKey = (pair.public as MLDSAPublicKeyParameters).encoded
             return backend.importKeyPair(KeyType.ML_DSA_44, privateKey, publicKey)

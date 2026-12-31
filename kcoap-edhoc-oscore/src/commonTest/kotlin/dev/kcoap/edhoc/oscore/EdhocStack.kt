@@ -36,7 +36,8 @@ import kotlin.time.Duration
  *
  * - `/lights` answers "on"; `/slow` answers once [slowGate] opens; `/firmware` keeps what is PUT to it in [stored].
  * - [edhocStack] takes a `link` to run on, or with `udp` a network on which the two see each other's bare addresses;
- *   `via` puts something between them: it gets the server's URI and returns the one the client uses.
+ *   `via` puts something between them: it gets the server's URI and returns the one the client uses. `proxy` gets
+ *   that one and returns the client's proxy.
  * - [sent] holds the client's messages as it sends them, before anything the network does to them.
  */
 internal class EdhocStack private constructor(
@@ -95,7 +96,9 @@ internal class EdhocStack private constructor(
             link: InMemoryLink = InMemoryLink.Datagrams(InMemoryNetwork(backgroundScope, Random(1))),
             peers: Peers? = null,
             udp: InMemoryNetwork? = null,
+            front: InMemoryLink? = null,
             via: suspend (String) -> String = { it },
+            proxy: suspend (String) -> CoapUri? = { null },
             edhocName: String = "edhoc",
             unprotectedPaths: Set<String> = setOf("/${EdhocOverCoap.WELL_KNOWN_PATH}"),
             allowUnprotected: Boolean = false,
@@ -103,13 +106,14 @@ internal class EdhocStack private constructor(
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             responseCache: ResponseCacheConfig? = null,
             requestTimeout: Duration? = null,
+            repository: MutableSecurityContextRepository = InMemoryContextRepository(),
             clientLimits: CoapEndpointConfig.Builder.() -> Unit = {},
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
             },
         ): EdhocStack {
             val credentials = peers ?: Peers.create(crypto)
-            val contexts = CountingContexts()
+            val contexts = CountingContexts(repository)
             val edhocServer = edhoc(credentials, contexts)
             val stored = mutableListOf<ByteArray>()
             val handled = mutableListOf<String>()
@@ -145,7 +149,7 @@ internal class EdhocStack private constructor(
             }
             val sent = mutableListOf<CoapMessage>()
             val received = mutableListOf<CoapMessage>()
-            val clientSide = if (udp == null) link.client() else null
+            val clientSide = front?.client() ?: if (udp == null) link.client() else null
             val clientEndpointConfig = CoapEndpointConfig {
                 clientLimits()
                 timeSource = testScheduler.timeSource
@@ -156,6 +160,8 @@ internal class EdhocStack private constructor(
                 })
             }
             val security = PeerSecurity(unprotectedPaths, allowUnprotected)
+            val origin = via(serverTransport?.localEndpoint?.let { "coap://${it.host}:${it.port}" } ?: link.uri)
+            val clientProxy = proxy(origin)
             val client = CoapClient(
                 CoapEndpoint(
                     backgroundScope, clientEndpointConfig,
@@ -166,13 +172,13 @@ internal class EdhocStack private constructor(
                     this.qBlock = qBlock
                     this.responseCache = responseCache
                     this.requestTimeout = requestTimeout
+                    this.proxy = clientProxy
                     resolver = EndpointResolver { uri ->
                         val resolved = EndpointResolver.Default.resolve(uri)
                         clientSide?.peer(resolved) ?: resolved
                     }
                 },
             )
-            val origin = via(serverTransport?.localEndpoint?.let { "coap://${it.host}:${it.port}" } ?: link.uri)
             return EdhocStack(
                 credentials, contexts, edhocServer, origin, server, client, security, sent, received, stored, handled, slowGate, crypto,
             )
@@ -182,7 +188,7 @@ internal class EdhocStack private constructor(
 
 /** A context repository that counts the contexts EDHOC [added], one per completed session. */
 internal class CountingContexts(
-    private val delegate: InMemoryContextRepository = InMemoryContextRepository(),
+    private val delegate: MutableSecurityContextRepository = InMemoryContextRepository(),
 ) : MutableSecurityContextRepository by delegate {
     var added = 0
         private set

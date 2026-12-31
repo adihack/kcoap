@@ -1,12 +1,12 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 coroutines = "1.11.0"
 kover = "0.9.11"
 cryptography = "0.6.0"
-bouncycastle = "1.86"
+bouncycastle = "1.87"
 ktor = "3.6.3"
 maven-publish = "0.37.0"
-dokka = "2.2.0"
+dokka = "2.3.1"
 # npm `ws`, the WebSocket server of kcoap-transport-ktor-websocket's Node.js tests: the version
 # ktor-client-core already brings for Node.js, so the yarn lock stays as it is.
 npm-ws = "8.20.1"
@@ -14,9 +14,9 @@ npm-ws = "8.20.1"
 # its API signature (android-api-signature below, which must name the same level), and
 # samples/android-consumer builds an app with it as minSdk.
 android-minSdk = "26"
-animal-sniffer = "1.28"
+animal-sniffer = "1.30.0"
 # Android's TLS provider, built for a JVM: for kcoap-transport-ktor's jvmTest only.
-conscrypt = "2.5.2"
+conscrypt = "2.10.0"
 # For the metrics example of docs/operating.md, which kcoap-edhoc-oscore's jvmTest compiles and runs.
 micrometer = "1.18.1"
 

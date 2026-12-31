@@ -34,6 +34,7 @@ below.
 
  adapters  kcoap-crypto-default ──► kcoap-crypto, impl cryptography-kotlin, impl kotlinx-coroutines   UNIVERSAL
            kcoap-crypto-bc ──► kcoap-crypto, impl Bouncy Castle                                 JVM_LIBRARY
+           kcoap-crypto-pq ──► kcoap-crypto                                                     UNIVERSAL
            kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines    SOCKETS
            kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core, kotlinx-coroutines;
                                     impl the default engine: Darwin on Apple, CIO on JVM and Linux, Js on the web
@@ -54,7 +55,8 @@ Protocol modules depend on SPIs, never on a backend or transport: applications c
 `kcoap-crypto-default` or a backend of their own, and `kcoap-transport-ktor` or their own transport.
 `kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA, and on Android the
 X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks, to whatever classical backend the application passes,
-`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
+`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most. `kcoap-crypto-pq` adds ML-KEM and ML-DSA in the same way, in
+kcoap's own common code, on every target ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)).
 `kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suites, which check
 the `supports` contract, NIST's ACVP vectors and hostile input, Wycheproof's cases among it, on each target the
 backend builds for, so no main code depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
@@ -71,7 +73,7 @@ messages of another stack, a proxy or a gateway. `kcoap-edhoc-oscore` needs both
 
 | Pattern | Used for |
 |---|---|
-| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
+| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `CwtValidator` (`TrustedIssuers`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
 | SPI with no implementation shipped yet | `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
 | SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server whose contexts are to survive a restart; `EdhocServer` adds one per handshake, and `InMemoryContextRepository` holds those within a bound ([ADR 0019](adr/0019-revocation.md)) |
 | Decorator | `CombinedRequestServer` and `CombinedRequestSecurity` around any `ServerMessageSecurity` and `ClientMessageSecurity`, OSCORE's in practice (RFC 9668); `BouncyCastleCryptoBackend` around the classical backend; a key-store backend around a software one, overriding only the private-key operations (kcoap-crypto README). Backends are final and extended only this way ([ADR 0002](adr/0002-delegation-not-subclassing.md)) |
@@ -142,18 +144,20 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `CoapException(UNVERIFIED_RESPONSE)`. A security layer that cannot protect a request it should throws
   instead of sending plaintext, and the client fails the request with `CoapException(SECURITY)`; plaintext is
   an explicit choice (`allowUnprotected`, the EDHOC path).
-- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets
-  the largest message the link carries unfragmented, and may suspend or send something of its own first;
-  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
-  OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
-  answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
+- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets the
+  largest message the link carries unfragmented, and may suspend or send something of its own first;
+  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC + OSCORE
+  needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified answer, and
+  message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
   (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. The messages of a
   Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
   holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
-  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
-  asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
-  all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
-  compiler asks a decorator for each.
+  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot
+  it asks once more, and gives the slot back if a new handshake came in between. If the layer cannot get the server
+  ready, as before the first request of OSCORE without a store ([ADR 0027](adr/0027-oscore-rederivation.md)), the body
+  goes with RFC 7959, whose blocks do wait for each other. A decorator of either interface passes all three on. The
+  SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the compiler asks a
+  decorator for each.
 - **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
   that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
   the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
@@ -169,6 +173,7 @@ message-security SPI, like the message model and the codecs, is in `kcoap-coap-m
 ```
 CoapClient / CoapServer       client.*, server.*: suspend calls, Flow for Observe, resource tree + DSL
 Response cache, opt-in        CachingClient over ResponseStore; on the server EntityTags answers 2.03 (RFC 7252 §5.6)
+Forward proxy, opt-in         ForwardProxying: a resource whose handler asks another server (RFC 7252 §5.7.2)
 Block-wise, Observe           BlockwiseClient / BlockwiseServer, ClientObservation / ObservationRegistry
 Q-Block (RFC 9177), opt-in    QBlockClient / QBlockServer driving the sans-IO cores QBlock1Sender,
                               QBlock1Receiver, QBlock2Sender, QBlock2Receiver (stack.*)
@@ -358,7 +363,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapEndpointConfig.maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | a request or separate response that needs a new Message ID is refused: §4.4 forbids reusing one early; a refused notification goes later with the latest state and keeps its observer. Responses to Non-confirmable requests are refused already at three quarters, so the endpoint keeps a quarter for what it must send. Piggybacked responses need none |
 | `CoapEndpointConfig.maxConcurrentRequests` | 256 | a CON gets a piggybacked 5.03 with Max-Age, a NON is dropped, a connection gets 5.03 |
 | `CoapEndpointConfig.maxConcurrentRequestsPerConnection` | half of `maxConcurrentRequests` | 5.03 with Max-Age, so that one connection never keeps the other peers waiting. Over UDP a source address proves nothing, so there is no such bound there |
-| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own |
+| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own. The blocks of a Q-Block1 upload over TCP or WebSockets that hardly get its response, all but the first and the last, make room first |
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
 | `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000; with message security as many again for clients that nothing verified, at public resources | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
@@ -374,6 +379,10 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again. So does one that comes more than 247 s (EXCHANGE_LIFETIME) after the answer was held back, because it waited behind other requests of its client (NSTART): the POST then runs twice |
 | `QBlockServerConfig.maxPartialBodies`, `maxBodiesPerPeer` (Q-Block1 uploads, when Q-Block is on) | 64, 4; with message security as many again for clients that nothing verified, at public resources | a new upload gets 5.03 with Max-Age (`PARTIAL_BODIES`, `BODIES_PER_PEER`); those under way go on |
 | `QBlockServerConfig.maxCachedBodies`, `maxBodiesPerPeer` (Q-Block2 bodies, and completed uploads) | 64 of each, 4; as many again as for uploads | the one used longest ago goes, first one that was sent whole, and with the client's own bound its oldest (`CACHED_BODIES`, `BODIES_PER_PEER`). A GET or FETCH for its missing blocks then runs the handler again, another method gets 4.08 |
+| `ForwardProxyConfig.maxExchanges`, `maxExchangesPerClient`, `maxExchangesPerOrigin` (requests that a [forward proxy](adr/0026-forward-proxy.md) has under way) | 128, 16, 8; `maxUnverifiedExchanges` of them, 32, for OSCORE requests over UDP from addresses that nobody verified | the oldest request of the client with the most gives way, if that has more than the newcomer would, and gets 5.03, or 5.04 for a POST or PATCH that went out; otherwise the new one gets 5.03 (`PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_ORIGIN`). A client beyond its own bound gets 4.29 (`PROXIED_EXCHANGES_PER_CLIENT`) |
+| `ForwardProxyConfig.maxObservations`, `maxObservationsPerOrigin` (registrations of the proxy at other servers) | 512, 128; `maxUnverifiedObservations` of them, 128, for addresses that nobody verified | the one that was silent longest goes, if that is a day at least, or the oldest of the client with the most, if that has more than the newcomer would; otherwise the registration is forwarded without Observe, or answered with 5.03 under OSCORE (`PROXIED_OBSERVATIONS`) |
+| Messages that one client has a forward proxy send in 247 s (EXCHANGE_LIFETIME), in up to 4096 counts, of which the oldest goes | a quarter of `maxReservedMessageIdsPerPeer` to one server and of `maxReservedMessageIds` to all, by the upstream endpoint | 4.29 with the time to wait; what is under way may take as many again. Clients whose address nobody verified share one quarter and get 5.03 (`PROXIED_MESSAGES_PER_CLIENT`) |
+| `ForwardProxyConfig.maxResponseBodySize` | 256 KiB | 5.02 |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
@@ -490,7 +499,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
 | Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
 | `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
-| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
+| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent; but after a `MessageSecurityException` from `prepareBody` the body goes with RFC 7959, unless it registers an observation |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
@@ -525,7 +534,7 @@ kcoap-transport-ktor throw the platform's `IOException` too:
 | `CoapClient`, `CoapEndpoint`, `CoapServer` | `CoapException` with its `Reason` | `IllegalArgumentException`, `IllegalStateException` |
 | OSCORE | `OscoreException` with its `OscoreError` | the same |
 | EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes | the same |
-| CBOR, COSE | `CborException` | the same |
+| CBOR, COSE | `CborException`; `CoseException` for a COSE message that does not verify | the same |
 | X.509 | `CertificateFormatException` | the same |
 | URIs | none: `CoapUri.parse` throws `IllegalArgumentException` for text the caller supplies, peer input goes through `parseOrNull` | `IllegalArgumentException` |
 
@@ -540,8 +549,9 @@ says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into 
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
 `CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
-`EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
-`EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
+`EdhocServer.completeCombined`, both `PeerSecurity.install`, `SecurityContext.derive`, `EdhocSession.oscoreContext`,
+the functions of `CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`.
+`CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
 typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
 functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
 The five operations of the message-security SPI, OSCORE's protection and verification among them, list
@@ -892,7 +902,7 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 | JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | `KtorTlsConnector`, `KtorTlsListener` (JSSE) | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
 | Android | as on the JVM | as on the JVM | `KtorTlsConnector`, `KtorTlsListener` (Conscrypt) | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
 | iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
-| Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| Linux, x64 and ARM | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Browser (js, wasmJs) | **no** | **no** | **no** | `KtorWebSocketConnector` on the browser's WebSocket | no | **no** |
 | Node.js (js, wasmJs) | no adapter (ruled out, §3.10 of the plan) | no adapter | no | `KtorWebSocketConnector` on Node's WebSocket | no | no |
 
@@ -935,7 +945,7 @@ common-code fallbacks where those are small and handle only public data:
 | X25519, Ed25519 | in current browsers and Node.js | used directly; `UnsupportedAlgorithmException` where missing |
 | ChaCha20/Poly1305 | no | `UnsupportedAlgorithmException`: EDHOC suites 4 and 5 cannot run |
 | 192-bit AES keys | not in Chromium | `UnsupportedAlgorithmException` there |
-| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM and Android) |
+| ML-KEM, ML-DSA | no | common code in `kcoap-crypto-pq`, which the application adds |
 
 Applications ask in advance with `crypto.supports(...)` and `CipherSuite.isSupportedBy(crypto, method)`,
 which put the question the same way on every platform; EDHOC asks them itself and offers only the suites
@@ -951,9 +961,13 @@ browser ──coaps+ws / HTTPS──► proxy ──coap / coaps──► device
           OSCORE + EDHOC end to end, untouched by the proxy
 ```
 
-- libcoap's `coap-server -P` is such a proxy. The interop suite runs a WebSocket-only kcoap client through it to a
+- A kcoap server can be that proxy, with WebSockets on one side and UDP on the other
+  ([guide](guide-client-server.md#a-proxy-for-other-servers), [ADR 0026](adr/0026-forward-proxy.md)). The client names the
+  device through `CoapClientConfig.proxy`.
+- libcoap's `coap-server -P` is another. The interop suite runs a WebSocket-only kcoap client through it to a
   kcoap UDP device, with OSCORE, EDHOC and the combined request end to end, and pins the proxy's deviations
-  ([ADR 0009](adr/0009-browser-topology-interop.md)).
+  ([ADR 0009](adr/0009-browser-topology-interop.md)). With version 4.3.5b that works only where the proxy listens on the
+  port of the device, such as `coap+ws://gateway:5683` for devices on 5683.
 - DTLS and TLS end at the proxy. End-to-end security for browsers comes only from OSCORE + EDHOC,
   which do not protect the messaging layer or the token and therefore survive the translation.
 - RFC 8613 §11 carries OSCORE over HTTP directly: POST, `OSCORE` header, `application/oscore`. kcoap has no
@@ -1004,7 +1018,9 @@ benchmarks and deployments ask for them.
   ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where
   EDHOC adds them) and persisted sequence numbers (RFC 8613 Appendix B.1.1), supplied by the application
-  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)); replay windows, EDHOC state between messages and DTLS
+  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)). With `ServerRederivation` and `ClientRederivation` there
+  is nothing to store: the two sides derive new keys after a restart (Appendix B.2,
+  [ADR 0027](adr/0027-oscore-rederivation.md)). Replay windows, EDHOC state between messages and DTLS
   session tickets are not persistable yet.
 - **Credentials**: resolvers for EDHOC credentials, PSKs and raw public keys; one `CertificateValidator`
   shared by EDHOC (`x5chain`) and DTLS/TLS. Certificates and raw public keys are parsed in kcoap-crypto's
@@ -1020,6 +1036,10 @@ benchmarks and deployments ask for them.
     expected identity, which can be a decision of the application on the certificate. With
     `ExpectedIdentity.NotChecked`, the application decides who may connect afterwards, on
     `EdhocSession.peerCredential` (its `certificate`), before it acts on what the peer sends.
+  - A token (CWT) is trusted by the key of its issuer, with a `CwtValidator`; `TrustedIssuers` in kcoap-cose is one.
+    What the issuer says about a peer is in `verifiedClaims` of its credential, for access policies. Both validators
+    look during the handshake only: `ExpiringContexts` ends the OSCORE context with the credential, where a server asks
+    for it ([ADR 0029](adr/0029-cwt-credentials.md)).
 - **Key stores**: a `CryptoBackend` decorator that overrides `sign`, `keyAgreement` and `decapsulate` for
   its own `PrivateKey` subclass and delegates the rest to a software backend. EDHOC (`LocalCredential`) and
   DTLS (`DtlsLocalCredential`) take the same handles, and protocol code releases the keys it owns with
@@ -1063,14 +1083,15 @@ benchmarks and deployments ask for them.
 | `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package with `X509PathValidator`; `CertificateValidator` | done |
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
 | `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend, and X25519, Ed25519 and ChaCha20/Poly1305 where that lacks them; JVM and Android | done |
+| `kcoap-crypto-pq` | ML-KEM and ML-DSA in common Kotlin, a decorator of a classical backend, for every target ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)) | done; no outside audit |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
 | `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
-| `kcoap-cose` | COSE structures, headers, COSE_Key, CWT Claims Sets (RFC 9052, 9053, 8392) | done for what OSCORE and EDHOC need |
+| `kcoap-cose` | COSE messages for one signer or recipient, COSE_Key, CBOR Web Tokens (RFC 9052, 9053, 8392) | done |
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
-| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
-| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
+| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; signaling stays unprotected ([ADR 0027](adr/0027-oscore-rederivation.md)) |
+| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25 and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |
@@ -1084,7 +1105,6 @@ Planned modules, none of which exists yet ([target-architecture.md](target-archi
 
 | Module | Scope | When |
 |---|---|---|
-| kcoap-crypto-pq | Pure-Kotlin ML-KEM and ML-DSA for every target, ML-DSA verification first | E3 |
 | kcoap-apple | A curated Swift facade and an XCFramework as a SwiftPM binary target | E4, after the first publish |
 | Key-store adapters | Android KeyStore, Secure Enclave and Keychain, non-extractable WebCrypto keys, PKCS#11, as `CryptoBackend` decorators | E7 |
 | A Network.framework adapter | UDP, TCP, TLS and multicast on Apple platforms with the system's network policies | E10 |

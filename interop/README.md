@@ -27,6 +27,7 @@ docker build -t kcoap/libcoap:v4.3.5b interop/libcoap     # once
 | `LibcoapClientAgainstKcoapTest` | `coap-client -B 10 -v 6 -w ...` | GET (`-N` too); PUT with `-e`, POST, DELETE; a Block1 upload with `-b 64 -f` (46 × 2.31 Continue, then 2.04); Block2 downloads with `-b 128` and with the server's 1024-byte blocks; Observe with `-s 3` of a resource notifying every 500 ms; `/.well-known/core` with and without `?rt=` filtering; an ETag (`-O 4,0x…`) that is still current gets 2.03 without a body, one of the handler and one the server derived; 4.04 and 4.05; the Q-Block fallback with `-L 7 -v 7` (below) |
 | `KcoapClientAgainstLibcoapQBlockTest` | `coap-server -p <port> -L 7 -v 7` (also `-N`, `-l`, `-e`, `-w`, and without `-L`) | the kcoap client with Q-Block (RFC 9177), K1–K10, K12 and the K soak (below) |
 | `LibcoapClientAgainstKcoapAddressVerificationTest` | `coap-client -B 10 -v 7 -o ...` (also `-N`, and `-L 7`) | a kcoap server with `AmplificationPolicy.ALL_RESPONSES` (RFC 9175 §2.4 item 3): a piggybacked 4.01 with Echo, then the whole 3000-byte body in Block2 after libcoap's repeat; a NON 4.01 for `-N`; libcoap's Q-Block probe of `/.well-known/core` answered 4.02 at once, never challenged |
+| `LibcoapClientThroughKcoapProxyTest` | `coap-client -B 10 -v 6 -P <proxy> ...`, and `coap-server -p <port> -d 10 -v 4` behind the proxy | kcoap's forward proxy with libcoap at both ends: GET over UDP, where libcoap answers the proxy's 4.01 with Echo, and over TCP and WebSockets; blocks of 64 and 128 bytes on the client's side and of 1024 on the server's; an Observe of `/time` with its deregistration; `-H`, and 5.08 when it is used up; 5.05 for a server that is not listed. Also kcoap's own client on a WebSocket with libcoap's server on UDP |
 | `LibcoapClientAgainstKcoapQBlockTest` | `coap-client -L 7 -v 7 ...` (also `-L 15`, `-N`, `-l`) | a kcoap server with Q-Block on, over UDP, TCP and WebSockets (below) |
 
 ### Q-Block (RFC 9177)
@@ -339,6 +340,19 @@ kcoap's client talks to, and `coap-client` runs the script's requests against th
 | 14 | a response that does not verify is dropped (§8.4) |
 | 16, 17 | OSCORE to a server without it gets 4.02; a request without OSCORE to a resource that requires it gets 4.01 |
 
+`kcoap-oscore/src/jvmTest/.../RederivationInteropTest.kt` runs RFC 8613 Appendix B.2 with `rfc8613_b_2` in libcoap's
+configuration, where neither side stores a sequence number:
+
+- `CoapClient` with a `ClientRederivation` → `coap-server -E`: PUT and GET of 3000 bytes in blocks and Observe of
+  `/time`, by a first client, by one that started again, and by the first one after a restart of the server. libcoap
+  takes an ID Context that it does not know for a new one only when that is wrapped in a CBOR byte string, so the first
+  request after its restart fails, and the next one brings the new context. The test counts the R2 that came back: one
+  for each of the three. Another test loses a request, which costs one more at most, and goes on with `renew()` and a new
+  client.
+- `coap-client -E` → `CoapServer` with a `ServerRederivation`: GET and a Block2 download in 64-byte blocks, then, after
+  a restart of the server, a Block1 upload and Observe. Each run of `coap-client` is a client that started again, and
+  the test counts one 4.01 for each.
+
 `kcoap-oscore/src/jvmTest/.../ReliableOscoreInteropTest.kt` runs the same exchanges on connections (RFC
 8323), since OSCORE sits above the link the endpoint picks for the scheme (ADR 0005), both ways over
 `coap+tcp` and `coap+ws`:
@@ -406,7 +420,7 @@ What interoperates (every row in both roles: kcoap Initiator with libedhoc Respo
 | 2 (P-256, AES-CCM-16-64-128) | 0, 1, 2, 3 | CCS by `kid` | negotiation with error code 2 both ways; tampered message_2/3 and error code 1 both ways |
 | 4 (X25519/Ed25519, ChaCha20-Poly1305) | 0, 1, 2, 3 | CCS by `kid`; Ed25519 `x5chain` (libedhoc Initiator) | |
 | 24 (P-384, A256GCM, SHA-384) | 0, 1, 2, 3 | CCS by `kid` | negotiation from 24 down to 2 |
-| -24 (ML-KEM-512, ML-DSA-44, SHAKE256) | 0 | CCS with an AKP `COSE_Key`; ML-DSA-44 `x5chain` | Bouncy Castle on kcoap's side, liboqs on libedhoc's |
+| -24 (ML-KEM-512, ML-DSA-44, SHAKE256) | 0 | CCS with an AKP `COSE_Key`; ML-DSA-44 `x5chain` | on kcoap's side `kcoap-crypto-pq` and, in runs of its own, Bouncy Castle; liboqs on libedhoc's |
 
 For each suite and method, message_4 is on in one role and off in the other, and integer and byte-string
 connection identifiers and kids alternate across the matrix. Method 3 on suite -24 ends in error code 1
@@ -448,7 +462,7 @@ and the server against each. The tests are in `kcoap-edhoc-oscore/src/jvmTest/..
 |---|---|---|
 | Methods | 3 | 0, 1, 2, 3 |
 | Suites | 2 | 0, 1, 2, 3 |
-| Credentials | CCS by `kid` and by value | CCS by `kid` and by value, `x5t`, `x5chain` |
+| Credentials | CCS by `kid` and by value | CCS and CWT by `kid` and by value, `x5t`, `x5chain` |
 | Flow | sequential with message_4, and combined | sequential with and without message_4, and combined |
 | Suite negotiation (error code 2) | none | both roles |
 | Image | [aiocoap/](aiocoap/Dockerfile): wheels pinned by hash | [californium/](californium/Dockerfile): the source by commit, its libraries by SHA-256 |
@@ -467,7 +481,7 @@ fails, what the peer printed is in its message.
 | Test class | What runs, with kcoap as client and as server |
 |---|---|
 | `AiocoapEdhocInteropTest` (10) | The combined request, then GET, a body of several blocks each way, Observe and a separate response under the derived context; the sequential flow with message_4; credentials by value; a client whose credential kcoap does not know |
-| `CaliforniumEdhocInteropTest` (13) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
+| `CaliforniumEdhocInteropTest` (15) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; CWTs by `kid` and by `kcwt` with the same suites and every method, where kcoap validates Californium's token by its issuer, and Californium is given kcoap's beforehand; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
 
 Deviations found, all on the peers' side, each pinned by the `upstream…` test named:
 
@@ -543,14 +557,15 @@ pin what libcoap does:
 A browser has only WebSockets, so it reaches devices on UDP through a gateway. `BrowserTopologyInteropTest`
 (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`, WP-I1, [ADR 0009](../docs/adr/0009-browser-topology-interop.md))
 puts libcoap v4.3.5b in that place, between two kcoap endpoints: a kcoap client with only
-`KtorWebSocketConnector`, then `coap-server -A 127.0.0.1 -p <port> -w <ws port> -X 1152 -v 7 -P ,kcoap-proxy`
-as a forward-proxy (RFC 7252 §5.7.2) that takes `coap+ws` in and sends `coap` out, then a kcoap `CoapServer` on
-UDP port 5683 of a loopback address of the test's own (127.a.b.c, chosen at random; Linux routes all of
-127.0.0.0/8 to the loopback interface). Each request names the device with Proxy-Scheme `coap` and that address
-as Uri-Host (RFC 7252 §5.10.2); under OSCORE those stay outside as Class U options and the path goes inside
-(RFC 8613 §4.1.3.3). Uri-Port is left out, although RFC 7252 §6.4 step 7 calls for Uri-Port 5683 in a request
-sent to a proxy on another port (§6.5 reads a missing one as the proxy's own): libcoap 4.3.5b would repeat it
-(below), and it reads a missing Uri-Port as the Proxy-Scheme's default port. OSCORE and EDHOC run end to end
+`KtorWebSocketConnector` and `CoapClientConfig.proxy`, then
+`coap-server -A <host> -p <port> -w 5683 -X 1152 -v 7 -P ,kcoap-proxy` as a forward-proxy (RFC 7252 §5.7.2) that
+takes `coap+ws` in and sends `coap` out, then a kcoap `CoapServer` on UDP port 5683. The proxy and the device each have
+a loopback address of the test's own (127.a.b.c, chosen at random; Linux routes all of 127.0.0.0/8 to the loopback
+interface). Each request names the device with Proxy-Scheme `coap` and that address as Uri-Host (RFC 7252 §5.10.2);
+under OSCORE those stay outside as Class U options and the path goes inside (RFC 8613 §4.1.3.3). There is no Uri-Port
+in them, since the proxy has the device's port (§6.4 step 7, §6.5): libcoap 4.3.5b would repeat it (below), so these
+runs do not show what it makes of the Uri-Port that kcoap sends to a proxy on another port, except in the `upstream…`
+test of that. kcoap's own proxy takes it (`ForwardProxyTest`). OSCORE and EDHOC run end to end
 between the two kcoap sides, and the device authorizes on who the client is, never on the peer address, which
 is the proxy's for every client. The proxy's log is kept in
 `kcoap-edhoc-oscore/build/interop-logs/<test>-proxy.log`.
@@ -563,7 +578,7 @@ written, and stops by itself after ten minutes (`timeout`), for a test JVM that 
 
 ```bash
 ./gradlew :kcoap-edhoc-oscore:jvmTest --tests '*BrowserTopologyInteropTest*'
-interop/libcoap/coap.sh coap-server -A 127.0.0.1 -p 5690 -w 8080 -X 1152 -v 7 -P ,kcoap-proxy
+interop/libcoap/coap.sh coap-server -A 127.0.0.2 -p 5690 -w 5683 -X 1152 -v 7 -P ,kcoap-proxy
 ```
 
 | Test | What crosses the proxy |
@@ -602,8 +617,7 @@ What the runs showed about libcoap 4.3.5b's proxy (details and source lines in A
   2.4 KB message_3 the device then fails to decrypt. Response bodies cross intact.
 - Through the proxy every client reaches the device from the proxy's address, so `EdhocServer`'s per-peer bound
   on pending sessions, and the binding of a pending session to the peer that sent message_1, cover the whole
-  gateway (checklist edhoc-oscore-x2), and on the client `PeerSecurity` keys protections by the proxy's
-  endpoint.
+  gateway (checklist edhoc-oscore-x2).
 - libcoap logs a message after handling it, block-buffered when its output is not a terminal; the proxy runs
   with `docker run -t` so its log has each message at once.
 

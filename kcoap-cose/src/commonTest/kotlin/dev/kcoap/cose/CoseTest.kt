@@ -59,11 +59,27 @@ class CoseTest {
         val akp = CoseKey(CoseKeyType.AKP, curve = null, x = ByteArray(1312), algorithm = -48)
         assertEquals(akp, CoseKey.fromCbor(akp.toCbor()))
         assertEquals(-48, CoseKey.fromCbor(akp.toCbor()).algorithm)
-        // draft-ietf-cose-dilithium: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
+        // RFC 9964 §3: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
         assertEquals(listOf(1L, 3L, -1L), akp.toCbor().entries.map { (it.first as CborInt).value })
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), 3.toCbor() to (-48).toCbor())) }
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), (-1).toCbor() to ByteArray(4).toCbor())) }
         assertNotEquals(okp, akp)
+    }
+
+    /**
+     * RFC 9053 §7.1: "Applications MUST check that the curve and the key type are consistent". The whole point of a P-256
+     * key would fit into the x of an OKP key, which then verified ES256 signatures.
+     */
+    @Test
+    fun rfc9053Section7_1AKeyIsOnACurveOfItsType() {
+        for (curve in CoseCurve.entries) {
+            val raw = ByteArray(curve.keyType.publicKeyLength) { 9 }
+            val isEc2 = curve == CoseCurve.P_256 || curve == CoseCurve.P_384
+            val failure = assertFailsWith<IllegalArgumentException>("$curve") {
+                if (isEc2) CoseKey(CoseKeyType.OKP, curve, raw) else CoseKey(CoseKeyType.EC2, curve, raw, raw)
+            }
+            assertTrue("$curve" in failure.message!!, failure.message)
+        }
     }
 
     @Test
@@ -192,7 +208,7 @@ class CoseTest {
         for (map in listOf(okp(truncated), akp(truncated, 1312), okp("EdDSA".toCbor()), akp(text, 1312))) {
             assertFailsWith<CborException>(map.toString().take(40)) { CoseKey.fromCbor(map) }
         }
-        // draft-ietf-cose-dilithium: alg fixes the length of pub.
+        // RFC 9964 §7.3: alg fixes the length of pub.
         for ((alg, length) in listOf(-48 to 1312, -49 to 1952, -50 to 2592)) {
             assertEquals(length, CoseKey.fromCbor(akp(alg.toCbor(), length)).x.size)
             val failure = assertFailsWith<CborException> { CoseKey.fromCbor(akp(alg.toCbor(), length - 1)) }
@@ -370,12 +386,13 @@ class CoseTest {
             ).hexToBytes()
         val ccs = CwtClaimsSet.decode(credR)
         assertEquals("example.edu", ccs.subject)
-        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey.kid)
-        assertEquals(CoseCurve.P_256, ccs.confirmationKey.curve)
+        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey!!.kid)
+        assertEquals(CoseCurve.P_256, ccs.confirmationKey?.curve)
         assertContentEquals(credR, ccs.encoded)
         assertContentEquals(credR, CwtClaimsSet(ccs.subject, ccs.confirmationKey).encoded)
         assertEquals("CwtClaimsSet(subject=example.edu, CoseKey(EC2, P_256, kid=32))", ccs.toString())
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a0".hexToBytes()) }
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a108a0".hexToBytes()) }
+        for (withoutKey in listOf("a0", "a108a0")) {
+            assertNull(CwtClaimsSet.decode(withoutKey.hexToBytes()).confirmationKey, "only EDHOC needs one")
+        }
     }
 }
