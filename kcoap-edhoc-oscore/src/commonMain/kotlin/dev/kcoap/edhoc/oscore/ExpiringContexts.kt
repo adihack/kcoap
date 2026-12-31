@@ -23,9 +23,9 @@ import kotlin.time.Instant
  * Give it to both, as here. A client whose context expired is answered like one that the server does not know, 4.01
  * "Security context not found", and runs EDHOC again, with a new token if it has one by then.
  *
- * Its observations end when the next notification would go out (ADR 0019). An
- * observation of a resource that never changes stays, and counts against `maxObserversPerPeer`, until somebody asks:
- * call `CoapServer.recheckObservations()` now and then.
+ * Its observations end when the next notification would go out (ADR 0019). An observation of a resource that never
+ * changes stays, and counts against `maxObserversPerPeer`, until somebody asks: call `CoapServer.recheckObservations()`
+ * now and then.
  *
  * **It goes by what the credential says, also when that is a pinned one**, whose times the handshake did not check. A
  * pinned certificate past its notAfter does not connect any more: [addIfAbsent] refuses the context, and the handshake
