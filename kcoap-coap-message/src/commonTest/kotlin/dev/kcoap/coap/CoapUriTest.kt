@@ -141,6 +141,21 @@ class CoapUriTest {
         }
     }
 
+    /**
+     * RFC 7252 §6.5: what a peer put into Uri-Host is a name unless it is an address, and shows as one line of text.
+     */
+    @Test
+    fun aHostWithAColonThatIsNoAddressIsEncoded() {
+        for (host in listOf("x\n2026 error: \u001b[2j", "a:b", "::g", "[::1", "x::1%eth0")) {
+            val uri = CoapUri.fromOptions(CoapScheme.COAP, "192.0.2.1", 5683, OptionSet.build { uriHost(host) })
+            assertTrue("$uri".all { it.code in 0x21..0x7E }, "$uri")
+            assertEquals(host, CoapUri.parse("$uri").host.also { assertEquals(uri, CoapUri.parse("$uri")) }, "$uri")
+        }
+        assertEquals("coap://[2001:db8::1]:1234/", CoapUri(CoapScheme.COAP, "2001:db8::1", 1234).toString())
+        assertEquals("coap://[fe80::1%eth0]/", CoapUri(CoapScheme.COAP, "fe80::1%eth0").toString())
+        assertEquals("coap://[fe80::1%a%0Ab]/", CoapUri(CoapScheme.COAP, "fe80::1%a\nb").toString())
+    }
+
     private fun assertRefused(text: String) {
         assertNull(CoapUri.parseOrNull(text), text)
         assertFailsWith<IllegalArgumentException>(text) { CoapUri.parse(text) }
