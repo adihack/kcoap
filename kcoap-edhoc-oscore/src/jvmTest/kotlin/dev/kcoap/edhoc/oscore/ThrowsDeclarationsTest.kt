@@ -53,6 +53,7 @@ import java.util.concurrent.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeFalse
 
 /**
  * The `@Throws` lists of WP-D2, as docs/architecture.md ("Swift") and CHANGELOG.md give them, read back from the
@@ -129,8 +130,13 @@ class ThrowsDeclarationsTest {
         File("..").listFiles { module -> module.name.startsWith("kcoap-") }.orEmpty()
             .flatMap { module -> File(module, folder).walk().filter { it.isFile && isWanted(it) } }
 
+    /** The other tests here run on Android too, but these read the repository, which no phone has. */
+    private fun assumeRepository() =
+        assumeFalse(System.getProperty("java.vm.name") == "Dalvik", "Android has no repository to read")
+
     @Test
     fun everyFunctionWithAListIsComparedInThisClass() {
+        assumeRepository()
         everyRequestPingAndDiscoverOfCoapClientListsKcoapExceptionAndCancellation()
         theBindFunctionsListKcoapExceptionIoExceptionAndCancellation()
         pingOfCoapEndpointListsKcoapExceptionAndCancellation()
@@ -155,6 +161,7 @@ class ThrowsDeclarationsTest {
      */
     @Test
     fun everyFunctionWhoseKdocThrowsAnExceptionOfKcoapListsOne() {
+        assumeRepository()
         val names = publicClasses.filter { type -> failuresOfAPeer.any { it.isAssignableFrom(type) } }
             .map { it.simpleName }
         val documented = Regex("""/\*\*((?:(?!\*/)[\s\S])*)\*/\s*((?:@.*\n\s*)*)(.*(?:\n@Throws.*)?)""")

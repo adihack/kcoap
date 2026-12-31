@@ -472,14 +472,15 @@ Everything else:
 - **An observer that went away is forgotten after 100 Non-confirmable notifications**, since the next one is Confirmable
   (`CoapServerConfig.maxNonConfirmableNotifications`). An authenticated one got them for up to a day.
 - **Large bodies take less memory and processor time.** A body is no longer copied for each of its blocks, and AES-CCM
-  hands all blocks of a message to the platform in one call ([performance](docs/performance.md)).
+  hands all blocks of a message to the platform in one call ([performance](docs/performance.md)). On Node.js, 1 KB took
+  about a millisecond and takes less than 0.2 now.
 - **kcoap builds with ktor 3.6.3** instead of 3.6.1. A Gradle build that has an older ktor of its own gets this one
   ([ktor's releases](https://github.com/ktorio/ktor/releases)).
 - **`kcoap-crypto-bc` builds with Bouncy Castle 1.87** instead of 1.86
   ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 358 824 bytes (366 358 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 360 187 bytes (366 722 with gzip).
 
 ### Fixed
 

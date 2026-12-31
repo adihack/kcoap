@@ -415,8 +415,8 @@ exceeds the budget in [bundle-budget.properties](../samples/js-consumer/bundle-b
 
 | `js` bundle | Measured (0.2.0, 2026-12-31) | Budget |
 |---|---:|---:|
-| Minified, as served | 1 358 824 bytes (1.30 MiB) | 1 427 456 bytes (1 394 KiB) |
-| gzip, level 9 | 366 358 bytes (358 KiB) | 385 024 bytes (376 KiB) |
+| Minified, as served | 1 360 187 bytes (1.30 MiB) | 1 428 480 bytes (1 395 KiB) |
+| gzip, level 9 | 366 722 bytes (358 KiB) | 386 048 bytes (377 KiB) |
 
 - **Margin.** The budget is the measurement plus 5 %, rounded up to a whole KiB: room for the work packages still to
   come in kcoap-coap and for dependency updates, while a new module or library in the bundle (EDHOC adds two) fails
