@@ -193,6 +193,8 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
 | SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | yes | yes |
 | **EDHOC suites**, and -24 wherever `kcoap-crypto-pq` is added | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
 
+- **ES384 on Linux native** has a small timing leak that is not fixed yet
+  ([SECURITY.md](../SECURITY.md#not-fixed-es384-signatures-on-linux-native)).
 - **Apple: CI only.** The Apple targets run the same suite in the CI `apple` job, whose log carries their report
   lines; this page was written on Linux and does not copy them.
 - **Android** is measured on emulators with AOSP's system images at API levels 26, 27, 28, 29, 33 and 36, where the

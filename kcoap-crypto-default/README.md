@@ -14,6 +14,10 @@ On Linux the OpenSSL in your program reads the system's `/etc/ssl/openssl.cnf` i
 algorithms only, `supports` says no to everything but SHAKE256, and OSCORE and EDHOC fail. Start the program with
 `OPENSSL_CONF=/dev/null` in its environment there.
 
+**ES384 on Linux has a small timing leak**, CVE-2026-54872, which can in theory give a P-384 key that signs away. It is not
+fixed yet. Sign with a P-256 or Ed25519 key there if somebody could time the signatures very exactly
+([what it is, and why ES384 is still offered](../SECURITY.md#not-fixed-es384-signatures-on-linux-native)).
+
 ```kotlin
 val crypto = DefaultCryptoBackend()
 // A durable SequenceNumberStore for pre-shared keys: see kcoap-oscore/README.md.

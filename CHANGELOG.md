@@ -209,6 +209,12 @@ TLS for `coaps+tcp`, JVM and Android (kcoap-transport-ktor):
 - **A `CertificatePinner` of your own could see certificates that the server had made itself**, next to its valid one.
   The chain now ends at a trust anchor. `CertificatePinner.publicKeySha256` was not affected.
 
+Linux native (kcoap-crypto-default):
+
+- **Signing with ES384 has a small timing leak in OpenSSL, CVE-2026-54872. Not fixed:** no release of cryptography-kotlin
+  has the fixed OpenSSL 3.6.5 yet. *Migration:* sign with a P-256 or Ed25519 key if somebody could time the signatures
+  very exactly ([what it is](SECURITY.md#not-fixed-es384-signatures-on-linux-native)).
+
 Every library that ships with kcoap is checked for known vulnerabilities each day now.
 [SECURITY.md](SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses) says what that means for the 61 in the OpenSSL
 that comes with it on Linux native, and how to replace that.

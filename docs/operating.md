@@ -482,4 +482,5 @@ well, or it comes back with the next handshake.
   Everything else that a restart forgets, an upgrade forgets.
 - **Hear of vulnerabilities**: watch the repository on GitHub for security advisories (Watch, Custom, Security alerts).
   [SECURITY.md](../SECURITY.md) says which versions get fixes, and which libraries kcoap brings with it. On Linux native
-  OpenSSL is linked into your binary: updating the system does not update it, a new build does.
+  OpenSSL is linked into your binary: updating the system does not update it, a new build does. One weakness there is
+  not fixed yet: [ES384 signatures](../SECURITY.md#not-fixed-es384-signatures-on-linux-native).
