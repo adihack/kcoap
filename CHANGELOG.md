@@ -467,6 +467,9 @@ CoAP:
   PUT, PATCH, iPATCH or FETCH requests all but one failed, or got blocks of another one's answer. They carry a
   Request-Tag of about 4 bytes now. Several GETs of a resource that changes with every read all come to an end.
 - **A FETCH never gets the answer to another query.** Two with different bodies shared an observation.
+- **Nor does a GET with a body, to which CoAP gives no meaning but a server may.** Next to another GET of the resource,
+  one of the two could get the rest of the other one's answer; it shared that one's observation, and a download that
+  started over asked without the body. It has a Request-Tag of its own now, and its body in the request for each block.
 - **Uploads in blocks work with If-None-Match and No-Response**, and a server answers 4.08 when a block comes again
   with other bytes.
 - **An upload in blocks reaches a handler that asks for an Echo value itself.** The client repeated only the last block

@@ -4,9 +4,11 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
@@ -23,6 +25,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -46,7 +50,7 @@ class RequestTagTest {
 
         fun routes(): ResourceBuilder.() -> Unit = {
             resource("rpc") {
-                get { answer('G') }
+                get { answer(payload.firstOrNull()?.toInt()?.toChar() ?: 'G') }
                 post { answer() }
                 put { answer() }
                 delete { answer('D') }
@@ -179,6 +183,96 @@ class RequestTagTest {
 
         assertEquals(setOf(emptyList()), tags(fixture.sentBy(client.endpoint)))
         assertEquals(0, client.endpoint.requestTags.untaggedCount())
+    }
+
+    /** What a GET does with a body is up to the server, so one that has a body may ask for something else. */
+    @Test
+    fun rfc9175Section3_5_2AGetWithABodyIsToldApartFromEveryOther() = runTest {
+        // In one message, and in blocks.
+        for (size in listOf(5, 1000)) {
+            val fixture = StackFixture(this)
+            val rpc = Rpc(answerSize = 3000, sameETag = true)
+            val server = fixture.rpc(rpc)
+            val client = fixture.client(CoapClientConfig { preferredBlockSize = 256 })
+            val uri = fixture.uri(server, "/rpc")
+
+            val plain = async { client.get(uri) }
+            val withBody = "AB".map { letter -> async { client.get(uri) { payload = body(letter, size) } } }
+
+            assertEquals("G", blocks(plain.await().payload, size = 3000))
+            assertEquals(listOf("A", "B"), withBody.awaitAll().map { blocks(it.payload, size = 3000) }, "$size bytes")
+            assertEquals(setOf(0, size), rpc.bodies.map { it.size }.toSet())
+            assertEquals(2, tags(fixture.sentBy(client.endpoint)).count { it.isNotEmpty() }, "the plain one has none")
+        }
+    }
+
+    /**
+     * A download that starts over asks with the body again. After an upload in blocks it does not start over: without
+     * the body it would ask for something else.
+     */
+    @Test
+    fun aGetWithABodyStartsOverWithIt() = runTest {
+        for (size in listOf(5, 1000)) {
+            val fixture = StackFixture(this)
+            var reads = 0
+            val server = fixture.server(CoapServerConfig(maxBlockSize = 256, maxConcurrentTransfers = 1)) {
+                resource("r") {
+                    get {
+                        val letter = payload.firstOrNull() ?: 'G'.code.toByte()
+                        CoapResponse.content(ByteArray(3000) { letter })
+                            .withOptions { etag(byteArrayOf(reads++.toByte())) }
+                    }
+                }
+            }
+            val client = fixture.client(CoapClientConfig { preferredBlockSize = 256 })
+            var isLost = false
+            fixture.network.filter = { datagram ->
+                val isThird = !isLost && datagram.from == fixture.address(client.endpoint) &&
+                    UdpMessageCodec.decode(datagram.bytes).options.block2?.number == 3L
+                if (isThird) isLost = true
+                !isThird
+            }
+            val uri = fixture.uri(server, "/r")
+
+            val answer = async { runCatching { client.get(uri) { payload = body('A', size) } } }
+            // Before block 3 goes out again, the server has made room for the body of somebody else.
+            delay(1.seconds)
+            assertEquals("G", blocks(fixture.client().get(uri).payload, size = 3000))
+
+            val result = answer.await()
+            if (size == 5) {
+                assertEquals("A", blocks(result.getOrThrow().payload, size = 3000))
+            } else {
+                val failure = result.exceptionOrNull() as? CoapException
+                assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure?.reason)
+            }
+        }
+    }
+
+    @Test
+    fun observationsWithABodyAreNotShared() = runTest {
+        val fixture = StackFixture(this)
+        val states = object : ObservableResource("states") {
+            override suspend fun handle(context: RequestContext): CoapResponse {
+                val letter = context.payload.firstOrNull() ?: 'G'.code.toByte()
+                return CoapResponse.content(ByteArray(3000) { letter }).withOptions { etag(byteArrayOf(1)) }
+            }
+        }
+        val server = fixture.server { add(states) }
+        val client = fixture.client()
+        fixture.network.conditions = LinkConditions(latency = 20.milliseconds, jitter = 5.milliseconds)
+        val uri = CoapUri.parse(fixture.uri(server, "/states"))
+
+        val seen = listOf("", "A", "B").map { text ->
+            async {
+                client.observe(uri) { payload = text.encodeToByteArray() }.take(2).toList()
+                    .map { blocks(it.payload, size = 3000) }
+            }
+        }
+        delay(2.seconds)
+        states.notifyObservers()
+
+        assertEquals(listOf(listOf("G", "G"), listOf("A", "A"), listOf("B", "B")), seen.awaitAll())
     }
 
     @Test

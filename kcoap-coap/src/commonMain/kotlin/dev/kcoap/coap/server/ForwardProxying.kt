@@ -344,7 +344,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     ): CoapResponse {
         val hasOscore = resource.request.hasOscore
         suspend fun once() = translated(client.send(destination, message(null), confirmable = true), resource)
-        val registration = message(OBSERVE_REGISTER)
+        val registration = client.toldApart(message(OBSERVE_REGISTER))
         // The body of a FETCH that takes blocks cannot register (CoapClient.observe).
         if (!fitsOneMessage(registration, destination)) {
             return if (hasOscore) error(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Too large to observe with") else once()
@@ -381,12 +381,11 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     /**
      * Whether nobody else may share [registration]: under OSCORE, as only its client can read the notifications, and
      * the server has to see each one, replayed ones too (RFC 8613 §7.4). And where it says more than what tells
-     * registrations apart ([dev.kcoap.coap.stack.OperationKey]), as a GET with a body does: one client would choose
-     * what the others are told.
+     * registrations apart ([dev.kcoap.coap.stack.OperationKey]): one client would choose what the others are told. A
+     * GET with a body does so too, but [CoapClient.toldApart] sees to that.
      */
     private fun isItsOwn(registration: CoapMessage): Boolean =
-        CoapOptions.OSCORE.number in registration.options || registration.options.ifNoneMatch ||
-            (registration.code == CoapCode.GET && registration.payloadSize > 0)
+        CoapOptions.OSCORE.number in registration.options || registration.options.ifNoneMatch
 
     /** Takes note of what came of an observation for [resource]. */
     private fun take(resource: ProxiedResource, event: ClientObservation.Event) {
