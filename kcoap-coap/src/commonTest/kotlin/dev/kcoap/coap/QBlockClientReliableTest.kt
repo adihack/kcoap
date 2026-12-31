@@ -62,12 +62,13 @@ class QBlockClientReliableTest {
 
     private fun body(size: Int): ByteArray = ByteArray(size) { (it * 13 + it / 256).toByte() }
 
-    private fun ReliableFixture.qBlockClient(timeout: Duration? = null): CoapClient = client(
+    private fun ReliableFixture.qBlockClient(timeout: Duration? = null, exchanges: Int = 256): CoapClient = client(
         CoapClientConfig {
             requestTimeout = timeout
             preferredBlockSize = 64
             qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, onReliableTransports = true)
         },
+        endpointConfig().toBuilder().apply { maxExchangesPerPeer = exchanges }.build(),
     )
 
     @Test
@@ -91,7 +92,42 @@ class QBlockClientReliableTest {
         assertEquals(CoapCode.CHANGED, response.code)
         assertContentEquals(upload, stored)
         assertEquals((0L until 300L).toList(), peer.value.requests.map { it.options.qBlock1!!.number })
-        assertTrue(most <= 3, "block 0, the block before and the block being sent: $most")
+        assertTrue(most <= 42, "block 0, the 40 blocks before and the block being sent: $most")
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
+    /**
+     * RFC 9177 §4.3: "The token to use MUST be one of the tokens that were received in a request for this block-wise
+     * exchange. However, it is desirable to provide the one used in the last received request." A server that verifies
+     * protected blocks at the same time may be done with a short last block before the one ahead of it.
+     */
+    @Test
+    fun rfc9177Section4_3AResponseOnAnEarlierBlockThanTheLastEndsAnUpload() = runTest {
+        val fixture = ReliableFixture(this)
+        val peer = peer(fixture) { request ->
+            if (request.options.qBlock1?.more != false) return@peer
+            write(listOf(CoapMessage.response(requests[requests.size - 21], CoapCode.CHANGED)))
+        }
+        val client = fixture.qBlockClient()
+
+        assertEquals(CoapCode.CHANGED, client.put(fixture.uri("/store"), body(300 * 64)).code)
+
+        assertEquals(300, peer.value.requests.size)
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
+    /** What an upload holds for that goes first when the endpoint has no room for its next block. */
+    @Test
+    fun rfc9177AppendixBAnUploadGoesOnWhereThePeerHasFewerExchangesThanItWouldHold() = runTest {
+        val fixture = ReliableFixture(this)
+        val peer = peer(fixture) { request ->
+            if (request.options.qBlock1?.more == false) write(listOf(CoapMessage.response(request, CoapCode.CHANGED)))
+        }
+        val client = fixture.qBlockClient(exchanges = 3)
+
+        assertEquals(CoapCode.CHANGED, client.put(fixture.uri("/store"), body(300 * 64)).code)
+
+        assertEquals((0L until 300L).toList(), peer.value.requests.map { it.options.qBlock1!!.number })
         assertEquals(0, client.endpoint.exchangeCount())
     }
 

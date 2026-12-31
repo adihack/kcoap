@@ -447,7 +447,8 @@ CoAP:
   Non-confirmable request works when the round trip takes more than 4 seconds. An observation by FETCH goes on when an
   empty first answer is lost. A download no longer waits 45 seconds when its second block overtakes the first. A server
   registers and notifies observers that asked for one block. Over TCP and WebSockets a registration that timed out
-  leaves no observer behind.
+  leaves no observer behind, and an upload gets its response when the server verified the last block before an earlier
+  one.
 - **A path or query that is not UTF-8 is refused** with 4.02 (RFC 7252 §3.2). The bad bytes were replaced, so different
   paths led to one resource.
 - **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
