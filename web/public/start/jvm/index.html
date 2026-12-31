@@ -188,51 +188,29 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
         </ol>
 
         <h2 id="first-client-and-server">First client and server</h2>
-        <p>A server with two resources on UDP port 5683 of the loopback interface, and a client in the same process that reads one, writes the other and reads it back. Requests are <code>suspend</code> functions; <code>scope</code> owns the coroutines of both.</p>
+        <p>A server with one resource on UDP port 5683 of the loopback interface, and a client in the same process that reads it. Requests are <code>suspend</code> functions, and a client or server lives as long as the scope you give it.</p>
 <div class="code-block"><p class="code-block-label">src/main/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
-<span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">ContentFormat</span>
 <span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.coap.server.<span class="tok-t">CoapServer</span>
 <span class="tok-k">import</span> dev.kcoap.transport.ktor.<span class="tok-t">KtorUdpTransport</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">CoroutineScope</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">Dispatchers</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">SupervisorJob</span>
-<span class="tok-k">import</span> kotlinx.coroutines.cancel
 <span class="tok-k">import</span> kotlinx.coroutines.runBlocking
 
-<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">IO</span>) {
-    <span class="tok-k">val</span> scope = <span class="tok-t">CoroutineScope</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">IO</span> + <span class="tok-t">SupervisorJob</span>())
-    <span class="tok-k">try</span> {
-        <span class="tok-k">var</span> stored = <span class="tok-s">"nothing yet"</span>
-        <span class="tok-k">val</span> transport = <span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">5683</span>)
-        <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(transport, scope) {
-            <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello, $peer"</span>) } }
-            <span class="tok-f">resource</span>(<span class="tok-s">"store"</span>) {
-                <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(stored) }
-                <span class="tok-f">put</span> {
-                    stored = <span class="tok-f">payloadAsText</span>()
-                    <span class="tok-t">CoapResponse</span>.<span class="tok-f">changed</span>()
-                }
-            }
-        }
-
-        <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>), scope)
-        <span class="tok-k">val</span> uri = <span class="tok-s">"coap://127.0.0.1:5683"</span>
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/hello"</span>).<span class="tok-f">payloadAsText</span>())
-        <span class="tok-k">val</span> body = <span class="tok-s">"on"</span>.<span class="tok-f">encodeToByteArray</span>()
-        client.<span class="tok-f">put</span>(<span class="tok-s">"$uri/store"</span>, body, <span class="tok-t">ContentFormat</span>.<span class="tok-t">TEXT_PLAIN</span>)
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/store"</span>).<span class="tok-f">payloadAsText</span>())
-
-        client.<span class="tok-f">close</span>()
-        server.<span class="tok-f">close</span>()
-    } <span class="tok-f">finally</span> {
-        scope.<span class="tok-f">cancel</span>()
+<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span> {
+    <span class="tok-k">val</span> transport = <span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">5683</span>)
+    <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(transport, scope = <span class="tok-k">this</span>) {
+        <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello, $peer"</span>) } }
     }
+
+    <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(), scope = <span class="tok-k">this</span>)
+    <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coap://127.0.0.1/hello"</span>).<span class="tok-f">payloadAsText</span>())
+
+    <span class="tok-c">// runBlocking waits for both, so without this main would not end</span>
+    client.<span class="tok-f">close</span>()
+    server.<span class="tok-f">close</span>()
 }</code></pre></div>
-        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The server and client lines, with two long ones split, are those of the <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md">client and server guide</a>, which <code>GuideExamplesTest</code> compiles and runs in CI. The <code>main</code> function around them is not compiled there.</span></p>
-        <p>Run it with <code>./gradlew run</code>. The client binds port 0, so the system picks a free port, and the server greets it by its address:</p>
-        <div class="code-block code-block-output" data-no-copy><p class="code-block-label">Output</p><pre tabindex="0"><code>Hello, Udp(host=127.0.0.1, port=51234)
-on</code></pre></div>
+        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The README’s quick start, with the client’s address in the answer. CI compiles and runs the same calls in <code>GettingStartedExamplesTest</code>, but not this file. The <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md">client and server guide</a> goes on with uploads, Observe and discovery.</span></p>
+        <p>Run it with <code>./gradlew run</code>. The system picks a free port for the client, and the server greets it by its address:</p>
+        <div class="code-block code-block-output" data-no-copy><p class="code-block-label">Output</p><pre tabindex="0"><code>Hello, Udp(host=127.0.0.1, port=51234)</code></pre></div>
 
         <h3 id="tcp-and-websockets">Over TCP and WebSockets</h3>
         <p>The same server can listen on TCP (<code>coap+tcp</code>) and WebSockets (<code>coap+ws</code>) instead of UDP. Add <code>kcoap-transport-ktor-websocket</code>, <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.3</code>; the WebSocket listener serves the path <code>/.well-known/coap</code> with the subprotocol <code>coap</code>. It refuses web pages of other origins unless <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a> lists them.</p>
@@ -282,6 +260,8 @@ on</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The code of <code>GuideExamplesTest.theTcpAndWebSocketExamplesWork</code>, which compiles and runs it in CI and checks the three lines of output; here its long lines are split, with the URIs in variables.</span></p>
         <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period but with a <code>maxFrameSize</code> and short <code>channels</code>, which ktor does not limit by itself, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
 
+        <h3 id="proxy">A proxy for browsers</h3>
+        <p>Browsers have no UDP. A server with a <code>ForwardProxy</code> in its <code>CoapServerConfig</code> takes their requests from WebSockets and asks the devices you list over UDP; EDHOC and OSCORE run through it to the device. To the devices every request comes from the proxy, so each needs message security of its own. <a href="/features/#proxy">Features</a> has a sample and the limits, the <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#a-proxy-for-other-servers">guide</a> every rule.</p>
         <h3 id="tests">A test without a network</h3>
         <p><code>kcoap-testkit</code> runs a server and a client on an in-memory network that loses and duplicates datagrams, on the test’s virtual time, so a test of a 93-second give-up takes milliseconds.</p>
 <div class="code-block"><p class="code-block-label">src/test/kotlin/GreetingTest.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
@@ -319,13 +299,13 @@ on</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The test is <code>GuideExamplesTest.greets</code>, which runs in CI, with its lines wrapped and its last assertion split in two here. It needs <code>kotlinx-coroutines-test</code> and <code>kotlin("test")</code> as test dependencies.</span></p>
 
         <h2 id="security">Securing it</h2>
-        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows an OSCORE server and client, then EDHOC with the combined request, two round trips in all. On a JVM server, three things matter more than elsewhere:</p>
+        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows both. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them.</p>
         <ul>
-          <li><strong>Sequence numbers must survive restarts.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>; kcoap ships none on purpose. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The JVM recipe</a> writes a temporary file, forces it to disk and moves it into place. <code>ServerRederivation</code> needs no store if the clients have Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
-          <li><strong>Know the bound on contexts.</strong> <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 contexts from EDHOC and drops the one not used for longest, but never one with an observation. Set another bound with <code>maxEstablishedContexts</code>.</li>
-          <li><strong>Post-quantum EDHOC</strong> runs here. <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> adds ML-KEM and ML-DSA to the classical backend you pass, here the one of <code>kcoap-crypto-default</code>; configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
+          <li><strong>EDHOC, when you can.</strong> Each side has a key of its own, and each handshake makes new OSCORE keys. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 contexts from EDHOC and drops the one not used for longest, but never one with an observation; <code>maxEstablishedContexts</code> sets another bound.</li>
+          <li><strong>Many devices:</strong> trust the issuer of their tokens instead of a list of keys, with <code>TrustedIssuers</code>. A token is checked at the handshake only, so wrap the repository in <code>ExpiringContexts</code>, which ends the access with the token (<a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#clients-with-a-token">clients with a token</a>).</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, which derive new keys after a restart. Both sides need Appendix B.2 of OSCORE for that. Whoever learns the key can read what was recorded. For a client without Appendix B.2, keep the sequence numbers in a durable store: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM recipe</a> forces a file to disk and moves it into place.</li>
+          <li><strong>Post-quantum EDHOC:</strong> pass <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> and configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
-
         <h2 id="notes">Platform notes</h2>
         <h3>Transports</h3>
         <p><code>KtorUdpTransport</code> (<code>coap</code>), <code>KtorTcpConnector</code> and <code>KtorTcpListener</code> (<code>coap+tcp</code>) run on ktor-network’s NIO sockets. <code>KtorWebSocketConnector</code> uses the CIO client engine by default. <code>KtorWebSocketListener</code> brings no server engine: you pass one, and CIO is the one kcoap’s tests use. CI tests UDP and TCP on real sockets, over IPv4 and IPv6 loopback.</p>
