@@ -144,7 +144,7 @@ class CoseSign1Test {
         assertRefused(Reason.AUTHENTICATION, "no external data") { CoseSign1.decode(bytes).verify(key, crypto) }
     }
 
-    /** RFC 9052 §4.2: "the payload is placed in the nil value" when it travels on its own. */
+    /** RFC 9052 §4.2: a "nil CBOR object is placed in this location" when the payload travels on its own. */
     @Test
     fun rfc9052Section4_2ADetachedPayloadIsGivenToTheVerifier() = runTest {
         val pair = crypto.generateKeyPair(KeyType.ED25519)

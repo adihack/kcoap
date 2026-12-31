@@ -1,11 +1,13 @@
 package dev.kcoap.cose
 
+import dev.kcoap.cbor.Cbor
 import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborException
 import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.CborWriter
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseException.Reason
 import kotlin.test.Test
@@ -103,9 +105,32 @@ class CoseHeadersTest {
     }
 
     /**
-     * RFC 9052 §3.1: "if the application does not process the parameter, it is a fatal error in processing the
-     * message".
+     * What another implementation may send, and kcoap reads none of it: RFC 9052 §9 asks for one encoding of the
+     * structures that are signed, and leaves the encoding of the message open. The last one is a countersignature
+     * marked as critical, which §3.1 wants every new implementation to understand.
      */
+    @Test
+    fun rfc9052Section9SomeConformantMessagesAreRefused() {
+        fun message(protected: String = "43a10126", unprotected: String = "a0", payload: String = "4101") =
+            "84$protected$unprotected${payload}5840${"00".repeat(64)}"
+        CoseSign1.decode(message().hexToBytes())
+        val cases = mapOf(
+            "a length in a longer form" to message(payload = "580101"),
+            "an algorithm in a longer form" to message(protected = "44a1013806"),
+            "an array without a length" to message().replaceRange(0, 2, "9f") + "ff",
+            "a map without a length" to message(unprotected = "bfff"),
+            "a floating-point parameter that nobody asked for" to message(unprotected = "a11863f93e00"),
+            "an integer beyond 2^63 - 1 as one" to message(protected = "4ca118631bffffffffffffffff"),
+        )
+        for ((name, bytes) in cases) assertFailsWith<CborException>(name) { CoseSign1.decode(bytes.hexToBytes()) }
+
+        val countersigned = message(protected = "48a3012602810707f6").hexToBytes()
+        val failure = assertFailsWith<CoseException> { CoseSign1.decode(countersigned) }
+        assertEquals(Reason.CRITICAL_HEADER, failure.reason)
+        CoseSign1.decode(countersigned, understood = setOf(7.toCbor()))
+    }
+
+    /** RFC 9052 §3.1: `crit` names what "an application that is processing a message is required to understand". */
     @Test
     fun rfc9052Section3_1ACriticalParameterHasToBeUnderstood() {
         val text = "private".toCbor()
@@ -118,6 +143,10 @@ class CoseHeadersTest {
         assertTrue("private" !in second.message!!, "text of the peer's is not quoted: ${second.message}")
         assertEquals(1.toCbor(), CoseSign1.decode(bytes, understood = setOf(99.toCbor(), text)).headers[99])
         assertFailsWith<CoseException> { CoseMac0.decode(bytes, understood = setOf(text)) }
+        val encrypted = CborArray((Cbor.decode(bytes) as CborArray).items.take(3)).encode()
+        val third = assertFailsWith<CoseException> { CoseEncrypt0.decode(encrypted, understood = setOf(text)) }
+        assertEquals(Reason.CRITICAL_HEADER, third.reason)
+        CoseEncrypt0.decode(encrypted, understood = setOf(99.toCbor(), text))
 
         val onlyCommon = message(encoded(CborMap(alg, crit(CoseHeader.ALG.toCbor()))))
         assertEquals((-7).toCbor(), CoseSign1.decode(onlyCommon).headers.algorithm)

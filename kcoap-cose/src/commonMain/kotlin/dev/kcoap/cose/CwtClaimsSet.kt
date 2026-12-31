@@ -66,7 +66,7 @@ public class CwtClaimsSet private constructor(
     cwtId: ByteArray?,
     confirmationKeyId: ByteArray?,
     /**
-     * The claims without a property here, by their labels (RFC 8392 §4 says to ignore what is not understood). A `cnf`
+     * The claims without a property here, by their labels (RFC 8392 §3 says to ignore what is not understood). A `cnf`
      * claim (8) is among them when it has neither a COSE_Key nor a key ID: the claims set is then bound to a key in a
      * way that kcoap does not read.
      */
@@ -208,8 +208,9 @@ public class CwtClaimsSet private constructor(
          * also read the same key in them.
          *
          * @throws CborException for anything else, a claim named here with the wrong type included. **Times are whole
-         *   seconds.** RFC 8392 §2 allows a fraction, which is a floating-point value: kcoap reads none (ADR 0017), so
-         *   it refuses such a claims set, also when the fraction is in a claim it would ignore.
+         *   seconds.** RFC 8392 §2 allows a fraction, which is a floating-point value. kcoap reads none, and no integer
+         *   beyond 2^63 - 1 and no item of indefinite length either (ADR 0017). It refuses a claims set that has one
+         *   anywhere, also in a claim without a property here, which RFC 8392 §3 would have it ignore.
          */
         public fun decode(bytes: ByteArray): CwtClaimsSet {
             val claims = Cbor.decode(bytes, CborStrictness.STRICT, MAX_ITEMS).asMap()

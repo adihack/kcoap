@@ -446,7 +446,7 @@ class CwtHandshakeTest {
         assertEquals(listOf(pinned, AuthenticationCredential.cwt(renewed)), all.resolve(identifier))
     }
 
-    /** An issuer that shares a key with the receiver (RFC 9528 §10.6: "CWT ... MACed"). */
+    /** An issuer that shares a key with the receiver: a CWT is "protected using a MAC or a signature" (§3.5.3.1). */
     @Test
     fun aTokenWithAMacAuthenticates() = runTest {
         val issuer = issuer()

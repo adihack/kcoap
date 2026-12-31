@@ -4,9 +4,11 @@ import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborException
 import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborNull
+import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.CborWriter
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
+import dev.kcoap.common.toHex
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
@@ -112,6 +114,36 @@ class TrustedIssuersTest {
             assertRefused(CwtRefusal.UNREADABLE, validator, token.copyOf(length), "$length bytes")
         }
         assertFailsWith<CborException> { Cwt.tagged(untagged) }
+    }
+
+    /**
+     * RFC 8392 §3 has a receiver ignore a claim that it does not understand. kcoap still has to read it, and reads less
+     * than CBOR has (ADR 0017), so such a claim refuses the whole token.
+     */
+    @Test
+    fun rfc8392Section3AnUnknownClaimHasToBeReadable() = runTest {
+        val pair = keyPair()
+        val validator = trusting(issuer(pair))
+        // iss, aud and exp, then one more claim.
+        fun CborValue.hex() = encode().toHex()
+        val known = "01" + "fleet.example".toCbor().hex() + "03" + "gateway.example".toCbor().hex()
+        val expiry = (NOW + 60).toCbor().hex()
+        suspend fun tokenWith(exp: String, unknown: String) =
+            CoseSign1.sign("a4${known}04${exp}1863$unknown".hexToBytes(), pair.privateKey, crypto).encode()
+        val unreadable = mapOf(
+            "a fraction" to "f93e00",
+            "an integer beyond 2^63 - 1" to "1bffffffffffffffff",
+            "an array without a length" to "9f01ff",
+            "an integer in a longer form" to "1801",
+        )
+        for ((name, claim) in unreadable) {
+            assertRefused(CwtRefusal.UNREADABLE, validator, tokenWith(expiry, claim), name)
+        }
+        assertRefused(CwtRefusal.UNREADABLE, validator, tokenWith("1bffffffffffffffff", "01"), "exp")
+        for (claim in listOf("1b7fffffffffffffff", "c249010000000000000000", "820102", "f5")) {
+            assertEquals(1, validator.trustedClaims(tokenWith(expiry, claim)).otherClaims.size, claim)
+        }
+        validator.trustedClaims(tokenWith("1b7fffffffffffffff", "01"))
     }
 
     /** The largest token that is read, to the byte. */

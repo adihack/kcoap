@@ -47,11 +47,22 @@ class CoseEncrypt0Test {
         }
     }
 
+    /** It joins the parameters that the caller gives, in either bucket. */
     @Test
     fun aRandomIvIsAnotherOneEachTime() = runTest {
+        val kid = byteArrayOf(1, 7)
+        val headers = CoseHeaders(
+            CborMap(CoseHeader.CONTENT_TYPE.toCbor() to 60.toCbor()), CborMap(CoseHeader.KID.toCbor() to kid.toCbor()),
+        )
         for (algorithm in listOf(AeadAlgorithm.A128GCM, AeadAlgorithm.AES_CCM_16_64_128)) {
             val key = keyFor(algorithm)
-            val messages = List(3) { CoseEncrypt0.encrypt(plaintext, key, algorithm, crypto) }
+            val messages = List(3) {
+                CoseEncrypt0.decode(CoseEncrypt0.encrypt(plaintext, key, algorithm, crypto, headers).encode())
+            }
+            for (message in messages) {
+                assertContentEquals(kid, message.headers.keyId)
+                assertEquals(60.toCbor(), message.headers.protected[CoseHeader.CONTENT_TYPE])
+            }
             val ivs = messages.map { it.headers.bytes(CoseHeader.IV)!!.toHex() }
             assertEquals(3, ivs.toSet().size)
             assertEquals(algorithm.nonceLength * 2, ivs.first().length)

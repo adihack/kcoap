@@ -76,8 +76,10 @@ public class CoseEncrypt0 private constructor(private val message: CoseMessage) 
          * Reads a message, tagged or not. Nothing in it is verified yet.
          *
          * @param understood the labels of the header parameters that the caller processes itself. A message that marks
-         *   any other as critical is refused (RFC 9052 §3.1).
-         * @throws CborException when [bytes] are no COSE_Encrypt0.
+         *   any other as critical is refused (RFC 9052 §3.1), a countersignature (label 7) included.
+         * @throws CborException when [bytes] are no COSE_Encrypt0, or not in the encoding that kcoap reads: integers and
+         *   lengths in their shortest form, no length left open, and in the headers no floating-point value and no
+         *   integer beyond 2^63 - 1. RFC 9052 allows a sender all of these.
          * @throws CoseException when a critical header parameter is not understood.
          */
         public fun decode(bytes: ByteArray, understood: Set<CborValue> = emptySet()): CoseEncrypt0 {

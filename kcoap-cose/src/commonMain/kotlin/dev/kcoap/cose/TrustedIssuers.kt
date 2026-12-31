@@ -29,8 +29,9 @@ import kotlin.time.Instant
  *
  * What it does not know, it refuses: encrypted tokens (decrypt them first and validate what is inside), critical header
  * parameters, and claims in the header (RFC 9597), which would have to be compared with those in the token. Claims that
- * it does not know are in [CwtClaimsSet.otherClaims] and refuse nothing. A time with a fraction is refused, as
- * [CwtClaimsSet.decode] says: have the issuer write whole seconds.
+ * it does not know are in [CwtClaimsSet.otherClaims] and refuse nothing, if kcoap's CBOR can read them. A token with a
+ * floating-point value anywhere is refused, a time with a fraction among them, and so is one with an integer beyond
+ * 2^63 - 1 or without the shortest encoding, as [CwtClaimsSet.decode] says: have the issuer write whole seconds.
  *
  * **It checks once.** In EDHOC that is at the handshake: the OSCORE context that comes out of it does not end with the
  * token by itself. kcoap-edhoc-oscore's `ExpiringContexts` sees to that.
