@@ -26,6 +26,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -199,6 +200,35 @@ class ProxyProtectedObserveTest {
         assertEquals("answer to first", raw.notified(isOver = true), "the client is not asked before")
         delay(1.seconds)
         setup.assertIdle()
+    }
+
+    /** Nor does it while the server still answers the registration, which the client would have to begin again. */
+    @Test
+    fun aPlainDeregistrationKeepsNoProtectedRegistrationFromCompleting() = runTest {
+        val setup = proxied()
+        val gate = CompletableDeferred<Unit>()
+        setup.scriptedOrigin { registration ->
+            gate.await()
+            CoapMessage.response(registration, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+        }
+        setup.origin(OTHER) { add(StateResource("plain")) }
+        val raw = setup.raw()
+        raw.send(CoapCode.FETCH) {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.7").oscore(byteArrayOf(9, 1, 1)).observe(0) }
+        }
+        val forged = raw.ask {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.8/plain").observe(1) }
+        }
+        assertEquals("state 0", forged.payload.decodeToString())
+
+        gate.complete(Unit)
+        val answer = raw.receive()
+
+        assertEquals(CoapCode.CONTENT, answer.code)
+        assertNotNull(answer.options.observe)
+        assertEquals(1 to 1, setup.held)
     }
 
     /**

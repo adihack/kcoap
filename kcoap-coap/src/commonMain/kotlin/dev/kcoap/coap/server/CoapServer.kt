@@ -781,7 +781,12 @@ public class CoapServer private constructor(
         val changesSeen = observable?.changeCount ?: 0L
         var observation: ServerObservation? = null
         // From here on the client may deregister what this request registers.
-        val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
+        val onlyItsServerKnows = inbound.isProtectedForAnother && !inbound.link.isFromPeer
+        val pending = if (registering) {
+            observations.begin(peer, request.token, unprotected?.identity, onlyItsServerKnows)
+        } else {
+            null
+        }
         var response = try {
             val handled = acceptable(resource, options, invoke(resource, context))
             var answer = entityTags.validated(effective, handled)

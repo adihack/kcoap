@@ -82,9 +82,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * A registration being answered: from before its handler runs, as a deregistration may come any time after, until
-     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it.
+     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it,
+     * unless [onlyItsServerKnows] who sent the registration and anybody may have sent the deregistration ([mayChange]).
      */
-    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?) {
+    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?, val onlyItsServerKnows: Boolean) {
         /** Under the registry's lock. */
         var isDeregistered = false
     }
@@ -253,8 +254,13 @@ internal class ObservationRegistry(private val server: CoapServer) {
     }
 
     /** A registration by [peer] on [token] is about to be answered; [end] it whatever comes of it. */
-    suspend fun begin(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?): Pending =
-        Pending(ExchangeKey(peer, token.toHex()), identity).also { lock.withLock { pending += it } }
+    suspend fun begin(
+        peer: Endpoint,
+        token: ByteArray,
+        identity: SecurityIdentity?,
+        onlyItsServerKnows: Boolean = false,
+    ): Pending =
+        Pending(ExchangeKey(peer, token.toHex()), identity, onlyItsServerKnows).also { lock.withLock { pending += it } }
 
     /** [registration] was answered, or not. */
     suspend fun end(registration: Pending) {
@@ -270,7 +276,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
     suspend fun remove(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?, reason: ObserverRemoved.Reason) {
         val key = ExchangeKey(peer, token.toHex())
         val observation = lock.withLock {
-            for (registration in pending) if (registration.key == key && registration.identity == identity) registration.isDeregistered = true
+            for (registration in pending) {
+                val isItsOwn = registration.key == key && registration.identity == identity
+                if (isItsOwn && !registration.onlyItsServerKnows) registration.isDeregistered = true
+            }
             byKey[key]?.takeIf { mayChange(it, identity, isProtectedForAnother = false) }
         } ?: return
         remove(observation, reason)
@@ -483,11 +492,8 @@ internal class ServerObservation(
     /** What channel security authenticated about the client: the DTLS session, or TLS on the connection. */
     val peerIdentity: PeerIdentity get() = link.peerIdentity
 
-    /**
-     * Whether what comes from [peer] is known to be from the client itself: on a connection, and in a DTLS session that
-     * says who it is. Over UDP anybody can write its address.
-     */
-    val isFromClient: Boolean get() = link.capabilities.verifiesAddress || peerIdentity != PeerIdentity.None
+    /** Whether what comes from [peer] is known to be from the client itself ([PeerLink.isFromPeer]). */
+    val isFromClient: Boolean get() = link.isFromPeer
 
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())
