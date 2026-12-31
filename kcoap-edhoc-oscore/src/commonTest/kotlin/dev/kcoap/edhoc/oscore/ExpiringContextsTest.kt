@@ -320,7 +320,8 @@ class ExpiringContextsTest {
             val contexts = List(5) { index ->
                 val header = CborMap((1000 + index).toCbor() to index.toCbor())
                 val token = CborArray(message.items.toMutableList().also { it[1] = header }).encode()
-                val initiator = EdhocInitiator(fleet.deviceWith(token), crypto)
+                // Not a random C_I, which could be the C_R below: the two have to differ (RFC 9528 §3.3.3).
+                val initiator = EdhocInitiator(fleet.deviceWith(token).withConnectionIdentifiers(id(-1)), crypto)
                 val responder = EdhocResponder(fleet.gateway(clock()).withConnectionIdentifiers(id(index)), crypto)
                 responder.processMessage1(initiator.createMessage1())
                 initiator.processMessage2(responder.createMessage2())
