@@ -1,11 +1,15 @@
 package dev.kcoap.crypto.testsuite
 
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.testsuite.vectors.ML_DSA_KEYGEN_VECTORS
 import dev.kcoap.crypto.testsuite.vectors.ML_DSA_SIGGEN_VECTORS
 import dev.kcoap.crypto.testsuite.vectors.ML_DSA_SIGVER_VECTORS
+import dev.kcoap.crypto.testsuite.vectors.WYCHEPROOF_ML_DSA_SIGNATURES
+import dev.kcoap.crypto.testsuite.vectors.WYCHEPROOF_ML_DSA_SIGNINGS
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -17,7 +21,8 @@ import kotlin.test.assertTrue
 /**
  * FIPS 204 known-answer tests from NIST's ACVP vectors (github.com/usnistgov/ACVP-Server, commit 975de31e),
  * replayed through the public operations of any backend with ML-DSA: key generation from NIST's `ξ`, NIST's
- * signatures byte for byte, NIST's verdicts, and the checks on imported keys. ML-DSA here is pure ML-DSA with an
+ * signatures byte for byte, NIST's verdicts, and the checks on imported keys; and cases of Project Wycheproof for the
+ * values that turn up too rarely for random tests. ML-DSA here is pure ML-DSA with an
  * empty context, as COSE uses it (draft-ietf-cose-dilithium).
  *
  * A backend's tests extend it with two factories, as for [MlKemConformanceTest]. The suite signs NIST's
@@ -145,6 +150,70 @@ public abstract class MlDsaConformanceTest {
     }
 
     /**
+     * One hint has one encoding (FIPS 204 Algorithm 21), or anybody could make a second signature of a valid one. Each
+     * of these says the same hint in another way, so only a check of the encoding rejects it.
+     */
+    @Test
+    public fun fips204VerifyRejectsOtherEncodingsOfTheSameHint(): TestResult = runTest {
+        val backend = createBackend()
+        val supported = supportedParameterSets()
+        for (vector in ML_DSA_SIGGEN_VECTORS.filter { it.algorithm in supported }) {
+            // A signature ends with ω positions, 0 where there are fewer, and for each of k polynomials how many
+            // positions there are up to its last one.
+            val (omega, k) = HINT_SIZES.getValue(vector.algorithm)
+            val signature = vector.signature.hex()
+            val counts = signature.size - k
+            val ends = signature.drop(counts).map { it.toInt() }
+            val polynomial = ends.indices.first { ends[it] - (ends.getOrNull(it - 1) ?: 0) >= 2 }
+            check(ends.last() < omega) { "${vector.name} has no room for another position" }
+            val first = counts - omega + (ends.getOrNull(polynomial - 1) ?: 0)
+
+            val others = mapOf(
+                "two positions in another order" to signature.copyOf().also {
+                    it[first] = signature[first + 1]
+                    it[first + 1] = signature[first]
+                },
+                "a position twice" to signature.copyOf().also {
+                    signature.copyInto(it, first + 1, first, counts - 1)
+                    for (i in counts + polynomial until signature.size) it[i]++
+                },
+                "a byte after the last position" to signature.copyOf().also { it[counts - 1] = 1 },
+            )
+            for ((what, other) in others) {
+                val isValid = backend.verify(vector.algorithm, vector.pk.hex(), vector.message.hex(), other)
+                assertFalse(isValid, "${vector.name}: $what")
+            }
+        }
+    }
+
+    /**
+     * Wycheproof's signatures that need a value next to a bound, a rare one in sampling or rounding, or many rounds,
+     * compared by their digests.
+     */
+    @Test
+    public fun wycheproofSignaturesOfRareValuesMatch(): TestResult = runTest {
+        val supported = supportedParameterSets()
+        for (vector in WYCHEPROOF_ML_DSA_SIGNINGS.filter { it.algorithm in supported }) {
+            val backend = createBackend(ScriptedRandom(vector.rnd?.hex() ?: DETERMINISTIC_RND))
+            val key = SoftwarePrivateKey(vector.algorithm.keyType, vector.privateKey.hex())
+            val signature = backend.sign(vector.algorithm, key, vector.message.hex())
+            assertHexEquals(vector.signatureSha256, backend.digest(HashAlgorithm.SHA_256, signature), vector.name)
+        }
+    }
+
+    /** Wycheproof's signatures that are only just wrong: z exactly at its bound, a hint with too many ones. */
+    @Test
+    public fun wycheproofSignaturesAtTheBoundsAreRejected(): TestResult = runTest {
+        val backend = createBackend()
+        val supported = supportedParameterSets()
+        for (vector in WYCHEPROOF_ML_DSA_SIGNATURES.filter { it.algorithm in supported }) {
+            val signature = vector.signature.hex()
+            val isValid = backend.verify(vector.algorithm, vector.publicKey.hex(), vector.message.hex(), signature)
+            assertEquals(vector.isValid, isValid, vector.name)
+        }
+    }
+
+    /**
      * Import takes NIST's seed and `sk` with their `pk`, leaves the caller's arrays alone, and refuses parts that
      * do not belong together: wrong lengths, a changed seed, `pk` or `sk`, and a changed `tr` (FIPS 204 Algorithm
      * 6, line 7), which leaves the public key the expanded key derives unchanged, so only a `tr` check catches it.
@@ -194,6 +263,13 @@ public abstract class MlDsaConformanceTest {
 
     private companion object {
         val ML_DSA = SignatureAlgorithm.entries.filter { it.trLength != null }
+
+        /** ω and k (FIPS 204 §4, Table 1): the most positions in a hint, and its polynomials. */
+        val HINT_SIZES = mapOf(
+            SignatureAlgorithm.ML_DSA_44 to Pair(80, 4),
+            SignatureAlgorithm.ML_DSA_65 to Pair(55, 6),
+            SignatureAlgorithm.ML_DSA_87 to Pair(75, 8),
+        )
 
         /** `rnd = {0}^32`: hedged signing with it is the deterministic variant (FIPS 204 §3.4). */
         val DETERMINISTIC_RND = ByteArray(32)

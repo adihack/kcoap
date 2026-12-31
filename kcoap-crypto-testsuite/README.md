@@ -33,7 +33,7 @@ class MyBackendHostileInputTest : HostileInputConformanceTest() {
 | `HostileInputConformanceTest` | What a peer or a mistake can feed a backend: Wycheproof cases, lengths on a boundary, keys off the curve or of low order, key pairs that cannot work |
 | `CapabilityInvariant` | The contract itself, as functions: `check(backend, question)` and `violations(backend)` return what is wrong, for tests of your own |
 | `CapabilityReport` | What a backend answers to every question, as one log line per kind of question |
-| `MlKemConformanceTest`, `MlDsaConformanceTest` | NIST's ACVP known answers for ML-KEM (FIPS 203) and ML-DSA (FIPS 204), replayed through any backend that has them |
+| `MlKemConformanceTest`, `MlDsaConformanceTest` | NIST's ACVP known answers for ML-KEM (FIPS 203) and ML-DSA (FIPS 204), and Wycheproof's of rare values, replayed through any backend that has them |
 | `ScriptedRandom` | The random bytes a backend draws during a known-answer test, from the vector |
 
 **The capability contract** ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)): `supports(x)` is false
@@ -94,7 +94,7 @@ class. Every kcoap backend extends both. It checks:
 
 What a backend does not support is skipped, and a backend that imports no keys passes the cases that need one.
 
-**The ACVP suites** take two factories: the backend, and the backend drawing every random byte from a
+**The post-quantum suites** take two factories: the backend, and the backend drawing every random byte from a
 `ScriptedRandom`, exactly as many as FIPS 203 and 204 prescribe (`d || z`, `m`, `ξ`, `rnd`). NIST's
 deterministic ML-DSA signatures are signed hedged with `rnd = {0}^32`, which is what the deterministic variant
 is (FIPS 204 §3.4), so the backend needs no deterministic mode. Private keys are imported as the seed or the
@@ -113,11 +113,17 @@ one: the suite never passes on a backend without the algorithm.
 | `ML-DSA-sigGen-FIPS204` | 5, 44, 70 (deterministic), 189 (hedged) | signatures byte for byte, and they verify; changed and malformed ones do not |
 | `ML-DSA-sigVer-FIPS204` | 10 | NIST's rejection of a modified message |
 
+NIST's valid ML-DSA signatures are also written with other encodings of the same hint, which must all be refused
+(FIPS 204 Algorithm 21). And 98 cases of Project Wycheproof try what turns up too rarely for NIST's cases or random
+ones: ML-DSA signing with a value next to each bound, with rare values in sampling and rounding, and with many rounds
+(89 cases), signatures whose `z` is exactly at its bound or whose hint is malformed (6), and an ML-KEM ciphertext that
+differs from the right one only after a zero byte (3).
+
 The vectors are generated into `src/commonMain/.../vectors` by `tools/regen-pq-vectors.sh`; the ML-DSA cases
 are external-interface, pure, empty-context ones, the only variant COSE uses. `tools/regen-wycheproof-vectors.sh`
-generates `WycheproofVectors.kt`, whose header names the source, its commit and its license (Apache-2.0,
-[third-party material](../docs/third-party.md#test-vectors)); each case there has its Wycheproof file, `tcId` and
-flags.
+generates `WycheproofVectors.kt` and `WycheproofPostQuantumVectors.kt`, whose headers name the source, its commit and its
+license (Apache-2.0, [third-party material](../docs/third-party.md#test-vectors)); each case there has its Wycheproof
+file, `tcId` and flags.
 
 ## The capability report
 
@@ -172,7 +178,7 @@ the message first, a KEM that is not ML-KEM, a key whose `destroy` throws. Each 
 with itself is caught by the known answer of every algorithm the platform runs. `HostileInputSuiteTest` does the
 same for the hostile-input suite: a secret of zeros, a bad key reported as a forgery, an import that checks nothing,
 an AEAD that wraps a length. On the JVM they also check that the
-abstract suites fail such backends, and that the ACVP suites fail a backend without ML-KEM or ML-DSA.
+abstract suites fail such backends, and that the post-quantum suites fail a backend without ML-KEM or ML-DSA.
 
 ```bash
 ./gradlew :kcoap-crypto-testsuite:allTests

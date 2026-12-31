@@ -120,7 +120,16 @@ abstract class dev.kcoap.crypto.testsuite/MlDsaConformanceTest { // dev.kcoap.cr
     final fun fips204VerifyRejectsModifiedAndMalformedSignatures() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.fips204VerifyRejectsModifiedAndMalformedSignatures|fips204VerifyRejectsModifiedAndMalformedSignatures(){}[0]
 
     // Targets: [native]
+    final fun fips204VerifyRejectsOtherEncodingsOfTheSameHint() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.fips204VerifyRejectsOtherEncodingsOfTheSameHint|fips204VerifyRejectsOtherEncodingsOfTheSameHint(){}[0]
+
+    // Targets: [native]
     final fun importChecksThatThePrivateKeyBelongsToThePublicKey() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.importChecksThatThePrivateKeyBelongsToThePublicKey|importChecksThatThePrivateKeyBelongsToThePublicKey(){}[0]
+
+    // Targets: [native]
+    final fun wycheproofSignaturesAtTheBoundsAreRejected() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.wycheproofSignaturesAtTheBoundsAreRejected|wycheproofSignaturesAtTheBoundsAreRejected(){}[0]
+
+    // Targets: [native]
+    final fun wycheproofSignaturesOfRareValuesMatch() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.wycheproofSignaturesOfRareValuesMatch|wycheproofSignaturesOfRareValuesMatch(){}[0]
 
     // Targets: [js, wasmJs]
     final fun fips204KeyGenMatchesAcvpVectors(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.fips204KeyGenMatchesAcvpVectors|fips204KeyGenMatchesAcvpVectors(){}[0]
@@ -138,7 +147,16 @@ abstract class dev.kcoap.crypto.testsuite/MlDsaConformanceTest { // dev.kcoap.cr
     final fun fips204VerifyRejectsModifiedAndMalformedSignatures(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.fips204VerifyRejectsModifiedAndMalformedSignatures|fips204VerifyRejectsModifiedAndMalformedSignatures(){}[0]
 
     // Targets: [js, wasmJs]
+    final fun fips204VerifyRejectsOtherEncodingsOfTheSameHint(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.fips204VerifyRejectsOtherEncodingsOfTheSameHint|fips204VerifyRejectsOtherEncodingsOfTheSameHint(){}[0]
+
+    // Targets: [js, wasmJs]
     final fun importChecksThatThePrivateKeyBelongsToThePublicKey(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.importChecksThatThePrivateKeyBelongsToThePublicKey|importChecksThatThePrivateKeyBelongsToThePublicKey(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofSignaturesAtTheBoundsAreRejected(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.wycheproofSignaturesAtTheBoundsAreRejected|wycheproofSignaturesAtTheBoundsAreRejected(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofSignaturesOfRareValuesMatch(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.wycheproofSignaturesOfRareValuesMatch|wycheproofSignaturesOfRareValuesMatch(){}[0]
 }
 
 abstract class dev.kcoap.crypto.testsuite/MlKemConformanceTest { // dev.kcoap.crypto.testsuite/MlKemConformanceTest|null[0]
@@ -168,6 +186,9 @@ abstract class dev.kcoap.crypto.testsuite/MlKemConformanceTest { // dev.kcoap.cr
     // Targets: [native]
     final fun importRejectsADecapsulationKeyOfAnotherEncapsulationKey() // dev.kcoap.crypto.testsuite/MlKemConformanceTest.importRejectsADecapsulationKeyOfAnotherEncapsulationKey|importRejectsADecapsulationKeyOfAnotherEncapsulationKey(){}[0]
 
+    // Targets: [native]
+    final fun wycheproofCiphertextsAreComparedToTheEnd() // dev.kcoap.crypto.testsuite/MlKemConformanceTest.wycheproofCiphertextsAreComparedToTheEnd|wycheproofCiphertextsAreComparedToTheEnd(){}[0]
+
     // Targets: [js, wasmJs]
     final fun fips203EncapsulationMatchesAcvpVectors(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlKemConformanceTest.fips203EncapsulationMatchesAcvpVectors|fips203EncapsulationMatchesAcvpVectors(){}[0]
 
@@ -188,6 +209,9 @@ abstract class dev.kcoap.crypto.testsuite/MlKemConformanceTest { // dev.kcoap.cr
 
     // Targets: [js, wasmJs]
     final fun importRejectsADecapsulationKeyOfAnotherEncapsulationKey(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlKemConformanceTest.importRejectsADecapsulationKeyOfAnotherEncapsulationKey|importRejectsADecapsulationKeyOfAnotherEncapsulationKey(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofCiphertextsAreComparedToTheEnd(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/MlKemConformanceTest.wycheproofCiphertextsAreComparedToTheEnd|wycheproofCiphertextsAreComparedToTheEnd(){}[0]
 }
 
 final class dev.kcoap.crypto.testsuite/CapabilityReport { // dev.kcoap.crypto.testsuite/CapabilityReport|null[0]
