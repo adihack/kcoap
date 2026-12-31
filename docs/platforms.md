@@ -71,8 +71,7 @@ kotlin {
     }
     sourceSets {
         linuxArm64Main.dependencies {
-            // Newer than 0.1.0, which does not have this target.
-            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:<version>"))
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0"))
             implementation("dev.kcoap:kcoap-edhoc-oscore")
             implementation("dev.kcoap:kcoap-crypto-default")
             implementation("dev.kcoap:kcoap-transport-ktor")
