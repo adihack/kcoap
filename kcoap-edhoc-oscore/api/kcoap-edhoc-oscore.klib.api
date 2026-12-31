@@ -172,8 +172,17 @@ final class dev.kcoap.edhoc.oscore/EdhocTransferException : dev.kcoap.edhoc/Edho
         final fun <get-response>(): dev.kcoap.coap/CoapResponse? // dev.kcoap.edhoc.oscore/EdhocTransferException.response.<get-response>|<get-response>(){}[0]
 }
 
+final class dev.kcoap.edhoc.oscore/ExpiringContexts : dev.kcoap.oscore/MutableSecurityContextRepository { // dev.kcoap.edhoc.oscore/ExpiringContexts|null[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository, kotlin.time/Clock = ..., kotlin.time/Duration = ...) // dev.kcoap.edhoc.oscore/ExpiringContexts.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository;kotlin.time.Clock;kotlin.time.Duration){}[0]
+
+    final suspend fun add(dev.kcoap.oscore/SecurityContext) // dev.kcoap.edhoc.oscore/ExpiringContexts.add|add(dev.kcoap.oscore.SecurityContext){}[0]
+    final suspend fun addIfAbsent(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.edhoc.oscore/ExpiringContexts.addIfAbsent|addIfAbsent(dev.kcoap.oscore.SecurityContext){}[0]
+    final suspend fun find(kotlin/ByteArray, kotlin/ByteArray?): dev.kcoap.oscore/SecurityContext? // dev.kcoap.edhoc.oscore/ExpiringContexts.find|find(kotlin.ByteArray;kotlin.ByteArray?){}[0]
+    final suspend fun remove(dev.kcoap.oscore/SecurityContext): kotlin/Boolean // dev.kcoap.edhoc.oscore/ExpiringContexts.remove|remove(dev.kcoap.oscore.SecurityContext){}[0]
+}
+
 final class dev.kcoap.edhoc.oscore/OneContextPerCredential : dev.kcoap.edhoc.oscore/EdhocSessionListener { // dev.kcoap.edhoc.oscore/OneContextPerCredential|null[0]
-    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository, dev.kcoap.edhoc.oscore/EdhocSessionListener? = ...) // dev.kcoap.edhoc.oscore/OneContextPerCredential.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository;dev.kcoap.edhoc.oscore.EdhocSessionListener?){}[0]
+    constructor <init>(dev.kcoap.oscore/MutableSecurityContextRepository, kotlin/Function1<dev.kcoap.edhoc/AuthenticationCredential, kotlin/Any> = ..., dev.kcoap.edhoc.oscore/EdhocSessionListener? = ...) // dev.kcoap.edhoc.oscore/OneContextPerCredential.<init>|<init>(dev.kcoap.oscore.MutableSecurityContextRepository;kotlin.Function1<dev.kcoap.edhoc.AuthenticationCredential,kotlin.Any>;dev.kcoap.edhoc.oscore.EdhocSessionListener?){}[0]
 
     final suspend fun onEstablished(dev.kcoap.edhoc/EdhocSession, dev.kcoap.oscore/SecurityContext) // dev.kcoap.edhoc.oscore/OneContextPerCredential.onEstablished|onEstablished(dev.kcoap.edhoc.EdhocSession;dev.kcoap.oscore.SecurityContext){}[0]
 }

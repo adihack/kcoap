@@ -117,6 +117,12 @@ itself, since several devices may share a credential. Where each device has its 
 `EdhocServer(..., listener = OneContextPerCredential(contexts))` keeps one context per credential, also when a key update
 replaced the first one, and the observations of the old one end with it ([ADR 0019](../docs/adr/0019-revocation.md)).
 
+**A context outlives the credential it came from**: EDHOC looks at the `exp` of a token, or at the validity of a
+certificate, during the handshake only. `ExpiringContexts(InMemoryContextRepository())`, given to `EdhocServer` and
+`OscoreServer`, ends a context with the credential of its peer. The [guide](../docs/guide-client-server.md#clients-with-a-token)
+has a server for clients with tokens (CWT). There `OneContextPerCredential` needs a `clientOf` as well, since a renewed
+token is another credential.
+
 `CoapServer.recheckObservations()` ends those observations at once instead of at the next change. How to withdraw a right,
 or a context, and tell the client is in the [guide](../docs/guide-client-server.md#revoking-a-client).
 

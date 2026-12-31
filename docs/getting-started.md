@@ -312,7 +312,8 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   mandatory; suite 0 (X25519, Ed25519) is used here because its credentials are short.
 - The example pins the peer's credential (`TrustedCredentials`). To trust whatever certificate an authority issued,
   give it an `X509PathValidator` with that authority's certificate and the name you expect. It does not check
-  revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)).
+  revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)). `TrustedIssuers` does the
+  same for CBOR Web Tokens, which are smaller ([tokens](../kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list)).
 - A production `EdhocServer` bounds its repository and its pending handshakes; the
   [kcoap-edhoc-oscore README](../kcoap-edhoc-oscore/README.md) says how, and what a handler learns about its peer.
 - `runCombined()` and `run()` return the EDHOC session too, for the peer's credential

@@ -14,11 +14,24 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.CoapException.Reason
+import dev.kcoap.cose.CoseCurve
+import dev.kcoap.cose.CoseKey
+import dev.kcoap.cose.CoseKeyType
+import dev.kcoap.cose.Cwt
+import dev.kcoap.cose.CwtClaimsSet
+import dev.kcoap.cose.CwtIssuer
+import dev.kcoap.cose.ExpectedSubject
+import dev.kcoap.cose.TrustedIssuers
+import dev.kcoap.crypto.KeyPair
+import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
+import dev.kcoap.edhoc.CredentialIdentifier
 import dev.kcoap.edhoc.CredentialResolver
 import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.edhoc.EdhocInitiatorConfig
+import dev.kcoap.edhoc.EdhocResponderConfig
+import dev.kcoap.edhoc.LocalCredential
 import dev.kcoap.edhoc.TrustedCredentials
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
@@ -28,15 +41,21 @@ import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -61,8 +80,8 @@ class GuideSecurityExamplesTest {
     // ---------------------------------------------------------------- as in the guide
 
     /**
-     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
-     * when the server does not know the client's keys any more.
+     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys]
+     * runs when the server does not know the client's keys any more.
      */
     @OptIn(FlowPreview::class) // Flow.timeout
     fun CoapClient.keepObserving(
@@ -124,6 +143,39 @@ class GuideSecurityExamplesTest {
     fun revoke(client: AuthenticationCredential, server: CoapServer) {
         trusted -= client // no request and no handshake of the client succeeds from now on
         server.recheckObservations() // its observations end with a protected 4.03
+    }
+
+    /** A server that knows its devices by the issuer of their tokens; [config] has the issuer. */
+    suspend fun tokenServer(
+        transport: DatagramTransport,
+        scope: CoroutineScope,
+        config: EdhocResponderConfig,
+        operators: Set<String>,
+        clock: Clock = Clock.System,
+    ): CoapServer {
+        val contexts = ExpiringContexts(InMemoryContextRepository(), clock) // a context ends when its token does
+        // One context for each device, also when it comes back with a new token.
+        val oneEach = OneContextPerCredential(contexts, clientOf = { it.verifiedClaims?.subject ?: it })
+        val edhoc = EdhocServer(config, crypto, contexts, listener = oneEach)
+        val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
+        val server = CoapServer(transport, scope, CoapServerConfig(security = security)) {
+            resource(".well-known") { add(EdhocResource(edhoc)) }
+            resource("valve") {
+                access = AccessPolicy { request ->
+                    val client = request.securityIdentity as? EdhocIdentity
+                    client?.peerCredential?.verifiedClaims?.subject in operators // what the issuer says
+                }
+                observable()
+                get { CoapResponse.content("open") }
+            }
+        }
+        scope.launch {
+            while (true) {
+                delay(10.minutes)
+                server.recheckObservations() // ends those whose token has expired
+            }
+        }
+        return server
     }
 
     // ---------------------------------------------------------------- run
@@ -263,6 +315,57 @@ class GuideSecurityExamplesTest {
         assertEquals(CoapCode.UNAUTHORIZED, anybody.get(state).code)
         client.close()
         anybody.close()
+        server.close()
+    }
+
+    /** Devices with tokens of one issuer: one may read the valve, until its token expires, and the other may not. */
+    @Test
+    fun clientsWithATokenAreKnownByTheirIssuer() = runTest {
+        val start = Instant.parse("2026-12-25T02:00:00Z")
+        val clock = object : Clock {
+            override fun now(): Instant = start + testScheduler.currentTime.milliseconds
+        }
+        fun keyOf(pair: KeyPair) = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, pair.publicKey)
+        val issuer = crypto.generateKeyPair(KeyType.ED25519)
+        val peers = Peers.create(crypto)
+        suspend fun device(name: String): EdhocInitiatorConfig {
+            val keys = crypto.generateKeyPair(KeyType.ED25519)
+            val claims = CwtClaimsSet(
+                name, keyOf(keys), "fleet.example", listOf("gateway.example"), start + 1.hours, issuedAt = start,
+            )
+            val token = Cwt.sign(claims, issuer.privateKey, crypto).encode()
+            val credential = AuthenticationCredential.cwt(token)
+            val local = LocalCredential.signature(credential, CredentialIdentifier.Kcwt(token), keys.privateKey)
+            return Peers.of(local, peers.server, crypto).initiatorConfig()
+        }
+        val validator = TrustedIssuers(
+            crypto, listOf(CwtIssuer("fleet.example", keyOf(issuer))), "gateway.example",
+            ExpectedSubject { it.subject.orEmpty().startsWith("device-") }, clock,
+        )
+        val responder = peers.responderConfig(
+            credentialResolver = TrustedCredentials(crypto, emptyList(), cwtValidator = validator),
+        )
+        val network = InMemoryNetwork(backgroundScope)
+        val server = tokenServer(network.attach(address), backgroundScope, responder, setOf("device-17"), clock)
+        val valve = "coap://192.0.2.1:5683/valve"
+
+        val security = PeerSecurity()
+        val operator = client(network, security)
+        runEdhoc(operator, uri, device("device-17"), security)
+        assertEquals("open", operator.get(valve).payloadAsText())
+        val security18 = PeerSecurity()
+        val other = client(network, security18)
+        runEdhoc(other, uri, device("device-18"), security18)
+        assertEquals(CoapCode.FORBIDDEN, other.get(valve).code)
+        val stranger = PeerSecurity()
+        assertFailsWith<EdhocException> {
+            runEdhoc(client(network, stranger), uri, device("somebody"), stranger)
+        }
+
+        delay(1.hours)
+        assertEquals(Reason.UNVERIFIED_RESPONSE, assertFailsWith<CoapException> { operator.get(valve) }.reason)
+        operator.close()
+        other.close()
         server.close()
     }
 }

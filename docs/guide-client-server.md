@@ -788,6 +788,61 @@ Its contexts may stay where they are. They open nothing that the policy governs,
 then it gives the client nothing new, but it counts against `maxObserversPerPeer`. Each observation that ends is an
 `EndpointEvent.ObserverRemoved` with the reason `ACCESS_REVOKED` or `SECURITY_CONTEXT_GONE`.
 
+### Clients with a token
+
+A server with many devices can trust the issuer of their tokens (CWT) instead of a list of their keys. How to issue one
+and what EDHOC needs is in [kcoap-edhoc](../kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list). This is the CoAP
+server around it:
+
+```kotlin
+/** A server that knows its devices by the issuer of their tokens; [config] has the issuer. */
+suspend fun tokenServer(
+    transport: DatagramTransport,
+    scope: CoroutineScope,
+    config: EdhocResponderConfig,
+    operators: Set<String>,
+    clock: Clock = Clock.System,
+): CoapServer {
+    val contexts = ExpiringContexts(InMemoryContextRepository(), clock) // a context ends when its token does
+    // One context for each device, also when it comes back with a new token.
+    val oneEach = OneContextPerCredential(contexts, clientOf = { it.verifiedClaims?.subject ?: it })
+    val edhoc = EdhocServer(config, crypto, contexts, listener = oneEach)
+    val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
+    val server = CoapServer(transport, scope, CoapServerConfig(security = security)) {
+        resource(".well-known") { add(EdhocResource(edhoc)) }
+        resource("valve") {
+            access = AccessPolicy { request ->
+                val client = request.securityIdentity as? EdhocIdentity
+                client?.peerCredential?.verifiedClaims?.subject in operators // what the issuer says
+            }
+            observable()
+            get { CoapResponse.content("open") }
+        }
+    }
+    scope.launch {
+        while (true) {
+            delay(10.minutes)
+            server.recheckObservations() // ends those whose token has expired
+        }
+    }
+    return server
+}
+```
+
+- **A token is checked during the handshake only.** What ends the client's access at its `exp` is `ExpiringContexts`,
+  which `EdhocServer` and `OscoreServer` must both be given. The client then gets the unprotected 4.01 "Security context
+  not found" and runs EDHOC again, with a new token if it has one by then.
+- **An observation ends when it is asked for**, at the next change of its resource. `recheckObservations()` asks at once,
+  so a resource that seldom changes does not keep the observers of old tokens.
+- **A renewed token is a new credential**, so without `clientOf` a device has a context and its observations once for each
+  token. If several issuers name their devices as they like, use the issuer and the subject together.
+- `ExpiringContexts` also goes by the `exp` of a CCS and by the last day of a certificate, and by those of pinned
+  credentials. With a `clockTolerance` in `TrustedIssuers`, give it the same one.
+- **To revoke a token before it expires**, refuse it in the `ExpectedSubject` of `TrustedIssuers`, by its subject or its
+  ID, and in the access policy, and call `recheckObservations()`.
+- On the client's side nothing ends by itself. A device that should not trust its gateway longer than the gateway's
+  token says runs EDHOC again at `session.edhoc.peerCredential.verifiedClaims?.expirationTime`.
+
 ### Fresh requests
 
 OSCORE keeps a command from being read, changed or processed twice, but not from being late: someone on the path can hold

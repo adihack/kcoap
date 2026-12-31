@@ -99,7 +99,8 @@ import kotlin.time.TimeSource
  * kept with [config] for every later session (docs/adr/0001-crypto-capabilities.md).
  *
  * @param contexts where the OSCORE context of every completed session goes, and where C_R is checked
- *   against the Recipient IDs in use.
+ *   against the Recipient IDs in use. A context outlives the credential that the client authenticated with, unless
+ *   [ExpiringContexts] is around the repository.
  * @param pendingSessionLifetime how long a session waits for message_3: by default MAX_TRANSMIT_WAIT
  *   (93 s, RFC 7252 §4.8.2), about as long as a client retransmits message_3 and waits for its answer.
  * @param pendingSessionGracePeriod how long a session waiting for message_3 is safe from eviction: by

@@ -157,9 +157,18 @@ public final class dev/kcoap/edhoc/oscore/EdhocTransferException : dev/kcoap/edh
 	public final fun getResponse ()Ldev/kcoap/coap/CoapResponse;
 }
 
+public final class dev/kcoap/edhoc/oscore/ExpiringContexts : dev/kcoap/oscore/MutableSecurityContextRepository {
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Lkotlin/time/Clock;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Lkotlin/time/Clock;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun add (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun addIfAbsent (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun find ([B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun remove (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class dev/kcoap/edhoc/oscore/OneContextPerCredential : dev/kcoap/edhoc/oscore/EdhocSessionListener {
-	public fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;)V
-	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Lkotlin/jvm/functions/Function1;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Lkotlin/jvm/functions/Function1;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun onEstablished (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

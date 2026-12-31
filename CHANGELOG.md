@@ -345,6 +345,9 @@ Security:
 - **Tokens as EDHOC credentials** (`kcwt`, RFC 9528 §3.5): a server trusts the issuer of its devices instead of a list
   of their keys, with `TrustedCredentials(cwtValidator = TrustedIssuers(...))`. What the issuer says about a peer is in
   `EdhocSession.peerCredential.verifiedClaims` ([example](kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list)).
+- **`ExpiringContexts`**, a repository around another one, ends an OSCORE context when the token or certificate of its
+  peer expires, on servers that are given it ([guide](docs/guide-client-server.md#clients-with-a-token)). Without it the
+  context stays, since EDHOC looks at the credential during the handshake only.
 - **`KtorTlsListener`**, a `coaps+tcp` server on the JVM and Android, with optional or required client certificates that
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).
@@ -360,7 +363,7 @@ Security:
   the same `ClientContexts`.
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
   observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
-  its own.
+  its own. For devices with tokens, `clientOf` says what stays the same when a token is renewed.
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central

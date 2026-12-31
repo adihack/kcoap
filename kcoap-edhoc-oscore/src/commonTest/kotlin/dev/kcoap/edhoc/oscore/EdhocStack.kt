@@ -103,13 +103,14 @@ internal class EdhocStack private constructor(
             amplification: AmplificationPolicy = AmplificationPolicy.Q_BLOCK_BURSTS,
             responseCache: ResponseCacheConfig? = null,
             requestTimeout: Duration? = null,
+            repository: MutableSecurityContextRepository = InMemoryContextRepository(),
             clientLimits: CoapEndpointConfig.Builder.() -> Unit = {},
             edhoc: suspend (Peers, CountingContexts) -> EdhocServer = { them, contexts ->
                 EdhocServer(them.responderConfig(), crypto, contexts, timeSource = testScheduler.timeSource)
             },
         ): EdhocStack {
             val credentials = peers ?: Peers.create(crypto)
-            val contexts = CountingContexts()
+            val contexts = CountingContexts(repository)
             val edhocServer = edhoc(credentials, contexts)
             val stored = mutableListOf<ByteArray>()
             val handled = mutableListOf<String>()
@@ -182,7 +183,7 @@ internal class EdhocStack private constructor(
 
 /** A context repository that counts the contexts EDHOC [added], one per completed session. */
 internal class CountingContexts(
-    private val delegate: InMemoryContextRepository = InMemoryContextRepository(),
+    private val delegate: MutableSecurityContextRepository = InMemoryContextRepository(),
 ) : MutableSecurityContextRepository by delegate {
     var added = 0
         private set
