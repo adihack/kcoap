@@ -127,7 +127,8 @@ Settings → Builds):
 | Root directory | `web` |
 | Build command | `python3 ../scripts/check-site` (it builds nothing; a failed check stops the deploy) |
 | Deploy command | `npx wrangler deploy`; pinned: `npx wrangler@4.152.0 deploy` (below) |
-| Non-production branch command | `npx wrangler versions upload`; pinned: `npx wrangler@4.152.0 versions upload` |
+| Preview command (every branch but `main`) | `npx wrangler preview`; pinned: `npx wrangler@4.152.0 preview` |
+| Domain for previews (Domains → Add domain, enabled for *Preview*) | `rc.kcoap.dev` |
 | Build watch paths (optional) | include `web/*`, so only changes to the site start a build |
 
 **Wrangler's version.** There is no `package.json`, so a bare `npx wrangler` installs whatever Wrangler is
@@ -149,22 +150,26 @@ change to `web/` anyway. A ruleset on `main` also requires the "Website" check, 
 the eight CI checks, so a change that fails it cannot merge either.
 
 The Worker's name in the dashboard must stay `kcoap`, the `name` in `wrangler.jsonc`, or the build fails.
-Current Cloudflare documentation calls the non-production setting **Preview command** and gives it the
-default `npx wrangler preview`, which creates a Preview; `npx wrangler versions upload` creates a version
-with its own URL instead. Neither touches production.
 
-`wrangler.jsonc` sets `name`, `compatibility_date`, `workers_dev`, `preview_urls` and `assets`
+**Previews.** Every push to another branch runs the build command and then the *Preview command*,
+`npx wrangler preview`, which puts that branch's site at an address of its own under `rc.kcoap.dev`. It never
+touches production. It needs the `previews` block in `wrangler.jsonc`, which may be empty: without it every
+such build failed until 25 December 2026. Cloudflare keeps a wildcard DNS record and a certificate for
+`*.rc.kcoap.dev`; `rc.kcoap.dev` itself answers nothing. The previews are public. `_headers` sends them
+`X-Robots-Tag: noindex`, which Cloudflare adds by itself only on `workers.dev`, and `scripts/check-site` fails
+when a rule would send that header to kcoap.dev. To close them to others, use Cloudflare Access. To have
+none, clear *Enable Preview Builds* (Settings → Build → Branch control).
+
+`wrangler.jsonc` sets `name`, `compatibility_date`, `workers_dev`, `preview_urls`, `previews` and `assets`
 (`directory`, `not_found_handling`, `html_handling`). It has no `main`, because the Worker serves assets
 only, and no `routes`: the custom domain is attached in the dashboard (Settings → Domains & Routes), which
 is what Cloudflare's documentation describes for routes managed in the dashboard ("remove the `route` and
 `routes` keys from your config file and add `workers_dev = false`"). Without `routes`, `workers_dev` would
 default to true and the site would also answer on the account's `workers.dev` subdomain, so it is set to
 `false`; Wrangler then logs that the Worker has no deploy targets of its own, and kcoap.dev keeps serving
-the new version. `"preview_urls": false` also turns off the version and preview URLs, which live on
-`workers.dev` too; left out, Wrangler would keep whatever the Worker had. Both apply on every deploy, so
-the dashboard cannot turn them back on for long. A build for another branch still uploads a version; it
-only has no URL to open. If the preview command fails because of that, set it to
-`npx wrangler versions upload`, or turn off builds for non-production branches.
+the new version. `"preview_urls": false` also turns off the version and preview URLs on `workers.dev`; left
+out, Wrangler would keep whatever the Worker had. Both apply on every deploy, so the dashboard cannot turn
+them back on for long. The previews' own domain is a separate setting and stays on.
 
 **www.kcoap.dev** redirects to kcoap.dev with a zone rule; the Worker never sees it. In the dashboard
 (kcoap.dev → Rules → Overview → Create rule → Redirect Rule): match the wildcard pattern
@@ -251,6 +256,10 @@ Read on 6 November 2026:
   https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
 - Production branch and builds for other branches:
   https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/
+- Previews, the `previews` block, their domain, and who can see them:
+  https://developers.cloudflare.com/workers/previews/configuration/,
+  https://developers.cloudflare.com/workers/previews/custom-domains/ and
+  https://developers.cloudflare.com/workers/previews/
 - Build watch paths: https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/
 - Custom Domains, DNS records and certificates, and why `www` needs a redirect rule and a proxied placeholder
   record: https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
@@ -283,8 +292,20 @@ Central Portal deployment is published and the artifacts are on Maven Central
   Maven Central and GitHub Packages cards. A release with a checklist of its own gets a record like "What
   0.1.0 needed".
 - On the home page, the hero's status line and the release card.
+- The red boxes "Do not use 0.1.0 in production" on `/`, `/start/`, `/releases/` and in the six guides, and the two links
+  "to try out only" that lead to them. They go when the site names 0.2.0.
 - The meta descriptions of `/start/`, `/start/jvm/` and `/releases/`, and the `lastmod` dates in
   `sitemap.xml`.
+
+For 0.2.0 also, which the search below does not find:
+
+- `/start/apple/` and the module table on `/start/` say that `kcoap-transport-ktor` runs on ktor-network's sockets.
+  On Apple and Linux native the sockets are kcoap's own, and only the selector is ktor's.
+- The answers to "configure an EndpointResolver" on `/start/jvm/` and `/start/linux/` can name
+  `CoapClientConfig { resolver = DnsEndpointResolver() }`.
+- The first server on `/start/browser/` has to list the page of the Gradle plugin's development server, or it answers it
+  with 403: `KtorWebSocketListener.start(CIO, "127.0.0.1", 8080, allowedOrigins = listOf("http://localhost:8081"))`,
+  with the port that the development server prints (8081 while the CoAP server has 8080).
 
 `grep -rn -e '0\.1\.0' -e SNAPSHOT web/public web/TEMPLATE.md` lists the places. Run `scripts/check-site` and
 commit. This was done for 0.1.0 on 7 November 2026.
@@ -302,6 +323,6 @@ Some pages state the project's state on a given day. Update them when it changes
   on `/releases/` and the date beside them: the record of what 0.1.0 waited for, all 13 merged by
   6 November 2026 (TEMPLATE.md, section 7).
 - The state of the work packages that the pages describe: TLS, the browser topology through libcoap's proxy,
-  the Swift smoke test (passing in CI since its first run on 6 November 2026), post-quantum EDHOC on Android
-  (not run on a device).
+  the Swift smoke test (passing in CI since its first run on 6 November 2026), the runs on Android
+  (emulators, no physical phone).
 - The `lastmod` dates in `sitemap.xml`: 7 November 2026 for every page.

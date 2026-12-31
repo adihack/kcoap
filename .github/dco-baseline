@@ -4,6 +4,6 @@
 # when the DCO lands, to the last commit before it: the tip of feat/protocol-core that the DCO is merged
 # into. After that it does not change.
 #
-# In CI the check reads this file from the base branch, never from the pull request, so a change here
+# In CI the check reads this file from the base commit, never from the pull request, so a change here
 # applies only once it has merged.
 70b1f51f5061a490d0ca94e52d03406bdd7ed3e6

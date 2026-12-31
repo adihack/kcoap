@@ -18,7 +18,7 @@ package dev.kcoap.common
  * Catching `KcoapException` handles every such failure of any kcoap call at once; catching the subtype handles
  * those of one protocol. The signals of the SPIs between the layers stay outside this root, since each layer
  * translates them at its boundary: `MessageSecurityException`, `CoapFormatException`, `SessionEndedException`,
- * `AeadAuthenticationException`, `UnsupportedAlgorithmException` and `CertificateValidationException`.
+ * `AeadAuthenticationException` and `UnsupportedAlgorithmException`.
  *
  * **Swift and Objective-C.** The public suspend entry points (the `CoapClient` requests, `discover` and `ping`,
  * the EDHOC steps, `SecurityContext.derive` and the others) list this class and `CancellationException` in

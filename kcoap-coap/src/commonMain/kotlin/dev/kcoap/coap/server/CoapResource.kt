@@ -56,6 +56,28 @@ public abstract class CoapResource(public val name: String) {
      */
     public open val access: AccessPolicy? get() = null
 
+    /**
+     * Whether requests to this resource, and to everything below it that sets nothing itself, must be fresh (RFC 9175
+     * §2.3): a request held back by an attacker then has no effect when it arrives late. Null inherits the parent's, and
+     * a tree that sets none asks for nothing.
+     */
+    public open val freshness: RequestFreshness? get() = null
+
+    /** The Echo values of this resource and of those that inherit its [freshness]. */
+    internal val echoValues: EchoValues = EchoValues()
+
+    /**
+     * Refuses every Echo value given out so far by the resource whose [freshness] governs this one: from now on only a
+     * request made after this call is fresh. Call it when an event makes older requests wrong, such as a changed
+     * configuration, and when the device wakes up and its clock stood still meanwhile (RFC 9175 Appendix A). A resource
+     * below with a setting of its own has its own values. Requests already accepted are not recalled.
+     */
+    public fun expireEchoValues() {
+        var current: CoapResource? = this
+        while (current != null && current.freshness == null) current = current.parent
+        current?.echoValues?.expire()
+    }
+
     /** Whether GET or FETCH with Observe registers observers (RFC 7641 §4.1); see [ObservableResource]. */
     public open val isObservable: Boolean get() = false
 

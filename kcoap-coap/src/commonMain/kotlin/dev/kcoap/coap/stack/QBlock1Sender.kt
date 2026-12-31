@@ -40,13 +40,17 @@ import kotlin.time.Duration
  * - A 4.01 with Echo (RFC 9175 §2.3) to a block sent before the first such challenge has that block sent
  *   again, once per challenge: a server that checks freshness challenges every block of the burst that was
  *   already on its way. The driver adds the Echo value to the copy and every later block. A 4.01 with Echo to
- *   a block that carried Echo ends the body and is delivered, so a server that keeps asking cannot loop.
+ *   a block that carried Echo comes from a resource that asks itself, once the server had the whole body: it answers
+ *   every copy of a block with that 4.01 (§4.3). So the upload starts over once, with the value on every block and a new
+ *   Request-Tag; if blocks are still unsent or it did already, the 4.01 ends the body and is delivered, and a server that
+ *   keeps asking cannot loop.
  * - A 4.13 whose Q-Block1 or Block1 names a smaller block size restarts the upload once, with that size and a
  *   new Request-Tag ([QBlockAction.Restart], RFC 7959 §2.9.3).
  * - Tokens: once a 2.31 confirms blocks, their requests are released, except the one that carried the latest
  *   2.31, on which the server may still send a 4.08 (§7.2); a Confirmable block acknowledged while later
- *   blocks are still unsent is released too, since it cannot complete the body; when the body ends every
- *   request but the one with the final response is released.
+ *   blocks are still unsent is released too, since it cannot complete the body, except the first one acknowledged:
+ *   a server without Q-Block that answers separately sends its 4.02 after the Empty ACK (RFC 7252 §5.2.2); when the
+ *   body ends every request but the one with the final response is released.
  * - A Non-confirmable body holds at most [maxTokens] requests before it hears from the server: a set that
  *   would hold more waits until a 2.31 or a 4.08 releases some. A server that sends no 2.31 while an
  *   earlier set has a gap (libcoap) answers with its 4.08 NON_RECEIVE_TIMEOUT after the last block it got,
@@ -65,6 +69,7 @@ import kotlin.time.Duration
  *   (RFC 8323 §6).
  * @param maxTokens how many requests a Non-confirmable body holds at most before a set waits for the server;
  *   at least two sets' worth, so a set always fits next to the one a 2.31 or a 4.08 answers.
+ * @param maySendAgain whether a 4.01 with Echo to a block that had a value may start the upload over.
  */
 internal class QBlock1Sender(
     val size1: Int,
@@ -76,6 +81,7 @@ internal class QBlock1Sender(
     private val mayRestart: Boolean = true,
     private val allowsBert: Boolean = false,
     private val maxTokens: Int = defaultMaxTokens(timing),
+    private val maySendAgain: Boolean = true,
 ) {
     init {
         require(size1 >= 0) { "Negative body size: $size1" }
@@ -109,6 +115,9 @@ internal class QBlock1Sender(
     private var silenceResends = 0
     private var last408At: Duration? = null
     private var latest231: Int? = null
+
+    /** The Confirmable block acknowledged first, whose request is held for a 4.02 ([releaseFirstAcknowledged]). */
+    private var firstAcknowledged: Int? = null
 
     /** Whether the next set waits for a 2.31 or a 4.08 to release tokens, since [maxTokens] would be exceeded. */
     private var isWaiting = false
@@ -203,6 +212,9 @@ internal class QBlock1Sender(
             }
             response.code == CoapCode.UNAUTHORIZED && options.echo != null && sequence < (echoFrom ?: numbers.size) ->
                 onEchoChallenge(now, sequence, num)
+            // Not processed, so this is safe for POST as well (RFC 9175 §2.3).
+            response.code == CoapCode.UNAUTHORIZED && options.echo != null && maySendAgain && !hasUnsent ->
+                finish(sequence = null) + QBlockAction.Restart(blockSize)
             else -> {
                 val smaller = if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && mayRestart) smallerSize(response) else null
                 if (smaller != null) {
@@ -218,19 +230,28 @@ internal class QBlock1Sender(
      * The Confirmable block [sequence] was acknowledged with an Empty ACK: the next block may go. While blocks
      * remain unsent, the acknowledged one cannot be the block that completes the body, so its token cannot
      * carry the final response and is released (RFC 9177 §4.3), which keeps a long body from holding a token
-     * per block.
+     * per block. The first one's is held all the same, while there is room ([releaseFirstAcknowledged]): an Empty ACK
+     * says that the block arrived, not that the server takes Q-Block, so the 4.02 of a server that does not may still
+     * follow (RFC 7252 §5.2.2).
      */
     fun onAcknowledged(now: Duration, sequence: Int): List<QBlockAction<Int>> {
         if (isFinished || mode != BodyMode.CON || numberOf(sequence) == null) return emptyList()
         lastActivity = now
         val actions = ArrayList<QBlockAction<Int>>()
-        if (sequence in held && hasUnsent()) release(listOf(sequence), actions)
+        if (firstAcknowledged == null) firstAcknowledged = sequence
+        if (sequence in held && hasUnsent && sequence != firstAcknowledged) release(listOf(sequence), actions)
         sendNext(now, actions)
         return actions
     }
 
-    /** Whether some block of the body has not been sent yet. */
-    private fun hasUnsent(): Boolean = sent.received < count
+    /**
+     * The endpoint has no room for the request of the next block: the one that [onAcknowledged] kept for a 4.02 goes
+     * after all. Returns its sequence number, or null when none is kept.
+     */
+    fun releaseFirstAcknowledged(): Int? = firstAcknowledged?.takeIf { held.size > 1 && held.remove(it) }
+
+    /** Whether some block of the body has not been sent yet, so that no server can have all of it. */
+    val hasUnsent: Boolean get() = sent.received < count
 
     /** The messaging layer gave up on the Confirmable block [sequence] after MAX_RETRANSMIT (RFC 7252 §4.2). */
     fun onTimeout(now: Duration, sequence: Int): List<QBlockAction<Int>> {
@@ -256,6 +277,8 @@ internal class QBlock1Sender(
     private fun onEchoChallenge(now: Duration, sequence: Int, num: Long): List<QBlockAction<Int>> {
         if (!challenged.add(sequence)) return listOf(QBlockAction.Drop("Request $sequence was challenged before"))
         if (echoFrom == null) echoFrom = numbers.size
+        // The copy is acknowledged anew, and a 4.02 to it may follow as well.
+        if (firstAcknowledged == sequence) firstAcknowledged = null
         return listOf(send(now, num))
     }
 

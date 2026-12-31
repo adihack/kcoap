@@ -6,6 +6,14 @@ package dev.kcoap.coap
  *
  * Typed properties decode the options this library knows; [first] and [all] give raw access to any
  * option, including ones registered by the application.
+ *
+ * A peer may send any option with any value. RFC 7252 §5.4.3 treats one outside the length range of its definition
+ * ([CoapOptions]) like an unrecognized option, and so does kcoap one that should be a string (§3.2) and is no UTF-8:
+ * the typed property of an elective option ignores it, as if the option were absent ([maxAge] then has its default).
+ * A malformed critical option makes its whole message unacceptable (§5.4.1) instead: kcoap-coap's stack rejects such
+ * a message before a resource or a caller sees it, and [uriPort], [accept], [block1], [block2], [qBlock1], [qBlock2]
+ * and [qBlock2List] throw for a value they cannot decode where the options were not checked, as in a
+ * `MessageInterceptor`.
  */
 public class OptionSet private constructor(private val options: List<CoapOption>) : Iterable<CoapOption> {
 
@@ -21,31 +29,42 @@ public class OptionSet private constructor(private val options: List<CoapOption>
 
     public fun all(number: Int): List<CoapOption> = options.filter { it.number == number }
 
+    /**
+     * The elective option [definition], or null when there is none or it is ignored as malformed (RFC 7252 §5.4.3).
+     * Only the first one counts (§5.4.5), also when it is the one ignored.
+     */
+    private fun elective(definition: OptionDefinition): CoapOption? =
+        first(definition.number)?.takeIf { it.isWellFormed }
+
+    /** Every occurrence of the repeatable elective [definition] that is not ignored as malformed (RFC 7252 §5.4.3). */
+    private fun allElective(definition: OptionDefinition): List<CoapOption> =
+        all(definition.number).filter { it.isWellFormed }
+
     public val uriHost: String? get() = first(CoapOptions.URI_HOST.number)?.stringValue()
     public val uriPort: Int? get() = first(CoapOptions.URI_PORT.number)?.uintValue()?.toInt()
     public val uriPath: List<String> get() = all(CoapOptions.URI_PATH.number).map { it.stringValue() }
     public val uriQuery: List<String> get() = all(CoapOptions.URI_QUERY.number).map { it.stringValue() }
-    public val locationPath: List<String> get() = all(CoapOptions.LOCATION_PATH.number).map { it.stringValue() }
-    public val locationQuery: List<String> get() = all(CoapOptions.LOCATION_QUERY.number).map { it.stringValue() }
+    public val locationPath: List<String> get() = allElective(CoapOptions.LOCATION_PATH).map { it.stringValue() }
+    public val locationQuery: List<String> get() = allElective(CoapOptions.LOCATION_QUERY).map { it.stringValue() }
     public val proxyUri: String? get() = first(CoapOptions.PROXY_URI.number)?.stringValue()
     public val proxyScheme: String? get() = first(CoapOptions.PROXY_SCHEME.number)?.stringValue()
 
     /** Uri-Path joined with "/" and a leading "/", or "/" when there is none. */
     public val path: String get() = uriPath.joinToString(separator = "/", prefix = "/")
 
-    public val contentFormat: Int? get() = first(CoapOptions.CONTENT_FORMAT.number)?.uintValue()?.toInt()
+    public val contentFormat: Int? get() = elective(CoapOptions.CONTENT_FORMAT)?.uintValue()?.toInt()
     public val accept: Int? get() = first(CoapOptions.ACCEPT.number)?.uintValue()?.toInt()
 
     /** Max-Age in seconds; RFC 7252 §5.10.5 defaults it to 60 when absent. */
-    public val maxAge: Long get() = first(CoapOptions.MAX_AGE.number)?.uintValue() ?: 60
-    public val etags: List<ByteArray> get() = all(CoapOptions.ETAG.number).map { it.value }
+    public val maxAge: Long get() = elective(CoapOptions.MAX_AGE)?.uintValue() ?: 60
+    public val etags: List<ByteArray> get() = allElective(CoapOptions.ETAG).map { it.value }
     public val ifMatch: List<ByteArray> get() = all(CoapOptions.IF_MATCH.number).map { it.value }
     public val ifNoneMatch: Boolean get() = CoapOptions.IF_NONE_MATCH.number in this
 
-    public val observe: Long? get() = first(CoapOptions.OBSERVE.number)?.uintValue()
+    public val observe: Long? get() = elective(CoapOptions.OBSERVE)?.uintValue()
     public val block1: BlockOption? get() = first(CoapOptions.BLOCK1.number)?.let { BlockOption.fromUint(it.uintValue()) }
     public val block2: BlockOption? get() = first(CoapOptions.BLOCK2.number)?.let { BlockOption.fromUint(it.uintValue()) }
-    public val size1: Long? get() = first(CoapOptions.SIZE1.number)?.uintValue()
+    public val size1: Long? get() = elective(CoapOptions.SIZE1)?.uintValue()
 
     /** The Q-Block1 option (RFC 9177 §4.2), which a message carries at most once. */
     public val qBlock1: BlockOption? get() = first(CoapOptions.Q_BLOCK1.number)?.let { BlockOption.fromUint(it.uintValue()) }
@@ -55,14 +74,14 @@ public class OptionSet private constructor(private val options: List<CoapOption>
 
     /** Every Q-Block2 option in order: one per block a request for missing blocks asks for (RFC 9177 §4.4). */
     public val qBlock2List: List<BlockOption> get() = all(CoapOptions.Q_BLOCK2.number).map { BlockOption.fromUint(it.uintValue()) }
-    public val size2: Long? get() = first(CoapOptions.SIZE2.number)?.uintValue()
+    public val size2: Long? get() = elective(CoapOptions.SIZE2)?.uintValue()
 
     public val oscore: ByteArray? get() = first(CoapOptions.OSCORE.number)?.value
     public val edhoc: Boolean get() = CoapOptions.EDHOC.number in this
-    public val echo: ByteArray? get() = first(CoapOptions.ECHO.number)?.value
-    public val requestTags: List<ByteArray> get() = all(CoapOptions.REQUEST_TAG.number).map { it.value }
-    public val hopLimit: Int? get() = first(CoapOptions.HOP_LIMIT.number)?.uintValue()?.toInt()
-    public val noResponse: Int? get() = first(CoapOptions.NO_RESPONSE.number)?.uintValue()?.toInt()
+    public val echo: ByteArray? get() = elective(CoapOptions.ECHO)?.value
+    public val requestTags: List<ByteArray> get() = allElective(CoapOptions.REQUEST_TAG).map { it.value }
+    public val hopLimit: Int? get() = elective(CoapOptions.HOP_LIMIT)?.uintValue()?.toInt()
+    public val noResponse: Int? get() = elective(CoapOptions.NO_RESPONSE)?.uintValue()?.toInt()
 
     public fun toBuilder(): Builder = Builder(options)
 
@@ -97,13 +116,17 @@ public class OptionSet private constructor(private val options: List<CoapOption>
 
         public fun clear(): Builder = apply { options.clear() }
 
-        /** Splits [path] on "/" into Uri-Path options; empty segments around slashes are dropped. */
-        public fun uriPath(path: String): Builder = apply {
-            remove(CoapOptions.URI_PATH.number)
-            path.split('/').filter { it.isNotEmpty() }.forEach { add(CoapOption.string(CoapOptions.URI_PATH.number, it)) }
-        }
+        /**
+         * Splits [path] on "/" into Uri-Path options; empty segments around slashes are dropped.
+         *
+         * @throws IllegalArgumentException for a segment "." or "..", which a reference resolves first (RFC 7252
+         *   §5.10.1): [CoapUri.parse] and [CoapUri.resolve] do.
+         */
+        public fun uriPath(path: String): Builder = uriPathSegments(path.split('/').filter { it.isNotEmpty() })
 
+        /** @throws IllegalArgumentException for a segment "." or ".." (RFC 7252 §5.10.1). */
         public fun uriPathSegments(segments: List<String>): Builder = apply {
+            segments.forEach { requireNoDotSegment("Uri-Path", it) }
             remove(CoapOptions.URI_PATH.number)
             segments.forEach { add(CoapOption.string(CoapOptions.URI_PATH.number, it)) }
         }
@@ -111,7 +134,13 @@ public class OptionSet private constructor(private val options: List<CoapOption>
         public fun uriQuery(query: String): Builder = add(CoapOption.string(CoapOptions.URI_QUERY.number, query))
         public fun uriHost(host: String): Builder = set(CoapOption.string(CoapOptions.URI_HOST.number, host))
         public fun uriPort(port: Int): Builder = set(CoapOption.uint(CoapOptions.URI_PORT.number, port.toLong()))
-        public fun locationPath(segment: String): Builder = add(CoapOption.string(CoapOptions.LOCATION_PATH.number, segment))
+
+        /** @throws IllegalArgumentException for the segment "." or ".." (RFC 7252 §5.10.7). */
+        public fun locationPath(segment: String): Builder {
+            requireNoDotSegment("Location-Path", segment)
+            return add(CoapOption.string(CoapOptions.LOCATION_PATH.number, segment))
+        }
+
         public fun locationQuery(query: String): Builder = add(CoapOption.string(CoapOptions.LOCATION_QUERY.number, query))
         public fun proxyUri(uri: String): Builder = set(CoapOption.string(CoapOptions.PROXY_URI.number, uri))
         public fun proxyScheme(scheme: String): Builder = set(CoapOption.string(CoapOptions.PROXY_SCHEME.number, scheme))
@@ -146,6 +175,9 @@ public class OptionSet private constructor(private val options: List<CoapOption>
         public fun noResponse(value: Int): Builder = set(CoapOption.uint(CoapOptions.NO_RESPONSE.number, value.toLong()))
 
         public fun build(): OptionSet = OptionSet(options.sortedBy { it.number })
+
+        private fun requireNoDotSegment(option: String, segment: String) =
+            require(!isDotSegment(segment)) { "$option must not be \"$segment\" (RFC 7252 §5.10)" }
     }
 
     public companion object {

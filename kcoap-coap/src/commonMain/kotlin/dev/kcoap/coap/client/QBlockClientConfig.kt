@@ -59,7 +59,10 @@ public enum class QBlockMode {
  *   security layer refuses to send, before a protection is installed, finds nothing and keeps nothing. The
  *   server has to opt in too
  *   (`QBlockServerConfig.withMessageSecurity`), or it answers 4.02, or a Reset to a Non-confirmable request,
- *   and the request is sent again with RFC 7959. Observations take it too: every block of a notification body
+ *   and the request is sent again with RFC 7959. Not a POST or PATCH after a Reset: no key protects a Reset, so one
+ *   that says "not processed" may be forged while the server processes the request, which ends with
+ *   `CoapException.Reason.RESET` as it does without Q-Block. Q-Block then rests for a minute at most, or in
+ *   [QBlockMode.PROBE] until the server is probed again. Observations take it too: every block of a notification body
  *   is a notification with a Partial IV of its own (RFC 9177 §4.5, RFC 8613 §4.1.3.5.2), so the security layer
  *   must take the blocks of the freshest body in any order while it still refuses replays (§7.4.1) and older
  *   bodies, as `OscoreClient` does with a replay window per registration; the stack leaves the ordering of

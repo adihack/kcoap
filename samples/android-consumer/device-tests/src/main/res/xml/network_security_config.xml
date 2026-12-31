@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NetworkSecurityConfigTest: three names of the loopback interface, each with other trust. -->
+<network-security-config>
+    <!-- 127.0.0.1 and everything else: the authorities of the system, and none of the test's. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- The authority that this build made. -->
+    <domain-config>
+        <domain>localhost</domain>
+        <trust-anchors>
+            <certificates src="@raw/device_test_ca" />
+        </trust-anchors>
+    </domain-config>
+    <!-- The same authority, and a pin that no key of the test has. -->
+    <domain-config>
+        <domain>ip6-localhost</domain>
+        <trust-anchors>
+            <certificates src="@raw/device_test_ca" />
+        </trust-anchors>
+        <pin-set>
+            <pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>

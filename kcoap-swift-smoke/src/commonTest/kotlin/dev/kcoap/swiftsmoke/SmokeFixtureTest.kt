@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class SmokeFixtureTest {
         builder.echoRetry = false
         builder.securityReserve = 0
         builder.observeCancellation = ObserveCancellation.FORGET
+        builder.security = SmokeFixture.plainSecurity
         SmokeFixture.applyRequestTimeout(builder, 300)
         return builder.build()
     }
@@ -39,6 +41,7 @@ class SmokeFixtureTest {
         assertFalse(config.echoRetry)
         assertEquals(0, config.securityReserve)
         assertEquals(ObserveCancellation.FORGET, config.observeCancellation)
+        assertSame(SmokeFixture.plainSecurity, config.security)
         assertEquals(300.milliseconds, config.requestTimeout)
         assertEquals(300, SmokeFixture.requestTimeoutMilliseconds(config))
         assertEquals(-1, SmokeFixture.requestTimeoutMilliseconds(CoapClientConfig.Default))

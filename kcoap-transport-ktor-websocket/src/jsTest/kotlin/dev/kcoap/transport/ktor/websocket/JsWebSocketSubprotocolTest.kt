@@ -8,13 +8,17 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.websocket.ChannelOverflow
 import io.ktor.websocket.close
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -72,6 +76,41 @@ class JsWebSocketSubprotocolTest {
         }
     }
 
+    /**
+     * RFC 6455 §10.2: a browser says in the Origin header which page opens a WebSocket, and a listener that does not
+     * list it refuses it. Node.js sends no Origin, so only a browser shows this.
+     */
+    @Test
+    fun rfc6455Section10_2AListenerThatDoesNotListThePageRefusesIt() = real {
+        val page = BrowserPage.current() ?: return@real
+        val message = assertRefused(page.strict).message.orEmpty()
+        assertTrue("allowedOrigins" in message, "it says what to look at, since the browser does not: $message")
+    }
+
+    /** The settings that the README gives for a client of the application's own on the Js engine, which refuses others. */
+    @Test
+    fun aClientWithTheDocumentedLimitsConnects() = real {
+        val page = BrowserPage.current()
+        val server = if (page == null) NodeWebSocketServer.start { coap } else null
+        val client = HttpClient {
+            install(WebSockets) {
+                channels {
+                    incoming = bounded(512, ChannelOverflow.CLOSE)
+                    outgoing = bounded(8)
+                }
+            }
+        }
+        try {
+            val connection = assertIs<MessageConnection>(KtorWebSocketConnector(client).connect(page?.coap ?: server!!.endpoint))
+            connection.send(byteArrayOf(1, 2, 3))
+            assertContentEquals(byteArrayOf(1, 2, 3), connection.receive(), "the server echoes binary frames")
+            connection.close()
+        } finally {
+            client.close()
+            server?.close()
+        }
+    }
+
     private suspend fun assertNegotiatesCoap(endpoint: Endpoint.WebSocket) {
         // What the connector relies on: the subprotocol the server selected, read back from the handshake.
         val client = HttpClient { install(WebSockets) }
@@ -87,19 +126,21 @@ class JsWebSocketSubprotocolTest {
         try {
             val connection = assertIs<MessageConnection>(connector.connect(endpoint))
             assertEquals(endpoint, connection.remote)
+            connection.limitMessageSize(8704) // as an endpoint does; the runtime has no such limit
             val message = ByteArray(1500) { it.toByte() }
             connection.send(message)
             assertContentEquals(message, connection.receive(), "the server echoes binary frames")
-            connection.close()
+            val took = measureTime { connection.close() }
+            assertTrue(took < 900.milliseconds, "the server answers the Close frame at once, and closing took $took")
         } finally {
             connector.close()
         }
     }
 
-    private suspend fun assertRefused(endpoint: Endpoint.WebSocket) {
+    private suspend fun assertRefused(endpoint: Endpoint.WebSocket): Throwable {
         val connector = KtorWebSocketConnector()
         try {
-            assertFails { connector.connect(endpoint) }
+            return assertFails { connector.connect(endpoint) }
         } finally {
             connector.close()
         }

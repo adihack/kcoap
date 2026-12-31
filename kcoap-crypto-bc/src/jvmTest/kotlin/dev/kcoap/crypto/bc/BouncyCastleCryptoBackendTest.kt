@@ -285,7 +285,7 @@ class BouncyCastleCryptoBackendTest {
 
     /**
      * ML-KEM and ML-DSA need nothing from the classical backend but randomness, so they work on top of a minimal
-     * one; the classical asymmetric operations it lacks stay unsupported.
+     * one; the classical asymmetric operations it lacks stay unsupported, but for what [ClassicalGaps] has.
      */
     @Test
     fun postQuantumWorksOnAMinimalClassicalBackend() = runTest {
@@ -297,12 +297,12 @@ class BouncyCastleCryptoBackendTest {
         val signature = minimal.sign(SignatureAlgorithm.ML_DSA_44, dsa.privateKey, data)
         assertTrue(minimal.verify(SignatureAlgorithm.ML_DSA_44, dsa.publicKey, data, signature))
 
-        assertFailsWith<UnsupportedAlgorithmException> { minimal.generateKeyPair(KeyType.X25519) }
-        val x25519 = minimal.importKeyPair(KeyType.X25519, ByteArray(32), ByteArray(32))
-        assertFailsWith<UnsupportedAlgorithmException> { minimal.keyAgreement(x25519.privateKey, ByteArray(32)) }
-        assertFailsWith<UnsupportedAlgorithmException> { minimal.decapsulate(x25519.privateKey, ByteArray(32)) }
+        assertFailsWith<UnsupportedAlgorithmException> { minimal.generateKeyPair(KeyType.X448) }
+        val x448 = minimal.importKeyPair(KeyType.X448, ByteArray(56), ByteArray(56))
+        assertFailsWith<UnsupportedAlgorithmException> { minimal.keyAgreement(x448.privateKey, ByteArray(56)) }
+        assertFailsWith<UnsupportedAlgorithmException> { minimal.decapsulate(x448.privateKey, ByteArray(32)) }
         assertFailsWith<UnsupportedAlgorithmException> {
-            minimal.sign(SignatureAlgorithm.EDDSA, x25519.privateKey, data)
+            minimal.sign(SignatureAlgorithm.ES384, x448.privateKey, data)
         }
         assertFailsWith<UnsupportedAlgorithmException> {
             minimal.verify(SignatureAlgorithm.ES256, ByteArray(65), data, ByteArray(64))
@@ -371,13 +371,15 @@ class BouncyCastleCryptoBackendTest {
         }
         assertEquals(emptyList(), asked, "the post-quantum answers ask nobody")
 
-        assertFalse(pq.supports(KeyType.X25519))
-        assertFalse(pq.supports(SignatureAlgorithm.EDDSA))
-        assertFalse(pq.supports(AeadAlgorithm.CHACHA20_POLY1305))
+        assertTrue(pq.supports(KeyType.X25519) && pq.supports(KeyType.ED25519))
+        assertTrue(pq.supports(SignatureAlgorithm.EDDSA) && pq.supports(AeadAlgorithm.CHACHA20_POLY1305))
+        assertEquals(emptyList(), asked, "Bouncy Castle has them, whoever runs them")
+
+        assertFalse(pq.supports(KeyType.P256))
+        assertFalse(pq.supports(SignatureAlgorithm.ES256))
+        assertTrue(pq.supports(AeadAlgorithm.A128GCM))
         assertTrue(pq.supports(HashAlgorithm.SHA_256))
-        val expected = listOf<Any>(
-            KeyType.X25519, SignatureAlgorithm.EDDSA, AeadAlgorithm.CHACHA20_POLY1305, HashAlgorithm.SHA_256,
-        )
+        val expected = listOf<Any>(KeyType.P256, SignatureAlgorithm.ES256, AeadAlgorithm.A128GCM, HashAlgorithm.SHA_256)
         assertEquals(expected, asked)
         assertTrue(backend.supports(KeyType.P256), "the default classical backend has P-256")
     }

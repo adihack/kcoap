@@ -107,6 +107,13 @@ class LoggerTest {
     }
 
     @Test
+    fun payloadDumpsStayAsTheyAreUntilTheyAreTurnedOff() {
+        val dumping = LogConfig.build { payloadDumps = true }
+        assertEquals(true, dumping.toBuilder().build().payloadDumps)
+        assertEquals(false, dumping.toBuilder().apply { payloadDumps = false }.build().payloadDumps)
+    }
+
+    @Test
     fun brokenSinkIsIgnored() {
         val log = LoggerFactory(LogConfig.build { sink = LogSink { error("sink down") } }).logger("t")
         log.error { "still fine" }

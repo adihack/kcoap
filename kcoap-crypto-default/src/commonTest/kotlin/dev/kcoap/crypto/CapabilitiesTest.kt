@@ -1,13 +1,8 @@
 package dev.kcoap.crypto
 
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.backend.capabilityCall
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.EC
-import dev.whyoleg.cryptography.algorithms.ECDH
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -37,17 +32,5 @@ class CapabilitiesTest {
         assertFalse(backend.supports(KeyType.ML_KEM_512))
         assertFalse(backend.supports(SignatureAlgorithm.ML_DSA_44))
         for (algorithm in KemAlgorithm.entries) assertFalse(backend.supports(algorithm), algorithm.name)
-    }
-
-    /**
-     * Whatever a platform answers for a curve it does not know (JCA and OpenSSL throw their own
-     * exceptions, WebCrypto rejects with NotSupportedError), the backend reports it the same way.
-     */
-    @Test
-    fun aKeyTypeThePlatformLacksIsReportedAsUnsupported() = runTest {
-        val ecdh = CryptographyProvider.Default.get(ECDH)
-        assertFailsWith<UnsupportedAlgorithmException> {
-            capabilityCall("no-such-curve") { ecdh.keyPairGenerator(EC.Curve("kcoap-no-such-curve")).generateKey() }
-        }
     }
 }

@@ -1,3 +1,10 @@
+public final class dev/kcoap/edhoc/oscore/ClientContexts {
+	public fun <init> ()V
+	public fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getRepository ()Ldev/kcoap/oscore/MutableSecurityContextRepository;
+}
+
 public final class dev/kcoap/edhoc/oscore/CombinedHandshake {
 	public fun <init> (Ldev/kcoap/edhoc/oscore/EdhocOscoreSession;Ldev/kcoap/edhoc/oscore/CombinedRequestSecurity;)V
 	public final fun component1 ()Ldev/kcoap/edhoc/oscore/EdhocOscoreSession;
@@ -8,8 +15,10 @@ public final class dev/kcoap/edhoc/oscore/CombinedHandshake {
 
 public final class dev/kcoap/edhoc/oscore/CombinedRequestSecurity : dev/kcoap/coap/security/ClientMessageSecurity {
 	public fun <init> (Ldev/kcoap/coap/security/ClientMessageSecurity;[B)V
+	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isMessage3Pending (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun prepareBody (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/edhoc/oscore/CombinedRequestServer : dev/kcoap/coap/security/ServerMessageSecurity {
@@ -19,16 +28,16 @@ public final class dev/kcoap/edhoc/oscore/CombinedRequestServer : dev/kcoap/coap
 
 public final class dev/kcoap/edhoc/oscore/EdhocClientHandshake {
 	public static final field Companion Ldev/kcoap/edhoc/oscore/EdhocClientHandshake$Companion;
-	public fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/coap/CoapUri;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Lkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/coap/CoapUri;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/coap/CoapUri;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Ldev/kcoap/edhoc/oscore/ClientContexts;ZLkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/coap/CoapUri;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Ldev/kcoap/edhoc/oscore/ClientContexts;ZLkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun run (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun run$default (Ldev/kcoap/edhoc/oscore/EdhocClientHandshake;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun runCombined (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocClientHandshake$Companion {
-	public final fun over (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;)Ldev/kcoap/edhoc/oscore/EdhocClientHandshake;
-	public static synthetic fun over$default (Ldev/kcoap/edhoc/oscore/EdhocClientHandshake$Companion;Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;ILjava/lang/Object;)Ldev/kcoap/edhoc/oscore/EdhocClientHandshake;
+	public final fun over (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Ldev/kcoap/edhoc/oscore/ClientContexts;Z)Ldev/kcoap/edhoc/oscore/EdhocClientHandshake;
+	public static synthetic fun over$default (Ldev/kcoap/edhoc/oscore/EdhocClientHandshake$Companion;Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/edhoc/EdhocInitiatorConfig;Ldev/kcoap/crypto/CryptoBackend;Ljava/lang/String;Ldev/kcoap/log/LoggerFactory;Ldev/kcoap/oscore/SequenceNumberStore;Ldev/kcoap/edhoc/oscore/ClientContexts;ZILjava/lang/Object;)Ldev/kcoap/edhoc/oscore/EdhocClientHandshake;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocIdentity : dev/kcoap/coap/security/SecurityIdentity {
@@ -80,14 +89,15 @@ public final class dev/kcoap/edhoc/oscore/EdhocResource : dev/kcoap/coap/server/
 	public synthetic fun <init> (Ldev/kcoap/edhoc/oscore/EdhocServer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getAccess ()Ldev/kcoap/coap/server/AccessPolicy;
 	public fun getAttributes ()Ldev/kcoap/coap/server/ResourceAttributes;
+	public fun getFreshness ()Ldev/kcoap/coap/server/RequestFreshness;
 	public fun handlePost (Ldev/kcoap/coap/server/RequestContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServer {
-	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIJJLdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;Ldev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIJJLdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;Ldev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIIJJILdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ZLdev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIIJJILdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ZLdev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun completeCombined (Ldev/kcoap/edhoc/ConnectionIdentifier;[BLdev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun handle ([BLdev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun handle ([BLdev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun pendingSessions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -96,14 +106,12 @@ public abstract interface class dev/kcoap/edhoc/oscore/EdhocServerEvent {
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$ContinuationFromAnotherPeer : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit;)V
 	public final fun getLimit ()Ldev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit;
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public fun toString ()Ljava/lang/String;
@@ -118,14 +126,12 @@ public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$LimitReached$Limit : 
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$SessionEvicted : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/edhoc/oscore/EdhocServerEvent$SessionExpired : dev/kcoap/edhoc/oscore/EdhocServerEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/edhoc/ConnectionIdentifier;)V
 	public fun getPeer ()Ldev/kcoap/transport/Endpoint;
 	public final fun getResponderId ()Ldev/kcoap/edhoc/ConnectionIdentifier;
 	public fun toString ()Ljava/lang/String;
@@ -151,6 +157,12 @@ public final class dev/kcoap/edhoc/oscore/EdhocTransferException : dev/kcoap/edh
 	public final fun getResponse ()Ldev/kcoap/coap/CoapResponse;
 }
 
+public final class dev/kcoap/edhoc/oscore/OneContextPerCredential : dev/kcoap/edhoc/oscore/EdhocSessionListener {
+	public fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/MutableSecurityContextRepository;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun onEstablished (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class dev/kcoap/edhoc/oscore/OscoreFromEdhocKt {
 	public static final fun oscoreContext (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/SequenceNumberStore;IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun oscoreContext$default (Ldev/kcoap/edhoc/EdhocSession;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/SequenceNumberStore;IILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -160,12 +172,15 @@ public final class dev/kcoap/edhoc/oscore/OscoreFromEdhocKt {
 
 public final class dev/kcoap/edhoc/oscore/PeerSecurity : dev/kcoap/coap/security/ClientMessageSecurity {
 	public fun <init> ()V
-	public fun <init> (Ljava/util/Set;Z)V
-	public synthetic fun <init> (Ljava/util/Set;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/Set;ZLdev/kcoap/edhoc/oscore/ClientContexts;)V
+	public synthetic fun <init> (Ljava/util/Set;ZLdev/kcoap/edhoc/oscore/ClientContexts;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getContexts ()Ldev/kcoap/edhoc/oscore/ClientContexts;
 	public final fun install (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun install (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isProtected (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun prepareBody (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun remove (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

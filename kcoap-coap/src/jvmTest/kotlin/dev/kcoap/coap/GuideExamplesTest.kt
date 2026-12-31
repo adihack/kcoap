@@ -4,7 +4,9 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.client.RetryAfter
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResponseException
 import dev.kcoap.coap.server.CoapServer
@@ -12,10 +14,13 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.server.ResourceAttributes
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.CoapException.Reason
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -37,18 +42,28 @@ import java.net.ServerSocket
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -118,6 +133,36 @@ class GuideExamplesTest {
         client.close()
     }
 
+    /**
+     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
+     * when the server does not know the client's keys any more.
+     */
+    @OptIn(FlowPreview::class) // Flow.timeout
+    fun CoapClient.keepObserving(
+        uri: String,
+        silence: Duration,
+        renewKeys: suspend () -> Unit = {},
+    ): Flow<CoapResponse> = flow {
+        var keysAreLost = false
+        while (true) {
+            val observation = flow {
+                if (keysAreLost) renewKeys()
+                keysAreLost = false
+                emitAll(observe(uri).timeout(silence))
+            }
+            emitAll(
+                observation.catch { failure ->
+                    val reason = (failure as? CoapException)?.reason
+                    val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
+                    if (isRefused) keysAreLost = true
+                    val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
+                    if (isOver && failure !is TimeoutCancellationException) throw failure
+                },
+            )
+            delay(5.seconds) // so that a server that is down or refuses is not asked all the time
+        }
+    }
+
     suspend fun peer(scope: CoroutineScope, port: Int): Pair<CoapClient, CoapServer> {
         val endpoint = CoapEndpoint(KtorUdpTransport.bind("127.0.0.1", port), scope)
         val server = CoapServer(endpoint) { resource("status") { get { CoapResponse.content("ok") } } }
@@ -152,9 +197,15 @@ class GuideExamplesTest {
         client.close()
     }
 
+    suspend fun serverForAPage(scope: CoroutineScope, port: Int): CoapServer {
+        val pages = listOf("https://app.example", "http://localhost:3000") // scheme, host and port
+        val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port, allowedOrigins = pages)
+        return CoapServer(listOf(listener), scope) { resource("hello") { get { CoapResponse.content("Hello") } } }
+    }
+
     val reliableConfig = CoapEndpointConfig {
         reliable = ReliableTransportConfig(
-            maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB
+            maxMessageSize = 64 * 1024 + 512, // announced in the CSM; BERT blocks of up to 64 KiB, 63 KiB under OSCORE
             idleTimeout = 2.minutes, // release connections this side opened after 2 idle minutes
             keepAliveInterval = 30.seconds, // Ping a quiet connection; abort it if nothing answers
         )
@@ -212,6 +263,40 @@ class GuideExamplesTest {
         assertEquals("Hello", client.get("coap://${address.host}:${address.port}/hello").payloadAsText())
     }
 
+    @Test
+    fun observingForGoodOutlivesTheServer() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val config = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val address = Endpoint.Udp("192.0.2.1", 5683)
+        suspend fun serve(state: String): CoapServer {
+            val transport = network.attach(address)
+            return CoapServer(transport, backgroundScope, endpointConfig = config) {
+                resource("state") {
+                    observable()
+                    get { CoapResponse.content(state) }
+                }
+            }
+        }
+        val first = serve("before")
+        val client = CoapClient(network.attach(), backgroundScope, endpointConfig = config)
+        val states = Channel<String>(Channel.UNLIMITED)
+        val job = backgroundScope.launch {
+            val failure = assertFailsWith<CoapException> {
+                val observation = client.keepObserving("coap://192.0.2.1:5683/state", 60.seconds)
+                observation.collect { states.send(it.payloadAsText()) }
+            }
+            assertEquals(Reason.CLOSED, failure.reason)
+        }
+        assertEquals("before", states.receive())
+        first.close()
+        val second = serve("after")
+        assertEquals("after", withTimeout(70.seconds) { states.receive() })
+        // Where the client itself is over, so is the flow.
+        client.close()
+        withTimeout(70.seconds) { job.join() }
+        second.close()
+    }
+
     val limits = CoapEndpointConfig {
         maxDeduplicationEntries = 5_000
         maxDeduplicationEntriesPerPeer = 500
@@ -267,9 +352,38 @@ class GuideExamplesTest {
         }
     }
 
+    val caching = CoapClientConfig { responseCache = ResponseCacheConfig(maxEntries = 100) } // off by default
+
+    suspend fun readForecast(client: CoapClient, uri: String) {
+        println(client.get(uri).payloadAsText()) // asks the server
+        println(client.get(uri).payloadAsText()) // still fresh: from the cache, without a message
+        println(client.get(uri) { bypassesCache = true }.payloadAsText()) // asks the server all the same
+        client.clearCache() // forgets everything
+    }
+
+    fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
+        get {
+            val text = read()
+            CoapResponse.content(text).withOptions { maxAge(600).etag(etagOf(text.encodeToByteArray())) }
+        }
+    }
+
     fun report(server: CoapServer) {
         println(server.endpoint.stats())
         println(server.stats())
+    }
+
+    class Door {
+        var isLocked = true
+    }
+
+    fun ResourceBuilder.lock(door: Door) = resource("lock") {
+        freshness = RequestFreshness(within = 30.seconds)
+        get { CoapResponse.content(if (door.isLocked) "locked" else "open") }
+        put {
+            door.isLocked = payloadAsText() == "locked"
+            CoapResponse.changed()
+        }
     }
 
     // ---------------------------------------------------------------- running them
@@ -302,6 +416,24 @@ class GuideExamplesTest {
     }
 
     @Test
+    fun theCachingExampleWorks() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val config = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val serverTransport = network.attach()
+        var reads = 0
+        val server = CoapServer(serverTransport, backgroundScope, endpointConfig = config) { forecast { "rain ${++reads}" } }
+        val client = CoapClient(network.attach(), backgroundScope, caching, config)
+        val uri = "coap://${serverTransport.localEndpoint.host}:${serverTransport.localEndpoint.port}/forecast"
+
+        readForecast(client, uri)
+        assertEquals(listOf("rain 1", "rain 1", "rain 2"), output)
+
+        assertEquals("rain 3", client.get(uri).payloadAsText(), "nothing is left after clearCache")
+        client.close()
+        server.close()
+    }
+
+    @Test
     fun theLimitsExamplesWork() = runTest {
         val network = InMemoryNetwork(backgroundScope)
         val config = limits.toBuilder().apply { timeSource = testScheduler.timeSource }.build()
@@ -319,6 +451,21 @@ class GuideExamplesTest {
     }
 
     @Test
+    fun theFreshnessExampleWorks() = runTest {
+        val fixture = StackFixture(this)
+        val door = Door()
+        val server = fixture.server(CoapServerConfig(security = ServerSide())) { lock(door) }
+        val client = fixture.client(CoapClientConfig { security = ClientSide() })
+
+        client.put(fixture.uri(server, "/lock"), "open".encodeToByteArray())
+
+        assertEquals(false, door.isLocked)
+        assertEquals(2, fixture.sentBy(client.endpoint).count { it.isRequest }, "one round trip more")
+        assertEquals("open", client.get(fixture.uri(server, "/lock")).payloadAsText())
+        assertEquals(3, fixture.sentBy(client.endpoint).count { it.isRequest }, "but none for a GET")
+    }
+
+    @Test
     fun theServerAndClientExamplesWork() = runBlocking(Dispatchers.IO) {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         try {
@@ -331,6 +478,24 @@ class GuideExamplesTest {
             assertEquals("Hello, Udp(host=127.0.0.1", output[0].substringBefore(", port="))
             assertEquals(listOf("on", "finally", "[/time]"), output.subList(1, 4))
             assertEquals(3, output.count { it.startsWith("time: ") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** A client that is no browser needs no place on the list. HandshakeOriginTest shows what becomes of pages. */
+    @Test
+    fun theServerForAPageServesOtherClientsToo() = runBlocking(Dispatchers.IO) {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            withTimeout(30.seconds) {
+                val port = ServerSocket(0).use { it.localPort }
+                val server = serverForAPage(scope, port)
+                val client = CoapClient(listOf(KtorWebSocketConnector()), scope)
+                assertEquals("Hello", client.get("coap+ws://127.0.0.1:$port/hello").payloadAsText())
+                client.close()
+                server.close()
+            }
         } finally {
             scope.cancel()
         }

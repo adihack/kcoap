@@ -10,10 +10,10 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 
 | Page | What you find there |
 |---|---|
-| [README](../README.md) | What kcoap is, its highlights and the state of every protocol |
+| [README](../README.md) | What kcoap is, what works and what does not, and the state of every protocol |
 | [Getting started](getting-started.md) | Which modules each use case needs (client, server, OSCORE, EDHOC, post-quantum, each transport, each platform), adding them with one version through `kcoap-bom`, and a first client and server, OSCORE and EDHOC, compiled and run by the tests |
 | [Installation](../README.md#installation) | The `dev.kcoap` coordinates on Maven Central and the BOM |
-| [Quick start](../README.md#quick-start) | An OSCORE server and client, then EDHOC with the combined request, in a few lines each |
+| [Quick start](../README.md#quick-start) | A first server and client, then OSCORE, then EDHOC, in a few lines each |
 | [Platforms](platforms.md) | The minimum versions per target, the algorithms and EDHOC suites each target runs, the TLS each runtime has (client and server) and the ways to terminate it, the mobile lifecycle |
 
 ## Guides
@@ -21,6 +21,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | Page | What you find there |
 |---|---|
 | [Client and server guide](guide-client-server.md) | Serving and requesting resources over UDP, TCP and WebSockets, endpoint tuning, Q-Block, message security, tests without a network; every example compiles and runs in the tests |
+| [Running a server](operating.md) | For who operates one: the limits and what to set them to, which log lines and metrics to alert on, stopping and restarting, OSCORE keys across restarts, proxies and NAT, rotating keys, upgrades |
 | [Logging](logging.md) | Configuring kcoap's logging, sending records to sinks such as a ring buffer, and tracing one component alone |
 | [OSCORE](../kcoap-oscore/README.md) | Security contexts, OSCORE clients and servers, sequence numbers and freshness |
 | [Durable sequence-number stores](../kcoap-oscore/README.md#writing-a-durable-store) | Recipes per runtime (JVM and Android, Apple, Linux, browsers and Node.js) that keep pre-shared OSCORE keys safe across restarts |
@@ -38,6 +39,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Architecture](architecture.md) | What is built: modules and their dependencies, layers, the CoAP endpoint, transports, platform adapters, extension points |
 | [Target architecture](target-architecture.md) | Where the code is going: the review findings, the target module graph and the ordered refactoring work packages (WP-…) |
 | [Q-Block and platforms plan](plan-qblock-and-platforms.md) | The plan behind Q-Block (QB-0 to QB-7), the server work (SRV-1, SRV-2) and first-class platform use (PL-1 to PL-4) |
+| [0.2.0 plan](plan-0.2.0.md) | What the work packages of 0.2.0 did (V2-A to V2-R, P1 to P8), and what waits for later |
 | [Decision records](adr/README.md) | The index of accepted decisions and how records are kept |
 | [ADR 0001](adr/0001-crypto-capabilities.md) | Crypto capabilities are asked, memoized per backend, and checked against what throws |
 | [ADR 0002](adr/0002-delegation-not-subclassing.md) | Backends and adapters are final; extension is by delegation |
@@ -48,20 +50,27 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0007](adr/0007-build-governance.md) | The build guards the architecture: common-only cores, ABI dumps, opt-in markers |
 | [ADR 0008](adr/0008-fail-closed-message-security.md) | Fail-closed message security: access policies on the server, only verified responses acted on by the client |
 | [ADR 0009](adr/0009-browser-topology-interop.md) | The browser topology is cross-tested through libcoap's own forward-proxy, with the device on the default port |
-| [ADR 0010](adr/0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy now, a JVM SSLEngine listener later |
+| [ADR 0010](adr/0010-server-side-tls.md) | Server-side TLS: termination at a reverse proxy, and why the listener came later (0018) |
 | [ADR 0011](adr/0011-error-model.md) | One exception type per facade under `KcoapException`; SPI signals translated at each layer's boundary; `@Throws` for Swift |
 | [ADR 0012](adr/0012-configuration-shapes.md) | Builders only for the two configurations certain to grow; named-argument constructors elsewhere; no endpoint DSL; explicit `Endpoint` classes |
 | [ADR 0013](adr/0013-durable-state-is-the-applications.md) | Durable state is an SPI the application supplies: no default sequence-number store, recipes instead of store modules |
 | [ADR 0014](adr/0014-shared-crypto-blocks.md) | Shared crypto building blocks (X.509, SEC1, ECDSA DER) live in kcoap-crypto; no kcoap-x509 module |
 | [ADR 0015](adr/0015-randomness-by-layer.md) | Randomness by layer: the CoAP stack's own CSPRNG, the security layers' `CryptoBackend.randomBytes`; no public `SecureRandom` |
 | [ADR 0016](adr/0016-bom-from-published-modules.md) | One version for every module through `kcoap-bom`, generated from the published modules and checked against them |
+| [ADR 0017](adr/0017-own-cbor.md) | kcoap reads and writes its protocols' CBOR itself, without floats; applications use kotlinx-serialization-cbor for their payloads |
+| [ADR 0018](adr/0018-tls-from-the-platform.md) | TLS for `coaps+tcp` from the platform: JSSE on the JVM and Android, client and server, in kcoap-transport-ktor |
+| [ADR 0019](adr/0019-revocation.md) | An observation ends when its security context or its permission does |
+| [ADR 0020](adr/0020-response-cache.md) | An optional response cache in the client, of whole representations, off by default |
+| [ADR 0021](adr/0021-fresh-requests.md) | A resource asks for fresh requests, which the server and the client settle with an Echo value |
+| [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
+| [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 
 ## Protocol compliance and interop
 
 | Page | What you find there |
 |---|---|
 | [RFC compliance](rfc-compliance.md) | Every RFC kcoap implements, section by section, with its status and the vectors and tests behind it |
-| [Interop](../interop/README.md) | The libcoap and libedhoc cross-tests in both roles, how they run, and the upstream deviations they found |
+| [Interop](../interop/README.md) | The cross-tests with libcoap, libedhoc, aiocoap and Californium in both roles, how they run, and the upstream deviations they found |
 | [Testing: live interop](testing.md#4-live-interop-with-libcoap-and-libedhoc) | How the interop suite fits with the vector, differential and fuzz tests |
 
 ## Reference
@@ -71,14 +80,14 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [API reference](https://adihack.github.io/kcoap/) | Every public declaration with its KDoc (Dokka); published by each release |
 | [kcoap-bom](../kcoap-bom/README.md) | The bill of materials: one version for every published module, for Gradle and Maven builds, and how its constraints are generated |
 | [kcoap-common](../kcoap-common/README.md) | Logging API and sinks, hex, constant-time helpers, the opt-in markers, `KcoapException`, the root of every protocol's exception |
-| [kcoap-crypto](../kcoap-crypto/README.md) | The `CryptoBackend` SPI and its contract, the common-code blocks (AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER), X.509 parsing, keys in a key store |
+| [kcoap-crypto](../kcoap-crypto/README.md) | The `CryptoBackend` SPI and its contract, the common-code blocks (AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER), X.509 parsing and path validation, keys in a key store |
 | [kcoap-crypto-default](../kcoap-crypto-default/README.md) | The default backend per platform, its capabilities and fallbacks, and its R8 rules |
-| [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The post-quantum backend: ML-KEM and ML-DSA on Bouncy Castle |
+| [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The Bouncy Castle backend: ML-KEM and ML-DSA, and what Android's own providers lack |
 | [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) | The conformance suite every crypto backend's tests extend: the capability contract, NIST's ACVP vectors, the capability report per target |
 | [kcoap-cbor](../kcoap-cbor/README.md) | CBOR and CBOR sequences |
 | [kcoap-cose](../kcoap-cose/README.md) | The COSE structures and key formats OSCORE and EDHOC need |
 | [kcoap-transport](../kcoap-transport/README.md) | The seam between protocol code and the network: transports, endpoints, schemes |
-| [kcoap-transport-ktor](../kcoap-transport-ktor/README.md) | UDP and TCP transports on ktor-network, and the `coaps+tcp` TLS client on the JVM |
+| [kcoap-transport-ktor](../kcoap-transport-ktor/README.md) | UDP and TCP transports on ktor-network, and `coaps+tcp` over TLS, client and server, on the JVM and Android |
 | [kcoap-transport-ktor-websocket](../kcoap-transport-ktor-websocket/README.md) | The WebSocket client transport, browsers included |
 | [kcoap-transport-ktor-websocket-server](../kcoap-transport-ktor-websocket-server/README.md) | The WebSocket server transport, standalone or mounted in a ktor application |
 | [kcoap-testkit](../kcoap-testkit/README.md) | The in-memory network and connections for tests of kcoap and of applications |
@@ -89,6 +98,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [kcoap-edhoc-oscore](../kcoap-edhoc-oscore/README.md) | EDHOC over CoAP, EDHOC→OSCORE and the combined request |
 | [kcoap-dtls](../kcoap-dtls/README.md) | The DTLS interfaces and registries; the engine comes last and the module is not published until then |
 | [kcoap-swift-smoke](../kcoap-swift-smoke/README.md) | The Swift smoke test of the macOS CI job: kcoap called from Swift through a framework; not published |
+| [kcoap-load](testing.md#load) | The load generator: a soak, benchmarks and thousands of devices over real sockets; not published |
 
 ## Project
 
@@ -99,6 +109,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Versioning](versioning.md) | Semantic versioning, the API tiers and the ABI dumps that enforce them, deprecation, wire compatibility, platform minimums |
 | [Releasing](releasing.md) | How a tag becomes a release, the release freeze, the ABI dumps, secrets, and the Maven Central namespace on kcoap.dev |
 | [Testing](testing.md) | The test levels, one command per suite, build checks, CI, coverage, and how to write tests |
+| [Performance](performance.md) | Requests per second, latency, CPU time and allocations per request, the soak, and what to set for thousands of devices |
 | [Code style](code-style.md) | How the code is laid out, named, documented and kept safe; the rules for contributors |
 | [Changelog](../CHANGELOG.md) | Every notable change, with migration notes for breaking ones |
 | [Website](../web/README.md) | How kcoap.dev is built and deployed: the page files, local preview, the site checks, and the Cloudflare Worker settings |

@@ -5,6 +5,7 @@ import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
 import kotlin.time.Duration
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * The [PeerLink] of one connection of CoAP over a reliable transport (RFC 8323), on its [ConnectionDriver];
@@ -21,6 +22,7 @@ internal class ConnectionLink(
     config: CoapEndpointConfig,
 ) : PeerLink {
     private val reliable = config.reliable
+    private val maxUnfragmentedSize = config.maxUnfragmentedSize
     private val log = config.loggerFactory.logger(LogTags.COAP_EXCHANGE).with("peer" to driver.peer)
 
     override val peer: Endpoint get() = driver.peer
@@ -34,12 +36,17 @@ internal class ConnectionLink(
                 // RFC 8323 §6: BERT only when both CSMs indicated it.
                 allowsBert = settings.supportsBert && reliable.announcesBert,
                 isReliable = true,
+                maxUnfragmentedSize = maxUnfragmentedSize,
             )
         }
 
     override val capabilities: LinkCapabilities get() = LinkCapabilities.CONNECTION
 
     override val peerIdentity: PeerIdentity get() = driver.peerIdentity
+
+    override val hasEnded: Boolean get() = driver.closed.isCompleted
+
+    override val handlerPermits: Semaphore = Semaphore(config.maxConcurrentRequestsPerConnection)
 
     // ---------------------------------------------------------------- requests this side sends
 
@@ -52,6 +59,7 @@ internal class ConnectionLink(
 
     override suspend fun sendRequest(request: CoapMessage, pacing: Pacing, owner: DeliveryOwner, queued: (Delivery) -> Unit) {
         driver.send(request)
+        if (owner.hearsOfSending) owner.onOutcome(Delivery.Written, DeliveryOutcome.Sent)
     }
 
     /** A request on a connection is written and done; nothing to settle. */
@@ -100,6 +108,11 @@ internal class ConnectionLink(
         return null
     }
 
+    /** Behind what is queued, however much that is ([ConnectionDriver.refuse]). */
+    override suspend fun refuse(request: InboundRequest, response: CoapMessage) {
+        driver.refuse(request.sequence, response)
+    }
+
     /** RFC 8323 §3.1: there are no Empty ACKs; the response itself acknowledges. */
     override suspend fun acknowledge(request: InboundRequest) = Unit
 
@@ -135,7 +148,12 @@ internal class ConnectionLink(
     /** Nothing waits on a connection, so nothing is superseded. */
     override suspend fun supersede(delivery: Delivery, message: CoapMessage): Boolean = false
 
-    override fun notificationPolicy(registeredAt: Duration, isAuthenticated: Boolean, confirmableInterval: Duration): NotificationPolicy =
+    override fun notificationPolicy(
+        registeredAt: Duration,
+        isAuthenticated: Boolean,
+        confirmableInterval: Duration,
+        maxNonConfirmable: Int,
+    ): NotificationPolicy =
         NotificationPolicy.Untyped
 
     override fun toString(): String = "ConnectionLink($peer)"

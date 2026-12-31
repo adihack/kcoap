@@ -12,6 +12,9 @@ class Fixture(private val directory: File, vararg plugins: String) {
     /** Subprojects of a multi-module fixture, as paths for `include`. */
     private val includes = mutableListOf<String>()
 
+    /** The lines of gradle/coverage-floors.txt; null for one that asks nothing of any module. */
+    private var coverageFloors: List<String>? = null
+
     init {
         writeSettings()
         file(
@@ -62,6 +65,12 @@ class Fixture(private val directory: File, vararg plugins: String) {
         writeSettings()
     }
 
+    /** Makes [lines] the fixture's table of coverage floors, which otherwise asks 0 % of every module. */
+    fun coverageFloors(vararg lines: String): Fixture = apply {
+        coverageFloors = lines.toList()
+        writeSettings()
+    }
+
     /** Writes [content], without its common indentation, to [path] inside the fixture. */
     fun file(path: String, content: String): Fixture = apply {
         directory.resolve(path).apply { parentFile.mkdirs() }.writeText(content.trimIndent() + "\n")
@@ -94,6 +103,8 @@ class Fixture(private val directory: File, vararg plugins: String) {
             }
             """ + includes.joinToString("") { "\ninclude(\"$it\")" },
         )
+        val modules = listOf("fixture") + includes.map { it.substringAfterLast(':') }
+        file("gradle/coverage-floors.txt", (coverageFloors ?: modules.map { "$it 0 0" }).joinToString("\n"))
     }
 
     private fun systemProperty(name: String): String =

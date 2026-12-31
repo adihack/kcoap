@@ -48,7 +48,7 @@ public class EdhocInitiatorConfig(
     }
 
     /** What a crypto backend runs of [cipherSuites], asked once per backend ([RunnableSuitesMemo]). */
-    private val memo = RunnableSuitesMemo()
+    private var memo = RunnableSuitesMemo()
 
     /**
      * This configuration with only the cipher suites [crypto] runs for [method], in the same order of
@@ -69,6 +69,20 @@ public class EdhocInitiatorConfig(
         )
         narrowed.memo.remember(crypto, mapOf(method to runnable.restrictedTo(runnable.suites)))
         return narrowed
+    }
+
+    /**
+     * This configuration with C_I chosen by [connectionIdentifiers], for example by a client that keeps its contexts
+     * apart (RFC 9668 §4.1.1). What it learnt of crypto backends ([supportedBy], earlier sessions) is shared with the
+     * copy, so a copy per session does not ask the backend again.
+     */
+    public fun withConnectionIdentifiers(connectionIdentifiers: ConnectionIdentifierProvider): EdhocInitiatorConfig {
+        val copy = EdhocInitiatorConfig(
+            method, cipherSuites, credentials, credentialResolver, connectionIdentifiers, eadHandler, ephemeralKeys,
+            initialCipherSuite,
+        )
+        copy.memo = memo
+        return copy
     }
 
     /** The configured suites [crypto] runs for [method], asked once per backend. */

@@ -232,6 +232,28 @@ class EndpointLifecycleTest {
         collector.cancel()
     }
 
+    /** A resource that stops the device: close() cancels its handler, and goes on in it to the end. */
+    @Test
+    fun aHandlerMayCloseItsOwnServer() = runTest {
+        val fixture = StackFixture(this)
+        lateinit var server: CoapServer
+        val closed = CompletableDeferred<Unit>()
+        server = CoapServer(fixture.transport(), backgroundScope) {
+            resource("stop") {
+                post {
+                    server.close()
+                    closed.complete(Unit)
+                    CoapResponse(CoapCode.CHANGED)
+                }
+            }
+        }
+        val client = fixture.client()
+        val request = async { runCatching { client.post(fixture.uri(server, "/stop"), ByteArray(0)) } }
+        withTimeout(5.seconds) { closed.await() }
+        assertTrue(server.endpoint.isClosed)
+        request.cancel()
+    }
+
     @Test
     fun aHandlerThatIgnoresCancellationRegistersNoObserverAfterTheServerStopped() = runTest {
         val fixture = StackFixture(this)

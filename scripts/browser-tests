@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Runs the js and wasmJs tests of kcoap's modules, the common ones above all, in a real browser, headless, without Karma.
+
+    scripts/browser-tests [--part <part of a test's name>] <browser command> [<module>...]
+
+The command is google-chrome, chromium or firefox (on Ubuntu /snap/bin/firefox). The tests have to be compiled:
+`scripts/test browser` runs Gradle for that and then this. Without a module it takes every one whose tests are there, but
+for the js tests of kcoap-transport-ktor-websocket, which need the listener of BrowserAgainstJvmListenerTest.
+
+Each module and target gets a browser of its own with a new profile under <module>/build/browser, and a page
+(browser-tests.html, that of BrowserAgainstJvmListenerTest) that loads the test executable and runs it with mocha. The
+results go to <module>/build/browser/<target>.txt and, as JUnit XML, to <module>/build/test-results/<target>BrowserTest.
+It exits with 1 when a test failed, when a page did not report, or when no test ran.
+"""
+import os
+import signal
+import subprocess
+import sys
+import threading
+import xml.etree.ElementTree as ET
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, urlencode, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGE = ROOT / "kcoap-transport-ktor-websocket/src/jvmTest/resources/dev/kcoap/transport/ktor/websocket/browser-tests.html"
+MOCHA = ROOT / "build/js/node_modules/mocha/mocha.js"
+COMPILED = {
+    "js": ("build/compileSync/js/test/testDevelopmentExecutable/kotlin", "kcoap-*-test.js"),
+    "wasmJs": ("build/compileSync/wasmJs/test/testDevelopmentExecutable/kotlin", "kcoap-*-test.mjs"),
+}
+NEEDS_A_LISTENER = ("kcoap-transport-ktor-websocket", "js")
+TIMEOUT = 15 * 60
+
+# As in HeadlessBrowser.kt: the page may close its window, which ends a Firefox that cannot be signalled (a snap), and
+# nothing is fetched beyond the page.
+FIREFOX_PREFERENCES = {
+    "dom.allow_scripts_to_close_windows": "true",
+    "browser.shell.checkDefaultBrowser": "false",
+    "browser.startup.homepage_override.mstone": '"ignore"',
+    "datareporting.policy.dataSubmissionEnabled": "false",
+    "datareporting.healthreport.uploadEnabled": "false",
+    "toolkit.telemetry.reportingpolicy.firstRun": "false",
+    "app.normandy.enabled": "false",
+    "app.update.auto": "false",
+    "extensions.update.enabled": "false",
+    "browser.safebrowsing.malware.enabled": "false",
+    "browser.safebrowsing.phishing.enabled": "false",
+    "browser.safebrowsing.downloads.enabled": "false",
+    "network.captive-portal-service.enabled": "false",
+    "network.connectivity-service.enabled": "false",
+}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    """The page, mocha, the compiled modules under /kotlin/, and POST /report."""
+
+    extensions_map = SimpleHTTPRequestHandler.extensions_map | {
+        ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm",
+    }
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/":
+            self.send_file(PAGE, "text/html; charset=utf-8")
+        elif path == "/mocha.js":
+            self.send_file(MOCHA, "text/javascript; charset=utf-8")
+        else:
+            super().do_GET()
+
+    def send_file(self, file, content_type):
+        content = file.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def translate_path(self, path):
+        return super().translate_path(path.removeprefix("/kotlin"))
+
+    def do_POST(self):
+        self.server.report = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.send_response(204)
+        self.end_headers()
+        self.server.reported.set()
+
+    def log_message(self, *arguments):
+        pass
+
+
+def start(browser, url, work):
+    profile = work / "profile"
+    subprocess.run(["rm", "-rf", str(profile)], check=True)
+    profile.mkdir(parents=True)
+    if "firefox" in Path(browser).name:
+        lines = [f'user_pref("{name}", {value});' for name, value in FIREFOX_PREFERENCES.items()]
+        (profile / "user.js").write_text("\n".join(lines) + "\n")
+        command = [browser, "--headless", "--new-instance", "--profile", str(profile), url]
+    else:
+        # Without its sandbox, which needs user namespaces that CI runners restrict; the page is the tests' own.
+        command = [
+            browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run",
+            "--no-default-browser-check", f"--user-data-dir={profile}", url,
+        ]
+    with open(work / "browser.log", "w") as log:
+        return subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True), profile
+
+
+def stop(process, profile):
+    """Ends the browser: its process group, and whatever else runs on this profile."""
+    try:
+        process.wait(5)  # Firefox ends with its window.
+    except subprocess.TimeoutExpired:
+        pass
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, number)
+        except ProcessLookupError:
+            pass
+        subprocess.run(["pkill", f"-{int(number)}", "-f", str(profile)], check=False)
+        try:
+            process.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def write_junit(module, target, tests):
+    results = module / f"build/test-results/{target}BrowserTest"
+    results.mkdir(parents=True, exist_ok=True)
+    count = {kind: sum(1 for test in tests if test[0] == kind) for kind in ("fail", "pending")}
+    suite = ET.Element(
+        "testsuite", name=module.name, tests=str(len(tests)), skipped=str(count["pending"]), failures=str(count["fail"]), errors="0",
+    )
+    for kind, name, *error in tests:
+        case = ET.SubElement(suite, "testcase", name=name, classname=module.name)
+        if kind == "pending":
+            ET.SubElement(case, "skipped")
+        elif kind != "pass":
+            ET.SubElement(case, "failure", message=" ".join(error))
+    ET.ElementTree(suite).write(results / "TEST-browser.xml", encoding="utf-8", xml_declaration=True)
+
+
+def executable_of(module, target):
+    directory, name = COMPILED[target]
+    return next((module / directory).glob(name), None)
+
+
+def run(browser, module, target, part):
+    """Runs the tests of one module on one target and returns whether they passed."""
+    executable = executable_of(module, target)
+    work = module / "build/browser"
+    work.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), lambda *arguments: Handler(*arguments, directory=str(executable.parent)))
+    server.reported = threading.Event()
+    server.report = None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    query = {"module": executable.name} | ({"part": part} if part else {})
+    process, profile = start(browser, f"http://127.0.0.1:{server.server_port}/?{urlencode(query, quote_via=quote)}", work)
+    try:
+        server.reported.wait(TIMEOUT)
+    finally:
+        stop(process, profile)
+        server.shutdown()
+    if server.report is None:
+        log = (work / "browser.log").read_text(errors="replace").splitlines()[-20:]
+        print(f"{module.name} {target}: no report within {TIMEOUT} seconds. The browser's output:", *log, sep="\n  ")
+        write_junit(module, target, [("fail", "the page", "no report")])
+        return False
+    (work / f"{target}.txt").write_text(server.report + "\n")
+    found = [line.split("\t") for line in server.report.splitlines()]
+    for line in found:
+        if line[0] == "output":
+            print(f"[{Path(browser).name} {target}] {line[1]}")
+    found = [("fail", "the page", *line[1:]) if line[0] == "error" else line for line in found if line[0] != "output"]
+    write_junit(module, target, found)
+    failed = [line for line in found if line[0] == "fail"]
+    count = {kind: sum(1 for line in found if line[0] == kind) for kind in ("pass", "pending")}
+    print(f"{module.name} {target}: {count['pass']} passed, {len(failed)} failed, {count['pending']} skipped")
+    for line in failed:
+        print("  FAILED", " ".join(line[1:])[:1000])
+    return not failed and bool(part or found)
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)  # CI shows the lines as they come.
+    arguments = sys.argv[1:]
+    part = None
+    if arguments[:1] == ["--part"]:
+        part, arguments = arguments[1], arguments[2:]
+    if not arguments or arguments[0].startswith("-"):
+        sys.exit(__doc__)
+    browser, *names = arguments
+    modules = [ROOT / name for name in names] or sorted(ROOT.glob("kcoap-*"))
+    compiled = [
+        (module, target) for module in modules for target in COMPILED
+        if executable_of(module, target) and (names or (module.name, target) != NEEDS_A_LISTENER)
+    ]
+    missing = {module.name for module in modules} - {module.name for module, _ in compiled} if names else set()
+    if missing or not compiled or not MOCHA.is_file():
+        sys.exit(f"The tests are not compiled{': ' if missing else ''}{', '.join(sorted(missing))}. scripts/test browser does it.")
+    outcomes = [run(browser, module, target, part) for module, target in compiled]
+    sys.exit(0 if all(outcomes) else 1)
+
+
+main()

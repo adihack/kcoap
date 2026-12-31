@@ -11,7 +11,9 @@ import java.util.Collections
  * [delegate], recording both sides of what OSCORE hides on the wire: every request before and after protection,
  * and every response as it arrived and as verification left it.
  */
-internal class RecordingClientSecurity(private val delegate: ClientMessageSecurity) : ClientMessageSecurity {
+internal class RecordingClientSecurity(
+    private val delegate: ClientMessageSecurity,
+) : ClientMessageSecurity by delegate {
     /**
      * One protected exchange with [peer]: the [request] as the client stated it and the message [sent] for it,
      * then the response as it [arrived] and what verification made of it, the [response].
@@ -27,12 +29,10 @@ internal class RecordingClientSecurity(private val delegate: ClientMessageSecuri
     /** The protected exchanges so far, in order. */
     val exchanges: MutableList<Exchange> = Collections.synchronizedList(mutableListOf())
 
-    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
-        val protected = delegate.protectRequest(request, peer) ?: return null
+    override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? {
+        val protected = delegate.protectRequest(request, peer, maxMessageSize) ?: return null
         val exchange = Exchange(request, protected.message, peer).also { exchanges += it }
-        return object : ProtectedRequest {
-            override val message: CoapMessage get() = protected.message
-
+        return object : ProtectedRequest by protected {
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {
                 exchange.arrived = response
                 return protected.unprotectResponse(response).also { exchange.response = it }

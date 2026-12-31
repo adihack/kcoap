@@ -89,6 +89,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
           <p>kcoap 0.1.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. There is no npm package and there are no TypeScript declarations: your Node.js code is Kotlin/JS or Kotlin/Wasm. CI runs every common test on Node.js, as JavaScript and as Wasm, and the WebSocket client against an npm <code>ws</code> server.</p>

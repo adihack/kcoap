@@ -30,7 +30,9 @@ package dev.kcoap.coap.server
  * Memory is bounded: at most [maxPartialBodies] uploads, each up to [CoapServerConfig.maxRequestBodySize] bytes,
  * are assembled at a time, each holding only the blocks that arrived (never what its Size1 claims before
  * they do), and at most [maxCachedBodies] response bodies, and as many records of completed uploads, are
- * kept for NON_PARTIAL_TIMEOUT after their last use for requests of missing blocks.
+ * kept for NON_PARTIAL_TIMEOUT after their last use for requests of missing blocks. With
+ * [CoapServerConfig.security], clients that neither it nor their session verified get as many places again, apart, at
+ * resources they may use: whoever sends from made-up addresses then takes none from a verified client.
  *
  * @property isEnabled whether the server takes Q-Block requests at all.
  * @property withMessageSecurity whether requests protected by [CoapServerConfig.security] may use Q-Block.
@@ -41,14 +43,14 @@ package dev.kcoap.coap.server
  *   carrying Q-Block; libcoap 4.3.5b's client verifies only the first, so it does not get Q-Block2 bodies.
  * @property onReliableTransports whether requests over TCP and WebSockets (RFC 8323) may use Q-Block. There
  *   the blocks of a body go back to back and only the final response matters (RFC 9177 Appendix B).
- * @property maxPartialBodies the most Q-Block1 uploads being assembled at a time, across all clients; one
- *   more gets 5.03 Service Unavailable with Max-Age and is reported as
- *   [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `PARTIAL_BODIES`.
- * @property maxCachedBodies the most Q-Block2 bodies kept for requests of missing blocks and Continues, and
- *   separately the most completed uploads remembered so that a block sent again gets the final response
- *   again (§4.3); the one used longest ago gives way (`CACHED_BODIES`), among bodies first the one used
- *   longest ago that has sent all its sets. A body that gives way while still sending keeps sending its sets,
- *   up to as many such bodies again. A GET or FETCH body of one block is not kept: the handler runs again.
+ * @property maxPartialBodies the most Q-Block1 uploads being assembled at a time, across all clients (with message
+ *   security across all verified ones, and as many across the others); one more gets 5.03 Service Unavailable with
+ *   Max-Age and is reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached] with `PARTIAL_BODIES`.
+ * @property maxCachedBodies the most Q-Block2 bodies kept for requests of missing blocks and Continues, counted
+ *   like [maxPartialBodies], and separately the most completed uploads remembered so that a block sent again gets
+ *   the final response again (§4.3); the one used longest ago gives way (`CACHED_BODIES`), among bodies first the
+ *   one used longest ago that has sent all its sets. A body that gives way while still sending keeps sending its
+ *   sets, up to as many such bodies again. A GET or FETCH body of one block is not kept: the handler runs again.
  * @property maxBodiesPerPeer the most uploads one client endpoint may have in progress, and the most response
  *   bodies kept for it: a further upload gets 5.03 with Max-Age, a further body replaces the client's oldest,
  *   as for [maxCachedBodies] (`BODIES_PER_PEER`).

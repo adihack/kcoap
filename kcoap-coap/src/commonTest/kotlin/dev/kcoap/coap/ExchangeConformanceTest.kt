@@ -6,7 +6,6 @@ import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.ObserveCancellation
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -618,8 +617,12 @@ abstract class ExchangeConformanceTest {
     }
 
     /** Client message security that marks each request with an empty OSCORE option and verifies only marked answers. */
-    private object MarkingClient : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+    private object MarkingClient : SimpleClientSecurity {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message: CoapMessage = request.toBuilder().options { oscore(ByteArray(0)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {

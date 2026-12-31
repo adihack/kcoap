@@ -4,6 +4,7 @@ public final class dev/kcoap/transport/ktor/websocket/KtorWebSocketConnection : 
 	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getPeerIdentity ()Ldev/kcoap/transport/PeerIdentity;
 	public fun getRemote ()Ldev/kcoap/transport/Endpoint;
+	public fun limitMessageSize (J)V
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;

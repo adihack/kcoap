@@ -4,7 +4,6 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
@@ -41,8 +40,12 @@ import kotlinx.coroutines.test.runTest
  * without it that is not an error fails verification, and an error without it is handed on unverified.
  */
 class VerificationFailureTest {
-    private object Toy : ClientMessageSecurity {
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+    private object Toy : SimpleClientSecurity {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message = request.toBuilder().options { oscore(ByteArray(0)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage): ResponseVerification {

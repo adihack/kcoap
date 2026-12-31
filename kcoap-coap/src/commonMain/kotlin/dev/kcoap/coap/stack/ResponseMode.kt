@@ -6,6 +6,14 @@ internal sealed interface ResponseMode {
     data object Single : ResponseMode
 
     /**
+     * No response is wanted (RFC 7967 §2.1): "the client endpoint SHOULD cease listening to response(s) to the
+     * particular request". The exchange ends when the request was acknowledged, or when it went out where nothing
+     * acknowledges it. A response that comes before that, in the ACK for one, is handed on, as a server may not know
+     * the option.
+     */
+    data object Unwanted : ResponseMode
+
+    /**
      * Every response is handed on and the exchange stays open until it is cancelled or fails: an
      * observation, whose notifications all answer the registration (RFC 7641 §3.2). A collector that falls
      * more than 64 behind loses the oldest, which §3.3.1 allows, since a newer state replaces them.

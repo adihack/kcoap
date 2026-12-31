@@ -1,0 +1,397 @@
+# Running a server
+
+This page is for whoever keeps a kcoap server running: what to set before the first client comes, what to watch, how to
+stop and start it, and what to do with keys, proxies and new versions. How to write a server is in the
+[client and server guide](guide-client-server.md). The examples are compiled and run by `OperatingExamplesTest` in
+kcoap-edhoc-oscore and `RenewedCertificateTest` in kcoap-transport-ktor.
+
+kcoap is a library: it reads no configuration file, opens no port you did not ask for, sends nothing about itself
+anywhere, and starts no process. Everything below is set in your code, and what the process does when it is told to
+stop is yours to say.
+
+## Before the first client
+
+| Decide | Because |
+|---|---|
+| **Who may do what.** Give the server message security (`CoapServerConfig(security = …)`), which makes every resource refuse requests without it unless its `AccessPolicy` says otherwise | Without `security` the default is `AccessPolicy.Public`: everybody who reaches the port may use every resource ([message security](guide-client-server.md#message-security)) |
+| **Where the sequence numbers live**, if clients have OSCORE keys that outlive the process | A server that starts from zero with the same keys breaks the encryption ([restarts](#oscore-keys-that-outlive-the-process)) |
+| **Which address to bind.** On a host with several addresses, bind the one the clients use: `KtorUdpTransport.bind("192.0.2.7", 5683)` | `0.0.0.0`, the default, receives on all of them, but the system chooses the address a UDP answer leaves from, and a client ignores an answer from an address it did not ask (RFC 7252 §5.3.2) |
+| **`amplification = AmplificationPolicy.ALL_RESPONSES`** for a UDP server that the Internet reaches | A small request with a forged address must not send a large answer to its victim. It is not the default because a client without Echo (RFC 9175) then gets only small answers ([limits under load](guide-client-server.md#limits-under-load)) |
+| **How large the server may get**: the [limits](#size-the-limits) | Their defaults suit some hundred requests a second, and some of them drop what is beyond without an answer |
+| **Where logs and metrics go**: [logs](#logs), [metrics](#metrics) | What a limit refuses is an event, not a line in the log |
+| **Who starts the process again**, such as systemd or Kubernetes | An endpoint whose socket fails ends and does not come back by itself ([when the endpoint fails](#when-the-endpoint-fails)) |
+
+## Size the limits
+
+Everything a client can make the server keep or do has a bound, so that a flood costs the requests beyond the bound and
+not the process. The whole list, with what happens at each, is in
+[architecture.md](architecture.md#the-coap-endpoint-as-built). These are the ones a busy server has to raise:
+
+| Limit | Default | Protects | Set it to |
+|---|---|---|---|
+| `CoapEndpointConfig.maxConcurrentRequests` | 256 | CPU, memory and what the handlers call, such as a database pool | requests per second × how long a handler takes, and some more: 256 handlers of half a second serve 512 requests a second. Beyond it a Confirmable request gets 5.03 and may come again after 2 seconds, and a Non-confirmable one gets nothing |
+| `CoapEndpointConfig.maxDeduplicationEntries`, `…PerPeer` | 50 000, 10 000 | memory, against floods from forged addresses. UDP only | see below |
+| `CoapEndpointConfig.maxReservedMessageIds` | 262 144 | memory, and RFC 7252 §4.4, which forbids using a Message ID twice within 247 seconds. UDP only | 247 × the messages the server starts per second: notifications, answers that come later than the first ACK, answers to Non-confirmable requests. The default is about 1 000 a second |
+| `CoapServerConfig.maxObservers`, `…PerResource`, `…PerPeer` | 10 000, 1 000, 32 | memory, and the burst that one change of a resource sends | the observers you expect; with message security, clients that nothing verified have as many places again, apart. **A client beyond it gets its answer and no notifications**, which RFC 7641 §4.1 allows and few clients notice |
+| `ReliableTransportConfig.maxConnections` | 900 | memory and file descriptors. TCP, TLS and WebSocket | the clients connected at once; the process needs as many open files. On native targets [1024 descriptors are the end](platforms.md#udp-and-tcp-sockets-per-target) |
+| `InMemoryContextRepository(maxEstablishedContexts)` | 20 000 | memory, against clients that run EDHOC again and again | the clients that keep a session. One evicted has to run EDHOC again |
+| `EdhocServer(maxPendingSessions)` | 64 | CPU: each handshake costs key operations | the clients that come at once after a restart ([below](#sessions-made-with-edhoc)) |
+| `CoapServerConfig.maxRequestBodySize`, `maxConcurrentTransfers` | 1 MiB, 64 | memory: up to 64 uploads of 1 MiB at a time, and as many answers kept for clients that fetch them in blocks, each until 247 seconds after its last block; with OSCORE, as many again for strangers at public resources, such as the one for EDHOC | the largest body you take. Lower it for a server that takes small ones |
+| `CoapEndpointConfig.maxUnfragmentedSize` | 65 535 bytes | memory, on a server with OSCORE: a protected request that a proxy cut into blocks is kept until it is whole, before anybody can tell who sent it, so strangers can fill `maxConcurrentTransfers` places of this size, about 4 MiB with the defaults | the largest protected message your clients send whole; a larger one that comes in a proxy's blocks gets 4.13 |
+
+**Duplicates decide how many requests a second a UDP server takes.** It remembers every Confirmable request for 247
+seconds, and every Non-confirmable one for 145, so that a duplicate does not run twice (RFC 7252 §4.5). An answered GET,
+PUT or DELETE in clear is forgotten early when room is needed. A request protected by OSCORE, whatever its method, can
+be forgotten 45 seconds after its answer, when its client does not send it again any more, since OSCORE refuses a later
+copy itself. A POST in clear or over DTLS is kept to the end. What must be kept gets three quarters of the entries, so
+the default is enough for about **800 OSCORE requests or 150 POSTs without OSCORE a second**, and from one address and
+port for 220 or 40. What comes beyond that is dropped without an answer, and the client sends it again. For 1 000 such
+POSTs a second:
+
+```kotlin
+val busy = CoapEndpointConfig {
+    maxDeduplicationEntries = 330_000 // 1 000 a second × 247 s × 4/3; with OSCORE × 45 s, so 60 000
+    maxConcurrentRequests = 1_000
+}
+```
+
+Each entry holds the answer that was sent, for a duplicate to get it again, so 330 000 answers of 1 KiB take 340 MB.
+Requests over TCP, TLS and WebSocket have no Message IDs, and so neither of these two limits.
+
+**The system has a limit of its own.** UDP datagrams wait in the socket's receive buffer. When it is full, Linux drops
+datagrams that kcoap never sees, and only the system counts them (`UdpRcvbufErrors` in `nstat -az`). If that number
+grows, ask for a larger one with `KtorUdpTransport.bind(receiveBufferSize = 4_000_000)`, and raise `net.core.rmem_max`,
+beyond which Linux gives nothing. The default holds about 270 small datagrams, fewer than the acknowledgements of one
+notification to a thousand observers.
+
+[Performance](performance.md#thousands-of-devices) has measurements with 10 000 devices, over UDP and TCP: the heap, the
+descriptors, and which of these limits they reach.
+
+## Logs
+
+kcoap prints warnings and errors to the console unless you say otherwise. A server gives its records to the logger it
+has, and wants to see the lifecycle, too:
+
+```kotlin
+KcoapLogging.configure {
+    level = LogLevel.INFO
+    sink = LogSink { record -> logger.log(record) } // must not block: it runs inside the endpoint
+}
+```
+
+[logging.md](logging.md) has the tags and levels. Two rules make alerts simple:
+
+- **What a client did wrong is never above DEBUG.** Bad messages, wrong keys and refused requests are
+  [events](#metrics), so nobody on the network can fill your log or wake you up through it.
+- **ERROR is a fault on this side**: a handler or callback of yours that threw, a transport that failed, or a bug in
+  kcoap. **Alert on every ERROR.** WARN is for the next working day, with the exceptions below.
+
+| Line | Level | What to do |
+|---|---|---|
+| `The datagram transport failed; the endpoint closes` | ERROR | **Wake somebody up** unless the process is started again: this server is gone ([when the endpoint fails](#when-the-endpoint-fails)) |
+| `Accepting <scheme> connections failed (<n> in a row); trying again` | WARN | **Alert.** New clients do not get in. Often the process is out of file descriptors. `Accepting <scheme> connections again` at INFO ends it |
+| `Refusing connections. …` | WARN | The same on native targets, at the limit of 1024 descriptors |
+| `Handler of <path> failed on <method>` | ERROR | A bug in that handler; its client got 5.00 |
+| `The security layer failed on a request from …`, `Failed to send the answer to …` | ERROR | Most often your context repository or your sequence-number store threw. While it does, clients get 5.00 |
+| `Failed to answer …`, `The access policy of <path> failed …` | ERROR | Most often an `AccessPolicy` of yours threw. Nobody gets in by that: the request gets 5.00, an observation ends |
+| `Event listener failed on …`, `Interceptor … failed; dropping …` | ERROR | A bug in your listener or interceptor; an interceptor that throws loses the message |
+| `Context … not added: its Recipient ID is in use, or the repository is full` | WARN | A client could not finish EDHOC. If it repeats, raise `maxEstablishedContexts` |
+| `Session … failed after message_3`, `Processing … failed` | WARN | An EDHOC listener, credential resolver or store of yours threw or timed out |
+| `Sending <n> bytes to … failed: …` | WARN | The system refused a datagram, for example because the route is gone. kcoap sends Confirmable messages again. Alert on many |
+| `Refused a WebSocket from …: this listener serves coaps+ws, but it arrived over http` | WARN | The listener stands behind a proxy that ends TLS. Give it `coap+ws` ([proxies](#proxies-load-balancers-and-nat)) |
+| `Refused a WebSocket from …: its page is from …` | WARN | A web page of another origin tried to use the server from its visitor's browser and got 403. If it is a page of yours, add the origin that the line names to [`allowedOrigins`](guide-client-server.md#web-pages). Only the first refusal of a listener is a warning, later ones are at DEBUG |
+| `The WebSockets plugin takes frames of up to …`, `… queues frames without a limit …` | WARN | At the start: the application's ktor configuration lets one client fill the memory. The line says what to set |
+| `Q-Block (RFC 9177) is on …` | WARN | At the start: a reminder of what RFC 9177 §11 advises against |
+| `The endpoint's timeSource does not advance with its dispatcher's clock …` | WARN | The configuration has a clock that belongs to a test |
+
+Keys, nonces and plaintexts are never logged, and payloads only as their length unless you switch `payloadDumps` on.
+At DEBUG a line may name a client's address and OSCORE identity.
+
+## Metrics
+
+Events say what happened and are there to be counted; `stats()` says what the server holds now. An adapter for the
+metrics library you use is short. This one is for Micrometer:
+
+```kotlin
+class CoapMetrics(private val registry: MeterRegistry) : EndpointEventListener {
+    /** Called on the endpoint's coroutines, so it only counts. */
+    override fun onEvent(event: EndpointEvent) {
+        when (event) {
+            is EndpointEvent.RequestCompleted -> registry.timer(
+                "coap.server.requests",
+                "method", event.method.toString().substringAfter(' '), // GET of "0.01 GET"
+                "resource", event.resourcePath ?: "none",
+                "code", event.responseCode?.toString()?.substringBefore(' ') ?: "none", // 5.00
+            ).record(event.duration.toJavaDuration())
+            is EndpointEvent.LimitReached -> count("coap.limits", "limit", event.limit)
+            is EndpointEvent.SecurityRejected -> count("coap.security.rejected", "reason", event.reason)
+            is EndpointEvent.MalformedMessage -> count("coap.messages.malformed", "reason", event.reason)
+            is EndpointEvent.MessageRejected -> count("coap.messages.rejected", "reason", event.reason)
+            is EndpointEvent.ObserverRemoved -> count("coap.observers.removed", "reason", event.reason)
+            is EndpointEvent.TransmissionTimedOut -> registry.counter("coap.transmissions.timedout").increment()
+            else -> Unit // new events may come
+        }
+    }
+
+    /** What [server] holds now, read whenever the registry asks. */
+    fun bind(server: CoapServer) {
+        gauge("coap.handlers", server) { it.endpoint.stats().runningHandlers }
+        gauge("coap.exchanges", server) { it.endpoint.stats().exchanges }
+        gauge("coap.deduplication.entries", server) { it.endpoint.stats().deduplicationEntries }
+        gauge("coap.message.ids", server) { it.endpoint.stats().reservedMessageIds }
+        gauge("coap.connections", server) { it.endpoint.stats().connections }
+        gauge("coap.observers", server) { it.stats().observers }
+    }
+
+    private fun count(name: String, label: String, value: Enum<*>) =
+        registry.counter(name, label, value.name).increment()
+
+    private fun gauge(name: String, server: CoapServer, value: (CoapServer) -> Int) {
+        Gauge.builder(name, server) { value(it).toDouble() }.register(registry)
+    }
+}
+
+val metrics = CoapMetrics(registry)
+val server = CoapServer(transport, scope, serverConfig, CoapEndpointConfig { eventListener = metrics }) { … }
+metrics.bind(server)
+```
+
+**Use as a label only what is bounded**: the enums, the method, the response code and `resourcePath`, which is the path
+of a resource you defined, never the one a client asked for. A peer's address, a `detail` and a `securityIdentity` are
+for a log. `EndpointEvent` has more events than the ones above ([monitoring](guide-client-server.md#monitoring)).
+
+**Each block of an upload is a request of its own**, answered with 2.31 until the last one: a body of 80 KB counts 80
+times. Leave the code 2.31 out of rates and durations.
+
+**EDHOC handshakes that are refused** count in `coap.server.requests` as 4.00 of the resource
+`/.well-known/edhoc`, or, when the client sent message_3 with its first request (`runCombined()`), in
+`coap.security.rejected`. Who was refused and why is in the log at DEBUG. `EdhocServer(eventListener = …)` reports
+something else: the limits of the server, and sessions that expired or gave way to others.
+
+| Alert on | It means |
+|---|---|
+| `coap.server.requests` with `code` 5.00 | A handler or a callback fails; the log says which |
+| `coap.limits` with `CONCURRENT_REQUESTS` | Handlers are too slow or too few. Look at the duration in `coap.server.requests` first: something they call may hang |
+| `coap.limits` with `DEDUPLICATION_ENTRIES`, `DEDUPLICATION_ENTRIES_PER_PEER`, `MESSAGE_IDS` | Requests or answers are dropped: more traffic than the [limits](#size-the-limits) are made for, or a flood |
+| `coap.limits` with `OBSERVERS`, `OBSERVERS_PER_RESOURCE`, `OBSERVERS_PER_PEER` | Clients believe that they observe, and get nothing |
+| `coap.limits` with `CONNECTIONS`, `PENDING_CONNECTIONS` | Clients cannot connect |
+| `coap.security.rejected` with `VERIFICATION_FAILED`, far above its usual level | Clients whose keys the server does not know, for example after a restart or a rotation, or somebody trying |
+| `coap.handlers` near `maxConcurrentRequests` for minutes | The next request may get 5.03 |
+
+These are no reason for an alert:
+
+- `AMPLIFICATION_FACTOR` counts each client that is asked to prove its address, once an hour, and
+  `FRESHNESS_CHALLENGE` and `REQUEST_NOT_FRESH` each client that is asked to prove that it is live.
+- `coap.deduplication.entries` stays at its bound on a busy server, since old GETs only leave when room is needed.
+  `DEDUPLICATION_ENTRIES` says when that hurts.
+- `coap.observers.removed` and `coap.transmissions.timedout` go up when clients lose their network.
+
+**Health checks.** `server.endpoint.closeCause` is null as long as the endpoint runs, which answers a liveness check
+from inside the process. From outside, `CoapClient.ping` tells whether the server answers at all, over any transport,
+and a GET of a small resource with `AccessPolicy.Public` whether its handlers run. Kubernetes has no probe for UDP, so
+serve one of these on the HTTP port that serves the metrics.
+
+## Stop
+
+`server.close()` cancels the handlers that run, forgets the observers and closes the endpoint. Let the handlers finish
+first, for a while:
+
+```kotlin
+/** Runs until the process is told to stop, and returns true then; false when the endpoint failed. */
+suspend fun run(server: CoapServer): Boolean {
+    Runtime.getRuntime().addShutdownHook(Thread { runBlocking { stop(server) } }) // SIGTERM
+    return server.endpoint.awaitClosed().reason == CoapException.Reason.CLOSED
+}
+
+/** Lets the handlers that run finish, for [patience] at most, and closes [server]. */
+suspend fun stop(server: CoapServer, patience: Duration = 10.seconds) {
+    withTimeoutOrNull(patience) {
+        while (server.endpoint.stats().runningHandlers > 0) delay(50.milliseconds)
+    }
+    server.close()
+}
+```
+
+The server goes on taking requests while it waits, so take it out of DNS, the directory or the load balancer first if
+others can take over. Give the process longer than `patience` before it is killed (`TimeoutStopSec`,
+`terminationGracePeriodSeconds`): closing the connections takes some seconds more, for what is queued for them.
+
+What clients see:
+
+| Client over | What happens |
+|---|---|
+| UDP | Nothing tells them. A request that was not acknowledged is sent again for up to 45 seconds, so a restart that takes less loses few of them. One that was acknowledged and not answered fails with the client's own timeout |
+| TCP, TLS, WebSocket | Requests whose handler was cancelled get 5.03, then a Release and the end of the connection (RFC 8323 §5.5). The next request opens a new one |
+| Observations | They are gone. Over a connection the client notices. **Over UDP it does not**: it hears nothing more until it registers again, so clients that must not miss a change register again now and then |
+
+A restarted server has also forgotten which requests it has seen. A POST that ran, but whose answer was lost in the
+restart, comes again and runs again. Where that matters, let the client send an identifier with it that the handler
+remembers.
+
+### When the endpoint fails
+
+When the UDP socket fails, for example because its network interface went away, the endpoint ends with
+`TRANSPORT_FAILED` and everything on it fails. It does not open a new one: only the application knows whether the
+address is still the right one. The simplest is to end the process and let the supervisor start it again:
+
+```kotlin
+fun main() = runBlocking {
+    val server = startServer(this)
+    if (!run(server)) exitProcess(1)
+}
+```
+
+A TCP, TLS or WebSocket listener that fails to accept a connection does not end the endpoint. It tries again, with
+longer pauses, and warns in the log.
+
+## Restart
+
+### OSCORE keys that outlive the process
+
+A client with a pre-shared Master Secret goes on with the same keys after a restart, so the server has to go on with its
+sequence numbers, or it encrypts twice under one nonce and gives the plaintexts away.
+
+- **Give the context a durable store.** kcoap-oscore has [recipes](../kcoap-oscore/README.md#writing-a-durable-store).
+  It writes once per 64 messages that take a number, before it uses them, and a restart skips up to 64.
+- **Put the store on a disk that survives the restart**: a container's own file system does not. When the store has lost
+  its data, kcoap cannot tell that from a new client and starts from zero.
+- **Never restore it from a backup**, with a snapshot of the machine or otherwise. An old number is a number used twice.
+  If you cannot rule it out, give every client new keys.
+- **One process at a time.** Two processes with the same keys use the same numbers. Stop the old one before you start
+  the new one (`strategy: Recreate` or a StatefulSet in Kubernetes, never a rolling update), and give each of several
+  servers contexts of its own.
+- **The first request of each client gets an Echo challenge** (RFC 8613 Appendix B.1.2), counted as
+  `FRESHNESS_CHALLENGE`, since the server no longer knows which requests it has seen. kcoap's client answers
+  it by itself; it costs one round trip.
+
+### Sessions made with EDHOC
+
+They live in memory and end with the process. Each client learns it from a 4.01 to its next request, and runs EDHOC
+again. After a restart all of them do that at once. `EdhocServer` keeps 64 handshakes at a time and, once half of these are
+taken, asks clients over UDP to prove their address first. The others are refused with an error and have to try again
+later, so let clients wait a random time before they do, and raise `maxPendingSessions` if thousands come back together.
+A client that observed something has to register again after the handshake.
+
+## Proxies, load balancers and NAT
+
+**A proxy that ends TLS** stands in front of kcoap on native targets, for `coaps+ws`, and wherever you prefer to keep
+the certificate there ([which, and how](platforms.md#terminating-tls-in-front-of-kcoap)).
+
+- Bind the listener where only the proxy reaches it, and give it the plain scheme (`coap+tcp`, `coap+ws`).
+- The proxy sees everything that TLS protected. Requests that it must not read or change need OSCORE.
+- Every client has the proxy's address, in logs and in access policies: authorize by OSCORE or EDHOC identity. kcoap
+  does not read the PROXY protocol. Where a `KtorWebSocketListener` is mounted in your own ktor application, ktor's
+  `XForwardedHeaders` plugin gives it the address from the HTTP header; install it only if no request can come past the
+  proxy.
+- A `coap+ws` server that strangers reach needs a proxy without TLS too. Set a send timeout in it, because ktor's CIO
+  engine keeps the socket of a client that never reads, outside `maxConnections`. On native targets also limit its
+  connections: one that never becomes a WebSocket does not count, and about a thousand sockets end the process
+  ([sockets](platforms.md#udp-and-tcp-sockets-per-target)).
+- For [web pages](guide-client-server.md#web-pages) that the proxy serves under the same name, it has to pass the browser's
+  `Host` on, or the pages are refused until `allowedOrigins` has their origin.
+- The limits per connection still count per client, as long as the proxy opens one connection for each. For one that
+  brings all clients on one connection, raise `maxConcurrentRequestsPerConnection`.
+- Proxies close connections that are quiet, nginx after one minute for HTTP. Raise that time for clients that observe,
+  or set `ReliableTransportConfig.keepAliveInterval` below it, on either side.
+
+**Load balancers.** What a server knows about a client is in one process: security contexts, observations, uploads in
+progress and requests seen. kcoap does not share it between processes. A balancer for UDP must therefore send all
+datagrams from one address and port to the same server, and a client whose address changes ends up at another one, which
+does not know it. To spread clients over several servers, it is simpler to give each client a server by name.
+Connections over TCP, TLS and WebSocket stay where they are; a client that connects again may need a new EDHOC handshake.
+
+**NAT.** A router forgets a UDP client that was quiet for a while, often after 30 seconds to 5 minutes. Then:
+
+- Notifications no longer reach it, and neither side is told. The server finds out with the next Confirmable
+  notification: at least one every 24 hours, and one after 100 others. Set `confirmableNotificationInterval` or
+  `maxNonConfirmableNotifications` in `CoapServerConfig` lower to forget such observers sooner. The client has to
+  register again from time to time.
+- The client's next request comes from another port, and is another client to the server, except for OSCORE: its context
+  does not depend on the address.
+- Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below
+  the router's time.
+
+## Rotate and revoke keys
+
+kcoap has no expiry of its own for keys and does not renew them by itself (EDHOC_KeyUpdate is not used for OSCORE
+contexts yet). What to do for each kind:
+
+| Key | Change it | Without a restart |
+|---|---|---|
+| **OSCORE, pre-shared** | Derive a second context from the new Master Secret, **with a Recipient ID of its own**, and `add` it to the repository. Move the client over, [as below](#move-a-client-to-a-new-key), its observations included. Remove the old context once `RequestCompleted.securityIdentity` shows the new one. With the same Recipient ID, a client that sends no ID Context would find neither of the two | yes |
+| **OSCORE, from EDHOC** | The client runs EDHOC again and gets new keys. `InMemoryContextRepository(maxEstablishedContexts, establishedLifetime)` sets how long a session may live at most | yes |
+| **The server's EDHOC credential** | Give the clients the new credential beside the old one first, then start the server with it. `EdhocResponderConfig` is fixed once it is built | no |
+| **What clients the server trusts** | Your `CredentialResolver` decides at each handshake, so it can read a list that changes. Sessions that exist go on: revoke them, too | yes |
+| **The certificate for `coaps+tcp`** | Renew it in the key manager, as below. Connections that are open keep the one they have | yes |
+| **The authorities for client certificates** | `TlsServerConfig` is fixed once the listener is bound | no |
+
+`TlsIdentity(keyStore, password)` takes the keys as they are at that moment. A certificate that is renewed every few
+weeks wants a key manager that can change:
+
+```kotlin
+/** Asks [current] at each handshake, so that a renewed certificate serves the next connection. */
+class RenewableKeyManager(@Volatile var current: X509ExtendedKeyManager) : X509ExtendedKeyManager() {
+    override fun chooseEngineServerAlias(type: String?, issuers: Issuers, engine: SSLEngine?): String? =
+        current.chooseEngineServerAlias(type, issuers, engine)
+
+    override fun getCertificateChain(alias: String?) = current.getCertificateChain(alias)
+    override fun getPrivateKey(alias: String?) = current.getPrivateKey(alias)
+
+    // The rest is for clients and for TLS on sockets, neither of which a listener of kcoap asks for.
+    override fun chooseServerAlias(type: String?, issuers: Issuers, socket: Socket?): String? = null
+    override fun chooseClientAlias(types: Array<out String>?, issuers: Issuers, socket: Socket?): String? = null
+    override fun getServerAliases(type: String?, issuers: Issuers): Array<String>? = null
+    override fun getClientAliases(type: String?, issuers: Issuers): Array<String>? = null
+}
+
+private typealias Issuers = Array<out Principal>?
+
+val keys = RenewableKeyManager(TlsIdentity(keyStore, password).keyManager)
+val listener = KtorTlsListener.bind(TlsServerConfig(TlsIdentity(keys)), port = 5684)
+// after each renewal:
+keys.current = TlsIdentity(renewedKeyStore, password).keyManager
+```
+
+### Move a client to a new key
+
+A client with a pre-shared key asks a `ClientContextResolver` for the context of each request, so it can change without
+a restart:
+
+```kotlin
+val keys = MutableStateFlow(oldContext)
+val client = CoapClient(
+    KtorUdpTransport.bind(),
+    scope,
+    CoapClientConfig { security = OscoreClient(ClientContextResolver { _, _ -> keys.value }) },
+)
+scope.launch {
+    keys.collectLatest { client.observe(uri).collect { show(it) } } // registers again under each new key
+}
+// once the server has the new context, too:
+keys.value = newContext
+```
+
+An observation stays with the key that it began with. If the server removes that context, the observation ends without a
+message, since nothing can protect one any more, and the client keeps waiting. So the client registers again under the
+new key first, as `collectLatest` does here, and only then the server removes the old context.
+
+### A key in the wrong hands
+
+**A key that got into the wrong hands** is not rotated but revoked, at once: withdraw the client's right in the access
+policy, end its observations, and remove its context. The steps, and why in this order, are in
+[Revoking a client](guide-client-server.md#revoking-a-client). Remove its credential from what the resolver accepts as
+well, or it comes back with the next handshake.
+
+## Upgrade
+
+- **Use one version for all modules**, by [`kcoap-bom`](../kcoap-bom/README.md).
+- **Read the changelog for every version you pass**, "Security", "Changed (breaking)" and the migration notes.
+  Before 1.0 a minor version may change the API, defaults and behaviour; a patch only fixes
+  ([versioning](versioning.md)).
+- **Servers and clients may have different versions.** What goes over the wire follows the RFCs, and a change there is
+  in the changelog.
+- **Stop the old server before the new one starts** if clients have pre-shared OSCORE keys ([above](#restart)).
+  Everything else that a restart forgets, an upgrade forgets.
+- **Hear of vulnerabilities**: watch the repository on GitHub for security advisories (Watch, Custom, Security alerts).
+  [SECURITY.md](../SECURITY.md) says which versions get fixes, and which libraries kcoap brings with it. On Linux native
+  OpenSSL is linked into your binary: updating the system does not update it, a new build does.

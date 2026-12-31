@@ -5,7 +5,7 @@ The default `CryptoBackend`, on [cryptography-kotlin](https://github.com/whyoleg
 
 | Target | Provider |
 |---|---|
-| `jvm` (servers, Android) | JCA (the JDK's own providers) |
+| `jvm` (servers, Android) | JCA (the JDK's own providers, or the device's, which [lack Ed25519, and X25519 before Android 16](../docs/platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | iOS, macOS | CryptoKit and CommonCrypto |
 | `linuxX64` | OpenSSL 3 (prebuilt, linked in) |
 | `js`, `wasmJs` (browsers, Node.js) | WebCrypto |
@@ -21,12 +21,16 @@ if (!crypto.supports(AeadAlgorithm.CHACHA20_POLY1305)) { /* offer another AEAD *
 
 SHA-256, SHA-384, SHAKE256 (common code), HMAC, AES-CCM (common code on the provider's AES block),
 AES-GCM, ChaCha20/Poly1305, X25519, X448, Ed25519, and ECDH and ECDSA on P-256 and P-384, with raw key
-encodings as `KeyType` documents them. Post-quantum algorithms are in `kcoap-crypto-bc`, which wraps this
-backend: `BouncyCastleCryptoBackend(DefaultCryptoBackend())`.
+encodings as `KeyType` documents them. Post-quantum algorithms, and what Android's providers lack of the above, are in
+`kcoap-crypto-bc`, which wraps this backend: `BouncyCastleCryptoBackend(DefaultCryptoBackend())`.
 
 Private keys are `SoftwarePrivateKey`s, raw key material in memory. The provider takes and hands out private
 keys as byte arrays, and the backend wipes each such copy once the provider is done with it; the provider's
 own key objects (JCA keys, say) cannot be wiped.
+
+`importKeyPair` checks that the private key belongs to the public key, which costs a few key operations, so
+import a static key once and keep the `KeyPair`. ML-KEM and ML-DSA keys, which this backend cannot use, get the
+length check only.
 
 ## Public API and extending it
 
@@ -63,7 +67,7 @@ asking the provider, never by checking the platform:
 
 | Need | Provider has it | Provider lacks it |
 |---|---|---|
-| AES block for CCM | AES-ECB on single blocks | AES-CTR: a zero block encrypted with the input as the counter is `AES_K(input)` (WebCrypto) |
+| AES blocks for CCM | AES-ECB, all blocks of a message in one call; its CBC-MAC with one call of AES-CBC | AES-CTR block by block: a zero block encrypted with the input as the counter is `AES_K(input)` (WebCrypto, whose AES-CBC does the CBC-MAC) |
 | ECDH or ECDSA from a compressed point | — | the contract asks for uncompressed points, which protocol code makes with `Sec1` (kcoap-crypto); this backend also takes compressed ones and expands them with `Sec1` before the provider sees them |
 | An AEAD, curve or key size | used | `UnsupportedAlgorithmException`: ChaCha20/Poly1305 on WebCrypto, 192-bit AES in Chromium, X25519 or Ed25519 in browsers that predate them |
 
@@ -72,8 +76,14 @@ backend ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)). This backend prob
 per instance, by running it on throwaway keys, and memoizes the answer, so later questions cost a lookup
 however many callers ask at once; that also absorbs the differences between browsers.
 `CipherSuite.isSupportedBy(crypto, method)` in `kcoap-edhoc` builds on them, and EDHOC offers and accepts
-only the suites they allow. Every other failure of the platform leaves as an exception, also on
-WebCrypto, whose rejections are not Kotlin exceptions, so protocol code turns them into protocol errors.
+only the suites they allow.
+
+A platform may name an algorithm it does not have and fail only when it is used, and its exceptions do not say
+which failure it was. So when a platform call fails, the backend tries the same operation once on random keys and
+input of its own. If that fails twice in a row, the algorithm is missing: `UnsupportedAlgorithmException`, with the
+platform's exception as the cause. Otherwise the failure is about this input and leaves as an exception, also on
+WebCrypto, whose rejections are not Kotlin exceptions, so protocol code turns it into a protocol error. A forged
+ciphertext is an `AeadAuthenticationException`, and a wrong signature is `false`.
 
 ChaCha20/Poly1305, X25519 and Ed25519 have no common-code fallback: they process secret keys, and
 constant-time arithmetic is not something Kotlin/JS can promise. Point decompression only sees public
@@ -84,13 +94,16 @@ values.
 | Test | What |
 |---|---|
 | `AesCcmTest` | all 24 RFC 3610 packets, the RFC 8613 Appendix C AEAD vectors, tampering |
-| `AesBlockTest` | FIPS 197 Appendix C through both AES-block constructions, ECB and CTR agree where ECB exists, RFC 3610 through CTR |
+| `AesBlockTest` | FIPS 197 Appendix C through both AES-block constructions, ECB and CTR agree where ECB exists, many blocks in one call against single ones and NIST SP 800-38A Appendix F, RFC 3610 through CTR |
 | `HkdfTest` | RFC 5869, RFC 8613 Appendix C key derivation |
 | `AsymmetricTest` | RFC 7748 (X25519), RFC 8032 (Ed25519), ECDH and ECDSA on fresh keys, compressed points, fresh platform keys of both parities through `Sec1` (whose vectors are in kcoap-crypto), unusable peer keys |
 | `PlatformAeadTest`, `CapabilitiesTest` | every AEAD round-trips or is reported unsupported; the mandatory algorithms are supported everywhere |
 | `DefaultCryptoBackendConformanceTest` | the conformance suite of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md): every `supports` answer holds on the target it runs on, what is supported reproduces a published known answer, and the capability report of the target goes to the build log |
+| `DefaultCryptoBackendHostileInputTest` | the hostile-input suite of the same module: Wycheproof cases, lengths on a boundary, keys off the curve or of low order, key pairs that cannot work |
+| `MatchingKeyPairTest` | an imported private key belongs to its public key, for every key type the target has |
 | `RawPrivateKeysTest` | the copies of a private key handed to the provider or taken from it are wiped, also when the provider fails, and keys stay usable after |
 | `SupportsMemoTest` | a provider that counts lookups is reached only by the first question about an algorithm, also when callers race on real threads (the testkit's `Stress`); the KEM and SHAKE256 answers, which never reach the provider, come from the memo too |
+| `MissingEngineTest` (JVM) | a JCA provider that hides or breaks one engine at a time: the capability contract holds, nothing missing is taken for a forgery, and a failure that passes is neither remembered nor taken for a wrong signature |
 | `BouncyCastleDifferentialTest` (JVM) | CCM for every tag and nonce length, GCM and ChaCha20/Poly1305 against Bouncy Castle |
 | `ConsumerRulesTest` (JVM) | the jar's R8 rules cover every Bouncy Castle class cryptography-kotlin's JDK provider refers to (below) |
 

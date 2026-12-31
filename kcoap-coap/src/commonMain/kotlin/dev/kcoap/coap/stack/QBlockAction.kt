@@ -81,7 +81,10 @@ internal sealed interface QBlockAction<out R> {
         override fun toString(): String = "Fail($reason: $diagnostic)"
     }
 
-    /** Start the upload again with blocks of [blockSize] bytes and a new Request-Tag (RFC 7959 §2.9.3). */
+    /**
+     * Start the upload again with blocks of [blockSize] bytes and a new Request-Tag: smaller ones after a 4.13 (RFC 7959
+     * §2.9.3), or the same with an Echo value on each (RFC 9175 §2.3).
+     */
     class Restart(val blockSize: Int) : QBlockAction<Nothing> {
         override fun toString(): String = "Restart($blockSize)"
     }

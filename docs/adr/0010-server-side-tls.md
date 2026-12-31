@@ -72,3 +72,9 @@ The options for a `coaps+tcp` server:
   end to end.
 - The TLS handshakes, and the proxy's limits on them, happen before a connection reaches kcoap, whose own limits
   (`ReliableTransportConfig.maxPendingConnections`) apply to what the proxy forwards.
+
+## As built
+
+The "Later" part was built for 0.2.0, in kcoap-transport-ktor rather than a module of its own: `KtorTlsListener`, and
+`KtorTlsConnector` on the same engine ([ADR 0018](0018-tls-from-the-platform.md)). Termination at a reverse proxy stays
+the way for native servers and for `coaps+ws`, and one of two on the JVM.

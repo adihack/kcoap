@@ -6,6 +6,18 @@
 // - Show declarations: true
 
 // Library unique name: <dev.kcoap:kcoap-cbor>
+final enum class dev.kcoap.cbor/CborStrictness : kotlin/Enum<dev.kcoap.cbor/CborStrictness> { // dev.kcoap.cbor/CborStrictness|null[0]
+    enum entry DETERMINISTIC // dev.kcoap.cbor/CborStrictness.DETERMINISTIC|null[0]
+    enum entry LENIENT // dev.kcoap.cbor/CborStrictness.LENIENT|null[0]
+    enum entry STRICT // dev.kcoap.cbor/CborStrictness.STRICT|null[0]
+
+    final val entries // dev.kcoap.cbor/CborStrictness.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kcoap.cbor/CborStrictness> // dev.kcoap.cbor/CborStrictness.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kcoap.cbor/CborStrictness // dev.kcoap.cbor/CborStrictness.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kcoap.cbor/CborStrictness> // dev.kcoap.cbor/CborStrictness.values|values#static(){}[0]
+}
+
 final enum class dev.kcoap.cbor/CborType : kotlin/Enum<dev.kcoap.cbor/CborType> { // dev.kcoap.cbor/CborType|null[0]
     enum entry ARRAY // dev.kcoap.cbor/CborType.ARRAY|null[0]
     enum entry BYTES // dev.kcoap.cbor/CborType.BYTES|null[0]
@@ -102,13 +114,14 @@ final class dev.kcoap.cbor/CborMap : dev.kcoap.cbor/CborValue { // dev.kcoap.cbo
     final fun get(kotlin/Int): dev.kcoap.cbor/CborValue? // dev.kcoap.cbor/CborMap.get|get(kotlin.Int){}[0]
     final fun get(kotlin/Long): dev.kcoap.cbor/CborValue? // dev.kcoap.cbor/CborMap.get|get(kotlin.Long){}[0]
     final fun get(kotlin/String): dev.kcoap.cbor/CborValue? // dev.kcoap.cbor/CborMap.get|get(kotlin.String){}[0]
+    final fun hasDuplicateKeys(): kotlin/Boolean // dev.kcoap.cbor/CborMap.hasDuplicateKeys|hasDuplicateKeys(){}[0]
     final fun hashCode(): kotlin/Int // dev.kcoap.cbor/CborMap.hashCode|hashCode(){}[0]
     final fun sortedDeterministically(): dev.kcoap.cbor/CborMap // dev.kcoap.cbor/CborMap.sortedDeterministically|sortedDeterministically(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.cbor/CborMap.toString|toString(){}[0]
 }
 
 final class dev.kcoap.cbor/CborReader { // dev.kcoap.cbor/CborReader|null[0]
-    constructor <init>(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.cbor/CborReader.<init>|<init>(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...) // dev.kcoap.cbor/CborReader.<init>|<init>(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
 
     final val isAtEnd // dev.kcoap.cbor/CborReader.isAtEnd|{}isAtEnd[0]
         final fun <get-isAtEnd>(): kotlin/Boolean // dev.kcoap.cbor/CborReader.isAtEnd.<get-isAtEnd>|<get-isAtEnd>(){}[0]
@@ -202,8 +215,8 @@ sealed class dev.kcoap.cbor/CborValue { // dev.kcoap.cbor/CborValue|null[0]
 }
 
 final object dev.kcoap.cbor/Cbor { // dev.kcoap.cbor/Cbor|null[0]
-    final fun decode(kotlin/ByteArray): dev.kcoap.cbor/CborValue // dev.kcoap.cbor/Cbor.decode|decode(kotlin.ByteArray){}[0]
-    final fun decodeSequence(kotlin/ByteArray): kotlin.collections/List<dev.kcoap.cbor/CborValue> // dev.kcoap.cbor/Cbor.decodeSequence|decodeSequence(kotlin.ByteArray){}[0]
+    final fun decode(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...): dev.kcoap.cbor/CborValue // dev.kcoap.cbor/Cbor.decode|decode(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
+    final fun decodeSequence(kotlin/ByteArray, dev.kcoap.cbor/CborStrictness = ..., kotlin/Int = ...): kotlin.collections/List<dev.kcoap.cbor/CborValue> // dev.kcoap.cbor/Cbor.decodeSequence|decodeSequence(kotlin.ByteArray;dev.kcoap.cbor.CborStrictness;kotlin.Int){}[0]
     final fun encode(dev.kcoap.cbor/CborValue): kotlin/ByteArray // dev.kcoap.cbor/Cbor.encode|encode(dev.kcoap.cbor.CborValue){}[0]
     final fun encodeSequence(kotlin.collections/List<dev.kcoap.cbor/CborValue>): kotlin/ByteArray // dev.kcoap.cbor/Cbor.encodeSequence|encodeSequence(kotlin.collections.List<dev.kcoap.cbor.CborValue>){}[0]
 }

@@ -14,11 +14,21 @@ import kotlin.coroutines.CoroutineContext
 internal class InboundRequest(
     /** The link the request came on, where its response must go (on a connection, that connection: RFC 8323 §3.3). */
     val link: PeerLink,
-    /** The request as received, possibly OSCORE protected. */
-    val message: CoapMessage,
+    message: CoapMessage,
     /** Its number on a connection, for Custody and Release (RFC 8323 §5.4.1, §5.5); -1 for a datagram. */
     val sequence: Long = -1,
 ) {
+    /**
+     * The request as received, possibly OSCORE protected; for one that came in outer blocks, the whole message once
+     * [frameResponses] put it here.
+     */
+    @Volatile
+    var message: CoapMessage = message
+        private set
+
+    @Volatile
+    private var framing: ResponseFraming? = null
+
     /** The client's endpoint. */
     val peer: Endpoint get() = link.peer
 
@@ -26,7 +36,7 @@ internal class InboundRequest(
     val isConfirmable: Boolean get() = !link.capabilities.hasMessageTypes || message.type == CoapMessageType.CON
 
     /**
-     * Whether [respond], [finishWithoutResponse] or [reject] completed. A request on a connection that is
+     * Whether [respond], [refuse], [finishWithoutResponse] or [reject] completed. A request on a connection that is
      * not answered when its handler ends, because it was cancelled or never ran, still gets an answer.
      */
     @Volatile
@@ -38,15 +48,32 @@ internal class InboundRequest(
      * the server refused it (access policy, unknown path, unrecognized critical option, proxying, a body too
      * large) without message security having verified it, or the endpoint was overloaded. Processing it again
      * then ends the same way, so its deduplication entry may be forgotten for room (RFC 7252 §4.5). A request
-     * message security verified is never repeatable: verifying recorded it, as OSCORE records its Partial IV in
-     * the replay window (RFC 8613 §7.4). Read on a datagram link when the answer goes out ([PeerLink.respond]),
-     * or when the request is dropped ([PeerLink.leaveUnanswered]).
+     * message security verified is never repeatable, but [isVerified]: verifying recorded it, as OSCORE records
+     * its Partial IV in the replay window (RFC 8613 §7.4). Read on a datagram link when the answer goes out
+     * ([PeerLink.respond]), or when the request is dropped ([PeerLink.leaveUnanswered]).
      */
     @Volatile
     var isRepeatable: Boolean = false
 
+    /**
+     * Set when message security verified the request. It refuses a copy as a replay, so the request takes effect
+     * once even without its deduplication entry, which is needed only while the client may send the request again
+     * and must get the same answer (RFC 7252 §4.5). Read when the request is answered.
+     */
+    @Volatile
+    var isVerified: Boolean = false
+
     /** What channel security authenticated: TLS on the connection, or the DTLS session of the endpoint. */
     val peerIdentity: PeerIdentity get() = link.peerIdentity
+
+    /**
+     * This request had an Outer Block option (RFC 8613 §4.1.3.4.2): [whole] is the message it completed, or its own, and
+     * [framing] makes the answer to it out of the response that [respond] gets.
+     */
+    fun frameResponses(whole: CoapMessage, framing: ResponseFraming) {
+        message = whole
+        this.framing = framing
+    }
 
     /**
      * Sends [response] with the request's token: piggybacked if still possible, else in a message of its own,
@@ -56,7 +83,14 @@ internal class InboundRequest(
     suspend fun respond(response: CoapMessage, owner: DeliveryOwner? = null, confirmable: Boolean = true): Delivery? {
         // RFC 7252 §5.3.1: the token is echoed unchanged; OSCORE does not protect it, so the stack keeps it.
         val withToken = if (response.hasToken(message.token)) response else response.toBuilder().apply { token = message.token }.build()
-        return link.respond(this, withToken, owner, confirmable).also { isAnswered = true }
+        val framed = framing?.frame(withToken) ?: withToken
+        return link.respond(this, framed, owner, confirmable).also { isAnswered = true }
+    }
+
+    /** Answers with [response], made for this request, in place of handling it, without waiting for the peer. */
+    suspend fun refuse(response: CoapMessage) {
+        link.refuse(this, response)
+        isAnswered = true
     }
 
     /** Sends an Empty ACK now, promising a separate response (RFC 7252 §5.2.2); nothing on a connection. */
@@ -85,6 +119,11 @@ internal class InboundRequest(
     }
 
     override fun toString(): String = "InboundRequest($peer, $message)"
+}
+
+/** How the response to a request with an Outer Block option goes out, after message security protected it. */
+internal fun interface ResponseFraming {
+    suspend fun frame(response: CoapMessage): CoapMessage
 }
 
 /** What the server side of an endpoint implements. */

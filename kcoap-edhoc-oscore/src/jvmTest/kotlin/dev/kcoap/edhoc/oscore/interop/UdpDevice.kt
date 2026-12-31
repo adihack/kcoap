@@ -94,7 +94,8 @@ internal class UdpDevice private constructor(
          * Starts a device on [host]:[port] (by default [PORT], which must be free there and on the wildcard
          * address), answering `/hello` with [greeting]. EDHOC runs with [responder]; [provisioned] are OSCORE
          * contexts set up without EDHOC. `/lights` admits the clients of the [admitted] provisioned contexts and
-         * those EDHOC authenticated with one of [admittedCredentials].
+         * those EDHOC authenticated with one of [admittedCredentials]. With [sendMessage4] the Responder answers
+         * message_3 with message_4 (RFC 9528 §5.5).
          */
         suspend fun start(
             scope: CoroutineScope,
@@ -106,6 +107,7 @@ internal class UdpDevice private constructor(
             admittedCredentials: Set<AuthenticationCredential> = emptySet(),
             port: Int = PORT,
             greeting: String = "device",
+            sendMessage4: Boolean = false,
         ): UdpDevice {
             val transport = try {
                 KtorUdpTransport.bind(host, port)
@@ -119,7 +121,8 @@ internal class UdpDevice private constructor(
             val contexts = InMemoryContextRepository()
             provisioned.forEach { contexts.add(it) }
             val sessions = Collections.synchronizedList(mutableListOf<EdhocSession>())
-            val edhoc = EdhocServer(responder, crypto, contexts, listener = { session, _ -> sessions += session })
+            val edhoc =
+                EdhocServer(responder, crypto, contexts, sendMessage4, listener = { session, _ -> sessions += session })
             val security = RecordingServerSecurity(CombinedRequestServer(edhoc, OscoreServer(contexts)))
             val visits = Collections.synchronizedList(mutableListOf<Visit>())
             val hellos = Collections.synchronizedList(mutableListOf<OptionSet>())

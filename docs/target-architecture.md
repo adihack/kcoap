@@ -74,7 +74,7 @@
 Two plugins are added on top of the tiers:
 
 - `kcoap.core` marks a core module. It registers `verifyCommonOnly` in `check`, which fails when any `*Main` source set other than `commonMain` has files. `*Test` source sets stay allowed. It is applied explicitly in each core module, not tied to the tier, because UNIVERSAL adapters may need `appleMain` or `webMain`.
-- `kcoap.unpublished` is for kcoap-dtls until its engine exists, and for kcoap-swift-smoke.
+- `kcoap.unpublished` is for kcoap-dtls until its engine exists, and for kcoap-swift-smoke and kcoap-load.
 
 ### 2.2 Graph
 
@@ -101,7 +101,7 @@ Two plugins are added on top of the tiers:
  ADAPTERS (never a main dependency of a core)
          kcoap-crypto-default ──► kcoap-crypto, impl kcoap-common, impl cryptography-kotlin   UNIVERSAL
          kcoap-crypto-bc      ──► kcoap-crypto, impl kcoap-common, impl bcprov                JVM_LIBRARY
-         kcoap-transport-ktor ──► kcoap-transport, kcoap-common, ktor-network(-tls)           SOCKETS
+         kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, kcoap-common, ktor-network(-tls)  SOCKETS
          kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core;
                impl engine: Darwin on Apple, CIO on jvm/linux, JS engine on web               UNIVERSAL
          kcoap-transport-ktor-websocket-server ──► ...-websocket, ktor-server-core (no engine) SOCKETS
@@ -755,7 +755,9 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 > - **`UNRESOLVED_HOST`**: a resolver throws it for a lookup that fails at runtime; the client passes
 >   `CoapException` and `IllegalArgumentException` (a host the resolver cannot resolve by design) on, and reports
 >   any other exception as `UNRESOLVED_HOST` with it as cause. kcoap-edhoc-oscore's `PeerSecurity.install`
->   calls the resolver directly, so there a resolver's exception arrives as the resolver threw it.
+>   calls the resolver directly, so there a resolver's exception arrives as the resolver threw it. *Since 0.2.0 a
+>   resolver's `IllegalArgumentException` is `UNRESOLVED_HOST` too, and the default resolver throws that for a name:
+>   the host is input as often as a mistake, and Swift catches only listed exceptions. `install` translates alike.*
 > - **`RequestContext.path`** is a `String` (`/a/b`), like `OptionSet.path` and `CoapResource.path`, not the
 >   `List<String>` the finding suggested; the segments stay `options.uriPath`.
 > - **`parseOrNull` on peer-supplied URIs.** No code parsed a peer's URI: link targets and Location-\* stay text,
@@ -839,7 +841,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 > - **`MalformedMessage.Reason`** is `UNKNOWN_VERSION` and `FORMAT_ERROR` only: kcoap-coap-message's
 >   `CoapFormatException` carries no kind, so a finer reason (header, option, a message above Max-Message-Size on
 >   TCP) would mean matching its text; a kind on the exception is a follow-up. `QBlockFallback`, `PartialBodyDropped`
->   and `ConnectionClosed` keep their free-text reasons; the finding did not list them.
+>   and `ConnectionClosed` have no enum either; since 0.2.0 their free text is called `detail`, as in the others.
 > - **`RequestCompleted`** takes the resource's path from the request's Uri-Path once it matched a resource, so a
 >   resource removed meanwhile keeps its path; its method is the outer one for a request message security could not
 >   read. No `HandlerFailed`: the 5.00 is in `RequestCompleted`, the exception in the ERROR line.
@@ -879,8 +881,8 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 > refusal covered `coaps` only; T1 lets `coaps+tcp` and `coaps+ws` requests go out only where a connector or listener
 > serves the scheme, and only to a peer the resolver maps to TLS. The server side is
 > [ADR 0010](adr/0010-server-side-tls.md): proxy termination now, an SSLEngine listener later. Review found that
-> ktor-network-tls's name check, which the CIO WebSocket client relies on, accepts a certificate without DNS names
-> for any host (`CioWebSocketNameCheckTest`), so `KtorWebSocketConnector()` lists `coaps+ws` only where its engine
+> ktor-network-tls, which the CIO WebSocket client relies on, does not check names as RFC 9525 §6 requires
+> (`CioWebSocketNameCheckTest`), so `KtorWebSocketConnector()` lists `coaps+ws` only where its engine
 > authenticates the server (Apple, `js`, `wasmJs`), and a `coaps+ws` listener closes sessions that did not arrive
 > over TLS. A name check for the JVM default client is a follow-up (checklist coap-core-x9).
 
@@ -940,6 +942,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 >   store's and the backend's exceptions) is not a `KcoapException`, so from Swift those still end the process when
 >   it is called directly. `EdhocClientHandshake.run`/`runCombined` translate them into an `EdhocException` with
 >   error code 1 and the failure as cause, as `EdhocServer` already did, so the handshake does not inherit the gap.
+>   *Since 0.2.0 `derive` closes it: the failure is the cause of an `OscoreException` with `CONTEXT_NOT_DERIVED`.*
 > - **Plugged-in failures.** `PeerSecurity.install(client, uri, protection)` resolves through the client's
 >   translation (`resolvePeer`, `@InternalKcoapApi` in kcoap-coap, which `CoapClient` uses too), so a resolver's
 >   runtime failure, a platform DNS exception or its own `withTimeout` included, is `CoapException(UNRESOLVED_HOST)`

@@ -25,11 +25,14 @@ import dev.kcoap.coap.stack.InboundRequest
 import dev.kcoap.coap.stack.MessageLimits
 import dev.kcoap.coap.stack.MissingBlocks
 import dev.kcoap.coap.stack.OperationKey
+import dev.kcoap.coap.stack.PeerLink
 import dev.kcoap.coap.stack.QBlock1Receiver
 import dev.kcoap.coap.stack.QBlock2Sender
 import dev.kcoap.coap.stack.QBlockAction
 import dev.kcoap.coap.stack.QBlockCheck
 import dev.kcoap.coap.stack.QBlockTiming
+import dev.kcoap.coap.stack.failureOf
+import dev.kcoap.coap.stack.isPeersDoing
 import dev.kcoap.log.LogTags
 import dev.kcoap.transport.Endpoint
 import kotlin.math.ceil
@@ -37,7 +40,6 @@ import kotlin.random.Random
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -75,11 +77,12 @@ import kotlinx.coroutines.withContext
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next
  *   set; Confirmable blocks one after the other as each is acknowledged, the first piggybacked; on a
  *   connection all at once. The body stays for its Continues and requests of missing blocks. A GET or FETCH
- *   asking for `0/M=1` runs the handler again. For other methods only a request without payload continues a
- *   cached body: a Continue, a request of missing blocks (4.08 when nothing is cached), or `0/M=1` with the
- *   body's Request-Tag. Every other request of theirs is a new one whose handler runs, also one with a
- *   payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the response to a payload); a
- *   payload next to a later Q-Block2 block gets 4.00.
+ *   asking for `0/M=1`, or for block 0 with Observe, runs the handler again, except a FETCH uploaded with
+ *   Q-Block1, whose follow-ups carry its Request-Tag instead of its body: it gets the cached body again. For other
+ *   methods only a request without payload continues a cached body: a Continue, a request of missing blocks (4.08
+ *   when nothing is cached), or `0/M=1` with the body's Request-Tag. Every other request of theirs is a new one
+ *   whose handler runs, also one with a payload and Q-Block2 `0/M=1` (§4.1: how a client offers Q-Block for the
+ *   response to a payload); a payload next to a later Q-Block2 block gets 4.00.
  * - **Amplification** (RFC 9175 §2.4 item 3). Before a burst to a client whose address
  *   [CoapServer.mustVerifyAddress] wants verified, the request gets a 4.01 with Echo instead; libcoap's probe,
  *   a single 16-byte block, stays within the factor. What counts is everything sent in answer to one
@@ -103,7 +106,7 @@ import kotlinx.coroutines.withContext
  *   factor: a client whose address is checked verified it to register ([CoapServer]), and once that
  *   verification lapses its bodies go Confirmable ([CoapServer.mustConfirmBodies]), so an address that does
  *   not acknowledge gets one block before the observer goes. A FETCH registration uploaded in Q-Block1 whose
- *   2.05 was lost gets it again on the token of the request that completed it, where its notifications go
+ *   response was lost gets it again on the token of the request that completed it, where its notifications go
  *   (§4.3), when the client sends a block again on a new token, which gets nothing of its own.
  * - **Teardown** ([forget], [close]). A peer's session or connection ending drops its bodies and timers.
  *
@@ -335,12 +338,13 @@ internal class QBlockServer(
 
     /**
      * A block of a completed body, [ref], that asks for the final response again (§4.3). For a FETCH whose upload
-     * registered an observer that is still there, the client did not get the 2.05: it goes again on the request
+     * registered an observer that is still there, the client did not get the response: it goes again on the request
      * that completed the body, whose token the client still holds for the body and the observation's
      * notifications use (§4.3: "the same token as used for the 2.05 (Content) response"), and [ref] gets nothing
-     * of its own. Sent again as a new body, it never replaces the observation's latest body in the cache, which
-     * its client's follow-ups need. An observer removed meanwhile gets the response without Observe (RFC 7641
-     * §4.1), which ends the client's observation.
+     * of its own. The same holds for a 2.03 and an empty 2.05, which are no body: on [ref]'s token, they would have
+     * the client take that one for the observation's and reset the notifications. Sent again as a new body, it never
+     * replaces the observation's latest body in the cache, which its client's follow-ups need. An observer removed
+     * meanwhile gets the response without Observe (RFC 7641 §4.1), which ends the client's observation.
      */
     private suspend fun repeat(ref: QBlockRequest, key: OperationKey, record: CompletedBody, limits: MessageLimits): Reply {
         val registered = record.observation
@@ -350,11 +354,16 @@ internal class QBlockServer(
             if (isGone) response.withOptions { remove(CoapOptions.OBSERVE.number) } else response
         }
         val target = if (observation != null) checkNotNull(record.completing) else ref
+        if (observation != null && !isBody(response)) {
+            // It is a notification like the first one: a Reset to it ends the observation (RFC 7641 §3.6).
+            respond(target, response.toMessage(target.token), observation)
+            return Reply.None
+        }
         val etag = record.etag
         if (etag != null && (registered == null || observation != null)) {
             val now = endpoint.now()
             val again = locked {
-                val body = served.get(key, now)?.takeIf { !it.isDropped && it.etag.contentEquals(etag) } ?: return@locked null
+                val body = served.get(key.withoutETags(), now)?.takeIf { !it.isDropped && it.etag.contentEquals(etag) } ?: return@locked null
                 Reply.Body(body, body.sender.restart(now, target).also { schedule(body) }, isNew = false)
             }
             if (again != null) return again
@@ -397,7 +406,7 @@ internal class QBlockServer(
             body.timerAt = null
             val next = try {
                 body.receiver.onTimer(endpoint.now())
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // A body whose timer cannot run would stay for good: it goes, and the failure is logged.
                 removePartial(body)
                 throw e
@@ -447,13 +456,18 @@ internal class QBlockServer(
         val isWholeBody = single != null && single.number == 0L && single.more
         val isSafe = isSafe(request.code)
         val hasPayload = request.payloadSize > 0
+        // §4.7: the follow-ups of a FETCH uploaded with Q-Block1 name it by its Request-Tag and leave its body out,
+        // without which the handler would answer another request (RFC 8132 §2).
+        val lacksBody = request.code == CoapCode.FETCH && !hasPayload && request.options.requestTags.isNotEmpty()
         if (!isSafe && hasPayload && single?.number != 0L) {
             // §4.1, §4.4: a payload makes it a new request, which asks for the start of its response body.
             return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "A request with a payload asks for Q-Block2 block 0"))
         }
+        // §4.5: a request for a missing block carries no Observe, so one for block 0 with it registers or deregisters.
+        val changesObserver = ref.carriesObserve && single?.number == 0L
         val isFollowUp = when {
             // §4.4: 0/M=1 runs a GET or FETCH again; everything else of theirs continues the cached body.
-            isSafe -> !isWholeBody
+            isSafe -> lacksBody || !(isWholeBody || changesObserver)
             // A payload is a new request of an unsafe method, never a follow-up (§4.4, §4.7: those carry none).
             hasPayload -> false
             // 0/M=1 asks for an unsafe method's body again from the cache only with that body's Request-Tag.
@@ -463,7 +477,7 @@ internal class QBlockServer(
         if (isFollowUp) {
             val now = endpoint.now()
             val reply = locked {
-                when (val lookup = find(key, now, untagged = !hasPayload)) {
+                when (val lookup = find(key.withoutETags(), now, bare = !hasPayload)) {
                     is Lookup.Found -> {
                         val body = lookup.body
                         Reply.Body(body, body.sender.onRequest(now, request, ref).also { schedule(body) }, isNew = false)
@@ -472,8 +486,8 @@ internal class QBlockServer(
                         CoapResponse.error(CoapCode.BAD_REQUEST, "Q-Block2 request fits more than one body: add its Request-Tag"),
                     )
                     // §4.4: a body that is no longer cached cannot be continued without running an unsafe method
-                    // again; an unsafe 0/M=1 whose body is gone is a new request.
-                    Lookup.Missing -> if (isSafe || isWholeBody) {
+                    // again, or a FETCH without its body; an unsafe 0/M=1 whose body is gone is a new request.
+                    Lookup.Missing -> if (isWholeBody && !lacksBody || server.canRunAgain(request)) {
                         null
                     } else {
                         Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
@@ -512,19 +526,15 @@ internal class QBlockServer(
     }
 
     /**
-     * Under [lock]: the body a follow-up request with [key] continues. §4.7 (Figure 12) lets a follow-up of a
-     * Q-Block1 upload, which carries no payload, leave its Request-Tag out: with [untagged], such a request
-     * continues the one body it fits, and is refused when it fits more than one.
+     * Under [lock]: the body a follow-up request with [key] continues. One that is [bare], without a payload, may have
+     * left out the body of its FETCH, and §4.7 (Figure 12) lets the follow-up of a Q-Block1 upload leave out the
+     * Request-Tag: it continues the one body it fits, and is refused when it fits more than one.
      */
-    private fun find(key: OperationKey, now: Duration, untagged: Boolean): Lookup {
+    private fun find(key: OperationKey, now: Duration, bare: Boolean): Lookup {
         served.prune(now).forEach { it.drop() }
         served.get(key, now)?.let { return Lookup.Found(it) }
-        val requestTag = CoapOptions.REQUEST_TAG.number
-        if (!untagged || key.options.any { it.number == requestTag }) return Lookup.Missing
-        val matches = served.entryList.filter { (candidate, _) ->
-            candidate.peer == key.peer && candidate.identity == key.identity && candidate.method == key.method &&
-                candidate.options.filter { it.number != requestTag } == key.options
-        }
+        if (!bare) return Lookup.Missing
+        val matches = served.entryList.filter { (candidate, _) -> key.mayContinue(candidate) }
         return when (matches.size) {
             0 -> Lookup.Missing
             1 -> served.get(matches.single().first, now)?.let { Lookup.Found(it) } ?: Lookup.Missing
@@ -557,7 +567,7 @@ internal class QBlockServer(
         val evicted = ArrayList<Pair<Endpoint, Limit>>()
         val reply = locked {
             val sender = QBlock2Sender<QBlockTarget>(response.payloadSize, size, mode, timing, timing.drawNonTimeoutRandom(random))
-            val body = ServedBody(key, response, nextETag(), sender, now, observation)
+            val body = ServedBody(key.withoutETags(), response, nextETag(), sender, now, observation)
             observation?.let { follow(body, it) }
             // A GET or FETCH body of one block is not kept: asking for it again runs the handler, as cheaply.
             val keeps = !isSafe(ref.request.code) || sender.count > 1
@@ -719,7 +729,10 @@ internal class QBlockServer(
                 is QBlockAction.SendBlock -> when (val target = action.ref) {
                     is QBlockRequest -> {
                         val block = body.block(action.num, action.more, target.token, body.observeFor(target))
-                        if (respond(target, block, blockOwner(body, action.num, target))) target to block.code else null
+                        val isSent = respond(target, block, blockOwner(body, action.num, target))
+                        // The rest of the body would be protected with the same context.
+                        if (!isSent && endsWithItsContext(body, target, action.num)) return answered
+                        if (isSent) target to block.code else null
                     }
                     is NotificationBody -> {
                         notifyBlock(body, target, action.num, action.more)
@@ -761,7 +774,7 @@ internal class QBlockServer(
                 log.debug { "Block $num of $body to $target ended with $outcome" }
                 if (isObserved) sender.onReset(now, target) else sender.onReset(now)
             }
-            DeliveryOutcome.Released -> null
+            DeliveryOutcome.Released, DeliveryOutcome.Sent -> null
         }
         val removal = if (!isObserved || !target.carriesObserve) {
             null
@@ -892,7 +905,7 @@ internal class QBlockServer(
                 val sender = QBlock2Sender<QBlockTarget>(
                     response.payloadSize, size, mode, timing, nonTimeoutRandom, firstBlockPiggybacked = false,
                 )
-                val body = ServedBody(observation.operationKey, response, nextETag(), sender, now, observation, target)
+                val body = ServedBody(observation.operationKey.withoutETags(), response, nextETag(), sender, now, observation, target)
                 bodiesOf(observation).forEach { older -> end(older, now) }
                 follow(body, observation)
                 // A body of one block is not kept: asking for it again runs the handler, as cheaply.
@@ -923,19 +936,45 @@ internal class QBlockServer(
         val observation = target.observation
         try {
             val message = body.block(num, more, observation.token, body.observeFor(target))
-            val outgoing = observation.unprotected?.protectResponse(message) ?: message
+            // Null when the security context went meanwhile, which removed the observer and so stopped the body.
+            val outgoing = server.protect(observation, message) ?: return
             val owner = blockOwner(body, num, target)
             observation.link.notify(outgoing, target.type == CoapMessageType.CON, owner, slotHold = null)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: CoapException) {
             if (e.reason != CoapException.Reason.IDENTIFIERS_EXHAUSTED) return failed(body, observation, num, e)
             // A bound of the endpoint refused the block (RFC 7252 §11.3): the body sends nothing more by itself, its
             // client may still ask for what it misses (§4.4), and the observer stays for the next body.
             locked { stop(body, endpoint.now()) }
             observation.refused(e)
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             failed(body, observation, num, e)
+        }
+    }
+
+    /**
+     * Whether block [num] of [body] was not sent to [target] because the security context of that request is gone,
+     * which stops the body and ends its observation, if it has one.
+     */
+    private suspend fun endsWithItsContext(body: ServedBody, target: QBlockRequest, num: Long): Boolean {
+        val observation = body.observation
+        if (observation == null) {
+            val isGone = try {
+                target.unprotected?.isCurrent() == false
+            } catch (thrown: Throwable) {
+                val e = failureOf(thrown)
+                log.warn { "Could not ask whether the security context of $body is in force: ${e.message}" }
+                true
+            }
+            if (isGone) locked { stop(body, endpoint.now()) }
+            return isGone
+        }
+        return try {
+            server.endIfContextGone(observation)
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            failed(body, observation, num, e)
+            true
         }
     }
 
@@ -944,7 +983,7 @@ internal class QBlockServer(
      * observer goes.
      */
     private suspend fun failed(body: ServedBody, observation: ServerObservation, num: Long, e: Exception) {
-        log.warn { "Could not send block $num of a notification to ${observation.peer}: ${e.message}" }
+        logUnsent(observation.link, e) { "Could not send block $num of a notification to ${observation.peer}" }
         locked { stop(body, endpoint.now()) }
         server.observations.remove(observation, ObserverRemoved.Reason.FAILED, "notification failed: ${e.message}")
     }
@@ -974,7 +1013,7 @@ internal class QBlockServer(
 
     /** Under [lock]: the body of [observation] cached for its client's follow-ups, if one is. */
     private fun cachedOf(observation: ServerObservation, now: Duration): ServedBody? =
-        served.peek(observation.operationKey, now)?.takeIf { it.observation === observation }
+        served.peek(observation.operationKey.withoutETags(), now)?.takeIf { it.observation === observation }
 
     /** Under [lock]: [body] sends nothing more by itself, but stays cached for what its client asks. */
     private fun end(body: ServedBody, now: Duration) {
@@ -1014,10 +1053,14 @@ internal class QBlockServer(
         observation.onBodySettled(body)
     }
 
-    /** A body of an observation is done once every block went out (Confirmable ones acknowledged), or it stopped. */
+    /**
+     * A body of an observation is done once every block went out (Confirmable ones acknowledged), it stopped, or the
+     * registration asked only for some of its blocks and got them: waiting for the client to ask for the others would
+     * keep every later notification back, for ever if it does not (RFC 7641 §4.5).
+     */
     private suspend fun settleIfDone(body: ServedBody) {
         if (body.observation == null || body.isDone) return
-        locked { if (body.sender.isStopped || body.sender.hasSentAll) body.markDone() }
+        locked { if (body.sender.isStopped || body.sender.hasSentAll || body.sender.isAnsweredInPart) body.markDone() }
     }
 
     // ---------------------------------------------------------------- timers and teardown
@@ -1129,20 +1172,23 @@ internal class QBlockServer(
         try {
             ref.inbound.respond(ref.unprotected?.protectResponse(message) ?: message, owner)
             return true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn { "Could not send ${message.code} to ${ref.inbound.peer}: ${e.message}" }
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            logUnsent(ref.inbound.link, e) { "Could not send ${message.code} to ${ref.inbound.peer}" }
             return false
         }
+    }
+
+    /** Logs that a block was not sent on [link] because of [failure]: a warning, unless [isPeersDoing]. */
+    private inline fun logUnsent(link: PeerLink, failure: Exception, text: () -> String) {
+        if (link.isPeersDoing(failure)) log.debug { "${text()}: ${failure.message}" } else log.warn { "${text()}: ${failure.message}" }
     }
 
     private fun launch(name: String, block: suspend () -> Unit): Job = scope.launch(CoroutineName(name)) {
         try {
             block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
             log.error(e) { "Q-Block: failed to $name" }
         }
     }

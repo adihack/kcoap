@@ -1,5 +1,7 @@
 package dev.kcoap.crypto.backend
 
+import dev.kcoap.common.constantTimeEquals
+import dev.kcoap.common.wipe
 import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.AeadAuthenticationException
@@ -53,9 +55,13 @@ import dev.whyoleg.cryptography.operations.SignatureVerifier
  *   with [Sec1] before any provider sees them, since not every platform takes them.
  * - What the platform lacks is reported as [UnsupportedAlgorithmException] when it is asked for, and
  *   the `supports` members ask in advance: ChaCha20/Poly1305 on WebCrypto, 192-bit AES keys in
- *   Chromium, X25519 and Ed25519 in browsers that predate them.
+ *   Chromium, X25519 and Ed25519 in browsers that predate them. Some platforms name an algorithm and
+ *   fail only when it is used (Android before 10, for ChaCha20/Poly1305), so when a platform call fails the
+ *   backend tries the algorithm once on input of its own, and a missing algorithm is never taken for a
+ *   forged message or signature.
  * - Other platform failures leave as exceptions, also where the platform's own are not Kotlin
- *   exceptions (WebCrypto), so protocol code can turn them into protocol errors.
+ *   exceptions (WebCrypto), so protocol code can turn them into protocol errors. The platform's own
+ *   exception is the cause.
  *
  * The `supports` members probe once per instance and memoize the answer (docs/adr/0001-crypto-capabilities.md):
  * the first question about an algorithm runs its operations on throwaway keys, and every later one is a
@@ -82,7 +88,7 @@ public class DefaultCryptoBackend internal constructor(
     /** The answers of the `supports` members; internal so that tests can see what it holds. */
     internal val capabilities: CapabilityMemo = CapabilityMemo()
 
-    /** Probed once per instance: an AEAD built under a zero key encrypts an empty message. */
+    /** Probed once per instance: an AEAD under a throwaway key encrypts a message and decrypts it again. */
     override suspend fun supports(algorithm: AeadAlgorithm): Boolean =
         capabilities.answer(algorithm) { probe(algorithm) }
 
@@ -114,120 +120,122 @@ public class DefaultCryptoBackend internal constructor(
         if (algorithm == HashAlgorithm.SHAKE256) {
             Shake256.digest(data, algorithm.outputLength)
         } else {
-            platformCall(algorithm.name) { platform(algorithm.sha2Id()).hasher().hash(data) }
+            using(PlatformOperation.Hashing(algorithm)) { hash(algorithm, data) }
         }
 
     override suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray =
-        platformCall("HMAC-${algorithm.name}") {
-            platform(HMAC)
-                .keyDecoder(algorithm.sha2Id())
-                .decodeFromByteArray(HMAC.Key.Format.RAW, key)
-                .signatureGenerator()
-                .generateSignature(data)
-        }
+        using(PlatformOperation.Authentication(algorithm)) { authenticate(algorithm, key, data) }
 
     /** AES-ECB on single blocks where the provider has it, otherwise AES-CTR; see [PlatformAesBlock]. */
-    override suspend fun aesBlockCipher(key: ByteArray): AesBlockCipher = PlatformAesBlock.create(provider, key)
+    override suspend fun aesBlockCipher(key: ByteArray): AesBlockCipher {
+        PlatformAesBlock.checkKey(key)
+        val operation = PlatformOperation.BlockEncryption(key.size)
+        val cipher = using(operation) { PlatformAesBlock.create(provider, key) }
+        return object : AesBlockCipher {
+            override suspend fun encryptBlock(block: ByteArray) = using(operation) { cipher.encryptBlock(block) }
+            override suspend fun encryptBlocks(blocks: ByteArray) = using(operation) { cipher.encryptBlocks(blocks) }
+            override suspend fun cbcMac(state: ByteArray, blocks: ByteArray) =
+                using(operation) { cipher.cbcMac(state, blocks) }
+        }
+    }
 
     override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead {
         if (algorithm.isAesCcm) return super.aead(algorithm, key)
         require(key.size == algorithm.keyLength) { "$algorithm needs a ${algorithm.keyLength}-byte key, got ${key.size}" }
-        val cipher: IvAuthenticatedCipher = capabilityCall(algorithm.name) {
-            when (algorithm) {
-                AeadAlgorithm.A128GCM, AeadAlgorithm.A192GCM, AeadAlgorithm.A256GCM ->
-                    platform(AES.GCM).keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key)
-                        .cipher(tagSize = 128.bits)
-
-                AeadAlgorithm.CHACHA20_POLY1305 ->
-                    platform(ChaCha20Poly1305).keyDecoder()
-                        .decodeFromByteArray(ChaCha20Poly1305.Key.Format.RAW, key)
-                        .cipher()
-
-                else -> throw UnsupportedAlgorithmException(algorithm.name)
-            }
-        }
-        return PlatformAead(algorithm.name, cipher, tagLength = algorithm.tagLength, nonceLength = algorithm.nonceLength)
+        val cipher = using(PlatformOperation.Sealing(algorithm)) { cipher(algorithm, key) }
+        return PlatformAead(algorithm, cipher)
     }
 
-    override suspend fun generateKeyPair(type: KeyType): KeyPair = capabilityCall(type.name) {
-        when (type) {
-            KeyType.X25519, KeyType.X448 -> {
-                val pair = platform(XDH).keyPairGenerator(type.xdhCurve()).generateKey()
-                KeyPair(
-                    pair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW),
-                    softwareKeyOf(type, pair.privateKey.encodeToByteArray(XDH.PrivateKey.Format.RAW)),
-                )
-            }
+    override suspend fun generateKeyPair(type: KeyType): KeyPair =
+        using(PlatformOperation.KeyGeneration(type)) { generate(type) }
 
-            KeyType.ED25519 -> {
-                val pair = platform(EdDSA).keyPairGenerator(EdDSA.Curve.Ed25519).generateKey()
-                KeyPair(
-                    pair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
-                    softwareKeyOf(type, pair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)),
-                )
-            }
+    /**
+     * Imports what passes the checks of [CryptoBackend.importKeyPair], once the two halves are known to belong
+     * together. That costs a few key operations per import: a signature and its verification for a type with
+     * signatures, P-256 and P-384 included, since an agreement cannot tell a point from its negative, and otherwise an
+     * agreement with a fresh key from both sides.
+     *
+     * This backend cannot use ML-KEM and ML-DSA keys and so cannot check them either: a pair is kept as it is, for a
+     * decorator that adds these algorithms and imports through this one.
+     *
+     * @throws IllegalArgumentException when the halves do not belong together, or when the platform fails at comparing
+     *   them; the cause is then what it said.
+     * @throws UnsupportedAlgorithmException when the platform lacks [type], such as X25519 in a browser that predates
+     *   it, since the pair could be neither checked nor used.
+     */
+    override suspend fun importKeyPair(type: KeyType, privateKey: ByteArray, publicKey: ByteArray): KeyPair {
+        val pair = super.importKeyPair(type, privateKey, publicKey)
+        try {
+            checkBelongTogether(pair)
+            return pair
+        } catch (e: Throwable) {
+            pair.privateKey.destroy()
+            throw e
+        }
+    }
 
-            KeyType.P256, KeyType.P384 -> {
-                val pair = platform(ECDH).keyPairGenerator(type.ecCurve()).generateKey()
-                KeyPair(
-                    pair.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
-                    softwareKeyOf(type, pair.privateKey.encodeToByteArray(EC.PrivateKey.Format.RAW)),
-                )
+    private suspend fun checkBelongTogether(pair: KeyPair) {
+        val belongTogether = try {
+            when (pair.type) {
+                KeyType.ED25519 -> signsFor(SignatureAlgorithm.EDDSA, pair)
+                KeyType.P256 -> signsFor(SignatureAlgorithm.ES256, pair)
+                KeyType.P384 -> signsFor(SignatureAlgorithm.ES384, pair)
+                KeyType.X25519, KeyType.X448 -> agreesFor(pair)
+                else -> true
             }
+        } catch (e: Throwable) {
+            if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
+            // One of the halves is no key, such as an Ed25519 one that encodes no point, or the platform was busy: only
+            // what it said can tell.
+            throw IllegalArgumentException("The platform refused the ${pair.type} key pair: ${e.message}", e)
+        }
+        require(belongTogether) { "The ${pair.type} private key does not belong to the public key" }
+    }
 
-            else -> throw UnsupportedAlgorithmException(type.name)
+    private suspend fun signsFor(algorithm: SignatureAlgorithm, pair: KeyPair): Boolean {
+        val message = "kcoap key pair check".encodeToByteArray()
+        val signature = try {
+            sign(algorithm, pair.privateKey, message)
+        } catch (e: UnsupportedAlgorithmException) {
+            // A platform with ECDH and without ECDSA still uses the pair for agreements.
+            if (pair.type == KeyType.ED25519) throw e
+            return agreesFor(pair)
+        }
+        return verify(algorithm, pair.publicKey, message, signature)
+    }
+
+    private suspend fun agreesFor(pair: KeyPair): Boolean {
+        val other = generateKeyPair(pair.type)
+        try {
+            val ours = keyAgreement(pair.privateKey, other.publicKey)
+            val theirs = keyAgreement(other.privateKey, pair.publicKey)
+            return constantTimeEquals(ours, theirs).also {
+                ours.wipe()
+                theirs.wipe()
+            }
+        } finally {
+            other.privateKey.destroy()
         }
     }
 
     override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray {
         val type = privateKey.type
         return privateKey.withRawKey { raw ->
-            withKeysOf(type, type.name) {
-                when (type) {
-                    KeyType.X25519, KeyType.X448 -> {
-                        val xdh = platform(XDH)
-                        val own = xdh.privateKeyDecoder(type.xdhCurve())
-                            .decodeFromByteArray(XDH.PrivateKey.Format.RAW, raw)
-                        val peer = xdh.publicKeyDecoder(type.xdhCurve())
-                            .decodeFromByteArray(XDH.PublicKey.Format.RAW, peerPublicKey)
-                        own.sharedSecretGenerator().generateSharedSecretToByteArray(peer)
-                    }
-
-                    KeyType.P256, KeyType.P384 -> {
-                        val ecdh = platform(ECDH)
-                        val own = ecdh.privateKeyDecoder(type.ecCurve())
-                            .decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
-                        val peer = ecdh.publicKeyDecoder(type.ecCurve())
-                            .decodeFromByteArray(EC.PublicKey.Format.RAW, uncompressedPoint(type, peerPublicKey))
-                        own.sharedSecretGenerator().generateSharedSecretToByteArray(peer)
-                    }
-
-                    else -> throw UnsupportedAlgorithmException(type.name)
-                }
+            val peer = checkedPublicKey(type, peerPublicKey)
+            val secret = using(PlatformOperation.KeyAgreement(type)) { agree(type, raw, peer) }
+            // RFC 7748 §6.1, §6.2: a peer key of low order gives zeros whatever the private key, and some platforms
+            // return them. A P-256 or P-384 key that passed the check has the order of the curve.
+            if (type == KeyType.X25519 || type == KeyType.X448) {
+                require(!constantTimeEquals(secret, ByteArray(secret.size))) { "The $type public key has a low order" }
             }
+            secret
         }
     }
 
     override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray): ByteArray {
         require(privateKey.type == algorithm.keyType) { "$algorithm needs a ${algorithm.keyType} key, got ${privateKey.type}" }
         return privateKey.withRawKey { raw ->
-            withKeysOf(algorithm.keyType, algorithm.name) {
-                when (algorithm) {
-                    SignatureAlgorithm.EDDSA ->
-                        platform(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519)
-                            .decodeFromByteArray(EdDSA.PrivateKey.Format.RAW, raw)
-                            .signatureGenerator()
-                            .generateSignature(data)
-
-                    SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
-                        platform(ECDSA).privateKeyDecoder(algorithm.keyType.ecCurve())
-                            .decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
-                            .signatureGenerator(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
-                            .generateSignature(data)
-
-                    else -> throw UnsupportedAlgorithmException(algorithm.name)
-                }
-            }
+            using(PlatformOperation.Signing(algorithm)) { signature(algorithm, raw, data) }
         }
     }
 
@@ -237,61 +245,168 @@ public class DefaultCryptoBackend internal constructor(
         data: ByteArray,
         signature: ByteArray,
     ): Boolean {
-        // Decoding the key stays outside the try: a malformed key is a caller error, not a bad signature.
-        val verifier: SignatureVerifier = withKeysOf(algorithm.keyType, algorithm.name) {
-            when (algorithm) {
-                SignatureAlgorithm.EDDSA ->
-                    platform(EdDSA).publicKeyDecoder(EdDSA.Curve.Ed25519)
-                        .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, publicKey)
-                        .signatureVerifier()
-
-                SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
-                    platform(ECDSA).publicKeyDecoder(algorithm.keyType.ecCurve())
-                        .decodeFromByteArray(EC.PublicKey.Format.RAW, uncompressedPoint(algorithm.keyType, publicKey))
-                        .signatureVerifier(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
-
-                else -> throw UnsupportedAlgorithmException(algorithm.name)
-            }
-        }
+        val operation = PlatformOperation.Signing(algorithm)
+        // The key is checked and decoded outside the try: a malformed key is a caller error, not a bad signature.
+        val checkedKey = checkedPublicKey(algorithm.keyType, publicKey)
+        val verifier = using(operation) { verifier(algorithm, checkedKey) }
         if (signature.size != algorithm.signatureLength) return false
         return try {
             verifier.tryVerifySignature(data, signature)
         } catch (e: Throwable) {
-            // Some platforms report a structurally invalid signature (say, R not on the curve) by throwing.
             if (!isPlatformFailure(e)) throw e
-            false
+            if (!runs(operation)) throw UnsupportedAlgorithmException(algorithm.name, e)
+            // Some platforms report a structurally invalid signature (say, R not on the curve) by throwing, and do so
+            // every time. One that was busy for a moment answers now: a false cannot say why, and would call a valid
+            // signature a forgery.
+            try {
+                verifier.tryVerifySignature(data, signature)
+            } catch (again: Throwable) {
+                if (!isPlatformFailure(again)) throw again
+                false
+            }
         }
     }
 
+    // What the platform's failures mean. The platforms do not say: JCA looks an engine up when it is first used, so a
+    // missing one and a refused input both show up in the middle of an operation, as exceptions of any type.
+
     /**
-     * Runs [block], a platform call on keys of [type] given by the caller or a peer. When it fails, the
-     * cause is either the input or the platform not handling [type] at all (X25519 in a browser that
-     * predates it): the second becomes [UnsupportedAlgorithmException], the first an exception about the
-     * input ([platformCall]).
+     * Runs [block], a call into the platform that is an [operation]. A failure is [UnsupportedAlgorithmException] when
+     * the platform cannot run the operation at all ([runs]), and otherwise an exception about this input
+     * ([asException]); either way it keeps what the platform said.
      */
-    private suspend inline fun <T> withKeysOf(type: KeyType, algorithm: String, block: () -> T): T = try {
+    private suspend inline fun <T> using(operation: PlatformOperation, block: () -> T): T = try {
         block()
     } catch (e: Throwable) {
         if (e is UnsupportedAlgorithmException || !isPlatformFailure(e)) throw e
-        if (!generatesKeysOf(type)) throw UnsupportedAlgorithmException(algorithm)
-        throw asException(e, algorithm)
+        if (!runs(operation)) throw UnsupportedAlgorithmException(operation.algorithm, e)
+        throw asException(e, operation.algorithm)
     }
 
     /**
-     * Whether the provider generates key pairs of [type], asked once. Not `supports(type)`: that probes
-     * key agreement too, which would come back here when it fails.
+     * Whether the platform runs [operation], found out at most once, when a call of that kind first fails. No is an
+     * answer only when a second attempt fails too, so a device that is busy for a moment does not lose the algorithm
+     * for the lifetime of this backend.
      */
-    private suspend fun generatesKeysOf(type: KeyType): Boolean = capabilities.answer(KeyGeneration(type)) {
+    private suspend fun runs(operation: PlatformOperation): Boolean =
+        capabilities.answer(operation) { succeeds(operation) || succeeds(operation) }
+
+    private suspend fun succeeds(operation: PlatformOperation): Boolean = try {
+        operation.rehearse(this)
+        true
+    } catch (e: Throwable) {
+        if (!isPlatformFailure(e)) throw e
+        false
+    }
+
+    private suspend inline fun withFreshKey(type: KeyType, use: (raw: ByteArray, publicKey: ByteArray) -> Unit) {
+        val pair = generate(type)
         try {
-            generateKeyPair(type).privateKey.destroy()
-            true
-        } catch (_: UnsupportedAlgorithmException) {
-            false
+            pair.privateKey.withRawKey { raw -> use(raw, pair.publicKey) }
+        } finally {
+            pair.privateKey.destroy()
         }
     }
 
-    /** The memo's question for [generatesKeysOf], apart from `supports(type)`. */
-    private data class KeyGeneration(val type: KeyType)
+    // The platform's operations as they are, with the platform's own exceptions.
+
+    private suspend fun hash(algorithm: HashAlgorithm, data: ByteArray): ByteArray =
+        platform(algorithm.sha2Id()).hasher().hash(data)
+
+    private suspend fun authenticate(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray =
+        platform(HMAC)
+            .keyDecoder(algorithm.sha2Id())
+            .decodeFromByteArray(HMAC.Key.Format.RAW, key)
+            .signatureGenerator()
+            .generateSignature(data)
+
+    private suspend fun cipher(algorithm: AeadAlgorithm, key: ByteArray): IvAuthenticatedCipher = when (algorithm) {
+        AeadAlgorithm.A128GCM, AeadAlgorithm.A192GCM, AeadAlgorithm.A256GCM ->
+            platform(AES.GCM).keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, key).cipher(tagSize = 128.bits)
+
+        AeadAlgorithm.CHACHA20_POLY1305 ->
+            platform(ChaCha20Poly1305).keyDecoder().decodeFromByteArray(ChaCha20Poly1305.Key.Format.RAW, key).cipher()
+
+        else -> throw UnsupportedAlgorithmException(algorithm.name)
+    }
+
+    private suspend fun generate(type: KeyType): KeyPair = when (type) {
+        KeyType.X25519, KeyType.X448 -> {
+            val pair = platform(XDH).keyPairGenerator(type.xdhCurve()).generateKey()
+            KeyPair(
+                pair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW),
+                softwareKeyOf(type, pair.privateKey.encodeToByteArray(XDH.PrivateKey.Format.RAW)),
+            )
+        }
+
+        KeyType.ED25519 -> {
+            val pair = platform(EdDSA).keyPairGenerator(EdDSA.Curve.Ed25519).generateKey()
+            KeyPair(
+                pair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
+                softwareKeyOf(type, pair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)),
+            )
+        }
+
+        KeyType.P256, KeyType.P384 -> {
+            val pair = platform(ECDH).keyPairGenerator(type.ecCurve()).generateKey()
+            KeyPair(
+                pair.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
+                softwareKeyOf(type, pair.privateKey.encodeToByteArray(EC.PrivateKey.Format.RAW)),
+            )
+        }
+
+        else -> throw UnsupportedAlgorithmException(type.name)
+    }
+
+    private suspend fun agree(type: KeyType, raw: ByteArray, peerPublicKey: ByteArray): ByteArray = when (type) {
+        KeyType.X25519, KeyType.X448 -> {
+            val xdh = platform(XDH)
+            val own = xdh.privateKeyDecoder(type.xdhCurve()).decodeFromByteArray(XDH.PrivateKey.Format.RAW, raw)
+            val peer = xdh.publicKeyDecoder(type.xdhCurve()).decodeFromByteArray(XDH.PublicKey.Format.RAW, peerPublicKey)
+            own.sharedSecretGenerator().generateSharedSecretToByteArray(peer)
+        }
+
+        KeyType.P256, KeyType.P384 -> {
+            val ecdh = platform(ECDH)
+            val own = ecdh.privateKeyDecoder(type.ecCurve()).decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
+            val peer = ecdh.publicKeyDecoder(type.ecCurve()).decodeFromByteArray(EC.PublicKey.Format.RAW, peerPublicKey)
+            own.sharedSecretGenerator().generateSharedSecretToByteArray(peer)
+        }
+
+        else -> throw UnsupportedAlgorithmException(type.name)
+    }
+
+    private suspend fun signature(algorithm: SignatureAlgorithm, raw: ByteArray, data: ByteArray): ByteArray =
+        when (algorithm) {
+            SignatureAlgorithm.EDDSA ->
+                platform(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519)
+                    .decodeFromByteArray(EdDSA.PrivateKey.Format.RAW, raw)
+                    .signatureGenerator()
+                    .generateSignature(data)
+
+            SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
+                platform(ECDSA).privateKeyDecoder(algorithm.keyType.ecCurve())
+                    .decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
+                    .signatureGenerator(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
+                    .generateSignature(data)
+
+            else -> throw UnsupportedAlgorithmException(algorithm.name)
+        }
+
+    private suspend fun verifier(algorithm: SignatureAlgorithm, publicKey: ByteArray): SignatureVerifier =
+        when (algorithm) {
+            SignatureAlgorithm.EDDSA ->
+                platform(EdDSA).publicKeyDecoder(EdDSA.Curve.Ed25519)
+                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, publicKey)
+                    .signatureVerifier()
+
+            SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
+                platform(ECDSA).publicKeyDecoder(algorithm.keyType.ecCurve())
+                    .decodeFromByteArray(EC.PublicKey.Format.RAW, publicKey)
+                    .signatureVerifier(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
+
+            else -> throw UnsupportedAlgorithmException(algorithm.name)
+        }
 
     /**
      * The provider's implementation of [id], or [UnsupportedAlgorithmException] when the platform has
@@ -300,35 +415,118 @@ public class DefaultCryptoBackend internal constructor(
     private fun <A : CryptographyAlgorithm> platform(id: CryptographyAlgorithmId<A>): A =
         provider.getOrNull(id) ?: throw UnsupportedAlgorithmException(id.name)
 
-    private class PlatformAead(
-        private val algorithm: String,
-        private val cipher: IvAuthenticatedCipher,
-        override val tagLength: Int,
-        override val nonceLength: Int,
-    ) : Aead {
-        // Caller-supplied nonces are required: OSCORE and EDHOC derive them deterministically
-        // (RFC 8613 §5.2, RFC 9528 §5), and uniqueness comes from sequence numbers, not random IVs.
-        @OptIn(DelicateCryptographyApi::class)
+    private inner class PlatformAead(private val algorithm: AeadAlgorithm, private val cipher: IvAuthenticatedCipher) : Aead {
+        private val operation = PlatformOperation.Sealing(algorithm)
+
+        override val tagLength: Int get() = algorithm.tagLength
+        override val nonceLength: Int get() = algorithm.nonceLength
+
         override suspend fun encrypt(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray {
             require(nonce.size == nonceLength) { "Nonce must be $nonceLength bytes, got ${nonce.size}" }
-            return platformCall(algorithm) { cipher.encryptWithIv(nonce, plaintext, associatedData) }
+            return using(operation) { cipher.seal(nonce, plaintext, associatedData) }
         }
 
-        @OptIn(DelicateCryptographyApi::class)
         override suspend fun decrypt(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray): ByteArray {
             require(nonce.size == nonceLength) { "Nonce must be $nonceLength bytes, got ${nonce.size}" }
             if (ciphertext.size < tagLength) throw AeadAuthenticationException()
             return try {
-                cipher.decryptWithIv(nonce, ciphertext, associatedData)
+                cipher.open(nonce, ciphertext, associatedData)
             } catch (e: Throwable) {
-                // Platform providers signal tag failure with provider-specific exception types.
                 if (!isPlatformFailure(e)) throw e
-                throw AeadAuthenticationException()
+                if (!runs(operation)) throw UnsupportedAlgorithmException(algorithm.name, e)
+                // Platform providers signal tag failure with provider-specific exception types.
+                throw AeadAuthenticationException(e)
+            }
+        }
+    }
+
+    /**
+     * Something the platform's cryptography does or does not do. When a call into the platform fails, the backend
+     * asks whether the operation runs at all, and keeps the answer in its [CapabilityMemo], whose question this is.
+     * The answers of `supports` are kept there too, under the algorithms themselves.
+     *
+     * Each operation has its own [rehearse], and there is no function that knows them all: a JavaScript bundle then
+     * holds only what the application uses, which with OSCORE alone is no key agreement and no signature.
+     */
+    private sealed interface PlatformOperation {
+        /** The algorithm, as an `UnsupportedAlgorithmException` names it. */
+        val algorithm: String
+
+        /**
+         * Runs the operation on fresh keys and valid input, straight on the platform of [backend]: it must not come
+         * back to [using], which would ask [runs] about the same operation. Keys and nonces are random, since a
+         * platform may refuse a nonce it saw under the same key (JCA does, and pools its engines).
+         */
+        suspend fun rehearse(backend: DefaultCryptoBackend)
+
+        data class Sealing(val aead: AeadAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = aead.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                val cipher = backend.cipher(aead, backend.randomBytes(aead.keyLength))
+                val nonce = backend.randomBytes(aead.nonceLength)
+                cipher.open(nonce, cipher.seal(nonce, MESSAGE, MESSAGE), MESSAGE)
+            }
+        }
+
+        data class BlockEncryption(val keyLength: Int) : PlatformOperation {
+            override val algorithm: String get() = "AES-${8 * keyLength}"
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                PlatformAesBlock.create(backend.provider, backend.randomBytes(keyLength)).encryptBlock(MESSAGE)
+            }
+        }
+
+        data class KeyGeneration(val type: KeyType) : PlatformOperation {
+            override val algorithm: String get() = type.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.generate(type).privateKey.destroy()
+            }
+        }
+
+        data class KeyAgreement(val type: KeyType) : PlatformOperation {
+            override val algorithm: String get() = type.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.withFreshKey(type) { raw, publicKey -> backend.agree(type, raw, publicKey).wipe() }
+            }
+        }
+
+        data class Signing(val signature: SignatureAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = signature.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.withFreshKey(signature.keyType) { raw, publicKey ->
+                    val signed = backend.signature(signature, raw, MESSAGE)
+                    check(backend.verifier(signature, publicKey).tryVerifySignature(MESSAGE, signed)) {
+                        "$signature does not verify its own signature"
+                    }
+                }
+            }
+        }
+
+        data class Hashing(val hash: HashAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = hash.name
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.hash(hash, MESSAGE)
+            }
+        }
+
+        data class Authentication(val hash: HashAlgorithm) : PlatformOperation {
+            override val algorithm: String get() = "HMAC-${hash.name}"
+
+            override suspend fun rehearse(backend: DefaultCryptoBackend) {
+                backend.authenticate(hash, backend.randomBytes(32), MESSAGE)
             }
         }
     }
 
     private companion object {
+        /** What a rehearsal encrypts, signs or hashes. */
+        val MESSAGE = ByteArray(16)
+
         fun HashAlgorithm.sha2Id(): CryptographyAlgorithmId<Digest> = when (this) {
             HashAlgorithm.SHA_256 -> SHA256
             HashAlgorithm.SHA_384 -> SHA384
@@ -346,8 +544,31 @@ public class DefaultCryptoBackend internal constructor(
             else -> throw UnsupportedAlgorithmException(name)
         }
 
-        /** A SEC1 point as `04 || x || y`: compressed points (`02 || x`, `03 || x`) are expanded first. */
-        fun uncompressedPoint(type: KeyType, point: ByteArray): ByteArray =
-            if (Sec1.isCompressed(point)) Sec1.decompress(type, point) else point
+        /**
+         * [key] as the platform takes it: of the right length and, for P-256 and P-384, on the curve and
+         * uncompressed. Platforms check less, later or not at all, and some report a point off the curve only when a
+         * signature is verified, where it looks like a wrong signature.
+         */
+        fun checkedPublicKey(type: KeyType, key: ByteArray): ByteArray = when (type) {
+            KeyType.P256, KeyType.P384 -> Sec1.uncompressed(type, key)
+            KeyType.X25519, KeyType.X448, KeyType.ED25519 -> {
+                require(key.size == type.publicKeyLength) {
+                    "$type public key must be ${type.publicKeyLength} bytes, got ${key.size}"
+                }
+                key
+            }
+
+            else -> throw UnsupportedAlgorithmException(type.name)
+        }
+
+        // Caller-supplied nonces are required: OSCORE and EDHOC derive them deterministically
+        // (RFC 8613 §5.2, RFC 9528 §5), and uniqueness comes from sequence numbers, not random IVs.
+        @OptIn(DelicateCryptographyApi::class)
+        suspend fun IvAuthenticatedCipher.seal(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray =
+            encryptWithIv(nonce, plaintext, associatedData)
+
+        @OptIn(DelicateCryptographyApi::class)
+        suspend fun IvAuthenticatedCipher.open(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray): ByteArray =
+            decryptWithIv(nonce, ciphertext, associatedData)
     }
 }

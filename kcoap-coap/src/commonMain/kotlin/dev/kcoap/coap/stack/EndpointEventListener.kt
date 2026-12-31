@@ -1,5 +1,7 @@
 package dev.kcoap.coap.stack
 
+import dev.kcoap.common.asException
+
 /**
  * Receives [EndpointEvent]s. Called synchronously on the endpoint's coroutines, outside its locks, so it must be
  * quick and must not throw; exceptions are caught and logged. Hand the work to a queue or count with atomics; for
@@ -41,7 +43,8 @@ private class CompositeEventListener(listeners: List<EndpointEventListener>) : E
         for (listener in listeners) {
             try {
                 listener.onEvent(event)
-            } catch (e: Exception) {
+            } catch (thrown: Throwable) {
+                val e = thrown.asException()
                 if (failure == null) failure = e else failure.addSuppressed(e)
             }
         }

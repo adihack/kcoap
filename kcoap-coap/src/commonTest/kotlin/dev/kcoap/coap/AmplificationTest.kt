@@ -2,7 +2,6 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
@@ -346,10 +345,10 @@ class AmplificationTest {
     }
 
     /** Message security that only marks requests with an empty OSCORE option, enough to authenticate them. */
-    private object ToySecurity : ServerMessageSecurity, ClientMessageSecurity {
+    private object ToySecurity : ServerMessageSecurity, SimpleClientSecurity {
         override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? {
             if (request.options.oscore == null) return null
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = request.toBuilder().options { remove(CoapOptions.OSCORE.number) }.build()
                 override val identity: SecurityIdentity get() = Recipient
 
@@ -357,7 +356,11 @@ class AmplificationTest {
             }
         }
 
-        override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest = object : ProtectedRequest {
+        override suspend fun protectRequest(
+            request: CoapMessage,
+            peer: Endpoint,
+            maxMessageSize: Int,
+        ): ProtectedRequest = object : SimpleProtected {
             override val message = request.toBuilder().options { oscore(ByteArray(0)) }.build()
 
             override suspend fun unprotectResponse(response: CoapMessage) = ResponseVerification.Verified(response)
@@ -424,7 +427,8 @@ class AmplificationTest {
         val inbound = InboundRequest(server.endpoint.datagramLinkTo(peer.localEndpoint), request)
         val burst = List(10) { CoapResponse.content(large).toMessage(request.token) }
         val probeAnswer = listOf(CoapResponse(CoapCode.CONTENT, payload = ByteArray(16)).toMessage(request.token))
-        val authenticated = assertNotNull(ToySecurity.unprotectRequest(ToySecurity.protectRequest(request, peer.localEndpoint).message, peer.localEndpoint))
+        val protected = ToySecurity.protectRequest(request, peer.localEndpoint, maxMessageSize = 1152)
+        val authenticated = assertNotNull(ToySecurity.unprotectRequest(protected.message, peer.localEndpoint))
 
         // QB-3 calls only this, with isBurst = true, under the default Q_BLOCK_BURSTS.
         assertTrue(server.mustVerifyAddress(inbound, request, null, burst, isBurst = true))

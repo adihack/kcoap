@@ -1,6 +1,8 @@
 package dev.kcoap.crypto.bc
 
 import dev.kcoap.common.wipe
+import dev.kcoap.crypto.Aead
+import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KemAlgorithm
 import dev.kcoap.crypto.KemEncapsulation
@@ -9,6 +11,7 @@ import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * [CryptoBackend] with the post-quantum algorithms of the EDHOC PQ cipher suites (draft-ietf-lake-pqsuites):
@@ -16,9 +19,11 @@ import dev.kcoap.crypto.SoftwarePrivateKey
  * on Bouncy Castle's lightweight API. libedhoc's private suite -24 uses ML-KEM-512 and ML-DSA-44. JVM and
  * Android only.
  *
- * Everything else (hashes, HMAC, AEADs, ECDH, EdDSA, ECDSA, randomness) is delegated to [classical]. The ML-KEM
- * and ML-DSA randomness also comes from `classical.randomBytes`, so a backend with fixed random bytes replays
- * NIST's known-answer vectors through this class.
+ * Everything else (hashes, HMAC, AEADs, ECDH, EdDSA, ECDSA, randomness) is delegated to [classical], except where
+ * [classical] says that it lacks X25519, Ed25519 or ChaCha20/Poly1305, as `DefaultCryptoBackend` does on Android
+ * (docs/platforms.md): those are Bouncy Castle's then, so EDHOC has its cipher suites 0 to 6 there too. The
+ * randomness of every key and signature comes from `classical.randomBytes`, so a backend with fixed random bytes
+ * replays NIST's known-answer vectors through this class.
  *
  * Encodings, chosen so keys move unchanged to and from other implementations such as libedhoc:
  *  - Public keys are the FIPS 203 encapsulation key `ek` and the FIPS 204 public key `pk`.
@@ -31,13 +36,15 @@ import dev.kcoap.crypto.SoftwarePrivateKey
  * ML-DSA is pure ML-DSA (not HashML-DSA) with an empty context string, as COSE uses it (draft-ietf-cose-dilithium).
  *
  * The `supports` members answer for ML-KEM and ML-DSA without probing, since Bouncy Castle always has them,
- * and ask [classical] about everything else (docs/adr/0001-crypto-capabilities.md).
+ * and ask [classical] about everything else (docs/adr/0001-crypto-capabilities.md). They ask it once per instance
+ * about the three algorithms above.
  *
  * This module does not choose the classical backend: the application passes one, usually
  * `BouncyCastleCryptoBackend(DefaultCryptoBackend())` with kcoap-crypto-default, or its own (a secure element,
  * the Android KeyStore), in which case cryptography-kotlin is not needed at all.
  *
- * @param classical the backend for every algorithm that is not ML-KEM or ML-DSA, and for randomness.
+ * @param classical the backend for every algorithm that is not ML-KEM or ML-DSA, as far as it has them, and for
+ *   randomness.
  * @param isSigningDeterministic whether ML-DSA signs with the deterministic variant (`rnd = {0}^32`, FIPS 204
  *   §3.4) instead of the default hedged one. Deterministic signatures are reproducible, which known-answer
  *   tests need; hedged ones resist fault and side-channel attacks better.
@@ -47,22 +54,49 @@ public class BouncyCastleCryptoBackend(
     private val isSigningDeterministic: Boolean = false,
 ) : CryptoBackend by classical {
 
-    /** True for the ML-KEM and ML-DSA key types; [classical]'s answer for the others. */
-    override suspend fun supports(type: KeyType): Boolean =
-        MlKem.of(type) != null || MlDsa.of(type) != null || classical.supports(type)
+    /** Whether [classical] lacks an algorithm of [ClassicalGaps], which it is asked once: the answer does not change. */
+    private val gaps = ConcurrentHashMap<Any, Boolean>()
 
-    /** True for ML-DSA-44/65/87; [classical]'s answer for the others. */
+    private suspend inline fun isGap(algorithm: Any, isInClassical: () -> Boolean): Boolean =
+        algorithm in ClassicalGaps.algorithms && (gaps[algorithm] ?: !isInClassical().also { gaps[algorithm] = !it })
+
+    private suspend fun isGap(type: KeyType): Boolean = isGap(type) { classical.supports(type) }
+    private suspend fun isGap(algorithm: SignatureAlgorithm): Boolean =
+        isGap(algorithm) { classical.supports(algorithm) }
+    private suspend fun isGap(algorithm: AeadAlgorithm): Boolean = isGap(algorithm) { classical.supports(algorithm) }
+
+    /** True for the ML-KEM and ML-DSA key types, X25519 and Ed25519; [classical]'s answer for the others. */
+    override suspend fun supports(type: KeyType): Boolean =
+        MlKem.of(type) != null || MlDsa.of(type) != null || type in ClassicalGaps.algorithms || classical.supports(type)
+
+    /** True for ML-DSA-44/65/87 and EdDSA; [classical]'s answer for the others. */
     override suspend fun supports(algorithm: SignatureAlgorithm): Boolean =
-        MlDsa.of(algorithm) != null || classical.supports(algorithm)
+        MlDsa.of(algorithm) != null || algorithm in ClassicalGaps.algorithms || classical.supports(algorithm)
+
+    /** True for ChaCha20/Poly1305; [classical]'s answer for the others. */
+    override suspend fun supports(algorithm: AeadAlgorithm): Boolean =
+        algorithm in ClassicalGaps.algorithms || classical.supports(algorithm)
+
+    /** [classical]'s, or Bouncy Castle's ChaCha20/Poly1305 (RFC 8439 §2.8) where that has none. */
+    override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead =
+        if (isGap(algorithm)) ClassicalGaps.ChaCha20Poly1305Aead(key) else classical.aead(algorithm, key)
 
     /** True for ML-KEM-512/768/1024; [classical]'s answer for any other KEM. */
     override suspend fun supports(algorithm: KemAlgorithm): Boolean =
         MlKem.of(algorithm) != null || classical.supports(algorithm)
 
-    /** ML-KEM.KeyGen (FIPS 203 Algorithm 19) or ML-DSA.KeyGen (FIPS 204 Algorithm 1), with the seed as private key. */
+    /**
+     * ML-KEM.KeyGen (FIPS 203 Algorithm 19) or ML-DSA.KeyGen (FIPS 204 Algorithm 1), with the seed as private key;
+     * X25519 (RFC 7748 §6.1) and Ed25519 (RFC 8032 §5.1.5) where [classical] lacks them.
+     */
     override suspend fun generateKeyPair(type: KeyType): KeyPair {
         MlKem.of(type)?.let { kem -> return withRandomBytes(kem.seedLength) { seed -> kem.generateKeyPair(seed) } }
         MlDsa.of(type)?.let { dsa -> return withRandomBytes(dsa.seedLength) { seed -> dsa.generateKeyPair(seed) } }
+        if (isGap(type)) {
+            return withRandomBytes(type.publicKeyLength) { raw ->
+                KeyPair(ClassicalGaps.publicKeyOf(type, raw), SoftwarePrivateKey(type, raw))
+            }
+        }
         return classical.generateKeyPair(type)
     }
 
@@ -77,15 +111,35 @@ public class BouncyCastleCryptoBackend(
     override suspend fun importKeyPair(type: KeyType, privateKey: ByteArray, publicKey: ByteArray): KeyPair {
         MlKem.of(type)?.let { kem -> return kem.importKeyPair(privateKey, publicKey) }
         MlDsa.of(type)?.let { dsa -> return dsa.importKeyPair(privateKey, publicKey) }
-        return classical.importKeyPair(type, privateKey, publicKey)
+        if (!isGap(type)) return classical.importKeyPair(type, privateKey, publicKey)
+        // The checks of the interface, and then the one that needs the curve.
+        val pair = super.importKeyPair(type, privateKey, publicKey)
+        if (!ClassicalGaps.publicKeyOf(type, privateKey).contentEquals(publicKey)) {
+            pair.privateKey.destroy()
+            throw IllegalArgumentException("The $type private key does not belong to the public key")
+        }
+        return pair
     }
 
-    /** ML-DSA.Sign (FIPS 204 Algorithm 2), hedged unless the backend was built with [isSigningDeterministic]. */
+    /** [classical]'s, or X25519 (RFC 7748 §5) where that has none; a public key of low order is refused (§6.1). */
+    override suspend fun keyAgreement(privateKey: PrivateKey, peerPublicKey: ByteArray): ByteArray {
+        if (privateKey.type != KeyType.X25519 || !isGap(privateKey.type)) {
+            return classical.keyAgreement(privateKey, peerPublicKey)
+        }
+        return privateKey.withMaterial { raw -> ClassicalGaps.x25519(raw, peerPublicKey) }
+    }
+
+    /**
+     * ML-DSA.Sign (FIPS 204 Algorithm 2), hedged unless the backend was built with [isSigningDeterministic], or
+     * Ed25519 (RFC 8032 §5.1.6) where [classical] lacks it.
+     */
     override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray): ByteArray {
-        val dsa = MlDsa.of(algorithm) ?: return classical.sign(algorithm, privateKey, data)
+        val dsa = MlDsa.of(algorithm)
+        if (dsa == null && !isGap(algorithm)) return classical.sign(algorithm, privateKey, data)
         require(privateKey.type == algorithm.keyType) {
             "$algorithm needs a ${algorithm.keyType} key, got ${privateKey.type}"
         }
+        if (dsa == null) return privateKey.withMaterial { raw -> ClassicalGaps.signEd25519(raw, data) }
         return privateKey.withMaterial { material ->
             if (isSigningDeterministic) {
                 dsa.sign(material, data, rnd = null)
@@ -96,7 +150,8 @@ public class BouncyCastleCryptoBackend(
     }
 
     /**
-     * ML-DSA.Verify (FIPS 204 Algorithm 3). Returns false for a wrong or malformed signature.
+     * ML-DSA.Verify (FIPS 204 Algorithm 3), or Ed25519's (RFC 8032 §5.1.7) where [classical] lacks it. Returns false
+     * for a wrong or malformed signature.
      *
      * @throws IllegalArgumentException when [publicKey] does not have the length of the algorithm's key type.
      */
@@ -106,8 +161,9 @@ public class BouncyCastleCryptoBackend(
         data: ByteArray,
         signature: ByteArray,
     ): Boolean {
-        val dsa = MlDsa.of(algorithm) ?: return classical.verify(algorithm, publicKey, data, signature)
-        return dsa.verify(publicKey, data, signature)
+        MlDsa.of(algorithm)?.let { dsa -> return dsa.verify(publicKey, data, signature) }
+        if (isGap(algorithm)) return ClassicalGaps.verifyEd25519(publicKey, data, signature)
+        return classical.verify(algorithm, publicKey, data, signature)
     }
 
     /**

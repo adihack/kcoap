@@ -54,14 +54,34 @@ states, or OSCORE fails open:
    responses are matched by token.
 5. Protect every response to a request, each notification and each Q-Block block included, with the same
    `UnprotectedRequest`, and verify every response to a request with the same `ProtectedRequest`.
+6. Put a message with the OSCORE option and a Block option together before it comes here, with a bound on its size: a
+   proxy cut it (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)). A block alone does not verify.
 
 `OscoreServer` finds contexts through the `SecurityContextRepository` SPI (`find` by Recipient ID and ID
 Context). `MutableSecurityContextRepository` adds `add`, `addIfAbsent` and `remove`, for contexts that come
 and go while the server runs: kcoap-edhoc-oscore's `EdhocServer` adds one per completed handshake.
-`InMemoryContextRepository` implements it without a bound; a server that runs EDHOC for many clients supplies
-one with a bound, since an evicted client only runs EDHOC again: on 4.01 "Security context not found", or on
-4.00 "Decryption failed" once the server gave its Recipient ID to another client. `remove(context)` removes
-that very context only, so a late removal never takes out a newer context under the same Recipient ID.
+`remove(context)` removes that very context only, so a late removal never takes out a newer context under the same
+Recipient ID.
+
+`InMemoryContextRepository` implements it, and tells the contexts apart by how they came
+([ADR 0019](../docs/adr/0019-revocation.md)):
+
+| Put in with | Meant for | Kept |
+|---|---|---|
+| `add` | contexts the application configures, such as pre-shared ones | until they are removed |
+| `addIfAbsent` | contexts that peers establish, as `EdhocServer` does | at most `maxEstablishedContexts` (20 000), each for `establishedLifetime` at most (no limit by default) |
+
+A further established context evicts the oldest that verified no request lately, and never one with a live observation;
+when all have one, `addIfAbsent` returns false and the handshake fails. An evicted client only runs EDHOC again: on 4.01
+"Security context not found", or on 4.00 "Decryption failed" once the server gave its Recipient ID to another client.
+
+```kotlin
+val contexts = InMemoryContextRepository(maxEstablishedContexts = 50_000, establishedLifetime = 30.days)
+```
+
+An observation lasts as long as the repository finds the context of its registration, and `OscoreServer` asks before
+each notification. So a repository of your own returns the same `SecurityContext` instance for as long as the context is in
+force, and answers quickly.
 
 Through kcoap-coap's client and server, both fail closed
 ([ADR 0008](../docs/adr/0008-fail-closed-message-security.md)):
@@ -69,9 +89,14 @@ Through kcoap-coap's client and server, both fail closed
 - `OscoreClient` fails a request its `ClientContextResolver` finds no context for with
   `MessageSecurityException`, which kcoap-coap's client reports as `CoapException.Reason.SECURITY` with it as
   cause, before anything is sent; `OscoreClient(resolver, allowUnprotected = true)` sends such requests in
-  plain CoAP instead. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
+  plain CoAP instead, except for the later blocks of a call that began under OSCORE, which fails. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
   `ResponseVerification.Unverified`, which acts on nothing in them: the request fails with
   `CoapException.Reason.UNVERIFIED_RESPONSE`. Any other unprotected response is dropped.
+- A client with a response cache (`CoapClientConfig.responseCache`) keeps the responses of every `SecurityContext` apart
+  ([ADR 0020](../docs/adr/0020-response-cache.md)): one obtained under a context is served only while the
+  `ClientContextResolver` finds that same object, not for another context with the same server, one derived again, or
+  an unprotected request. The resolver is asked once more for each GET and FETCH then. A cached response takes no
+  sequence number.
 - A server with `security = OscoreServer(...)` refuses requests without OSCORE on every resource that is not
   `AccessPolicy.Public` (`CoapServerConfig.defaultAccess`). Each verified request carries its context's
   `SecurityContext.identity`: the `OscoreIdentity` (Recipient ID, ID Context) unless the context was derived
@@ -80,13 +105,14 @@ Through kcoap-coap's client and server, both fail closed
 `OscoreException`, with its `OscoreError`, is a `KcoapException` (kcoap-common), the root of every protocol's
 exception in kcoap; `OscoreClient` and `OscoreServer` convert it to the `MessageSecurityException` of the
 message-security SPI, which lists that exception and `CancellationException` in `@Throws` for every override.
-`SecurityContext.derive` lists `KcoapException` and `CancellationException`, so Swift calls it with `try`; the
-exceptions of the application's `SequenceNumberStore` and crypto backend pass through it unchanged and are not in
-that list, so from Swift they end the process. kcoap-edhoc-oscore's `EdhocClientHandshake` and `EdhocServer`
-translate them into an `EdhocException`.
+`SecurityContext.derive` throws `OscoreException` with `OscoreError.CONTEXT_NOT_DERIVED` when the application's
+`SequenceNumberStore` or crypto backend fails, a full disk or a locked device included, with their exception as `cause`.
+It lists `KcoapException` and `CancellationException`, so Swift catches that with `try`. kcoap-edhoc-oscore's
+`EdhocClientHandshake` and `EdhocServer` make an `EdhocException` of it.
 
-`SecurityContext` never exposes its keys, its Common IV or the Master Secret. `toString()` shows only
-the identifiers. `SecurityContextParameters.masterSecret()` returns a copy for provisioning code.
+`SecurityContext` never exposes its keys or its Common IV, and it does not keep the Master Secret. `toString()` shows only
+the identifiers. `SecurityContextParameters.masterSecret()` returns a copy for provisioning code, and `destroy()` wipes the
+Master Secret and Salt when no more contexts are to be derived from them.
 
 ## Sequence numbers and freshness
 
@@ -112,14 +138,22 @@ Sender Sequence Number. A context that restarts at 0 with the same key reuses no
   counter. Every challenge repeats the same Echo value until a request returns it, so a replayed
   request cannot revoke the value the client is about to send back.
 - **One live context per store and name.** Deriving again from the same store is a restore: discard
-  the previous context first. Two live contexts with the same keys hand out the same numbers, and two
-  derivations at the same time both start at 0.
+  the previous context first. Two live contexts with the same keys would hand out the same numbers, so a
+  context reads the store before it reserves a block and fails when another one has written there. Two
+  derivations at the same time may both start at 0, which nothing detects in time.
+- **A store for each server, from the start.** The name is made of the Sender ID, Recipient ID and ID Context
+  alone. A client whose servers all gave it the same ones, as in the examples here, has several contexts of one
+  name, so it needs a store for each, such as a directory per server. In one store, one of them fails. Do not move
+  a context that has sent messages to an empty store, where it starts at 0 again. Give it a copy of the old one, or
+  new keys. If kcoap 0.1.0 wrote the old one for several servers, only new keys will do: that version did not
+  notice, and may have kept the lower number.
 
 ### Writing a durable store
 
 `SequenceNumberStore` is an SPI the application supplies, because durable storage differs per runtime.
 Whatever the runtime, `store()` returns only when the value is on stable storage. A value written halfway
-must never be read back, and the stored value never goes back. Keep the file out of backups that can be
+must never be read back, and the stored value never goes back. `load()` returns exactly what was stored last, since a
+context stops when it finds another value than its own. Keep the file out of backups that can be
 restored onto a device: an older value brought back is exactly a nonce reuse.
 
 **JVM and Android.** One file per context, written to a temporary file, forced to disk, then renamed
@@ -154,16 +188,81 @@ class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore
 }
 ```
 
+Create the directory once, when you set the application up. The store does not do it, and `SecurityContext.derive` fails
+without it: a directory that is missing later may be on a volume that is not mounted, and an empty store starts at zero.
+
 On Android, put the directory under `Context.noBackupFilesDir`, which Auto Backup skips. `java.nio.file`
 needs API 26, kcoap's minSdk; the value is read as bytes because `Files.readString` came only with API 33.
 [samples/android-consumer](../samples/android-consumer/README.md) compiles this store at API 26.
+`FileSequenceNumberStoreTest` runs it on real files, also in a process that is killed at any moment and started again.
 
-**iOS and macOS.** The same steps over POSIX from Kotlin/Native: `open`, `write`,
-`fcntl(fd, F_FULLFSYNC)` (on Apple platforms `fsync` does not flush the drive's cache), `close`,
-`rename`. Use a file in Application Support with `NSURLIsExcludedFromBackupKey` set. Do not use
-`NSUserDefaults`, which promises nothing about durability when a call returns.
+**iOS, macOS and Linux.** The same steps over POSIX, from Kotlin/Native:
 
-**Linux.** The same POSIX steps with `fsync` on the file and on its directory.
+```kotlin
+@OptIn(ExperimentalForeignApi::class)
+class PosixSequenceNumberStore(private val directory: String) : SequenceNumberStore {
+    private val lock = Mutex()
+
+    override suspend fun load(contextName: String): Long? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val path = "$directory/$contextName.seq"
+            val file = open(path, O_RDONLY)
+            if (file < 0 && errno == ENOENT) return@withContext null
+            check(file >= 0) { failed("open", path) }
+            try {
+                val bytes = ByteArray(20)
+                val count = bytes.usePinned { read(file, it.addressOf(0), bytes.size.convert()) }.toInt()
+                check(count >= 0) { failed("read", path) }
+                bytes.decodeToString(0, count).trim().toLong()
+            } finally {
+                close(file)
+            }
+        }
+    }
+
+    override suspend fun store(contextName: String, limit: Long) {
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                val path = "$directory/$contextName.seq"
+                val temporary = "$path.tmp"
+                val file = open(temporary, O_CREAT or O_WRONLY or O_TRUNC, OWNER_ONLY)
+                check(file >= 0) { failed("open", temporary) }
+                try {
+                    val bytes = limit.toString().encodeToByteArray()
+                    val count = bytes.usePinned { write(file, it.addressOf(0), bytes.size.convert()) }.toInt()
+                    check(count == bytes.size) { failed("write", temporary) }
+                    flush(file, temporary) // the new value is on disk
+                } finally {
+                    close(file)
+                }
+                // Readers see the old value or the new one, never a torn one.
+                check(rename(temporary, path) == 0) { failed("rename", path) }
+                val parent = open(directory, O_RDONLY)
+                check(parent >= 0) { failed("open", directory) }
+                try {
+                    flush(parent, directory) // the rename is on disk too
+                } finally {
+                    close(parent)
+                }
+            }
+        }
+    }
+
+    // On iOS and macOS: fcntl(file, F_FULLFSYNC), since fsync leaves the value in the drive's cache there.
+    private fun flush(file: Int, path: String) = check(fsync(file) == 0) { failed("fsync", path) }
+
+    private fun failed(call: String, path: String) = "$call of $path failed: ${strerror(errno)?.toKString()}"
+
+    private companion object {
+        const val OWNER_ONLY = 0x180 // 0600, which only the owner reads and writes
+    }
+}
+```
+
+The functions come from `platform.posix`. On iOS and macOS, change `flush` as its comment says, and use a directory in
+Application Support with `NSURLIsExcludedFromBackupKey` set. Do not use `NSUserDefaults`, which promises nothing about
+durability when a call returns. `PosixSequenceNumberStoreTest` runs the class on real files, on Linux, macOS and the iOS
+simulator.
 
 **Browsers.** Store the limits in IndexedDB, in a transaction opened with `{ durability: "strict" }`.
 `store()` resumes only on the transaction's `complete` event. Ask for `navigator.storage.persist()`.
@@ -185,23 +284,29 @@ B.2 once it is implemented.
 | §7.4 | One response per request, also when it carries a Partial IV. A request carrying an Inner Q-Block1 or Q-Block2 option (RFC 9177) takes the several responses of its body: at most one with the request's nonce, every other with a Partial IV new in a replay window of that request, of the context's size. Outside RFC 8613's single-response model, so the CoAP stack uses it only where both sides opt in (`withMessageSecurity`). §7.4.1 for a registration carrying Inner Q-Block (RFC 9177 §4.5), whose notification bodies come one notification per block: its notifications are checked against a replay window of the registration rather than only above the Notification Number, every Partial IV that verified is recorded as received before freshness is decided, and below the Notification Number only blocks of the freshest body (the ETag of the block holding it) pass |
 | §4 | Inner/Outer option split from the option registry; unknown options are Class E |
 | §4.1.3.3 | Proxy-Uri decomposition |
+| §4.1.3.4, §8.2.1, §8.4.1 | Inner Block-wise, and Outer Block-wise of proxies: the CoAP stack does both, above and below this module ([ADR 0022](../docs/adr/0022-outer-blocks.md)). MAX_UNFRAGMENTED_SIZE is `CoapEndpointConfig.maxUnfragmentedSize`: larger messages go in Inner Blocks, and are dropped when a proxy's blocks add up to more |
 | §4.1.3.5 | Observe: Inner and Outer, FETCH / 2.05 outer codes, notification Partial IVs, freshness and replay of notifications. Without Inner Q-Block notifications are taken in strictly increasing Partial IV order. With it, freshness is per body (§4.1.3.5.2): the body whose block holds the highest Partial IV is the freshest, and its other blocks are taken in any order. The notification without a Partial IV counts as the oldest, so once a later one was taken it is dropped |
+| §4.1.3.7 | A message that has an OSCORE option already is not protected again (`OscoreError.ALREADY_PROTECTED`) |
 | §4.2 | Outer Code POST / 2.04 |
 | §5 | COSE_Encrypt0, nonce construction, AAD (Enc_structure over aad_array) |
 | §6 | OSCORE option compression ('kid', 'kid context', Partial IV) |
-| §7.2.1 | Sequence numbers below 2^40; the context stops when exhausted |
+| §7.2.1 | Sequence numbers below 2^40. When the last one is used the context stops for good: it protects nothing more, also not a response that would take its request's nonce, and a server answers further requests with 4.01 as if it had no context, so that the client gets a new one |
 | §8 | Request and response protection and verification, error responses with the RFC's diagnostics (`OscoreError`, whose set may gain constants, so a `when` over it keeps an `else` branch). Unprotected responses are not authenticated: the client passes the unprotected 4.xx and 5.xx errors (§8.2) on to a request that takes one response, and to a request carrying Inner Q-Block only 4.00, 4.01 and 5.xx without Echo or a block option, which end its body; every other one would steer the body from outside OSCORE (RFC 9177 §11) and is dropped |
 | App. B.1.1 | Sequence-number persistence through the application's `SequenceNumberStore`: blocks reserved ahead, each durable before its first number is used; a failed or cancelled write hands out nothing and is retried |
 | App. B.1.2 | Echo freshness proof for contexts whose replay window may be lost (`FreshnessPolicy`, `AUTO` by default), surfaced to the stack as `UnprotectedRequest.challenge` |
 
-Not yet: Appendix B.2
-(context re-derivation), outer Block-wise for proxies, OSCORE over HTTP (§11).
+Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
 
 ## Verified by
 
 - RFC 8613 Appendix C.1 to C.8: every key, IV, nonce, `info`, AAD and protected message, byte for byte,
   on both the client and the server side.
 - End-to-end exchanges through the SPI, Observe ordering and replay, every error path.
+- The end of the sequence numbers (§7.2.1): the last one works, then a server answers 4.01 and protects nothing, also
+  through a client and a server; a message with an OSCORE option is not protected, and one inside gets 4.02; numbers
+  and the replay window used from many threads (`OscorePartsTest`, `OscoreOverLinksTest`).
+- Outer Blocks (§4.1.3.4.2) with real keys through a proxy that cuts requests and responses, on top of Inner Blocks too:
+  three clients at once, a replayed and a changed block, and MAX_UNFRAGMENTED_SIZE on both sides (`OscoreOuterBlockTest`).
 - Q-Block bodies (RFC 9177) under OSCORE: the blocks of a set in any order, a replayed block, a second
   response to a request without Q-Block, a block beyond the window, forged blocks, unprotected errors handed
   on as unverified and other unprotected responses dropped (`OscoreQBlockTest`, every target); kcoap's Q-Block
@@ -225,13 +330,22 @@ Not yet: Appendix B.2
   - each `FreshnessPolicy` is tested for new, restored, re-derived and durable contexts;
   - a request replayed between a challenge and its answer gets the same Echo value, and the answer
     still proves freshness;
-  - a store that fails while a context is derived reaches the caller before any key exists, and a
+  - a store that fails while a context is derived is the cause of an `OscoreException` before any key exists, and a
     backend that cannot build the AEAD gets its keys wiped.
 - `EphemeralSequenceNumberStore` shared by parallel contexts on `Dispatchers.Default`: every number once,
   and none used before it was stored.
 - `InMemoryContextRepository` as a `MutableSecurityContextRepository`: replacing `add`, `addIfAbsent` that never
   replaces, `remove` of that very context only (a replaced one leaves its successor), and a request without
-  'kid context' finding the only context of its Recipient ID (`InMemoryContextRepositoryTest`).
+  'kid context' finding the only context of its Recipient ID; the bound, the lifetime and which context is evicted
+  (`InMemoryContextRepositoryTest`).
+- Observations through kcoap-coap's server, over datagrams and connections: they end when their context is removed, replaced
+  or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
+- The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
+  above DEBUG (`OscoreLoggingTest`).
+- The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
+  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers.
+- The OSCORE interop test specification of the CoRE WG, cases 0 to 17 in both roles against libcoap
+  (`OscoreTestSpecInteropTest`): the exchanges, an ID Context, and the errors of §8.2 and §8.4.
 - Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2
   challenges both ways, and Q-Block under OSCORE: Inner Block1 and Block2 with the defaults; libcoap's single
   protected response per request, which breaks Q-Block2 bodies once `withMessageSecurity` is on, is pinned

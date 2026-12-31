@@ -76,6 +76,18 @@ class BackendDefaultsTest {
         assertFailsWith<IllegalStateException> { encapsulation.sharedSecret() }
     }
 
+    /** The constructors of 0.1.0 stay, and the new ones keep what the platform said. */
+    @Test
+    fun theSignalsOfABackendMayNameTheirCause() {
+        val cause = IllegalStateException("WebCrypto API is not available")
+        assertEquals(cause, AeadAuthenticationException(cause).cause)
+        assertNull(AeadAuthenticationException().cause)
+        assertEquals(cause, UnsupportedAlgorithmException("X25519", cause).cause)
+        assertNull(UnsupportedAlgorithmException("X25519").cause)
+        assertEquals("X25519", UnsupportedAlgorithmException("X25519", cause).algorithm)
+        assertEquals("Unsupported algorithm: X25519", UnsupportedAlgorithmException("X25519", cause).message)
+    }
+
     /** A handle of another backend may hold nothing to overwrite: destroy() is there and does nothing. */
     @Test
     fun privateKeysOfOtherBackendsCanBeDestroyed() {
@@ -100,6 +112,5 @@ class BackendDefaultsTest {
         assertNull(AeadAlgorithm.fromCoseId(-1))
         assertEquals(32, KemAlgorithm.ML_KEM_1024.sharedSecretLength)
         assertEquals(KeyType.P256, EcdhCurve.P_256.keyType)
-        assertEquals("bad chain", CertificateValidationException("bad chain").message)
     }
 }

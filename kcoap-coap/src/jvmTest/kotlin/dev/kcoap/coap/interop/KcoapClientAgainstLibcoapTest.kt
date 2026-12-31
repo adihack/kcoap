@@ -1,8 +1,12 @@
 package dev.kcoap.coap.interop
 
+import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
+import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.CoapRequest
+import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
@@ -16,13 +20,17 @@ import java.util.Collections
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -36,7 +44,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 
 /**
- * The kcoap client against libcoap's `coap-server` (`-d 10` allows dynamic resources), over real UDP.
+ * The kcoap client against libcoap's `coap-server` (`-d 10` allows dynamic resources, and with `-e` a PUT is answered
+ * with its body), over real UDP.
  * Skipped when docker or the `kcoap/libcoap` image is missing.
  */
 @Tag("interop")
@@ -55,7 +64,7 @@ class KcoapClientAgainstLibcoapTest {
     @BeforeAll
     fun startServer() {
         assumeTrue(Libcoap.isAvailable, "docker or ${Libcoap.IMAGE} not available")
-        server = Libcoap.startServer("-d", "10", "-v", "4")
+        server = Libcoap.startServer("-d", "10", "-e", "-v", "4")
         // Wait until the server answers pings.
         runBlocking {
             val probe = CoapEndpoint(
@@ -74,11 +83,15 @@ class KcoapClientAgainstLibcoapTest {
         scope.cancel()
     }
 
-    private fun withClient(config: CoapClientConfig = CoapClientConfig.Default, block: suspend (CoapClient) -> Unit) = runBlocking {
+    private fun withClient(
+        config: CoapClientConfig = CoapClientConfig.Default,
+        interceptor: MessageInterceptor = recorder,
+        block: suspend (CoapClient) -> Unit,
+    ) = runBlocking {
         wire.clear()
         val client = CoapClient(
             KtorUdpTransport.bind("127.0.0.1"), scope, config,
-            CoapEndpointConfig { interceptors = listOf(recorder) },
+            CoapEndpointConfig { interceptors = listOf(interceptor) },
         )
         try {
             withTimeout(60.seconds) { block(client) }
@@ -127,6 +140,46 @@ class KcoapClientAgainstLibcoapTest {
         assertEquals(CoapCode.NOT_FOUND, client.get("${server.uri}/kcoap-dynamic").code)
     }
 
+    /** RFC 8132 §2.3.1 as libcoap reads it: the 4.15 that kcoap's server gives too. Our client builds no such one. */
+    @Test
+    fun rfc8132Section2_3_1LibcoapRefusesAFetchWithoutContentFormatAsWell() {
+        val withoutFormat = object : MessageInterceptor {
+            override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage =
+                message.toBuilder().options { remove(CoapOptions.CONTENT_FORMAT.number) }.build()
+        }
+        withClient(interceptor = withoutFormat) { client ->
+            val response = client.fetch("${server.uri}/example_data", byteArrayOf(1), ContentFormat.OCTET_STREAM)
+            assertEquals(CoapCode.UNSUPPORTED_CONTENT_FORMAT, response.code)
+        }
+        withClient { client ->
+            assertTrue(client.fetch("${server.uri}/example_data", byteArrayOf(1), ContentFormat.OCTET_STREAM).isSuccess)
+        }
+    }
+
+    /**
+     * RFC 7967 §2.1: libcoap acknowledges a Confirmable request that wants no response, and the client is done then. What
+     * libcoap answers to one that is Non-confirmable is nothing, so sending is all there is.
+     */
+    @Test
+    fun rfc7967Section2_1LibcoapOnlyAcknowledgesWhatIsSentWithoutWantingAResponse() = withClient { client ->
+        for (type in listOf(CoapMessageType.CON, CoapMessageType.NON)) {
+            wire.clear()
+            val text = "sent as $type"
+            val request = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse("${server.uri}/example_data")).apply {
+                payload = text.encodeToByteArray()
+                if (type == CoapMessageType.NON) nonConfirmable()
+            }.build()
+
+            assertNull(withTimeout(5.seconds) { client.send(request) }, "$type")
+
+            assertEquals(26, wire.first { it.first == "out" }.second.options.noResponse)
+            delay(500.milliseconds)
+            val answers = wire.filter { it.first == "in" }.map { it.second }
+            assertEquals(if (type == CoapMessageType.CON) listOf(CoapCode.EMPTY) else emptyList(), answers.map { it.code })
+            assertEquals(text, client.get("${server.uri}/example_data").payloadAsText())
+        }
+    }
+
     @Test
     fun uploadsWithBlock1AndDownloadsWithBlock2() = withClient { client ->
         val random = Random(2)
@@ -140,6 +193,38 @@ class KcoapClientAgainstLibcoapTest {
         assertContentEquals(body, download.payload)
         val blocks = wire.filter { it.first == "in" }.mapNotNull { it.second.options.block2 }
         assertTrue(blocks.size >= 3, "downloaded in blocks: $blocks")
+    }
+
+    @Test
+    fun rfc7959Section2_10UploadsWithIfNoneMatchOnTheFirstBlock() = withClient { client ->
+        val body = ByteArray(3000) { ('a' + it % 26).code.toByte() }
+        val put = client.put("${server.uri}/kcoap-once", body) { options { ifNoneMatch() } }
+        assertEquals(CoapCode.CREATED, put.code)
+        val blocks = wire.filter { it.first == "out" && it.second.options.block1 != null }.map { it.second.options.ifNoneMatch }
+        assertEquals(listOf(true, false, false), blocks)
+        assertContentEquals(body, client.get("${server.uri}/kcoap-once").payload)
+        assertEquals(CoapCode.DELETED, client.delete("${server.uri}/kcoap-once").code)
+    }
+
+    /** libcoap keeps a response in blocks under the resource, the query and the Request-Tag. */
+    @Test
+    fun rfc9175Section3_5_2RequestsAtOnceGetTheirOwnAnswersInBlocks() = withClient { client ->
+        val answers = coroutineScope {
+            "abcd".map { letter ->
+                async {
+                    client.put("${server.uri}/example_data", ByteArray(900) { letter.code.toByte() }) {
+                        options { block2(BlockOption(0, false, 2)) }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        assertEquals("abcd".map { 900 to setOf(it) }, answers.map { it.payloadSize to it.payloadAsText().toSet() })
+        val requests = wire.filter { it.first == "out" && it.second.isRequest }.map { it.second.options }
+        assertEquals(4, requests.map { options -> options.requestTags.map { it.toList() } }.toSet().size)
+        assertTrue(requests.all { it.block1 == null }, "each request fits one message")
+        val tagged = wire.filter { it.second.options.requestTags.isNotEmpty() }
+        assertTrue(tagged.none { it.first == "in" }, "RFC 9175 §3.4: never in a response")
     }
 
     @Test

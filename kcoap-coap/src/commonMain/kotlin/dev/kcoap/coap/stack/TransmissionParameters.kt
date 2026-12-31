@@ -16,7 +16,6 @@ import kotlin.time.Duration.Companion.seconds
  * @property ackRandomFactor ACK_RANDOM_FACTOR, at least 1.0 (§4.8.1).
  * @property maxRetransmit MAX_RETRANSMIT: retransmissions of a Confirmable message before giving up.
  * @property nstart NSTART: simultaneous outstanding interactions per peer (§4.7).
- * @property defaultLeisure DEFAULT_LEISURE (§8.2), for multicast responses; kept for completeness.
  * @property probingRate PROBING_RATE in bytes per second: the average rate towards a peer that does not
  *   respond (§4.7). It bounds how long a Non-confirmable request occupies its NSTART slot.
  * @property maxLatency MAX_LATENCY: the longest a datagram is expected to be in transit.
@@ -38,7 +37,6 @@ public class TransmissionParameters(
     public val ackRandomFactor: Double = 1.5,
     public val maxRetransmit: Int = 4,
     public val nstart: Int = 1,
-    public val defaultLeisure: Duration = 5.seconds,
     public val probingRate: Int = 1,
     public val maxLatency: Duration = 100.seconds,
     public val maxPayloads: Int = 10,
@@ -51,7 +49,6 @@ public class TransmissionParameters(
         require(ackRandomFactor >= 1.0) { "ACK_RANDOM_FACTOR must not be below 1.0 (RFC 7252 §4.8.1): $ackRandomFactor" }
         require(maxRetransmit in 0..MAX_SUPPORTED_RETRANSMIT) { "MAX_RETRANSMIT out of range: $maxRetransmit" }
         require(nstart >= 1) { "NSTART must be at least 1: $nstart" }
-        require(!defaultLeisure.isNegative()) { "DEFAULT_LEISURE must not be negative: $defaultLeisure" }
         require(probingRate > 0) { "PROBING_RATE must be positive: $probingRate" }
         require(!maxLatency.isNegative()) { "MAX_LATENCY must not be negative: $maxLatency" }
         require(maxPayloads >= 1) { "MAX_PAYLOADS must be at least 1: $maxPayloads" }

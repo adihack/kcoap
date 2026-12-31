@@ -50,6 +50,54 @@ abstract class dev.kcoap.crypto.testsuite/CryptoBackendConformanceTest { // dev.
     final fun theCapabilityReportAnswersEveryQuestion(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/CryptoBackendConformanceTest.theCapabilityReportAnswersEveryQuestion|theCapabilityReportAnswersEveryQuestion(){}[0]
 }
 
+abstract class dev.kcoap.crypto.testsuite/HostileInputConformanceTest { // dev.kcoap.crypto.testsuite/HostileInputConformanceTest|null[0]
+    constructor <init>() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.<init>|<init>(){}[0]
+
+    abstract fun createBackend(): dev.kcoap.crypto/CryptoBackend // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.createBackend|createBackend(){}[0]
+
+    // Targets: [native]
+    final fun aMessageOfAnyLengthRoundTrips() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.aMessageOfAnyLengthRoundTrips|aMessageOfAnyLengthRoundTrips(){}[0]
+
+    // Targets: [native]
+    final fun aPublicKeyThatIsNoneIsRefusedByEveryOperation() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.aPublicKeyThatIsNoneIsRefusedByEveryOperation|aPublicKeyThatIsNoneIsRefusedByEveryOperation(){}[0]
+
+    // Targets: [native]
+    final fun importRefusesAKeyPairThatCannotWork() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.importRefusesAKeyPairThatCannotWork|importRefusesAKeyPairThatCannotWork(){}[0]
+
+    // Targets: [native]
+    final fun rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused|rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused(){}[0]
+
+    // Targets: [native]
+    final fun wycheproofAgreementsMatchOrAreRefused() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofAgreementsMatchOrAreRefused|wycheproofAgreementsMatchOrAreRefused(){}[0]
+
+    // Targets: [native]
+    final fun wycheproofSealingsOpenExactlyWhenValid() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofSealingsOpenExactlyWhenValid|wycheproofSealingsOpenExactlyWhenValid(){}[0]
+
+    // Targets: [native]
+    final fun wycheproofSignaturesVerifyExactlyWhenValid() // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofSignaturesVerifyExactlyWhenValid|wycheproofSignaturesVerifyExactlyWhenValid(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun aMessageOfAnyLengthRoundTrips(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.aMessageOfAnyLengthRoundTrips|aMessageOfAnyLengthRoundTrips(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun aPublicKeyThatIsNoneIsRefusedByEveryOperation(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.aPublicKeyThatIsNoneIsRefusedByEveryOperation|aPublicKeyThatIsNoneIsRefusedByEveryOperation(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun importRefusesAKeyPairThatCannotWork(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.importRefusesAKeyPairThatCannotWork|importRefusesAKeyPairThatCannotWork(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused|rfc3610Section2_1AMessageLongerThanItsLengthFieldIsRefused(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofAgreementsMatchOrAreRefused(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofAgreementsMatchOrAreRefused|wycheproofAgreementsMatchOrAreRefused(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofSealingsOpenExactlyWhenValid(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofSealingsOpenExactlyWhenValid|wycheproofSealingsOpenExactlyWhenValid(){}[0]
+
+    // Targets: [js, wasmJs]
+    final fun wycheproofSignaturesVerifyExactlyWhenValid(): kotlinx.coroutines.test.internal/JsPromiseInterfaceForTesting // dev.kcoap.crypto.testsuite/HostileInputConformanceTest.wycheproofSignaturesVerifyExactlyWhenValid|wycheproofSignaturesVerifyExactlyWhenValid(){}[0]
+}
+
 abstract class dev.kcoap.crypto.testsuite/MlDsaConformanceTest { // dev.kcoap.crypto.testsuite/MlDsaConformanceTest|null[0]
     constructor <init>() // dev.kcoap.crypto.testsuite/MlDsaConformanceTest.<init>|<init>(){}[0]
 

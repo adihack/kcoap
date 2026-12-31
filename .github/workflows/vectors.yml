@@ -1,0 +1,35 @@
+# Checks that the scripts in tools/ still write the test vectors that are committed (tools/check-vectors.sh). They
+# download the RFCs, NIST's vectors and Wycheproof's, so this runs only when the vectors or the scripts change, and
+# once a week, to notice a source that has moved. It is not a required check: a pull request that changes neither does
+# not run it, and another site can be down.
+name: Test vectors
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/**', '**/vectors/**', '.github/workflows/vectors.yml']
+  pull_request:
+    paths: ['tools/**', '**/vectors/**', '.github/workflows/vectors.yml']
+  schedule:
+    - cron: '43 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: vectors-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Test vectors can be generated again
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # NIST publishes the KMAC samples as a PDF only.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - run: tools/check-vectors.sh

@@ -59,7 +59,9 @@ internal class KeySchedule(val suite: CipherSuite, private val crypto: CryptoBac
         var part = 0
         while (offset < length) {
             val size = minOf(partLength, length - offset)
-            kdf(prk2e, -part, th2, size).copyInto(keystream, offset)
+            val okm = kdf(prk2e, -part, th2, size)
+            okm.copyInto(keystream, offset)
+            wipeAll(okm)
             offset += size
             part++
         }

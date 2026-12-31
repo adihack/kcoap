@@ -163,6 +163,31 @@ class QBlock1ReceiverTest {
         assertEquals(timing.nonPartialTimeout, receiver.nextDeadline())
     }
 
+    /**
+     * RFC 7959 §7.1: "a server SHOULD [...] limit the memory". Each block here brings one number that is new and seven
+     * that came before, in messages of the size that a server takes by default.
+     */
+    @Test
+    fun rfc7959Section7_1OverlappingBertBlocksHoldNoMoreThanTheBody() {
+        val body = bytes(64 * 1024)
+        fun bert(num: Int, units: Int) = CoapMessage.request(CoapCode.PUT) {
+            payload = body.copyOfRange(num * 1024, (num + units) * 1024)
+            options {
+                requestTag(byteArrayOf(1))
+                size1(body.size.toLong())
+                qBlock1(BlockOption(num.toLong(), num + units < 64, 7))
+            }
+        }
+        val receiver = QBlock1Receiver<Int>(bert(56, 7), BodyMode.RELIABLE, timing, Duration.ZERO)
+        for (num in 56 downTo 1) {
+            receiver.onBlock(Duration.ZERO, bert(num, 7), num)
+            assertTrue(receiver.heldBytes <= body.size, "${receiver.heldBytes} bytes after block $num")
+        }
+        receiver.onBlock(Duration.ZERO, bert(62, 2), 62)
+        val deliver = assertIs<QBlockAction.Deliver<Int>>(receiver.onBlock(Duration.ZERO, bert(0, 8), 0).single())
+        assertContentEquals(body, deliver.message.payload)
+    }
+
     @Test
     fun rfc8323Section6ABertBlockCoversSeveralNumbers() {
         fun bert(num: Long, payload: Int, more: Boolean) = CoapMessage.request(CoapCode.PUT) {

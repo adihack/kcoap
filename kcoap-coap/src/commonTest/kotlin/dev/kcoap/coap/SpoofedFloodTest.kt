@@ -148,7 +148,7 @@ class SpoofedFloodTest {
                 throw MessageSecurityException("Replay", CoapCode.UNAUTHORIZED, "Replay detected")
             }
             val inner = UdpMessageCodec.decode(request.payload)
-            return object : UnprotectedRequest {
+            return object : SimpleUnprotected {
                 override val message = CoapMessage(
                     request.type, inner.code, request.messageId, request.token, inner.options, inner.payload,
                 )

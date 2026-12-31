@@ -22,6 +22,11 @@ public sealed interface Endpoint {
      * `[fe80::1]` name the same peer, and so do `::ffff:192.0.2.1` and `192.0.2.1`, as a dual-stack socket
      * reports them.
      *
+     * An IPv6 link-local peer needs a zone, the interface that leads to it (RFC 4007 §11): `fe80::1%eth0`. The zone
+     * stays part of [host] as given, since only this host knows which interface a name or an index stands for. So a
+     * transport reports a peer with the zone the application sent to, and one it did not send to with the name of
+     * the interface.
+     *
      * **Equality** is the matching rule of RFC 7252 §5.3.2 (a response comes from the endpoint the request went
      * to) and the scope of Message IDs (§4.4, §4.5): the same address and the same port. The address compares as
      * RFC 7252 §6.6 compares URI hosts, case-insensitively and with IP literals in their RFC 5952 form. Text
@@ -49,8 +54,9 @@ public sealed interface Endpoint {
      * to the address, so this only describes the peer; a CoAP endpoint keeps at most one connection per
      * value.
      *
-     * [host] is an IP literal or, for a connection this side opens, a host name the connector resolves (and
-     * TLS checks the certificate against). [usesTls] tells `coaps+tcp` from `coap+tcp`.
+     * [host] is an IP literal, with a zone where it is link-local as in [Udp], or, for a connection this side opens, a
+     * host name the connector resolves (and TLS checks the certificate against). [usesTls] tells `coaps+tcp` from
+     * `coap+tcp`.
      *
      * **Equality** is the authority of the URI that names the peer, compared as RFC 7252 §6.6 compares URIs
      * (which RFC 8323 §8.1 and §8.2 adopt): the host case-insensitively, IP literals in their RFC 5952 form

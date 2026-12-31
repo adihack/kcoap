@@ -25,14 +25,19 @@ EDHOC uses. The review proposed a separate kcoap-x509 module.
   certificateChain)` replaces `DtlsSigner`; both protocols sign through `CryptoBackend.sign`, so one key-store
   decorator, overriding `sign`, `keyAgreement` and `decapsulate` for its own key subclass, serves both (the
   kcoap-crypto README has the recipe).
-- **Parsing is not validation.** kcoap ships no `CertificateValidator` yet. The planned default is a common-code
-  validator for the RFC 7925 profile, with an injected clock, verifying signatures through `CryptoBackend.verify`
-  (roadmap item 13, E2); validators on the operating system's trust stores may follow as optional adapters.
+- **Parsing is not validation.** The default `CertificateValidator` is common code, `X509PathValidator`: RFC 5280 §6
+  in the profile of RFC 7925 §4.4, with an injected clock, verifying signatures through `CryptoBackend.verify`. It
+  refuses what it does not know instead of growing towards the web's PKI: no RSA, no name constraints or policies, no
+  revocation. Validators on the operating system's trust stores may follow as optional adapters. (The validator was
+  planned when this was written, and added in December 2026.)
+- **A validator answers, and its caller asks for an identity.** `validate` returns `Trusted` with the certificate or
+  `Refused` with a reason, so a check that fails cannot be overlooked, as it could when it had to throw. The expected
+  peer is a constructor parameter without a default.
 
 ## Consequences
 
 - A backend implements only primitives; encodings are settled once, above the SPI, and behave the same on every
   platform.
 - The `x509` package moved without a typealias, a breaking change made while the version is a snapshot.
-- Until the validator exists, an `x5chain` is trusted by pinning (`TrustedCredentials`) or by a validator the
-  application supplies; docs/architecture.md says what is trusted with and without one.
+- An `x5chain` is trusted by pinning (`TrustedCredentials`) or by a validator; docs/architecture.md says what is
+  trusted with and without one.

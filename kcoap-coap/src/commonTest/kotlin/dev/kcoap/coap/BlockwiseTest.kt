@@ -1,8 +1,12 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.testkit.InMemoryTransport
 import dev.kcoap.testkit.LinkConditions
@@ -371,11 +375,14 @@ class BlockwiseTest {
                 }
             }
         }
-        for (broken in 0..2) {
+        for (broken in 1..2) {
             mode = broken
             val error = assertFailsWith<CoapException> { client.get(transport.uri()) }
             assertEquals(CoapException.Reason.BLOCKWISE_FAILED, error.reason, "mode $broken")
         }
+        // An error is no broken block, but what the resource answers now.
+        mode = 0
+        assertEquals(CoapCode.NOT_FOUND, client.get(transport.uri()).code)
     }
 
     @Test
@@ -458,5 +465,35 @@ class BlockwiseTest {
         raw.send(fixture.address(server.endpoint), UdpMessageCodec.encode(CoapMessage.request(CoapCode.GET) { options { uriPath("r") } }))
         val response = UdpMessageCodec.decode(assertIs<DatagramEvent.Received>(raw.receive()).datagram)
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, response.code)
+    }
+
+    /**
+     * A request gets its token when it is sent, up to 8 bytes that its size has to count before: a body that fills the
+     * datagram without them goes in blocks, and options that leave room for a block without them get a smaller one.
+     */
+    @Test
+    fun aRequestIsMeasuredWithItsToken() = runTest {
+        for (qBlock in listOf(QBlockMode.OFF, QBlockMode.ASSUME_SUPPORTED)) {
+            val fixture = StackFixture(this)
+            val received = mutableListOf<Int>()
+            val config = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = true), amplification = AmplificationPolicy.OFF)
+            val server = fixture.server(config) {
+                resource("log") {
+                    post {
+                        received += payload.size
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val client = fixture.client(CoapClientConfig { this.qBlock = QBlockClientConfig(qBlock) })
+            suspend fun post(size: Int, padding: Int) =
+                client.post(fixture.uri(server, "/log?" + "p".repeat(padding)), ByteArray(size)).code
+
+            val sizes = (1110..1150).toList()
+            for (size in sizes) assertEquals(CoapCode.CHANGED, post(size, padding = 1), "$qBlock, $size bytes")
+            for (padding in 90..130) assertEquals(CoapCode.CHANGED, post(3000, padding), "$qBlock, a query of $padding bytes")
+
+            assertEquals(sizes + List(41) { 3000 }, received)
+        }
     }
 }

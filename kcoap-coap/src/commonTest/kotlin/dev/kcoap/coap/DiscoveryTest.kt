@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -58,6 +59,68 @@ class DiscoveryTest {
         assertEquals(listOf("/sensors/temp"), filtered.map { it.target })
         assertTrue(filtered.single().isObservable)
         assertEquals(4, client.discover(CoapUri.parse(fixture.uri(server, "/anything"))).size)
+    }
+
+    /** RFC 6690 §2: a target is a URI reference, so whatever a name holds, the link must lead back to its resource. */
+    @Test
+    fun rfc6690Section2TheLinkOfAResourceWithAnyNameLeadsToIt() = runTest {
+        val names = listOf(
+            "living room", "a>b", "<a>", "50%", "50%25", "why?", "a#b", "a&b=c", "x,y;z=\"1\"", "back\\slash", "K\u00FCche",
+            "\uD83D\uDE00 smile", "a:b", "...", "+",
+        )
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            for (name in names) {
+                resource(name) {
+                    get { CoapResponse.content(name) }
+                    resource("sub $name") { get { CoapResponse.content("below $name") } }
+                }
+            }
+        }
+        val client = fixture.client()
+        val uri = CoapUri.parse(fixture.uri(server))
+
+        val links = client.discover(uri)
+        assertEquals(
+            names.flatMap { listOf(it, "below $it") },
+            links.map { link -> client.get(assertNotNull(uri.resolveOrNull(link.target), link.target)).payloadAsText() },
+        )
+        assertEquals("/living%20room", links.first().target)
+    }
+
+    /** RFC 6690 §4.1: a client filters by the text it saw in a link, or by the name, which its URI carries decoded. */
+    @Test
+    fun rfc6690Section4_1HrefFiltersByTheEncodedAndTheDecodedTarget() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            resource("living room") {
+                attributes = ResourceAttributes(resourceTypes = listOf("light"))
+                get { CoapResponse.content("") }
+                resource("lamp") { get { CoapResponse.content("") } }
+            }
+            resource("living") { get { CoapResponse.content("") } }
+        }
+        val client = fixture.client()
+        suspend fun found(query: String) = client.discover(fixture.uri(server), query).map { it.target }
+
+        assertEquals(listOf("/living%20room"), found("href=/living%20room"))
+        assertEquals(listOf("/living%20room"), found("href=/living room"))
+        assertEquals(listOf("/living%20room", "/living%20room/lamp"), found("href=/living r*"))
+        assertEquals(listOf("/living%20room", "/living%20room/lamp"), found("href=/living%20*"))
+        assertEquals(listOf("/living%20room", "/living%20room/lamp", "/living"), found("href=/living*"))
+        assertEquals(listOf("/living%20room"), found("rt=light"))
+        assertEquals(emptyList(), found("href=/nothing"))
+    }
+
+    /** No Uri-Path is `..` (RFC 7252 §5.10.1) or longer than 255 bytes, so no link to such a resource could be used. */
+    @Test
+    fun rfc7252Section5_10_1AResourceNoRequestReachesIsNotListed() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            for (name in listOf("..", ".", "n".repeat(256), "n".repeat(255))) resource(name) { get { CoapResponse.content("") } }
+            resource("last") { get { CoapResponse.content("") } }
+        }
+        assertEquals(listOf("/" + "n".repeat(255), "/last"), fixture.client().discover(fixture.uri(server)).map { it.target })
     }
 
     @Test

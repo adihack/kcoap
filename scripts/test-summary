@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Prints how many tests ran, failed and were skipped per target, from JUnit XML results.
+
+    scripts/test-summary [--markdown] [--require-tests] <pattern>...
+
+A pattern, quoted and relative to the working directory, names results directories, for example
+'*/build/test-results/jvmTest'. Those of the same target are added up; a pattern that
+matches nothing counts nothing. --markdown prints a table for a GitHub step summary. --require-tests exits 1 when no
+test ran, so that a suite whose filter matched nothing, or whose tests all skipped themselves, is not a success.
+scripts/test calls it after every suite.
+"""
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+SHOWN_FAILURES = 30
+
+flags = {argument for argument in sys.argv[1:] if argument.startswith("--")}
+if flags - {"--markdown", "--require-tests"}:
+    sys.exit(__doc__)
+
+targets = {}
+failures = []
+for pattern in (argument for argument in sys.argv[1:] if argument not in flags):
+    for path in sorted(Path().glob(f"{pattern}/*.xml")):
+        suite = ET.parse(path).getroot()
+        counts = targets.setdefault(path.parent.name, [0, 0, 0])
+        counts[0] += int(suite.get("tests", 0))
+        counts[1] += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+        counts[2] += int(suite.get("skipped", 0))
+        for case in suite.findall("testcase"):
+            if case.find("failure") is not None or case.find("error") is not None:
+                failures.append(f"{case.get('classname')}.{case.get('name')}")
+
+if "--markdown" in flags:
+    print("| Target | Tests | Failed | Skipped |")
+    print("|---|---:|---:|---:|")
+    for target, counts in sorted(targets.items()):
+        print(f"| {target} | {counts[0]} | {counts[1]} | {counts[2]} |")
+    print("".join(f"\n- failed: `{name}`" for name in failures[:SHOWN_FAILURES]))
+else:
+    print()
+    print(f"{'target':<24}{'tests':>8}{'failed':>8}{'skipped':>9}")
+    for target, counts in sorted(targets.items()):
+        print(f"{target:<24}{counts[0]:>8}{counts[1]:>8}{counts[2]:>9}")
+    for name in failures[:SHOWN_FAILURES]:
+        print("  FAILED", name)
+
+if "--require-tests" in flags and not any(counts[0] > counts[2] for counts in targets.values()):
+    sys.exit("No test ran.")

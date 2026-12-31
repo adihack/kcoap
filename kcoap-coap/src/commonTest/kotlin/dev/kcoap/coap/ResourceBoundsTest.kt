@@ -1,6 +1,9 @@
 package dev.kcoap.coap
 
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
@@ -19,13 +22,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -174,6 +183,73 @@ class ResourceBoundsTest {
         delay(100)
         assertEquals(3, client.endpoint.exchangeCount(), "a finished exchange frees its place")
         (pending + elsewhere + again).forEach { it.cancel() }
+    }
+
+    /** A client whose message security asks for `/keys` as [before] says, with [limits], and the server with it. */
+    private suspend fun StackFixture.busyClient(
+        limits: CoapEndpointConfig.Builder.() -> Unit,
+        before: suspend (get: suspend () -> CoapResponse) -> Unit,
+    ): Pair<CoapClient, CoapServer> {
+        val server = server {
+            resource("keys") {
+                get {
+                    delay(1.seconds)
+                    CoapResponse.content("key")
+                }
+            }
+            resource("r") { get { CoapResponse.content("answer") } }
+        }
+        val fixture = this
+        lateinit var client: CoapClient
+        val endpointConfig = CoapEndpointConfig {
+            limits()
+            timeSource = test.testScheduler.timeSource
+            eventListener = EndpointEventListener { fixture.events += it }
+        }
+        val busy = BusySecurity { before { client.get(uri(server, "/keys")) } }
+        client = client(CoapClientConfig { security = busy }, endpointConfig)
+        return client to server
+    }
+
+    /**
+     * The request being protected holds a place and waits for the one message security sends, and others wait beside
+     * it, as with EDHOC message_3: the bound counts the requests of the application only.
+     */
+    @Test
+    fun aRequestOfMessageSecurityHasAPlaceOfItsOwn() = runTest {
+        val bounds = listOf<CoapEndpointConfig.Builder.() -> Unit>({ maxExchangesPerPeer = 2 }, { maxExchanges = 2 })
+        for (bound in bounds) {
+            val fixture = StackFixture(this)
+            val turn = Mutex()
+            val (client, server) = fixture.busyClient(bound) { get -> turn.withLock { repeat(2) { get() } } }
+            val requests = List(2) { async { client.get(fixture.uri(server, "/r")).payloadAsText() } }
+            assertEquals(List(2) { "answer" }, requests.awaitAll())
+            assertTrue(fixture.events.none { it is EndpointEvent.LimitReached }, "${fixture.events}")
+            assertEquals(0, client.endpoint.exchangeCount())
+            server.close()
+        }
+    }
+
+    @Test
+    fun onlyOneRequestOfMessageSecurityGoesBeyondTheBoundAtATime() = runTest {
+        val fixture = StackFixture(this)
+        val outcomes = mutableListOf<CoapException.Reason?>()
+        val (client, server) = fixture.busyClient({ maxExchangesPerPeer = 1 }) { get ->
+            coroutineScope {
+                val asked = List(2) { async { runCatching { get() }.exceptionOrNull() as CoapException? } }
+                outcomes += asked.awaitAll().map { it?.reason }
+            }
+        }
+        repeat(2) { assertEquals("answer", client.get(fixture.uri(server, "/r")).payloadAsText()) }
+        assertEquals(listOf(null, CoapException.Reason.IDENTIFIERS_EXHAUSTED), outcomes.take(2))
+        assertEquals(outcomes.take(2), outcomes.drop(2), "its place is free again")
+
+        val first = async { client.get(fixture.uri(server, "/r")).payloadAsText() }
+        delay(100)
+        val error = assertFailsWith<CoapException> { client.get(fixture.uri(server, "/r")) }
+        assertEquals(CoapException.Reason.IDENTIFIERS_EXHAUSTED, error.reason, "the application does not get it")
+        assertEquals("answer", first.await())
+        server.close()
     }
 
     @Test
@@ -347,14 +423,23 @@ class ResourceBoundsTest {
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxObserversPerPeer = 0) }
         assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(maxPendingConnections = 0) }
         assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(maxConnections = 0) }
+        assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(writeStallTimeout = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { ReliableTransportConfig(acceptedIdleTimeout = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { CoapEndpointConfig { maxConcurrentRequestsPerConnection = 0 } }
         val defaults = CoapEndpointConfig.Default
         assertEquals(50_000, defaults.maxDeduplicationEntries)
         assertEquals(256, defaults.maxConcurrentRequests)
+        assertEquals(128, defaults.maxConcurrentRequestsPerConnection)
+        assertEquals(1, CoapEndpointConfig { maxConcurrentRequests = 1 }.maxConcurrentRequestsPerConnection)
+        val changed = defaults.toBuilder().apply { maxConcurrentRequests = 10 }.build()
+        assertEquals(5, changed.maxConcurrentRequestsPerConnection, "the default share follows the bound")
         assertEquals(256, defaults.maxExchangesPerPeer)
         assertEquals(10_000, CoapServerConfig().maxObservers)
         assertEquals(1_000, CoapServerConfig().maxObserversPerResource)
         assertEquals(32, CoapServerConfig().maxObserversPerPeer)
         assertEquals(128, ReliableTransportConfig().maxPendingConnections)
-        assertEquals(1024, ReliableTransportConfig().maxConnections)
+        assertEquals(900, ReliableTransportConfig().maxConnections)
+        assertEquals(1.minutes, ReliableTransportConfig().writeStallTimeout)
+        assertEquals(10.minutes, ReliableTransportConfig().acceptedIdleTimeout)
     }
 }

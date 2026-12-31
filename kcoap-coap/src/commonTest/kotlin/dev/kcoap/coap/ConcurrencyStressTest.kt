@@ -1,8 +1,12 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.ResponseCacheConfig
+import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.EchoValues
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -11,13 +15,16 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.coap.stack.Signal
 import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
 import dev.kcoap.log.LoggerFactory
+import dev.kcoap.testkit.InMemoryByteStream
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.InMemoryTransport
 import dev.kcoap.testkit.Stress
+import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -29,6 +36,7 @@ import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -123,6 +131,53 @@ class ConcurrencyStressTest {
         }
     }
 
+    /** A writer per resource, readers of all and clearCache() at once, on one client whose cache has room for four of the six. */
+    @Test
+    fun aResponseCacheServesNothingOlderThanAWriteAndStaysWithinItsBounds() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 15) {
+            val network = InMemoryNetwork()
+            val writes = List(6) { AtomicInt(0) }
+            val server = CoapServer(network.attach(), background, endpointConfig = quiet) {
+                writes.forEachIndexed { index, count ->
+                    resource("r$index") {
+                        get { CoapResponse.content("${count.load()}") }
+                        put {
+                            count.addAndFetch(1)
+                            CoapResponse.changed()
+                        }
+                    }
+                }
+            }
+            val config = CoapClientConfig { responseCache = ResponseCacheConfig(maxEntries = 4) }
+            val client = CoapClient(network.attach(), background, config, quiet)
+            val store = checkNotNull(client.caching).store
+            val writers = writes.indices.map { index ->
+                async {
+                    repeat(20) { round ->
+                        client.put(uriOf(server, "/r$index"))
+                        val seen = client.get(uriOf(server, "/r$index")).payloadAsText().toInt()
+                        assertEquals(round + 1, seen, "the one writer of r$index reads what it wrote")
+                    }
+                }
+            }
+            val others = List(4) { reader ->
+                async {
+                    repeat(40) { round ->
+                        client.get(uriOf(server, "/r${(reader + round) % writes.size}"))
+                        if (round % 10 == reader) client.clearCache()
+                        assertTrue(store.sizes().entries <= 4)
+                    }
+                }
+            }
+            (writers + others).awaitAll()
+
+            assertEquals(0, store.sizes().fills, "every request that is over left the list of those under way")
+            client.clearCache()
+            assertEquals(0 to 0L, store.sizes().let { it.entries to it.bytes })
+            client.close()
+        }
+    }
+
     @Test
     fun observationRegistryStaysWithinItsBoundsUnderConcurrentChurn() = runTest(timeout = 2.minutes) {
         Stress.run(iterations = 15) {
@@ -151,6 +206,26 @@ class ConcurrencyStressTest {
             assertTrue(highest.load() <= bound, "at most $bound observers, saw ${highest.load()}")
             withTimeoutOrNull(10.seconds) { while (gauge.observerCount > 0) delay(5) }
                 ?: fail("${gauge.observerCount} observers still registered after their clients stopped")
+        }
+    }
+
+    /** A registration and the removal of its resource, without a lock between them: one of the two sees the other. */
+    @Test
+    fun removingAResourceRacingItsRegistrationsLeavesNoObserver() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 60) {
+            val network = InMemoryNetwork()
+            val gauge = Gauge()
+            val server = CoapServer(network.attach(), background, endpointConfig = quiet) { add(gauge) }
+            val uri = uriOf(server, "/gauge")
+            val clients = List(6) { CoapClient(network.attach(), background, endpointConfig = quiet) }
+
+            val observers = clients.map { client -> suspend { client.observe(uri).toList().last().code } }
+            val results = Stress.race<Any>(*observers.toTypedArray(), { checkNotNull(server.root.remove("gauge")) })
+
+            // Every observe ends: with the 4.04 of the removal or of a missing path, or with a plain first response.
+            results.dropLast(1).forEach { assertTrue(it.getOrThrow() in setOf(CoapCode.NOT_FOUND, CoapCode.CONTENT), "$it") }
+            assertEquals(0, server.stats().observers)
+            assertEquals(0, gauge.observerCount)
         }
     }
 
@@ -217,6 +292,46 @@ class ConcurrencyStressTest {
             withTimeoutOrNull(5.seconds) {
                 while (!connections.connections().filter { !it.isAccepted }.all { it.isClosed }) delay(5)
             } ?: fail("a connection stayed open after close() raced its setup")
+        }
+    }
+
+    @Test
+    fun requestsAtTheSameTimeGetEchoValuesThatAreAllFresh() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 200) {
+            val values = EchoValues()
+
+            val handedOut = Stress.race(*Array(8) { suspend { values.current(1.minutes, TimeSource.Monotonic) } }).map { it.getOrThrow() }
+
+            assertTrue(handedOut.all { values.isFresh(it, 1.minutes) }, "none is lost to another drawn at the same time")
+            assertEquals(1, values.size)
+        }
+    }
+
+    /** A registration and the end of its connection at the same time: one of the two sees the other. */
+    @Test
+    fun aConnectionThatClosesRacingItsRegistrationLeavesNoObserver() = runTest(timeout = 2.minutes) {
+        Stress.run(iterations = 100) {
+            val connections = InMemoryConnections()
+            val gauge = Gauge()
+            val server = CoapServer(listOf(connections.listen(5683)), background, endpointConfig = quiet) { add(gauge) }
+            val registration = CoapMessage.request(CoapCode.GET) {
+                token = byteArrayOf(1)
+                options {
+                    observe(0)
+                    uriPath("gauge")
+                }
+            }
+            val clients = List(4) { connections.connector.connect(Endpoint.Tcp("127.0.0.1", 5683)) as InMemoryByteStream }
+            for (client in clients) client.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, true).toMessage()))
+
+            clients.map { client ->
+                async {
+                    Stress.race<Any>({ client.write(ReliableMessageCodec.Tcp.encode(registration)) }, { client.close() })
+                }
+            }.awaitAll()
+            withTimeoutOrNull(5.seconds) {
+                while (server.stats().observers > 0 || server.endpoint.stats().let { it.connections + it.runningHandlers } > 0) delay(1)
+            } ?: fail("${server.stats().observers} observers are left of connections that closed")
         }
     }
 }

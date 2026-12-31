@@ -2,10 +2,6 @@ package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.CoapOption
-import dev.kcoap.coap.CoapOptions
-import dev.kcoap.coap.OptionSet
-import dev.kcoap.transport.Endpoint
 import kotlin.time.Duration
 
 /**
@@ -81,55 +77,39 @@ internal object Blockwise {
     /** Whether [message] fits a message within [limits] with [reserve] bytes to spare. */
     fun fits(message: CoapMessage, limits: MessageLimits, reserve: Int): Boolean = limits.fits(message, reserve)
 
-    /** The [length] bytes of [body] from [offset], and whether more follow. Null if beyond the end. */
-    fun slice(body: ByteArray, offset: Long, length: Int): Pair<ByteArray, Boolean>? {
-        if (offset > body.size || (offset == body.size.toLong() && offset > 0)) return null
-        val end = minOf(body.size.toLong(), offset + length).toInt()
-        return body.copyOfRange(offset.toInt(), end) to (end < body.size)
+    /**
+     * [request] with the longest token, to measure it by: it gets its token only when it is sent, and how long that is, the
+     * endpoint's token generator decides.
+     */
+    fun withLongestToken(request: CoapMessage): CoapMessage =
+        request.toBuilder().apply { token = ByteArray(CoapMessage.MAX_TOKEN_LENGTH) }.build()
+
+    /**
+     * RFC 7959 §2.2: a block number has 20 bits, so [bodySize] bytes fit only blocks large enough, and 16 MiB is the
+     * most in blocks of 16 bytes. The peer may choose the size (§2.3, §2.9.3), so a body that no longer fits is a
+     * failed transfer, not a mistake of the caller.
+     *
+     * @throws CoapException with [CoapException.Reason.BLOCKWISE_FAILED] when [bodySize] bytes need more blocks.
+     */
+    fun checkNumbered(bodySize: Long, blockSize: Int) {
+        if ((bodySize + blockSize - 1) / blockSize <= BlockOption.MAX_NUMBER + 1) return
+        throw CoapException("A body of $bodySize bytes needs more than 2^20 blocks of $blockSize bytes", CoapException.Reason.BLOCKWISE_FAILED)
+    }
+
+    /**
+     * Whether [payloadSize] bytes may be [block] of a body: one that more blocks follow must fill its size (RFC 7959
+     * §2.3), and a BERT block one or more units of 1024 bytes (RFC 8323 §6). The last block may even be empty, which a
+     * sender that learns too late that nothing follows has no other way to say.
+     */
+    fun fills(block: BlockOption, payloadSize: Int): Boolean = when {
+        !block.more -> true
+        block.isBert -> payloadSize > 0 && payloadSize % block.size == 0
+        else -> payloadSize == block.size
     }
 
     fun block(number: Long, more: Boolean, size: Int): BlockOption =
         BlockOption(number, more, BlockOption.sizeExponentFor(size))
-
-    /**
-     * A 64-bit FNV-1a hash of [body] as an ETag for a representation sent block-wise without one, so the
-     * client can tell blocks of different representations apart (RFC 7959 §2.4, RFC 9175 §3.8).
-     */
-    fun etagOf(body: ByteArray): ByteArray {
-        var hash = FNV_OFFSET
-        for (byte in body) {
-            hash = hash xor (byte.toLong() and 0xFF)
-            hash *= FNV_PRIME
-        }
-        return ByteArray(8) { i -> (hash ushr (56 - 8 * i)).toByte() }
-    }
-
-    private const val FNV_OFFSET = -0x340d631b7bdddcdbL
-    private const val FNV_PRIME = 0x100000001b3L
-
-    /**
-     * The options that identify a block-wise operation: all but Block1, Block2, Q-Block1, Q-Block2, Observe
-     * and the elective NoCacheKey options such as Size1, Size2 and Echo (RFC 7959 §2.4, RFC 9175 §3.3,
-     * RFC 9177 §4.3). Request-Tag is among them, so operations with different tags stay apart.
-     */
-    fun operationOptions(options: OptionSet): List<CoapOption> = options.filter { option ->
-        val number = option.number
-        val electiveNoCacheKey = number % 2 == 0 && (number and 0x1e) == 0x1c
-        number !in BLOCK_OPTIONS && number != CoapOptions.OBSERVE.number && !electiveNoCacheKey
-    }
-
-    private val BLOCK_OPTIONS = setOf(
-        CoapOptions.BLOCK1.number, CoapOptions.BLOCK2.number, CoapOptions.Q_BLOCK1.number, CoapOptions.Q_BLOCK2.number,
-    )
 }
-
-/** Identifies one block-wise operation of one peer (and message-security identity). */
-internal data class OperationKey(
-    val peer: Endpoint,
-    val identity: Any?,
-    val method: Int,
-    val options: List<CoapOption>,
-)
 
 /**
  * A bounded map whose entries expire [lifetime] after their last use, evicting the least recently used

@@ -132,6 +132,7 @@ public final class dev/kcoap/log/LogTags {
 	public static final field DTLS Ljava/lang/String;
 	public static final field EDHOC Ljava/lang/String;
 	public static final field INSTANCE Ldev/kcoap/log/LogTags;
+	public static final field LOG Ljava/lang/String;
 	public static final field OSCORE Ljava/lang/String;
 	public static final field TRANSPORT Ljava/lang/String;
 }

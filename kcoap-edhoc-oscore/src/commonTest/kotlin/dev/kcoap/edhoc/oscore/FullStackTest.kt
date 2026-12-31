@@ -17,6 +17,7 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestFreshness
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -39,6 +40,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The whole stack, as an application uses it: a CoAP server with an EDHOC resource and protected
@@ -117,9 +119,10 @@ class FullStackTest {
         assertEquals(address, security.install(client, serverUri, protection))
         assertTrue(security.isProtected(address))
         val unresolvable = CoapUri.parse("coap://edhoc.example")
-        assertFailsWith<IllegalArgumentException>("the default resolver knows no DNS") {
+        val unresolved = assertFailsWith<CoapException>("the default resolver knows no DNS") {
             security.install(client, unresolvable, protection)
         }
+        assertEquals(CoapException.Reason.UNRESOLVED_HOST, unresolved.reason)
 
         val lights = client.get("$base/lights")
         assertEquals("on", lights.payloadAsText())
@@ -154,6 +157,55 @@ class FullStackTest {
     }
 
     /**
+     * RFC 9175 §2.3: requests to the EDHOC resource cannot be fresh, since nothing protects them, so what the root asks
+     * for does not cover it. The combined request (RFC 9668) is answered with 4.01 and Echo under the new context, and its
+     * repeat goes on as plain OSCORE.
+     */
+    @Test
+    fun rfc9175Section2_3TheHandshakeWorksOnAServerThatAsksForFreshRequests() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(7))
+        val wire = mutableListOf<CoapMessage>()
+        val endpointConfig = CoapEndpointConfig {
+            timeSource = testScheduler.timeSource
+            interceptors = listOf(object : MessageInterceptor {
+                override fun onSend(to: Endpoint, message: CoapMessage) = message.also { wire += it }
+            })
+        }
+        val peers = Peers.create(crypto)
+        val contexts = InMemoryContextRepository()
+        val edhoc = EdhocServer(peers.responderConfig(), crypto, contexts)
+        val transport = network.attach()
+        var opened = 0
+        CoapServer(
+            transport, backgroundScope, CoapServerConfig(security = CombinedRequestServer(edhoc, OscoreServer(contexts))),
+            CoapEndpointConfig { timeSource = testScheduler.timeSource },
+        ) {
+            freshness = RequestFreshness(within = 30.seconds)
+            resource(".well-known") { add(EdhocResource(edhoc)) }
+            resource("door") {
+                post {
+                    opened++
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val security = PeerSecurity()
+        val client = CoapClient(network.attach(), backgroundScope, CoapClientConfig { this.security = security }, endpointConfig)
+        val base = "coap://${transport.localEndpoint.host}:${transport.localEndpoint.port}"
+        val serverUri = CoapUri.parse(base)
+        val (_, protection) = EdhocClientHandshake.over(client, serverUri, peers.initiatorConfig(), crypto).runCombined()
+        security.install(client, serverUri, protection)
+        wire.clear()
+
+        assertEquals(CoapCode.CHANGED, client.post("$base/door").code)
+
+        assertEquals(1, opened)
+        val requests = wire.filter { it.isRequest }
+        assertEquals(listOf(true, false), requests.map { it.options.edhoc }, "message_3 went with the first one only")
+        assertTrue(requests.all { it.options.oscore != null })
+    }
+
+    /**
      * Install by URI resolves the server's name with the client's own resolver, as the client's requests do, so a
      * protection installed for `coap://edhoc.example` covers the endpoint the requests to that name go to.
      */
@@ -171,7 +223,13 @@ class FullStackTest {
         })
         val protectedFor = mutableListOf<Endpoint>()
         val protection = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+            override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean) = true
+
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest? {
                 protectedFor += peer
                 return null
             }
@@ -186,6 +244,34 @@ class FullStackTest {
         assertEquals(literal, security.install(client, CoapUri.parse("coap://192.0.2.81"), protection))
         assertFalse(security.isProtected(Endpoint.Udp("192.0.2.82", 5683)))
         client.close()
+    }
+
+    /**
+     * The EDHOC resource takes requests from anyone, so its bodies are bounded far below what the CoAP server
+     * assembles for other resources: 4.13 with Size1 says how far (RFC 7959 §2.9.3).
+     */
+    @Test
+    fun theEdhocResourceRefusesLargeBodies() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(5))
+        val endpointConfig = CoapEndpointConfig { timeSource = testScheduler.timeSource }
+        val edhoc = EdhocServer(
+            Peers.create(crypto).responderConfig(), crypto, InMemoryContextRepository(), maxRequestBodySize = 2048,
+        )
+        val serverTransport = network.attach()
+        val server = CoapServer(serverTransport, backgroundScope, endpointConfig = endpointConfig) {
+            resource(".well-known") { add(EdhocResource(edhoc)) }
+        }
+        val client = CoapClient(network.attach(), backgroundScope, endpointConfig = endpointConfig)
+        val address = serverTransport.localEndpoint
+        val uri = CoapUri.parse("coap://${address.host}:${address.port}/.well-known/edhoc")
+        val refused = client.request(EdhocOverCoap.message1Request(uri, ByteArray(2048)))
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, refused.code)
+        assertEquals(2048, refused.options.size1)
+        val read = client.request(EdhocOverCoap.message1Request(uri, ByteArray(2047)))
+        assertEquals(CoapCode.BAD_REQUEST, read.code, "within the limit it is read, and is no message_1")
+        assertEquals(ContentFormat.EDHOC_CBOR_SEQ, read.contentFormat)
+        client.close()
+        server.close()
     }
 
     /**
@@ -215,10 +301,14 @@ class FullStackTest {
         // Every request the client hands to message security, inner as it is, and whether it went protected.
         val security = PeerSecurity()
         val handed = mutableListOf<Pair<CoapMessage, Boolean>>()
-        val recording = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? {
+        val recording = object : ClientMessageSecurity by security {
+            override suspend fun protectRequest(
+                request: CoapMessage,
+                peer: Endpoint,
+                maxMessageSize: Int,
+            ): ProtectedRequest? {
                 val protected = try {
-                    security.protectRequest(request, peer)
+                    security.protectRequest(request, peer, maxMessageSize)
                 } catch (e: MessageSecurityException) {
                     handed += request to false
                     throw e

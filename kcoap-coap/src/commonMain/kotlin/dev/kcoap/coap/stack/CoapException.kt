@@ -78,7 +78,10 @@ public class CoapException(
          */
         TRANSPORT_UNAVAILABLE,
 
-        /** A response violated the protocol, for example an unrecognized critical option (RFC 7252 §5.4.1). */
+        /**
+         * A response violated the protocol, for example with an unrecognized critical option (RFC 7252 §5.4.1) or a
+         * critical option of a length it cannot have.
+         */
         BAD_RESPONSE,
 
         /** A block-wise transfer could not be completed (RFC 7959), for example blocks of changing ETags. */
@@ -121,10 +124,11 @@ public class CoapException(
         SECURITY,
 
         /**
-         * The host of the request's URI could not be resolved, so nothing was sent: the client's `EndpointResolver`
-         * failed at runtime, as a DNS lookup does without network or for a name without an address. The cause is the
-         * resolver's exception, if any. A condition that may pass, unlike a resolver that cannot resolve such a
-         * host at all, which is a mistake of configuration and throws `IllegalArgumentException`.
+         * A host could not be resolved, so nothing was sent: by the client's `EndpointResolver`, or by a connector or a
+         * `bind` function of kcoap-transport-ktor, as a DNS lookup fails without network or for a name without an
+         * address. The cause is the exception of the lookup, if any. Trying again helps when a lookup failed, and not
+         * when the message says that the text is neither a host name nor an IP address, or that the client has no
+         * resolver for names (`EndpointResolver.Default`).
          */
         UNRESOLVED_HOST,
     }

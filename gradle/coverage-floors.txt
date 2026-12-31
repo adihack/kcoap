@@ -1,0 +1,32 @@
+# The coverage floors, in whole percent: a module's line and branch coverage from the unit tests it runs itself
+# (-Pkcoap.tests=unit). ./gradlew koverVerify, which CI runs, fails below them, and a module without an entry does
+# not configure (build-logic, CoverageFloors.kt).
+#
+# To raise them: ./gradlew koverXmlReport -Pkcoap.tests=unit, then scripts/coverage-summary --raise, and commit the
+# diff. It leaves a small margin, since a few branches depend on timing or on random input. Floors go up with new
+# tests; lowering one needs a reason in the commit.
+#
+# "test-support" marks a module that only tests use. It has floors, but "total", the whole library with the tests of
+# all its modules, leaves it out. "tested-by:<module>" marks one whose tests live in another module: that module's unit
+# tests count for it.
+#
+# module                                  line  branch
+total                                        98       91
+kcoap-common                                 92       77
+kcoap-crypto                                 96       91
+kcoap-crypto-default                         96       83
+kcoap-crypto-bc                              96       89
+kcoap-crypto-testsuite                       90       63  test-support
+kcoap-cbor                                   98       92
+kcoap-cose                                   97       87
+kcoap-transport                              98       91
+kcoap-testkit                                94       88  test-support
+kcoap-transport-ktor                         97       90
+kcoap-transport-ktor-websocket               98       93
+kcoap-transport-ktor-websocket-server        97       90  tested-by:kcoap-transport-ktor-websocket
+kcoap-dtls                                   97       84
+kcoap-coap-message                           95       88
+kcoap-coap                                   98       91
+kcoap-oscore                                 98       94
+kcoap-edhoc                                  99       93
+kcoap-edhoc-oscore                           98       91

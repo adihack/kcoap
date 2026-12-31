@@ -39,7 +39,7 @@ internal sealed interface MessagingEffect {
     class Event(val event: EndpointEvent) : MessagingEffect
 }
 
-/** How a [Transmission] ended. */
+/** How a [Transmission] ended, or how far it got. */
 internal sealed interface TransmissionOutcome {
     /** The peer acknowledged a Confirmable message; [piggybackedResponse] is set when it answered a request. */
     class Acknowledged(val piggybackedResponse: CoapMessage?) : TransmissionOutcome
@@ -49,6 +49,12 @@ internal sealed interface TransmissionOutcome {
 
     /** MAX_RETRANSMIT retransmissions went unacknowledged. */
     data object TimedOut : TransmissionOutcome
+
+    /**
+     * A Non-confirmable message went out, at once or when it got its NSTART slot. Only an owner that
+     * [asks for it][TransmissionOwner.hearsOfSending] is told; the message stays matchable to a Reset.
+     */
+    data object Sent : TransmissionOutcome
 
     /** A Non-confirmable message's NSTART slot was released after its hold time. The message stays matchable to a Reset. */
     data object SlotReleased : TransmissionOutcome
@@ -60,4 +66,7 @@ internal sealed interface TransmissionOutcome {
 /** Is told how a transmission it started ended. */
 internal fun interface TransmissionOwner {
     suspend fun onOutcome(transmission: Transmission, outcome: TransmissionOutcome)
+
+    /** Whether it is told when its Non-confirmable message goes out, which may be long after it was queued. */
+    val hearsOfSending: Boolean get() = false
 }

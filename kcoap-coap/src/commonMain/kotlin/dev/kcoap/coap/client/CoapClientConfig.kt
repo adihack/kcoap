@@ -24,11 +24,22 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * Message security (OSCORE) for outgoing requests, called below block-wise and Observe and above the
      * messaging layer (RFC 8613 Figure 1); null sends requests unprotected.
      */
-    public val security: ClientMessageSecurity? = builder.security
+    public val security: ClientMessageSecurity? = builder.messageSecurity
 
     /**
      * How long to wait for the response to one request (one block), measured from sending; null waits
-     * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT.
+     * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT. Over UDP and DTLS a
+     * request also waits, within this time, for earlier ones to the same peer, of which only NSTART (RFC 7252 §4.7) are
+     * under way at a time.
+     *
+     * A request that cannot be sent at once has as long again before that, once for its connection to open and once to go
+     * out: a server may not read, and message security may hang before it has protected the request, in its sequence
+     * number store for example. Each wait ends in [CoapException.Reason.RESPONSE_TIMEOUT].
+     *
+     * Not counted is what message security sends itself, or waits for, before the request goes out. With EDHOC +
+     * OSCORE (RFC 9668) the first request after the handshake may let EDHOC message_3 go ahead, each block of which has
+     * this timeout, and the requests beside it wait until it has ended. So these calls take longer; put one that must
+     * end by a certain time into a `withTimeout`.
      */
     public val requestTimeout: Duration? = builder.requestTimeout
 
@@ -58,8 +69,10 @@ public class CoapClientConfig private constructor(builder: Builder) {
     public val observeCancellation: ObserveCancellation = builder.observeCancellation
 
     /**
-     * Whether a 4.01 with Echo is answered by repeating the request once with that Echo value (RFC 9175 §2.3:
-     * SHOULD).
+     * Whether a 4.01 with Echo is answered by repeating the request with that Echo value (RFC 9175 §2.3: SHOULD), at
+     * most twice and never with the value the request just had. The blocks of one upload go on with the last value, and
+     * the next request to a server returns the one that came with its last response. A value goes only to the endpoint
+     * and the security association it came from. When false, Echo is left to the application.
      */
     public val echoRetry: Boolean = builder.echoRetry
 
@@ -71,6 +84,12 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * [preferredBlockSize] and [maxResponseBodySize] apply to Q-Block bodies too.
      */
     public val qBlock: QBlockClientConfig = builder.qBlock
+
+    /**
+     * Keeps responses to GET and FETCH for later requests (RFC 7252 §5.6), or null, the default, to ask the server every
+     * time: a response from the cache may be as old as its Max-Age.
+     */
+    public val responseCache: ResponseCacheConfig? = builder.responseCache
 
     init {
         require(requestTimeout == null || requestTimeout.isPositive()) { "Request timeout must be positive: $requestTimeout" }
@@ -90,8 +109,26 @@ public class CoapClientConfig private constructor(builder: Builder) {
      * property of the same name. Not thread safe: build on one thread, then share the configuration.
      */
     public class Builder public constructor() {
-        /** See [CoapClientConfig.security]. Default: null, requests go unprotected. */
-        public var security: ClientMessageSecurity? = null
+        /**
+         * See [CoapClientConfig.security]. Default: null, requests go unprotected.
+         *
+         * Write only. In the DSL block `security` is this option, on both sides of the `=`, so `security = security`
+         * with a property of your class would leave every request unprotected. It does not compile; name your value:
+         * `security = this@YourClass.security`.
+         */
+        public var security: ClientMessageSecurity?
+            @Deprecated(
+                "Write only: `security` is the option itself here. Name your value: this@YourClass.security",
+                level = DeprecationLevel.ERROR,
+            )
+            get() = messageSecurity
+            set(value) {
+                messageSecurity = value
+            }
+
+        /** What [security] was set to, for [CoapClientConfig]. */
+        internal var messageSecurity: ClientMessageSecurity? = null
+            private set
 
         /** See [CoapClientConfig.requestTimeout]. Default: null, EXCHANGE_LIFETIME. */
         public var requestTimeout: Duration? = null
@@ -117,6 +154,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
         /** See [CoapClientConfig.qBlock]. Default: `QBlockClientConfig()`, Q-Block off. */
         public var qBlock: QBlockClientConfig = QBlockClientConfig()
 
+        /** See [CoapClientConfig.responseCache]. Default: null, no cache. */
+        public var responseCache: ResponseCacheConfig? = null
+
         internal constructor(config: CoapClientConfig) : this() {
             security = config.security
             requestTimeout = config.requestTimeout
@@ -127,6 +167,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
             echoRetry = config.echoRetry
             securityReserve = config.securityReserve
             qBlock = config.qBlock
+            responseCache = config.responseCache
         }
 
         /**
@@ -144,13 +185,13 @@ public class CoapClientConfig private constructor(builder: Builder) {
         private const val DEFAULT_MAX_RESPONSE_BODY_SIZE: Int = 1 shl 20
         private const val DEFAULT_SECURITY_RESERVE: Int = 64
 
-        /** Every value at its default: no message security, RFC 7959 block-wise, Q-Block off. */
+        /** Every value at its default: no message security, RFC 7959 block-wise, Q-Block and the response cache off. */
         public val Default: CoapClientConfig = Builder().build()
     }
 
     override fun toString(): String =
         "CoapClientConfig(security=${security != null}, requestTimeout=$requestTimeout, " +
-            "preferredBlockSize=$preferredBlockSize, qBlock=${qBlock.mode})"
+            "preferredBlockSize=$preferredBlockSize, qBlock=${qBlock.mode}, responseCache=$responseCache)"
 }
 
 /**
@@ -181,16 +222,17 @@ public enum class ObserveCancellation {
 /**
  * Finds the transport endpoint for a URI's host and port. The kind of [Endpoint] it returns picks the
  * endpoint's transport: an [Endpoint.Udp] or [Endpoint.Secure] its datagram transport, an [Endpoint.Tcp] or
- * [Endpoint.WebSocket] a connection.
+ * [Endpoint.WebSocket] a connection. Where an [Endpoint.Udp], [Endpoint.Tcp] or [Endpoint.WebSocket] has another
+ * address or port than the URI names, the request says so in Uri-Host and Uri-Port (RFC 7252 §6.4, RFC 8323 §8.5), and
+ * the server sees the URI's authority.
  *
- * **Errors.** A lookup that fails at runtime, as a DNS lookup does without network or for a name without an
- * address, throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST] and the underlying failure as cause:
- * a condition that may pass. `IllegalArgumentException` is kept for a host this resolver cannot resolve by design,
- * a mistake of configuration that no retry fixes, such as a host name given to [Default], which knows no DNS.
- * [CoapClient] passes both on, and reports any other exception of [resolve] as
- * [CoapException.Reason.UNRESOLVED_HOST] with it as cause, so a resolver built on a platform's DNS may let that
- * platform's exceptions through. That includes the cancellation of a lookup that times out in its own
- * `withTimeout` while the caller is still active; only the caller's own cancellation passes as one.
+ * **Errors.** A host that cannot be resolved throws [CoapException] with [CoapException.Reason.UNRESOLVED_HOST],
+ * whether the lookup failed, as a DNS lookup does without network, or this resolver knows no such host, as [Default]
+ * knows no names; the message says what to do, and the underlying failure is the cause. The host is often text that a
+ * user typed or a peer sent, so it is no mistake of the caller. [CoapClient] passes a [CoapException] on and reports
+ * any other exception of [resolve] as [CoapException.Reason.UNRESOLVED_HOST] with it as cause, so a resolver built on
+ * a platform's DNS may let that platform's exceptions through. That includes the cancellation of a lookup that times
+ * out in its own `withTimeout` while the caller is still active; only the caller's own cancellation passes as one.
  *
  * A [CoapClient] does not resolve `coaps` URIs: without DTLS (RFC 7252 §9.1) it fails such a call with
  * [CoapException.Reason.TRANSPORT_UNAVAILABLE] before the resolver runs. Nor does it resolve a `coaps+tcp` or
@@ -203,8 +245,7 @@ public fun interface EndpointResolver {
     /**
      * The endpoint for [uri]'s host and port.
      *
-     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the lookup fails at runtime.
-     * @throws IllegalArgumentException when this resolver cannot resolve such a host at all.
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host cannot be resolved.
      */
     public suspend fun resolve(uri: CoapUri): Endpoint
 
@@ -217,8 +258,9 @@ public fun interface EndpointResolver {
          * request, so host names stay names, which the connector resolves and TLS checks the certificate
          * against: `coap+tcp` and `coaps+tcp` become an [Endpoint.Tcp], `coap+ws` and `coaps+ws` the
          * [Endpoint.WebSocket] at `/.well-known/coap` of the URI's authority. Datagram host names other than
-         * `localhost` need a resolver the application supplies, one that knows DNS, since a response over
-         * datagrams matches its request by the address it comes from.
+         * `localhost` need a resolver that knows DNS, `DnsEndpointResolver` of kcoap-transport-ktor or one of the
+         * application's own, set as [CoapClientConfig.resolver], since a response over datagrams matches its request by
+         * the address it comes from. Without one, [resolve] throws [CoapException.Reason.UNRESOLVED_HOST] and says so.
          */
         public val Default: EndpointResolver = EndpointResolver { uri ->
             val usesTls = uri.scheme.security == ChannelSecurityKind.TLS
@@ -227,7 +269,11 @@ public fun interface EndpointResolver {
                     val host = when {
                         uri.host == "localhost" -> "127.0.0.1"
                         else -> IpLiteral.canonical(uri.host)
-                            ?: throw IllegalArgumentException("Cannot resolve '${uri.host}': configure an EndpointResolver")
+                            ?: throw CoapException(
+                                "Cannot resolve '${uri.host}': the default resolver takes IP literals and localhost only. Set " +
+                                    "CoapClientConfig.resolver, for example to a DnsEndpointResolver of kcoap-transport-ktor",
+                                CoapException.Reason.UNRESOLVED_HOST,
+                            )
                     }
                     Endpoint.Udp(host, uri.port)
                 }

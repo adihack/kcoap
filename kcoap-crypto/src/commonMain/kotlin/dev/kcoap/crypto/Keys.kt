@@ -29,7 +29,8 @@ public abstract class PrivateKey protected constructor(public val type: KeyType)
 
 /**
  * A private key held in memory, used by software backends. [encoded] hands the raw bytes to the
- * backend that performs the operation; nothing else should call it.
+ * backend that performs the operation, and to an application that stores a key it has generated and reads it
+ * back with [CryptoBackend.importKeyPair]. Nothing else should call it.
  *
  * Once [destroy]ed, the key fails closed: [encoded] throws instead of handing out the overwritten bytes,
  * which would be a valid, publicly known key (an all-zero Ed25519 seed, or an X25519 scalar that clamps

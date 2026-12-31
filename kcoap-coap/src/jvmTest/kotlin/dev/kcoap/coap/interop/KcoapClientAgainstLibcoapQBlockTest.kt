@@ -28,11 +28,13 @@ import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnector
 import java.io.File
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -48,12 +50,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 
 /**
  * The kcoap client with Q-Block (RFC 9177) against libcoap's `coap-server -L 7` (cases K1–K10 and K12
@@ -210,6 +214,14 @@ class KcoapClientAgainstLibcoapQBlockTest {
     private fun received(): List<Wire> = synchronized(wire) { wire.filter { !it.outgoing && !it.dropped } }
 
     private fun requests(path: String): List<Wire> = sent().filter { it.message.isRequest && it.message.options.path == path }
+
+    /** Waits until the client has ended its observation of [path] with Observe 1 (RFC 7641 §3.6) and got the answer. */
+    private suspend fun awaitDeregistration(client: CoapClient, path: String) {
+        withTimeoutOrNull(10.seconds) {
+            while (requests(path).none { it.message.options.observe == 1L }) delay(20.milliseconds)
+            while (client.endpoint.exchangeCount() > 0) delay(20.milliseconds)
+        } ?: fail("The client did not deregister from $path within 10 s, or got no answer")
+    }
 
     /** Blocks of 64 bytes, which leaves out the answer to the probe, block 0 of 16 bytes. */
     private fun blocks(): List<Wire> = received().filter { it.message.options.qBlock2?.size == 64 && it.message.code == CoapCode.CONTENT }
@@ -537,7 +549,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
             }
             assertContentEquals(exampleData, withTimeout(10.seconds) { received.receive() }.payload)
             observation.cancel()
-            delay(1.seconds)
+            awaitDeregistration(client, "/example_data")
 
             val registration = requests("/example_data").first().message
             val body = blocks().map { it.message }.filter { it.hasToken(registration.token) }
@@ -577,7 +589,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
                 assertTrue(received.isEmpty, "exactly one emission per body")
 
                 observation.cancel()
-                delay(2.seconds)
+                awaitDeregistration(client, "/example_data")
                 val requests = requests("/example_data").map { it.message }
                 val registration = requests.first()
                 assertEquals(0L, registration.options.observe)
@@ -754,13 +766,17 @@ class KcoapClientAgainstLibcoapQBlockTest {
     // ---------------------------------------------------------------- K soak
 
     /**
-     * The K soak, L9's counterpart: [Soak.runs] runs (3 here, 20 in the nightly soak) of a Non-confirmable PUT of
-     * 3000 bytes and a GET of what libcoap then holds, with 10 % loss on both sides (`-l 10%` on libcoap's,
-     * [LossyTransport] on kcoap's). Every run ends with the right body, a clean [CoapException], or libcoap's
+     * The K soak, L9's counterpart: runs, as many as [Soak] says, of a Non-confirmable PUT of 1500 bytes and a GET
+     * of what libcoap then holds, with 10 % loss on both sides (`-l 10%` on libcoap's, [LossyTransport] on kcoap's).
+     * Every run ends with the right body, a clean [CoapException], or libcoap's
      * plain 4.08 for an upload with three gaps or more (its limit, pinned in
      * [upstreamLibcoapGivesUpAnUploadWithThreeGapsAndItsPlain408IsReturnedK4]); libcoap holds one of the bodies it
      * may have stored, whole, never a mix; no exchange is left after a run, and no message mixes Block and
-     * Q-Block. In the nightly soak a quarter of the uploads and half the downloads complete at least.
+     * Q-Block. At least one upload and one download lose blocks and complete all the same, in the nightly soak a
+     * quarter of the uploads and half the downloads.
+     *
+     * The body has 24 blocks because of libcoap's limit: with 3000 bytes, 47 blocks, libcoap gave up four uploads in
+     * five, which says nothing about kcoap.
      *
      * Which bodies libcoap may hold follows from what the client saw: an upload answered 2.04 or 2.01 is the one
      * it holds, and a body the client downloaded is the one it holds. Any other upload may have been stored all the
@@ -770,6 +786,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
      * from before it.
      */
     @Test
+    @Timeout(Soak.LIMIT_MINUTES, unit = TimeUnit.MINUTES)
     fun kSoakBodiesBothWaysAt10PercentLoss() = withServer("-L", "7", "-v", "7", "-l", "10%") { server ->
         val random = java.util.Random(11)
         fun lose(): Boolean = synchronized(random) { random.nextDouble() < 0.1 }
@@ -782,9 +799,9 @@ class KcoapClientAgainstLibcoapQBlockTest {
         var uploads = 0
         var downloads = 0
         val outcomes = mutableListOf<String>()
-        repeat(Soak.runs) { run ->
+        val runs = Soak.repeat(isEnough = { uploads > 0 && downloads > 0 }) { run ->
             withClient(dropOut = { lose() }, dropIn = { lose() }, timeout = 10.minutes) { client ->
-                val upload = body(3000, 100 + run)
+                val upload = body(1500, 100 + run)
                 uploaded += upload
                 val put = runCatching { client.put("${server.uri}/example_data", upload, ContentFormat.TEXT_PLAIN) { nonConfirmable() } }
                 put.exceptionOrNull()?.let { assertCleanFailure(it, "run $run PUT") }
@@ -792,7 +809,7 @@ class KcoapClientAgainstLibcoapQBlockTest {
                 outcomes += "PUT ${code ?: put.exceptionOrNull()?.let { (it as CoapException).reason }}"
                 when (code) {
                     CoapCode.CHANGED, CoapCode.CREATED -> {
-                        uploads++
+                        if (Soak.recovered(events, byPeer = true)) uploads++
                         mayHold = mapOf("run $run" to upload)
                     }
                     null, CoapCode.REQUEST_ENTITY_INCOMPLETE -> mayHold = mayHold + ("run $run" to upload)
@@ -809,16 +826,14 @@ class KcoapClientAgainstLibcoapQBlockTest {
                     if (code == CoapCode.CHANGED || code == CoapCode.CREATED) assertEquals("run $run", held, "run $run: the stored body is the upload")
                     assertTrue(held in mayHold, "run $run: libcoap holds one of ${mayHold.keys}, but the body is $held; $outcomes")
                     mayHold = mapOf(held to got.payload)
-                    downloads++
+                    if (Soak.recovered(events, byPeer = false)) downloads++
                 }
                 assertNoMessageMixesBlockAndQBlock()
             }
         }
-        println("K soak, ${Soak.runs} runs: $outcomes")
-        if (Soak.isNightly) {
-            // libcoap gives up uploads with three gaps, so fewer uploads than downloads complete.
-            assertTrue(uploads * 4 >= Soak.runs && downloads * 2 >= Soak.runs, "runs complete: $uploads uploads, $downloads bodies; $outcomes")
-        }
+        val result = "K soak, $runs runs: $uploads uploads and $downloads downloads recovered from loss; $outcomes"
+        println(result)
+        assertTrue(uploads >= Soak.least(nightly = 5) && downloads >= Soak.least(nightly = 10), "too few bodies recover. $result")
     }
 
     /** A run of the soak may fail only the ways a lossy path explains. */

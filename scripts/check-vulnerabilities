@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Fails when a library that ships with kcoap has a known vulnerability that nobody has looked at.
+
+    ./gradlew -I gradle/shipped-dependencies.init.gradle.kts --no-configuration-cache shippedDependencies
+    scripts/check-vulnerabilities [--osv <all.zip>] [--openssl <directory>] [--accepted <file>] <list>...
+
+A list is what the Gradle task above writes: a line "group:name:version" per library, and after a tab the path of the
+library's file when it contains OpenSSL.
+
+- Maven libraries are looked up in the OSV database (https://osv.dev), which has GitHub's advisories.
+- OpenSSL is a static library inside cryptography-kotlin's klib for Linux, so no database links it to kcoap. Its version
+  is read from the binary and compared with what the OpenSSL project publishes about each CVE
+  (https://github.com/openssl/release-metadata).
+
+Both are downloaded, so nothing is said to anybody about what kcoap uses, unless the options name copies.
+
+gradle/accepted-vulnerabilities.txt lists the ones that were looked at and do not matter to kcoap, with the reason. An
+entry counts for one version of the library only. One that matches nothing is an error, so that the list stays true.
+
+Exit status: 0 when nothing is open, 1 when something is, 2 when the check could not be made. Needs Python 3.9.
+"""
+
+import argparse
+import io
+import json
+import re
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ACCEPTED = "gradle/accepted-vulnerabilities.txt"
+OSV_URL = "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip"
+OPENSSL_URL = "https://codeload.github.com/openssl/release-metadata/tar.gz/refs/heads/main"
+
+# Kotlin publishes "ktor-network-jvm" and "ktor-network-linuxx64" beside "ktor-network"; an advisory may name either.
+TARGET = re.compile(r"-(jvm|js|wasm-js|linuxx64|iosarm64|iossimulatorarm64|macosarm64)$")
+# What a libcrypto.a says about itself: "OpenSSL 3.6.0 1 Oct 2025".
+OPENSSL_BANNER = re.compile(rb"\bOpenSSL (\d+\.\d+\.\d+)[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}")
+QUALIFIERS = {"alpha": -5, "a": -5, "beta": -4, "b": -4, "milestone": -3, "m": -3, "rc": -2, "cr": -2, "snapshot": -1}
+
+
+class CheckError(Exception):
+    """The check could not be made."""
+
+
+def version_key(version):
+    """Orders versions as Maven does, as far as release versions and the usual pre-releases go."""
+    key = []
+    for token in re.findall(r"\d+|[a-z]+", version.lower()):
+        key.append((1, int(token)) if token.isdigit() else (0, QUALIFIERS.get(token, 1)))
+    while key and key[-1] == (1, 0):
+        key.pop()
+    return key
+
+
+def compare(left, right):
+    a, b = version_key(left), version_key(right)
+    # A missing part counts as 0, the release: 1.0 equals 1.0.0, and 1.0-rc1 comes before both.
+    for i in range(max(len(a), len(b))):
+        x, y = (k[i] if i < len(k) else None for k in (a, b))
+        if x == y:
+            continue
+        if x is None or y is None:
+            kind, value = y if x is None else x
+            sign = (1 if value > 0 else 0) if kind == 1 else (-1 if value < 0 else 1)
+            if sign:
+                return -sign if x is None else sign
+            continue
+        return -1 if x < y else 1
+    return 0
+
+
+def in_ranges(version, ranges):
+    for item in ranges:
+        if item.get("type") not in ("ECOSYSTEM", "SEMVER"):
+            continue
+        affected = False
+        for event in item.get("events", []):
+            if "introduced" in event:
+                affected = affected or event["introduced"] == "0" or compare(version, event["introduced"]) >= 0
+            elif "fixed" in event and compare(version, event["fixed"]) >= 0:
+                affected = False
+            elif "last_affected" in event and compare(version, event["last_affected"]) > 0:
+                affected = False
+        if affected:
+            return True
+    return False
+
+
+def download(url):
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            return response.read()
+    except OSError as error:
+        raise CheckError(f"cannot download {url}: {error}") from error
+
+
+def read_lists(paths):
+    libraries, with_openssl = {}, set()
+    for path in paths:
+        for line in Path(path).read_text().splitlines():
+            coordinates, _, file = line.partition("\t")
+            parts = coordinates.split(":")
+            if len(parts) != 3 or not all(parts):
+                raise CheckError(f"{path}: not group:name:version: {line!r}")
+            libraries.setdefault(f"{parts[0]}:{parts[1]}", set()).add(parts[2])
+            if file:
+                with_openssl.add(file)
+    if not libraries:
+        raise CheckError("the lists name no library")
+    return libraries, with_openssl
+
+
+def openssl_versions(files):
+    versions = set()
+    for file in files:
+        found = set()
+        try:
+            with zipfile.ZipFile(file) as klib:
+                for name in klib.namelist():
+                    if name.endswith("libcrypto.a"):
+                        found |= {match.decode() for match in OPENSSL_BANNER.findall(klib.read(name))}
+        except (OSError, zipfile.BadZipFile) as error:
+            raise CheckError(f"cannot read {file}: {error}") from error
+        versions |= found
+    return versions
+
+
+def maven_findings(libraries, archive):
+    names = {}
+    for library in libraries:
+        names.setdefault(library, set()).add(library)
+        names.setdefault(TARGET.sub("", library), set()).add(library)
+    advisories = 0
+    findings = {}
+    with zipfile.ZipFile(archive) as osv:
+        for entry in osv.namelist():
+            advisory = json.loads(osv.read(entry))
+            advisories += 1
+            if advisory.get("withdrawn"):
+                continue
+            for affected in advisory.get("affected", []):
+                package = affected.get("package", {})
+                if package.get("ecosystem") != "Maven":
+                    continue
+                for library in names.get(package.get("name"), ()):
+                    for version in libraries[library]:
+                        if version in affected.get("versions", []) or in_ranges(version, affected.get("ranges", [])):
+                            aliases = [a for a in advisory.get("aliases", []) if a.startswith("CVE-")]
+                            identifier = aliases[0] if aliases else advisory["id"]
+                            findings[(identifier, f"{library}:{version}")] = advisory.get("summary", advisory["id"])
+    if not advisories:
+        raise CheckError("the OSV database is empty")
+    return findings
+
+
+def openssl_findings(versions, directory):
+    findings = {}
+    documents = sorted(Path(directory).glob("**/secjson/CVE-*.json"))
+    if not documents:
+        raise CheckError(f"no secjson/CVE-*.json in OpenSSL's data ({directory})")
+    for document in documents:
+        record = json.loads(document.read_text())
+        cna = record.get("containers", {}).get("cna", {})
+        for affected in cna.get("affected", []):
+            for item in affected.get("versions", []):
+                if item.get("status") != "affected":
+                    continue
+                for version in versions:
+                    first, end, last = item.get("version", ""), item.get("lessThan"), item.get("lessThanOrEqual")
+                    # OpenSSL gives every branch a range of its own, such as 3.6.0 up to, but not including, 3.6.1.
+                    if end or last:
+                        inside = compare(version, first) >= 0 and (
+                            compare(version, end) < 0 if end else compare(version, last) <= 0
+                        )
+                    else:
+                        inside = version == first
+                    if inside:
+                        findings[(record["cveMetadata"]["cveId"], f"openssl:{version}")] = cna.get("title", "no title")
+    return findings
+
+
+def read_accepted(path):
+    accepted = {}
+    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split(None, 2)
+        if len(parts) != 3:
+            raise CheckError(f"{path}:{number}: expected an identifier, a library with its version, and a reason: {line!r}")
+        accepted[(parts[0], parts[1])] = number
+    return accepted
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--osv", help="a copy of OSV's all.zip for Maven")
+    parser.add_argument("--openssl", help="a copy of openssl/release-metadata")
+    parser.add_argument("--accepted", default=str(ROOT / ACCEPTED))
+    parser.add_argument("lists", nargs="+")
+    options = parser.parse_args()
+
+    libraries, with_openssl = read_lists(options.lists)
+    versions = openssl_versions(with_openssl)
+    if not versions:
+        # Fails also when a new release of the provider hides its OpenSSL from this check.
+        raise CheckError("found no OpenSSL in the libraries for Linux, which kcoap-crypto-default links")
+    accepted = read_accepted(options.accepted)
+
+    findings = maven_findings(libraries, options.osv or io.BytesIO(download(OSV_URL)))
+    if options.openssl:
+        findings.update(openssl_findings(versions, options.openssl))
+    else:
+        with tempfile.TemporaryDirectory() as directory:
+            with tarfile.open(fileobj=io.BytesIO(download(OPENSSL_URL))) as archive:
+                archive.extractall(directory, filter="data")
+            findings.update(openssl_findings(versions, directory))
+
+    count = sum(len(v) for v in libraries.values())
+    print(f"Looked up {count} libraries and OpenSSL {', '.join(sorted(versions))}: "
+          f"{len(findings)} known vulnerabilities, {len(set(findings) & set(accepted))} of them accepted.")
+    unseen = sorted(set(findings) - set(accepted))
+    for identifier, library in unseen:
+        print(f"{identifier}  {library}  {findings[(identifier, library)]}")
+    stale = sorted(set(accepted) - set(findings))
+    for key in stale:
+        print(f"{options.accepted}:{accepted[key]}: {key[0]} does not affect {key[1]}, or kcoap no longer ships it: delete the line")
+    if unseen:
+        print(f"\n{len(unseen)} to look at: update the library, or accept it with the reason in {ACCEPTED} (SECURITY.md).")
+    return 1 if unseen or stale else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except CheckError as error:
+        print(f"check-vulnerabilities: {error}", file=sys.stderr)
+        sys.exit(2)

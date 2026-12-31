@@ -1,5 +1,6 @@
 package dev.kcoap.crypto
 
+import dev.kcoap.common.toHex
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -53,10 +54,33 @@ class ProbeTest {
     }
 
     @Test
-    fun anAeadNeedsToBeBuiltAndToEncrypt() = runTest {
-        assertTrue(Stub("aead", "encrypt").supports(AeadAlgorithm.A256GCM))
-        assertFalse(Stub("encrypt").supports(AeadAlgorithm.A256GCM))
-        assertFalse(Stub("aead").supports(AeadAlgorithm.A256GCM))
+    fun anAeadNeedsToBeBuiltToEncryptAndToDecrypt() = runTest {
+        assertTrue(Stub("aead", "encrypt", "decrypt").supports(AeadAlgorithm.A256GCM))
+        assertFalse(Stub("encrypt", "decrypt").supports(AeadAlgorithm.A256GCM))
+        assertFalse(Stub("aead", "decrypt").supports(AeadAlgorithm.A256GCM))
+        assertFalse(Stub("aead", "encrypt").supports(AeadAlgorithm.A256GCM))
+    }
+
+    /** JCA refuses a nonce it saw under the same key, so each probe has its own; the backend's random bytes stay. */
+    @Test
+    fun anAeadIsProbedWithNewKeysAndNoncesThatAreNotTheBackendsRandomBytes() = runTest {
+        val stub = object : CryptoBackend by Stub("aead", "encrypt", "decrypt") {
+            override suspend fun randomBytes(size: Int): ByteArray = error("scripted randomness ran out")
+        }
+        val probed = mutableListOf<String>()
+        val recording = object : CryptoBackend by stub {
+            override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead {
+                val aead = stub.aead(algorithm, key)
+                return object : Aead by aead {
+                    override suspend fun encrypt(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray {
+                        probed += key.toHex() + nonce.toHex()
+                        return aead.encrypt(nonce, plaintext, associatedData)
+                    }
+                }
+            }
+        }
+        repeat(2) { assertTrue(Probe.aead(recording, AeadAlgorithm.A128GCM)) }
+        assertEquals(2, probed.toSet().size)
     }
 
     /**
@@ -74,6 +98,21 @@ class ProbeTest {
         }
         assertTrue(Probe.signature(busy, SignatureAlgorithm.EDDSA))
         assertTrue(Probe.keyType(busy, KeyType.X25519))
+    }
+
+    /**
+     * A backend of the application's own over WebCrypto may let a DOMException through, which to Kotlin is neither an
+     * [Exception] nor an [Error]. It is an answer like any other failure; an Error is none.
+     */
+    @Test
+    fun anErrorOfJavaScriptMeansTheAlgorithmIsThereToo() = runTest {
+        class NativeError : Throwable("OperationError")
+
+        fun failing(error: Throwable) = object : CryptoBackend by Stub() {
+            override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead = throw error
+        }
+        assertTrue(Probe.aead(failing(NativeError()), AeadAlgorithm.A256GCM))
+        assertFailsWith<AssertionError> { Probe.aead(failing(AssertionError("a test failed")), AeadAlgorithm.A256GCM) }
     }
 
     @Test
@@ -145,7 +184,7 @@ class ProbeTest {
                     ByteArray(tagLength).also { needs("encrypt") }
 
                 override suspend fun decrypt(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray) =
-                    ByteArray(0)
+                    ByteArray(0).also { needs("decrypt") }
             }
         }
 

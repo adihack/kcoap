@@ -27,6 +27,9 @@ class BytesTest {
         assertTrue(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1, 2)))
         assertFalse(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1, 3)))
         assertFalse(constantTimeEquals(byteArrayOf(1, 2), byteArrayOf(1)))
+        // A tag cut short, or none at all, never passes for the whole one, on either side.
+        assertFalse(constantTimeEquals(byteArrayOf(1), byteArrayOf(1, 2)))
+        assertFalse(constantTimeEquals(ByteArray(0), byteArrayOf(1)))
     }
 
     @Test
@@ -52,5 +55,17 @@ class BytesTest {
         assertEquals(0xFFFFFFFFFFFFFFL, "ffffffffffffff".hexToBytes().readUnsigned())
         assertFailsWith<IllegalArgumentException> { ByteArray(8).readUnsigned() }
         assertFailsWith<IllegalArgumentException> { ByteArray(2).readUnsigned(offset = 1, length = 2) }
+    }
+
+    @Test
+    fun theBuilderComparesWhatWasWrittenAtAnOffset() {
+        val builder = ByteArrayBuilder(8).append(byteArrayOf(1, 2, 3, 4))
+        assertTrue(builder.hasAt(0, byteArrayOf(1, 2)))
+        assertTrue(builder.hasAt(2, byteArrayOf(3, 4)))
+        assertTrue(builder.hasAt(4, ByteArray(0)))
+        assertFalse(builder.hasAt(1, byteArrayOf(2, 9)))
+        assertFalse(builder.hasAt(3, byteArrayOf(4, 0)), "the last byte was never written")
+        assertFalse(builder.hasAt(5, ByteArray(0)))
+        assertFailsWith<IllegalArgumentException> { builder.hasAt(-1, byteArrayOf(1)) }
     }
 }

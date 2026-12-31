@@ -110,7 +110,12 @@ public class EdhocSession internal constructor(
     public suspend fun keyUpdate(context: ByteArray) {
         checkNotDestroyed()
         val newPrkOut = keySchedule.keyUpdate(prkOutBytes, context)
-        val newPrkExporter = keySchedule.prkExporter(newPrkOut)
+        val newPrkExporter = try {
+            keySchedule.prkExporter(newPrkOut)
+        } catch (e: Throwable) {
+            newPrkOut.wipe()
+            throw e
+        }
         wipeAll(prkOutBytes, prkExporterBytes)
         prkOutBytes = newPrkOut
         prkExporterBytes = newPrkExporter

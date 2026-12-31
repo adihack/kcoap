@@ -8,6 +8,7 @@ import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.x509.CertificateFormatException
+import dev.kcoap.crypto.x509.KeyUsage
 import dev.kcoap.crypto.x509.X509Certificate
 
 /**
@@ -15,7 +16,8 @@ import dev.kcoap.crypto.x509.X509Certificate
  * MACs, together with the authentication public key it carries.
  *
  * - X.509: CRED_x is the DER certificate as a CBOR byte string (RFC 9360), parsed by kcoap-crypto's
- *   [X509Certificate]. Use [x509].
+ *   [X509Certificate]. Use [x509]. A keyUsage extension restricts what it authenticates with: digitalSignature is
+ *   needed for signatures and keyAgreement for static DH (Appendix D.1).
  * - CCS: CRED_x is the untagged CWT Claims Set with a COSE_Key in its 'cnf' claim; a raw public key is a
  *   CCS too. Use [ccs]; the bytes are kept as given, never re-encoded (RFC 9528 §3.5.2).
  *
@@ -51,6 +53,26 @@ public class AuthenticationCredential private constructor(
     /** Whether the key can verify [algorithm] signatures. */
     internal fun canVerify(algorithm: SignatureAlgorithm): Boolean = keyType == algorithm.keyType
 
+    /**
+     * Whether the credential lets a peer use its key for [kind]. The keyUsage of a certificate (RFC 5280 §4.2.1.3, RFC
+     * 9528 Appendix D.1) and the `key_ops` and the `alg` of a COSE_Key can forbid it. Each signature key has one algorithm
+     * in EDHOC. Static DH has none in COSE: its suites name a curve, and COSE's ECDH-SS algorithms derive keys in another
+     * way (RFC 9053 §6.3.1), so a key with an `alg` is for something else.
+     */
+    internal fun permits(kind: AuthenticationKind): Boolean {
+        val usages = certificate?.keyUsage
+        val needed = if (kind == AuthenticationKind.SIGNATURE) KeyUsage.DIGITAL_SIGNATURE else KeyUsage.KEY_AGREEMENT
+        if (usages != null && needed !in usages) return false
+        val key = claimsSet?.confirmationKey ?: return true
+        return when (kind) {
+            AuthenticationKind.SIGNATURE -> {
+                val algorithm = SignatureAlgorithm.entries.firstOrNull { it.keyType == keyType }
+                key.permitsVerification && (algorithm == null || key.permitsAlgorithm(algorithm))
+            }
+            AuthenticationKind.STATIC_DH -> key.permitsKeyAgreement && key.algorithm == null
+        }
+    }
+
     internal fun hasKid(candidate: ByteArray): Boolean = kidBytes?.contentEquals(candidate) == true
 
     override fun equals(other: Any?): Boolean =
@@ -80,7 +102,10 @@ public class AuthenticationCredential private constructor(
 
         /**
          * A CCS credential. Its [CwtClaimsSet.encoded] bytes become CRED_x, so a claims set decoded from
-         * received or provisioned bytes keeps exactly those bytes.
+         * received or provisioned bytes keeps exactly those bytes. A `key_ops` in the COSE_Key (RFC 9052 §7.1)
+         * restricts what the credential authenticates with: "verify" is needed for signatures, and none or
+         * "derive key" / "derive bits" for static DH. So does an `alg`: a key that signs has that of its curve, such as
+         * EdDSA or Ed25519 (RFC 9864), and one for static DH has none.
          *
          * @throws IllegalArgumentException when the COSE_Key is not an authentication key kcoap supports.
          */

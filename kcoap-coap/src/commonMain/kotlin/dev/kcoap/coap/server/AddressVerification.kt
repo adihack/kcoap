@@ -106,6 +106,18 @@ internal class AddressVerification(
     suspend fun takeWithheld(peer: Endpoint, request: CoapMessage, now: Duration): CoapResponse? =
         lock.withLock { withheld.take(HeldBackResponses.Key(peer, request), now) }
 
+    /**
+     * Drops the expired challenges and the responses held back for them; returns when the next one expires, or null when
+     * none is left. Verified addresses, which hold no response, go with the next one that is verified.
+     */
+    suspend fun expire(now: Duration): Duration? = lock.withLock {
+        challenges.prune(now)
+        listOfNotNull(challenges.earliestExpiry, withheld.prune(now)).minOrNull()
+    }
+
+    /** How many responses are held back, for tests. */
+    suspend fun withheldCount(): Int = lock.withLock { withheld.size }
+
     /** How many addresses are verified and challenged, for tests. */
     suspend fun sizes(): Pair<Int, Int> = lock.withLock { verified.size to challenges.size }
 

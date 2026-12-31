@@ -35,13 +35,14 @@ public class RequestContext internal constructor(
     private val inbound: InboundRequest?,
     /** What channel security authenticated for the hop: DTLS for [Endpoint.Secure] peers, TLS on connections. */
     public val peerIdentity: PeerIdentity,
+    private val entityTags: EntityTags,
 ) {
     /** The request method. */
     public val method: CoapCode get() = message.code
 
     /**
      * The request's Uri-Path values joined with "/" and a leading "/", or "/" for the root: the path the request
-     * names, which is the [resource]'s path or below it.
+     * names, which is the [resource]'s, since a request goes to the resource at exactly its path or gets 4.04.
      */
     public val path: String get() = message.options.path
 
@@ -91,6 +92,19 @@ public class RequestContext internal constructor(
         }
         return !(options.ifNoneMatch && exists)
     }
+
+    /**
+     * An ETag (RFC 7252 §5.10.6) for a representation of [payload] in [contentFormat], for a handler that has no version
+     * of its own to use:
+     *
+     * ```
+     * get { CoapResponse.content(body, format).withOptions { etag(etagOf(body, format)) } }
+     * ```
+     *
+     * The server answers a request that names it with 2.03 Valid in place of the body (§5.10.6.2). Equal input gives equal
+     * ETags for the life of one [CoapServer]; after a restart and on another replica they differ, so use a version there.
+     */
+    public fun etagOf(payload: ByteArray, contentFormat: Int? = null): ByteArray = entityTags.of(payload, contentFormat)
 
     override fun toString(): String = "RequestContext($method ${resource.path} from $peer)"
 }

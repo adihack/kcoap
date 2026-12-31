@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Tests scripts/lint: that it fails when a rule of .editorconfig is broken, and only then. Runs the real ktlint on
+# throwaway repositories with this repository's .editorconfig.
+#
+#   scripts/lint-test [--ktlint <file>]
+#
+# Exits 0 when every case passes. Needs what scripts/lint needs.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+options=()
+if [ "${1:-}" = --ktlint ]; then
+  options=(--ktlint "$(realpath "$2")")
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+failures=0
+cases=0
+
+# Starts a repository with one file that follows the rules, and goes there.
+new_repo() {
+  repo="$tmp/$((cases + 1))"
+  mkdir -p "$repo/src" "$repo/gradle"
+  cd "$repo"
+  git init -q
+  cp "$here/../.editorconfig" .
+  printf 'build/\n' >.gitignore
+  kotlin Clean 'val clean = 1'
+}
+
+# kotlin <name> <body>: src/<name>.kt with that body in package a.
+kotlin() {
+  printf 'package a\n\n%s\n' "$2" >"src/$1.kt"
+}
+
+# expect <exit status> <description> <text the output must contain> [arguments of scripts/lint]
+expect() {
+  local want=$1 description=$2 needle=$3 status=0 output
+  shift 3
+  cases=$((cases + 1))
+  output=$("$here/lint" ${options[@]+"${options[@]}"} "$@" 2>&1) || status=$?
+  if [ "$status" -eq "$want" ] && grep -qF -- "$needle" <<<"$output"; then
+    echo "ok - $description"
+  else
+    failures=$((failures + 1))
+    echo "not ok - $description (expected status $want with \"$needle\", got $status)"
+    sed 's/^/    | /' <<<"$output"
+  fi
+}
+
+long="val long = \"$(printf 'x%.0s' {1..103})\" + \"\"" # 121 characters
+
+new_repo
+expect 0 "files that follow the rules pass" "1 Kotlin files follow the rules"
+
+new_repo
+kotlin Long "${long/x/}"
+expect 0 "a line of 120 characters passes" "2 Kotlin files follow the rules"
+kotlin Long "$long"
+expect 1 "a line of 121 characters fails" "src/Long.kt:3: Exceeded max line length (120)"
+
+new_repo
+kotlin Indent $'fun indent() {\n  println()\n}'
+expect 1 "an indentation of two spaces fails" "(indent)"
+
+new_repo
+kotlin Star $'import java.util.*\n\nval star = Date()'
+expect 1 "a wildcard import fails" "(no-wildcard-imports)"
+
+new_repo
+kotlin Unused $'import java.util.Date\n\nval unused = 1'
+expect 1 "an unused import fails" "(no-unused-imports)"
+
+new_repo
+kotlin Broken 'fun ('
+expect 1 "a file that is not Kotlin fails" "(not-kotlin)"
+expect 2 "and does not get into the baseline" "cannot read src/Broken.kt" --update
+
+new_repo
+mkdir build
+cp src/Clean.kt build/Clean.kt
+printf 'package a\n\n%s\n' "$long" >build/Long.kt
+expect 0 "a file that git ignores is not checked" "1 Kotlin files follow the rules"
+
+new_repo
+mkdir src/vectors
+printf 'package a\n\n%s\n' "$long" >src/vectors/Long.kt
+expect 0 "generated vectors are not checked" "follow the rules"
+
+# The baseline: a file may break a rule as often as it did, and not more often.
+new_repo
+kotlin Old "$long"
+expect 0 "--update records what is there" "1 exceptions in 1 files" --update
+expect 0 "a recorded exception passes" "with 1 old exceptions"
+kotlin Old "$long"$'\n'"${long/long/longer}"
+expect 1 "one more in the same file fails" "src/Old.kt: 2 times max-line-length, where gradle/lint-baseline.txt allows 1"
+kotlin Old "$long"
+kotlin New "$long"
+expect 1 "the same in another file fails" "src/New.kt:3:"
+rm src/New.kt
+kotlin Old 'val short = 1'
+expect 0 "a file that was cleaned up passes, and the baseline can go down" "1 of them are gone"
+expect 0 "--update then takes the exception out" "0 exceptions in 0 files" --update
+kotlin Old "$long"
+expect 1 "and it does not come back" "src/Old.kt:3:"
+
+new_repo
+printf 'max-line-length src/Clean.kt\n' >gradle/lint-baseline.txt
+expect 2 "a baseline that cannot be read is an error" "gradle/lint-baseline.txt:1"
+
+# What is downloaded runs only with the right checksum.
+new_repo
+options=(--ktlint "$tmp/not-ktlint")
+echo 'something else' >"$tmp/not-ktlint"
+expect 2 "a file with another checksum is not run" "is not ktlint"
+
+echo
+if [ "$failures" -eq 0 ]; then
+  echo "lint: all $cases cases pass"
+else
+  echo "lint: $failures of $cases cases fail"
+  exit 1
+fi

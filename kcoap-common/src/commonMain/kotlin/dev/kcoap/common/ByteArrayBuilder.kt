@@ -25,6 +25,12 @@ public class ByteArrayBuilder(initialCapacity: Int = 64) {
         for (shift in (byteCount - 1) downTo 0) append(((value ushr (8 * shift)) and 0xFF).toInt())
     }
 
+    /** Whether what was written has [bytes] at [offset], all of them. */
+    public fun hasAt(offset: Int, bytes: ByteArray): Boolean {
+        require(offset >= 0) { "Negative offset $offset" }
+        return bytes.size <= size - offset && bytes.indices.all { buffer[offset + it] == bytes[it] }
+    }
+
     public fun toByteArray(): ByteArray = buffer.copyOf(size)
 
     private fun ensureCapacity(extra: Int) {

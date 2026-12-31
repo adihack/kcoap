@@ -9,13 +9,15 @@ internal sealed interface Reply {
     /**
      * One [response]. [observation] is the observer a registration added; [isChallenge] marks a 4.01 with Echo
      * that verifies the client's address (RFC 9175 §2.4); [owner] learns how a separate response ended, as a
-     * Q-Block1 upload learns of a Reset to its 4.08 (RFC 9177 §4.3).
+     * Q-Block1 upload learns of a Reset to its 4.08 (RFC 9177 §4.3). [ignoresNoResponse] marks one that goes out even if
+     * the client asked for none of its class, as a server may do (RFC 7967 §1.1).
      */
     class Single(
         val response: CoapResponse,
         val observation: ServerObservation? = null,
         val isChallenge: Boolean = false,
         val owner: DeliveryOwner? = null,
+        val ignoresNoResponse: Boolean = false,
     ) : Reply
 
     /**

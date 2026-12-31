@@ -135,7 +135,7 @@ class CipherSuiteTest {
         assertEquals("is not implemented", CipherSuite.SUITE_25.missingFor(pq, signatures))
     }
 
-    /** RFC 9528 Table 6 lists suite 25, but its EdDSA uses Ed448, which no backend has. */
+    /** RFC 9528 Table 6 lists suite 25, but its EdDSA uses Ed448, which kcoap's crypto layer does not model. */
     @Test
     fun suite25IsRegisteredButNotImplemented() {
         assertFalse(CipherSuite.SUITE_25.isImplemented)

@@ -37,7 +37,24 @@ public class LogConfig private constructor(
     public class Builder internal constructor(base: LogConfig?) {
         public var level: LogLevel = base?.level ?: LogLevel.WARN
         public var sink: LogSink = base?.sink ?: ConsoleSink()
-        public var payloadDumps: Boolean = base?.payloadDumps ?: false
+
+        /**
+         * See [LogConfig.payloadDumps].
+         *
+         * Write only. In the block of [KcoapLogging.configure] `payloadDumps` is this option, on both sides of the `=`,
+         * so `payloadDumps = payloadDumps` with a property of your class would leave dumps on that it was to turn off.
+         * It does not compile; name your value: `payloadDumps = this@YourClass.payloadDumps`.
+         */
+        public var payloadDumps: Boolean
+            @Deprecated(
+                "Write only: `payloadDumps` is the option itself here. Name your value: this@YourClass.payloadDumps",
+                level = DeprecationLevel.ERROR,
+            )
+            get() = dumpsPayloads
+            set(value) {
+                dumpsPayloads = value
+            }
+        private var dumpsPayloads: Boolean = base?.payloadDumps ?: false
         public var clock: Clock = base?.clock ?: Clock.System
         private val tagLevels: MutableMap<String, LogLevel> = base?.tagLevels?.toMutableMap() ?: mutableMapOf()
 
@@ -49,7 +66,7 @@ public class LogConfig private constructor(
         /** Removes a per-tag setting, so the tag inherits again. */
         public fun clearLevel(tag: String): Builder = apply { tagLevels.remove(tag) }
 
-        public fun build(): LogConfig = LogConfig(level, tagLevels.toMap(), sink, payloadDumps, clock)
+        public fun build(): LogConfig = LogConfig(level, tagLevels.toMap(), sink, dumpsPayloads, clock)
     }
 
     public companion object {

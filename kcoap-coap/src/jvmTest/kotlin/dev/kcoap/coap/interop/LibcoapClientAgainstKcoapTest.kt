@@ -54,6 +54,14 @@ class LibcoapClientAgainstKcoapTest {
     @Volatile
     private var stored: ByteArray = ByteArray(0)
 
+    /** What `/once` holds, and whether each PUT to it had If-None-Match. */
+    @Volatile
+    private var created: ByteArray? = null
+    private val preconditions: MutableList<Boolean> = Collections.synchronizedList(mutableListOf())
+
+    /** The body of every FETCH that `/query` answered. */
+    private val queries: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
     /** Every message the kcoap server sent. */
     private val sent: MutableList<CoapMessage> = Collections.synchronizedList(mutableListOf())
     private val recorder = object : MessageInterceptor {
@@ -105,6 +113,25 @@ class LibcoapClientAgainstKcoapTest {
                     attributes = ResourceAttributes(maximumSize = 3000)
                     get { CoapResponse.content(large) }
                 }
+                resource("once") {
+                    recognize(CoapOptions.IF_NONE_MATCH.number)
+                    put {
+                        preconditions += options.ifNoneMatch
+                        if (created == null) {
+                            created = payload
+                            CoapResponse.created()
+                        } else {
+                            CoapResponse(CoapCode.PRECONDITION_FAILED)
+                        }
+                    }
+                }
+                resource("query") {
+                    fetch {
+                        queries += payloadAsText()
+                        CoapResponse.content(large.replace('a', payloadAsText().last()))
+                    }
+                }
+                resource("tagged") { get { CoapResponse.content("tagged").withOptions { etag(byteArrayOf(1, 2)).maxAge(30) } } }
                 resource("busy") { get { CoapResponse.tooManyRequests(30.seconds, "slow down") } }
                 add(counter)
             }
@@ -148,6 +175,48 @@ class LibcoapClientAgainstKcoapTest {
         assertTrue("2.05" in result.receivedCodes(), "$result")
     }
 
+    /** The ETag of the handler, and one the server made for a large body. */
+    @Test
+    fun rfc7252Section5_10_6_2AnETagThatIsStillCurrentGetsA203() {
+        val tagged = client("-O", "4,0x0102", "$uri/tagged")
+        assertTrue("2.03" in tagged.receivedCodes(), "$tagged")
+        val valid = sent.single()
+        assertEquals(CoapCode.VALID to 0, valid.code to valid.payloadSize)
+        assertEquals(30, valid.options.maxAge)
+
+        val another = client("-O", "4,0x0103", "$uri/tagged")
+        assertEquals(listOf("tagged"), another.payloads, "$another")
+
+        client("$uri/large")
+        val derived = sent.first().options.etags.single().toHexString()
+        val large = client("-O", "4,0x$derived", "$uri/large")
+        assertTrue("2.03" in large.receivedCodes(), "$large")
+        assertEquals(listOf(CoapCode.VALID), sent.map { it.code }, "no block of the body")
+    }
+
+    /** RFC 8132 §2.3.1: "A FETCH request MUST include a Content-Format option"; coap-client sends none without `-t`. */
+    @Test
+    fun rfc8132Section2_3_1AFetchWithoutContentFormatGetsA415() {
+        queries.clear()
+        val bare = client("-m", "fetch", "-e", "a", "$uri/query")
+        assertTrue("4.15" in bare.receivedCodes(), "$bare")
+        assertEquals("FETCH body without Content-Format", sent.single().payloadAsText())
+        assertEquals(emptyList(), queries.toList())
+
+        val typed = client("-m", "fetch", "-e", "b", "-t", "0", "$uri/query")
+        assertTrue("2.05" in typed.receivedCodes(), "$typed")
+        assertEquals(listOf("b"), queries.toList())
+    }
+
+    /** RFC 7252 §3.2: a Uri-Path is UTF-8. libcoap puts the byte of a percent-encoding into the option as it is. */
+    @Test
+    fun rfc7252Section3_2APathThatIsNotUtf8GetsA402() {
+        val result = client("$uri/%FF")
+        assertTrue("4.02" in result.receivedCodes(), "$result")
+        assertEquals("Unrecognized critical option 11", sent.single().payloadAsText())
+        assertTrue("4.04" in client("$uri/%C3%BC").receivedCodes(), "a name nobody has")
+    }
+
     @Test
     fun getsNonConfirmable() {
         val result = client("-N", "$uri/hello")
@@ -180,6 +249,31 @@ class LibcoapClientAgainstKcoapTest {
         val responses = sent.filter { it.isResponse }
         assertEquals(List(3000 / 64) { CoapCode.CONTINUE } + CoapCode.CHANGED, responses.map { it.code })
         assertEquals(BlockOption(46, false, 2), responses.last().options.block1)
+    }
+
+    @Test
+    fun rfc7959Section2_10AnUploadWithIfNoneMatchCreatesItsResourceOnce() {
+        File(directory, "once.txt").writeText(large)
+        val upload = arrayOf("-m", "put", "-b", "64", "-O", "5,", "-f", "/data/once.txt", "$uri/once")
+        val first = client(*upload)
+        assertEquals(CoapCode.CREATED, sent.last { it.isResponse }.code, "$first")
+        assertEquals(large, created?.decodeToString())
+        val second = client(*upload)
+        assertEquals(CoapCode.PRECONDITION_FAILED, sent.last { it.isResponse }.code, "$second")
+        assertEquals(listOf(true, true), preconditions, "the option of the first block holds for the whole body")
+    }
+
+    @Test
+    fun rfc8132Section2ALargeResponseToAFetchComesFromOneRunOfItsHandler() {
+        File(directory, "long-query.txt").writeText("q".repeat(300) + "Y")
+        val output = File(directory, "fetched.txt")
+        for ((body, expected) in listOf(arrayOf("-e", "X") to 'X', arrayOf("-f", "/data/long-query.txt") to 'Y')) {
+            queries.clear()
+            val result = client("-m", "fetch", "-t", "0", "-b", "128", *body, "-o", "/data/fetched.txt", "$uri/query")
+            assertEquals(large.replace('a', expected), output.readText().removeSuffix("\n"), "$result")
+            assertEquals(1, queries.size, "the later blocks continue the first: $queries")
+            output.delete()
+        }
     }
 
     @Test

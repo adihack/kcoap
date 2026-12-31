@@ -21,20 +21,27 @@ The security layer only verifies and reports, so a caller that skips one of thes
 2. Treat null from `unprotectRequest` as an unauthenticated request, refused unless the resource is public
    ([ADR 0008](../docs/adr/0008-fail-closed-message-security.md)).
 3. Act only on `ResponseVerification.Verified`; never repeat a request, continue a body or end an
-   observation on `Unverified`.
+   observation on `Unverified`. A body begun again in a new context after the server dropped the old one is the one
+   exception kcoap-coap makes (ADR 0008).
 4. Assign the token and the Message ID before `protectRequest`, and keep them.
 5. Use one `UnprotectedRequest` for every response to its request, notifications and Q-Block blocks
-   included, and one `ProtectedRequest` for every response it verifies.
+   included, and one `ProtectedRequest` for every response it verifies. Protect the later blocks of a body with
+   `ProtectedRequest.protectInSameContext` of its first request, and the end of an observation with that of its
+   registration: the server takes them from no other context.
+6. Give `protectRequest` the largest message the link carries, call `ProtectedRequest.onExchangeEnded()` once no
+   further response can come, whatever ended the exchange, and `prepareBody` before a Q-Block body (RFC 9177) takes the
+   peer's NSTART slot or sends several blocks, and again without `mayWait` once it has the slot (EDHOC + OSCORE needs all
+   three, RFC 9668 §3.2).
+7. Put a protected message that a proxy cut into blocks together before `unprotectRequest` or `unprotectResponse` gets it
+   ([ADR 0022](../docs/adr/0022-outer-blocks.md)).
 
 ## Packages
-
-The packages kept their names when they moved here from kcoap-coap, so imports did not change.
 
 | Package | What |
 |---|---|
 | `dev.kcoap.coap` | `CoapMessage` and its `Builder`, `CoapCode`, `CoapMessageType`, `CoapOption`, `OptionSet` and its `Builder`, the option registry `CoapOptions` with `OptionDefinition` and each option's OSCORE class, `ContentFormat`, `BlockOption`, `CoapUri`, the application model `CoapRequest` and `CoapResponse`, `LinkFormat` and `WebLink` (RFC 6690), and `SignalingOptions` (RFC 8323 §5.2) |
 | `dev.kcoap.coap.codec` | `MessageCodec`; `UdpMessageCodec` (RFC 7252 §3); `ReliableMessageCodec` for TCP and WebSocket framing and `ReliableStreamDecoder` for byte streams (RFC 8323 §3.2, §4.2); `CoapFormatException`. `OptionCodec`, the option encoding shared with kcoap-oscore, is `@InternalKcoapApi` |
-| `dev.kcoap.coap.security` | The message-security SPI: `ClientMessageSecurity`, `ProtectedRequest`, `ServerMessageSecurity`, `UnprotectedRequest`, `SecurityIdentity`, `ResponseVerification`, `MessageSecurityException` |
+| `dev.kcoap.coap.security` | The message-security SPI: `ClientMessageSecurity`, `ProtectedRequest`, `ServerMessageSecurity`, `UnprotectedRequest`, `SecurityIdentity`, `CacheScope`, `ResponseVerification`, `MessageSecurityException` |
 
 ```kotlin
 val request = CoapMessage.request(CoapCode.GET) {
@@ -56,15 +63,22 @@ val frame = ReliableMessageCodec.WebSocket.encode(request)  // RFC 8323 §4.2: n
   from RFC 9175, Q-Block1 and Q-Block2 from RFC 9177, EDHOC from RFC 9668), and each option's OSCORE class
   (RFC 8613 §4.1). Unknown options are kept and treated as Class E.
 - **URIs, RFC 7252 §6 and RFC 8323 §8**: `coap`, `coaps`, `coap+tcp`, `coaps+tcp`, `coap+ws` and `coaps+ws`
-  URIs to and from Uri-Host, Uri-Port, Uri-Path and Uri-Query, with percent-encoding.
+  URIs to and from Uri-Host, Uri-Port, Uri-Path and Uri-Query, with percent-encoding in strict UTF-8. Dot segments
+  are resolved (RFC 3986 §5.2.4) and never become a Uri-Path; `CoapUri.resolve` resolves a relative reference
+  (RFC 3986 §5.2). For a request that goes to another endpoint than the URI names, such as a gateway,
+  `toOptions(destinationHost, destinationPort)` adds the Uri-Host and Uri-Port the server then needs.
 - **Link format, RFC 6690**: parsing and serializing `/.well-known/core` documents, with the `osc`
   attribute of RFC 8613 §9.
 - **Caller input and peer input.** `CoapUri.parse` and `LinkFormat.parse` take text the application
   supplies and throw `IllegalArgumentException` on a malformed one, a mistake of the caller.
-  `CoapUri.parseOrNull` and `LinkFormat.parseOrNull` take text a peer sent, such as a `/.well-known/core`
-  document and the link targets in it, and return null instead of throwing. `CoapUri.fromOptions` rebuilds a
+  `CoapUri.parseOrNull`, `CoapUri.resolveOrNull` and `LinkFormat.parseOrNull` take text a peer sent, such as a
+  `/.well-known/core` document and the link targets in it, and return null instead of throwing. `CoapUri.fromOptions` rebuilds a
   URI from options the application built; `CoapUri.fromOptionsOrNull` from the options of a received request,
-  returning null for one no URI has, such as an empty Uri-Port (the port 0). `CoapUri.parse` lists
+  returning null for one no URI has, such as an empty Uri-Port (the port 0). An option may arrive with a
+  value of any length: `CoapOption.toString` prints them all, and `OptionSet`'s typed properties ignore an
+  elective option whose length is outside its definition's range (RFC 7252 §5.4.3), so a 5-byte Observe
+  reads as none and a 5-byte Max-Age as the default 60. A critical one makes its message unacceptable, which
+  kcoap-coap's stack checks before anything reads it. `CoapUri.parse` lists
   `IllegalArgumentException` in `@Throws`, since URIs are often typed in: on Apple platforms Swift catches a
   malformed one as an `NSError` (`try CoapUri.Companion.shared.parse(text:)`).
 - **Value types**: `CoapRequest` and `CoapResponse` are equal by their parts (the body by content); `CoapUri`,
@@ -75,7 +89,7 @@ val frame = ReliableMessageCodec.WebSocket.encode(request)  // RFC 8323 §4.2: n
   another exception.
 - **Message-security SPI**: where RFC 8613 Figure 1 puts OSCORE, between the request/response layer and the
   messaging layer. kcoap-coap's stack calls it, kcoap-oscore implements it, and kcoap-edhoc-oscore decorates
-  it (RFC 9668). Its four operations list `MessageSecurityException` and `CancellationException` in `@Throws`,
+  it (RFC 9668). Its operations list `MessageSecurityException` and `CancellationException` in `@Throws`,
   which every implementation inherits; `MessageSecurityException` is a signal between the layers, not a
   `KcoapException`, and kcoap-coap translates it at its boundary.
 
@@ -93,6 +107,8 @@ layers, tokens and Message IDs, Block-wise, Observe, Q-Block, the client and the
   `CoapFormatException`.
 - `CoapModelTest` and `CoapOptionsTest`: codes, options, builders, Block options, URIs, the option
   registry, and `CoapRequest` and `CoapResponse`.
+- `OptionLengthTest`: every registered option with every length from 0 to 9 bytes and beyond its range: which
+  typed properties ignore it (RFC 7252 §5.4.3), and that printing one never throws.
 - `LinkFormatTest`: the RFC 6690 §5 example document both ways, flags, escapes and quoted commas, malformed
   documents, and the §4.1 query filters.
 - `PeerInputFuzzTest`: link-format documents and URIs mutated by `ByteMutator`, as a peer might send them:
@@ -105,7 +121,3 @@ layers, tokens and Message IDs, Block-wise, Observe, Q-Block, the client and the
   Pong, Release and Abort signals in `SignalTest`, and the message-security SPI with a fake OSCORE-like
   layer in `MessageSecurityTest`, `AccessPolicyTest` and `UnverifiedResponseTest`. kcoap-oscore implements
   the SPI against RFC 8613 Appendix C.
-- Line coverage: this module's own tests cover 94.0% of its lines
-  (`./gradlew :kcoap-coap-message:koverXmlReport`). The root Kover report (`./gradlew koverXmlReport`),
-  which counts the tests of every module, gives 98.7% for `dev.kcoap.coap`, 100% for
-  `dev.kcoap.coap.codec` and 93.8% for `dev.kcoap.coap.security`.

@@ -67,10 +67,10 @@
       </ol></nav>
       <p class="eyebrow">Get started · JVM</p>
       <h1>JVM servers and desktop</h1>
-      <p class="lede">The JVM is where kcoap is tested most: every common test, real sockets, and the live interop with libcoap and libedhoc. This guide sets up a Kotlin/JVM application and runs a first server and client.</p>
+      <p class="lede">The JVM is where kcoap is tested most: every common test, real sockets, and the live interop with four other implementations. This guide sets up a Kotlin/JVM application and runs a first server and client.</p>
       <ul class="fact-tiles" aria-label="The JVM at a glance">
         <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>jvm</code>, Java 17 bytecode</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, TLS client, WebSocket client and server</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, TLS, WebSocket; client and server</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Cryptography</span><span class="fact-tile-value">JCA; Bouncy Castle for post-quantum</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">Java 17, Kotlin 2.3</span></li>
       </ul>
@@ -88,6 +88,10 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">On Maven Central</span>
           <p>kcoap 0.1.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
@@ -280,7 +284,7 @@ on</code></pre></div>
     client.<span class="tok-f">close</span>()
 }</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The code of <code>GuideExamplesTest.theTcpAndWebSocketExamplesWork</code>, which compiles and runs it in CI and checks the three lines of output; here its long lines are split, with the URIs in variables.</span></p>
-        <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
+        <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period but with a <code>maxFrameSize</code> and short <code>channels</code>, which ktor does not limit by itself, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
 
         <h3 id="tests">A test without a network</h3>
         <p><code>kcoap-testkit</code> runs a server and a client on an in-memory network that loses and duplicates datagrams, on the test’s virtual time, so a test of a 93-second give-up takes milliseconds.</p>
@@ -322,7 +326,7 @@ on</code></pre></div>
         <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows an OSCORE server and client, then EDHOC with the combined request, two round trips in all. On a JVM server, three things matter more than elsewhere:</p>
         <ul>
           <li><strong>Sequence numbers must survive restarts.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>; kcoap ships none on purpose. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The JVM recipe</a> writes a temporary file, forces it to disk and moves it into place.</li>
-          <li><strong>Bound the contexts.</strong> <code>InMemoryContextRepository</code> never evicts. A production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>.</li>
+          <li><strong>Bound the contexts.</strong> In 0.1.0 <code>InMemoryContextRepository</code> never evicts, so a production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>. From 0.2.0 on it keeps at most 20&nbsp;000 contexts from EDHOC unless you set another bound.</li>
           <li><strong>Post-quantum EDHOC</strong> runs here. <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> adds ML-KEM and ML-DSA to the classical backend you pass, here the one of <code>kcoap-crypto-default</code>; configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
 
@@ -330,19 +334,19 @@ on</code></pre></div>
         <h3>Transports</h3>
         <p><code>KtorUdpTransport</code> (<code>coap</code>), <code>KtorTcpConnector</code> and <code>KtorTcpListener</code> (<code>coap+tcp</code>) run on ktor-network’s NIO sockets. <code>KtorWebSocketConnector</code> uses the CIO client engine by default. <code>KtorWebSocketListener</code> brings no server engine: you pass one, and CIO is the one kcoap’s tests use. CI tests UDP and TCP on real sockets, over IPv4 and IPv6 loopback.</p>
         <h3 id="tls">TLS</h3>
-        <p><code>KtorTlsConnector</code> opens <code>coaps+tcp</code> connections on ktor-network-tls. It checks the server’s chain against the JDK’s trust store, or trust anchors you give in <code>TlsClientConfig</code>, checks that the certificate names the host, and takes a pinning hook. It speaks TLS 1.2 without ALPN, so a port other than 5684 needs <code>allowsAnyPortWithoutAlpn</code>. For <code>coaps+ws</code>, pass <code>KtorWebSocketConnector</code> an <code>HttpClient</code> whose engine checks host names: the default CIO client does not list <code>coaps+ws</code> on the JVM.</p>
+        <p><code>KtorTlsConnector</code> opens <code>coaps+tcp</code> connections on the JDK’s own TLS. It checks the server’s chain against the JDK’s trust store, or trust anchors you give in <code>TlsClientConfig</code>, checks that the certificate names the host, and takes a pinning hook. It speaks TLS 1.3 and 1.2 and negotiates the ALPN protocol <code>coap</code>, which RFC 8323 requires on ports other than 5684. For <code>coaps+ws</code>, pass <code>KtorWebSocketConnector</code> an <code>HttpClient</code> whose engine checks host names: the default CIO client does not list <code>coaps+ws</code> on the JVM.</p>
 <div class="code-block"><p class="code-block-label">Tls.kt</p><pre tabindex="0"><code><span class="tok-c">// coaps+tcp to port 5684; the server's chain is checked against</span>
 <span class="tok-c">// the JDK's trust store and must name coap.example.org</span>
 <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-f">listOf</span>(<span class="tok-t">KtorTlsConnector</span>()), scope)
 <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coaps+tcp://coap.example.org/sensors/temp"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>From the KDoc of <code>KtorTlsConnector</code>; names checked. <code>KcoapClientAgainstLibcoapTlsTest</code> runs the connector against libcoap in CI.</span></p>
-        <p>kcoap has no TLS listener: a server terminates TLS at a reverse proxy, such as HAProxy or nginx’s <code>stream</code> module, in front of <code>KtorTcpListener</code> (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a>).</p>
+        <p><code>KtorTlsListener</code> serves <code>coaps+tcp</code>, with optional or required client certificates, which handlers see as <code>peerIdentity</code>. A TLS-terminating reverse proxy in front of <code>KtorTcpListener</code> works too (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a>).</p>
         <h3>Cryptography</h3>
-        <p><code>DefaultCryptoBackend()</code> uses the JDK’s own providers through JCA. The JVM runs every EDHOC suite kcoap implements; suites 0, 2, 4 and 24 and the post-quantum suite −24 are cross-tested against libedhoc here.</p>
+        <p><code>DefaultCryptoBackend()</code> uses the JDK’s own providers through JCA. The JVM runs every EDHOC suite kcoap implements; suites 0, 2, 4 and 24 and the post-quantum suite −24 are cross-tested against libedhoc here, and suites 0 to 3 against Californium.</p>
         <h3>Not done yet on the JVM</h3>
         <ul>
-          <li>TLS 1.3, ALPN and a TLS listener: the client speaks TLS 1.2 only, and servers terminate TLS at a reverse proxy. DTLS for <code>coaps://</code> comes last.</li>
-          <li>No benchmarks, no metrics adapter, no Java-friendly facade and no server guide yet. Each endpoint has one socket and one lock.</li>
+          <li>TLS with pre-shared or raw public keys, and a TLS server for <code>coaps+ws</code>. DTLS for <code>coaps://</code> comes last.</li>
+          <li>No Java-friendly facade yet. Each endpoint has one socket and one lock; <a href="https://github.com/adihack/kcoap/blob/main/docs/performance.md">Performance</a> has what a server did per second on one machine. <a href="https://github.com/adihack/kcoap/blob/main/docs/operating.md">Running a server</a> covers limits, metrics, restarts and keys.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>

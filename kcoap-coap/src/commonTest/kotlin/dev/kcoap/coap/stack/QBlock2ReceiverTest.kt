@@ -30,7 +30,8 @@ class QBlock2ReceiverTest {
         mBit: Boolean = false,
         maxBodySize: Int = 1 shl 20,
         allowsBert: Boolean = false,
-    ) = QBlock2Receiver(mode, timing, maxBodySize, restartable, mBit, allowsBert)
+        carriesBody: Boolean = true,
+    ) = QBlock2Receiver(mode, timing, maxBodySize, restartable, mBit, allowsBert, carriesBody)
 
     private fun QBlock2Receiver.feed(vararg nums: Long, at: Duration = Duration.ZERO, size: Int = size2, etag: Int = 1) =
         nums.flatMap { onBlock(at, download(it, size, etag = etag)) }
@@ -85,6 +86,43 @@ class QBlock2ReceiverTest {
         assertEquals(listOf("Block 2 carries more than 16 bytes"), receiver.onBlock(Duration.ZERO, tooLong).drops())
         val dropped = (0L..6L).filter { receiver.onBlock(Duration.ZERO, download(it, 100, size = 16)).drops().isNotEmpty() }
         assertEquals(listOf(0L), dropped, "only block 0 had arrived: block 2 did not mark or fill 3 to 6")
+    }
+
+    /** RFC 9177 §4.7: the follow-ups of a FETCH uploaded with Q-Block1 have no body, so none may run its handler again. */
+    @Test
+    fun rfc9177Section4_7AnUploadedFetchNeverAsksForItsWholeAnswerAgain() {
+        val missing = receiver(carriesBody = false)
+        missing.feed(1, 2)
+        assertEquals("0/0/64", missing.onTimer(checkNotNull(missing.nextDeadline())).requested().single().substringBefore(","))
+
+        val changed = receiver(carriesBody = false)
+        changed.feed(0, 1)
+        val other = download(3, size2, etag = 2).toBuilder().options { remove(CoapOptions.SIZE2.number) }.build()
+        assertIs<QBlockAction.Discard>(changed.onBlock(Duration.ZERO, other).single())
+        assertNull(changed.nextDeadline(), "nothing is asked for again")
+    }
+
+    /**
+     * RFC 9177 §4.7 with RFC 8132 §2: a server that runs the handler again for a request for blocks of an uploaded
+     * FETCH (libcoap, once its cache forgot the body) answers an empty body, which is another request. On the token
+     * of a block of the upload, another ETag is the answer to a restarted upload.
+     */
+    @Test
+    fun rfc9177Section4_7AnotherBodyOnARequestForBlocksOfAnUploadedFetchIsNotItsAnswer() {
+        val rerun = receiver(carriesBody = false)
+        rerun.feed(0, 1)
+        assertIs<QBlockAction.Discard>(rerun.onBlock(Duration.ZERO, download(0, size2, etag = 2), isFollowUp = true).single())
+        assertFalse(rerun.isAssembling)
+
+        val restarted = receiver(carriesBody = false)
+        restarted.feed(0, 1)
+        val delivered = restarted.feed(*LongArray(26) { it.toLong() }, etag = 2).last()
+        assertIs<QBlockAction.Deliver<Nothing>>(delivered)
+
+        val get = receiver()
+        get.feed(0, 1)
+        assertEquals(emptyList(), get.onBlock(Duration.ZERO, download(0, size2, etag = 2), isFollowUp = true))
+        assertTrue(get.isAssembling, "a GET asks for the same thing again")
     }
 
     @Test

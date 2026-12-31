@@ -4,35 +4,54 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.SessionEndReason
 import kotlin.time.Duration
 
 /**
  * Something that happened on a [CoapEndpoint], for metrics and diagnostics. Messages themselves are
  * seen through a [MessageInterceptor]; events cover what has no message of its own.
  *
- * New subtypes may be added before 1.0, so a `when` over events should have an `else` branch.
+ * A `reason` or `limit` is an enum, a bounded set fit for counting. A `detail` or `diagnostic` is text for a log: it
+ * may change with any release and can hold what the peer sent, so it is no label of a metric.
+ *
+ * New subtypes may be added in any minor release, so a `when` over events should have an `else` branch. Only kcoap creates
+ * events, so that they can gain properties; to test a listener, let a client talk to a server in memory
+ * (kcoap-testkit).
  */
 public sealed interface EndpointEvent {
     /** The peer the event concerns. */
     public val peer: Endpoint
 
     /** A Confirmable message was sent again (RFC 7252 §4.2); [attempt] counts from 1. */
-    public class Retransmitted(override val peer: Endpoint, public val messageId: Int, public val attempt: Int) : EndpointEvent {
+    public class Retransmitted internal constructor(
+        override val peer: Endpoint,
+        public val messageId: Int,
+        public val attempt: Int,
+    ) : EndpointEvent {
         override fun toString(): String = "Retransmitted(peer=$peer, mid=$messageId, attempt=$attempt)"
     }
 
     /** A Confirmable message was not acknowledged after MAX_RETRANSMIT retransmissions. */
-    public class TransmissionTimedOut(override val peer: Endpoint, public val messageId: Int) : EndpointEvent {
+    public class TransmissionTimedOut internal constructor(
+        override val peer: Endpoint,
+        public val messageId: Int,
+    ) : EndpointEvent {
         override fun toString(): String = "TransmissionTimedOut(peer=$peer, mid=$messageId)"
     }
 
     /** The peer answered one of our messages with a Reset. */
-    public class ResetReceived(override val peer: Endpoint, public val messageId: Int) : EndpointEvent {
+    public class ResetReceived internal constructor(
+        override val peer: Endpoint,
+        public val messageId: Int,
+    ) : EndpointEvent {
         override fun toString(): String = "ResetReceived(peer=$peer, mid=$messageId)"
     }
 
     /** A message arrived again within its deduplication lifetime (RFC 7252 §4.5). */
-    public class DuplicateReceived(override val peer: Endpoint, public val messageId: Int) : EndpointEvent {
+    public class DuplicateReceived internal constructor(
+        override val peer: Endpoint,
+        public val messageId: Int,
+    ) : EndpointEvent {
         override fun toString(): String = "DuplicateReceived(peer=$peer, mid=$messageId)"
     }
 
@@ -41,12 +60,12 @@ public sealed interface EndpointEvent {
      * Confirmable message, and dropped otherwise (RFC 7252 §4.2, §4.3); a connection was aborted (RFC 8323 §5.6).
      * [reason] is a bounded set fit for counting; [detail] is what the parser said, for a log.
      */
-    public class MalformedMessage(
+    public class MalformedMessage internal constructor(
         override val peer: Endpoint,
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a message was malformed. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a message was malformed. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** A datagram with a CoAP version other than 1, silently ignored (RFC 7252 §3). */
             UNKNOWN_VERSION,
@@ -70,13 +89,13 @@ public sealed interface EndpointEvent {
      * Message IDs, [messageId] is 0. [reason] is a bounded set fit for counting; [detail], when there is one, adds
      * what a log needs, such as the numbers of unrecognized options.
      */
-    public class MessageRejected(
+    public class MessageRejected internal constructor(
         override val peer: Endpoint,
         public val messageId: Int,
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a message was rejected. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a message was rejected. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** An Empty Confirmable message, a CoAP ping, answered with a Reset as RFC 7252 §4.3 asks. */
             PING,
@@ -146,18 +165,20 @@ public sealed interface EndpointEvent {
      * RFC 8613 §8.4.2 forbids for one bad notification. [reason] is a bounded set fit for counting; [detail] is what
      * the security layer said, for a log.
      */
-    public class ResponseRejected(
+    public class ResponseRejected internal constructor(
         override val peer: Endpoint,
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why a response was rejected. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a response was rejected. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /**
              * It failed verification and was dropped (RFC 8613 §8.4): a protected response that did not verify, a
-             * replay, or an unprotected response that is not an error. Its exchange goes on: a request waits for a
-             * response that verifies, and fails with [CoapException.Reason.RESPONSE_TIMEOUT] when none comes, with
-             * the last such failure as cause and their count in its message; an observation keeps its collectors.
+             * replay, an unprotected response that is not an error, or one that came before the request was protected.
+             * One that the security layer failed on with another exception, which is a fault on this side and logged
+             * at ERROR, counts as unverified too. Its exchange goes on: a request waits for a response that verifies,
+             * and fails with [CoapException.Reason.RESPONSE_TIMEOUT] when none comes, with the last such failure as
+             * cause and their count in its message; an observation keeps its collectors.
              */
             VERIFICATION_FAILED,
 
@@ -173,15 +194,21 @@ public sealed interface EndpointEvent {
             "ResponseRejected(peer=$peer, reason=$reason" + (detail?.let { ", detail=$it" } ?: "") + ")"
     }
 
-    /** The DTLS session to [peer] ended; its exchanges and observations were failed (RFC 7252 §9.1.1). */
-    public class SessionEnded(override val peer: Endpoint) : EndpointEvent {
-        override fun toString(): String = "SessionEnded(peer=$peer)"
+    /** The DTLS session to [peer] ended for [reason]; its exchanges and observations were failed (RFC 7252 §9.1.1). */
+    public class SessionEnded internal constructor(
+        override val peer: Endpoint,
+        public val reason: SessionEndReason,
+    ) : EndpointEvent {
+        override fun toString(): String = "SessionEnded(peer=$peer, reason=$reason)"
     }
 
     /**
      * A connection to [peer] was opened ([isInitiator]) or accepted (RFC 8323); the CSM exchange follows.
      */
-    public class ConnectionOpened(override val peer: Endpoint, public val isInitiator: Boolean) : EndpointEvent {
+    public class ConnectionOpened internal constructor(
+        override val peer: Endpoint,
+        public val isInitiator: Boolean,
+    ) : EndpointEvent {
         override fun toString(): String = "ConnectionOpened(peer=$peer, initiator=$isInitiator)"
     }
 
@@ -189,7 +216,7 @@ public sealed interface EndpointEvent {
      * The peer sent a CSM (RFC 8323 §5.3). The values are the settings in force after it, since CSM options
      * are cumulative: its Max-Message-Size, and whether it announced Block-Wise-Transfer.
      */
-    public class CsmReceived(
+    public class CsmReceived internal constructor(
         override val peer: Endpoint,
         public val maxMessageSize: Long,
         public val blockWiseTransfer: Boolean,
@@ -203,7 +230,7 @@ public sealed interface EndpointEvent {
      * [alternativeAddresses] are reported, not followed: a connection there would not inherit the security
      * properties of this one (§10.1), so following them is the application's decision.
      */
-    public class ReleaseReceived(
+    public class ReleaseReceived internal constructor(
         override val peer: Endpoint,
         public val alternativeAddresses: List<String>,
         public val holdOff: Duration?,
@@ -214,7 +241,11 @@ public sealed interface EndpointEvent {
     }
 
     /** The peer aborted the connection (RFC 8323 §5.6). */
-    public class AbortReceived(override val peer: Endpoint, public val badCsmOption: Int?, public val diagnostic: String?) : EndpointEvent {
+    public class AbortReceived internal constructor(
+        override val peer: Endpoint,
+        public val badCsmOption: Int?,
+        public val diagnostic: String?,
+    ) : EndpointEvent {
         override fun toString(): String = "AbortReceived(peer=$peer, badCsmOption=$badCsmOption, diagnostic=$diagnostic)"
     }
 
@@ -222,16 +253,23 @@ public sealed interface EndpointEvent {
      * This endpoint aborted the connection (RFC 8323 §5.6), for example after a missing CSM, a message
      * format error, a message above its Max-Message-Size or an unknown critical signaling option.
      */
-    public class AbortSent(override val peer: Endpoint, public val diagnostic: String, public val badCsmOption: Int?) : EndpointEvent {
-        override fun toString(): String = "AbortSent(peer=$peer, diagnostic=$diagnostic, badCsmOption=$badCsmOption)"
+    public class AbortSent internal constructor(
+        override val peer: Endpoint,
+        public val badCsmOption: Int?,
+        public val diagnostic: String,
+    ) : EndpointEvent {
+        override fun toString(): String = "AbortSent(peer=$peer, badCsmOption=$badCsmOption, diagnostic=$diagnostic)"
     }
 
     /**
      * The connection to [peer] closed. Its exchanges failed with [CoapException.Reason.CONNECTION_CLOSED]
-     * and its observations ended (RFC 8323 §3.4, §7.4).
+     * and its observations ended (RFC 8323 §3.4, §7.4). [detail] says why, for a log.
      */
-    public class ConnectionClosed(override val peer: Endpoint, public val reason: String) : EndpointEvent {
-        override fun toString(): String = "ConnectionClosed(peer=$peer, reason=$reason)"
+    public class ConnectionClosed internal constructor(
+        override val peer: Endpoint,
+        public val detail: String,
+    ) : EndpointEvent {
+        override fun toString(): String = "ConnectionClosed(peer=$peer, detail=$detail)"
     }
 
     /**
@@ -239,8 +277,11 @@ public sealed interface EndpointEvent {
      * instead of keeping more state (RFC 7252 §11.3). [limit] says which bound and so what happened; the
      * configuration property it names documents both.
      */
-    public class LimitReached(override val peer: Endpoint, public val limit: Limit) : EndpointEvent {
-        /** The bounds an endpoint keeps. New ones may be added before 1.0; use an `else` branch. */
+    public class LimitReached internal constructor(
+        override val peer: Endpoint,
+        public val limit: Limit,
+    ) : EndpointEvent {
+        /** The bounds an endpoint keeps. New ones may be added in any minor release; use an `else` branch. */
         public enum class Limit {
             /**
              * [CoapEndpointConfig.maxDeduplicationEntries]: a new message from [peer] was dropped, because every
@@ -258,6 +299,12 @@ public sealed interface EndpointEvent {
 
             /** [CoapEndpointConfig.maxConcurrentRequests]: a request was answered with 5.03, or dropped. */
             CONCURRENT_REQUESTS,
+
+            /**
+             * [CoapEndpointConfig.maxConcurrentRequestsPerConnection]: a request on the connection to [peer] was
+             * answered with 5.03.
+             */
+            CONCURRENT_REQUESTS_PER_CONNECTION,
 
             /**
              * [CoapEndpointConfig.maxExchangesPerPeer]: a request failed, or a separate response or
@@ -303,6 +350,19 @@ public sealed interface EndpointEvent {
             CONNECTIONS,
 
             /**
+             * The connection to [peer] was aborted, because more than 1024 of its Pings waited for their Pong
+             * (RFC 8323 §5.4): it does not read the Pongs, or its Pings ask for Custody of a request that is not
+             * answered yet.
+             */
+            PENDING_PONGS,
+
+            /**
+             * The connection to [peer] was aborted, because it left more than 2048 refusals of its requests unread:
+             * 5.03 of an endpoint at its limits, or 5.01 of one without a server.
+             */
+            PENDING_REFUSALS,
+
+            /**
              * `CoapServerConfig.amplificationFactor`: a response to an address not yet verified was held back,
              * and a 4.01 Unauthorized with Echo went to that address instead (RFC 9175 §2.4 item 3).
              */
@@ -345,6 +405,13 @@ public sealed interface EndpointEvent {
              * blocks runs a GET or FETCH again and gets 4.08 for other methods (RFC 9177 §4.4).
              */
             CACHED_BODIES,
+
+            /**
+             * `CoapServerConfig.maxConcurrentTransfers`: a Block1 upload from [peer], whose next block gets 4.08, or
+             * the representation kept for the later Block2 blocks of a response to [peer], for which the handler of a GET
+             * or FETCH then runs again, was dropped for a new one (RFC 7959 §2.4, §2.5).
+             */
+            BLOCKWISE_TRANSFERS,
         }
 
         override fun toString(): String = "LimitReached(peer=$peer, limit=$limit)"
@@ -357,7 +424,7 @@ public sealed interface EndpointEvent {
      * sends [blocks] again; false when this endpoint asked [peer] for [blocks] the same ways. Many of these
      * towards one peer show a lossy path, for which RFC 9177 §7.2 suggests a smaller MAX_PAYLOADS.
      */
-    public class QBlockRecovery(
+    public class QBlockRecovery internal constructor(
         override val peer: Endpoint,
         public val isRequestedByPeer: Boolean,
         public val blocks: List<Long>,
@@ -367,23 +434,33 @@ public sealed interface EndpointEvent {
 
     /**
      * A client with Q-Block on (`QBlockClientConfig`) uses RFC 7959 block-wise transfer instead of Q-Block
-     * towards [peer] (RFC 9177 §4.1), for [reason]: the probe was answered with 4.02 Bad Option, a Reset or a
+     * towards [peer] (RFC 9177 §4.1); [detail] says why: the probe was answered with 4.02 Bad Option, a Reset or a
      * response without Q-Block, or not at all, or the server rejected a Q-Block request with 4.02 or a Reset
-     * before answering anything else, in which case that request is sent again with RFC 7959. Reported once
-     * per finding, not per request.
+     * before answering anything else, in which case that request is sent again with RFC 7959, but for a protected
+     * POST or PATCH after a Reset, which fails (ADR 0008). Reported once per finding, not per request.
      */
-    public class QBlockFallback(override val peer: Endpoint, public val reason: String) : EndpointEvent {
-        override fun toString(): String = "QBlockFallback(peer=$peer, reason=$reason)"
+    public class QBlockFallback internal constructor(
+        override val peer: Endpoint,
+        public val detail: String,
+    ) : EndpointEvent {
+        override fun toString(): String = "QBlockFallback(peer=$peer, detail=$detail)"
     }
 
     /**
      * A partially received Q-Block body from [peer], an upload on a server or a response body on a client,
      * was given up and its state dropped (RFC 9177 §4.3, §4.4, §7.2): its missing blocks were asked for
      * NON_MAX_RETRANSMIT times without success, no block came for NON_PARTIAL_TIMEOUT, the peer answered a
-     * 4.08 with a Reset, or the peer's session ended; [reason] says which. On a client the request fails.
+     * 4.08 with a Reset, or the peer's session ended; [detail] says which. On a client the request fails.
+     *
+     * A client reports it too for each attempt at the body of a large notification that failed (RFC 7959 §2.6), since a
+     * request for one of its blocks got no answer or an error, or the representation kept changing. The observation goes on: it
+     * takes the next notification or asks again.
      */
-    public class PartialBodyDropped(override val peer: Endpoint, public val reason: String) : EndpointEvent {
-        override fun toString(): String = "PartialBodyDropped(peer=$peer, reason=$reason)"
+    public class PartialBodyDropped internal constructor(
+        override val peer: Endpoint,
+        public val detail: String,
+    ) : EndpointEvent {
+        override fun toString(): String = "PartialBodyDropped(peer=$peer, detail=$detail)"
     }
 
     /**
@@ -406,7 +483,7 @@ public sealed interface EndpointEvent {
      * @property duration from when the server started on the request to when its response went to the link, on the
      *   endpoint's `TimeSource`.
      */
-    public class RequestCompleted(
+    public class RequestCompleted internal constructor(
         override val peer: Endpoint,
         public val method: CoapCode,
         public val resourcePath: String?,
@@ -421,18 +498,18 @@ public sealed interface EndpointEvent {
     }
 
     /**
-     * Message security on a `CoapServer` did not let a request from [peer] reach a resource, for [reason], and
-     * answered it with [responseCode]. Its [RequestCompleted] follows. [error] is what the security layer threw for a
-     * request that failed verification; with kcoap-oscore its cause is the `OscoreException`, whose `OscoreError`
-     * can be counted.
+     * Message security on a `CoapServer`, or a resource that asks for fresh requests, did not let a request from [peer]
+     * reach a handler, for [reason], and answered it with [responseCode]. Its [RequestCompleted] follows. [error] is what
+     * the security layer threw for a request that failed verification; with kcoap-oscore its cause is the
+     * `OscoreException`, whose `OscoreError` can be counted.
      */
-    public class SecurityRejected(
+    public class SecurityRejected internal constructor(
         override val peer: Endpoint,
         public val reason: Reason,
         public val responseCode: CoapCode,
         public val error: MessageSecurityException? = null,
     ) : EndpointEvent {
-        /** Why message security stopped a request. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why a request was stopped. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /**
              * The request failed verification, such as an unknown context, a replay or a failed decryption, and was
@@ -445,6 +522,13 @@ public sealed interface EndpointEvent {
              * such as OSCORE's protected 4.01 with Echo after a reboot (RFC 8613 Appendix B.1.2).
              */
             FRESHNESS_CHALLENGE,
+
+            /**
+             * The resource asks for fresh requests (`CoapResource.freshness`) and this one had no Echo value, a stale or
+             * unknown one, or no protection; it was answered with 4.01 (RFC 9175 §2.3). The first request of a client
+             * normally is, so do not alarm on it.
+             */
+            REQUEST_NOT_FRESH,
         }
 
         override fun toString(): String =
@@ -452,7 +536,10 @@ public sealed interface EndpointEvent {
     }
 
     /** A client was added to the observers of [path] (RFC 7641 §4.1). */
-    public class ObserverAdded(override val peer: Endpoint, public val path: String) : EndpointEvent {
+    public class ObserverAdded internal constructor(
+        override val peer: Endpoint,
+        public val path: String,
+    ) : EndpointEvent {
         override fun toString(): String = "ObserverAdded(peer=$peer, path=$path)"
     }
 
@@ -460,13 +547,13 @@ public sealed interface EndpointEvent {
      * A client was removed from the observers of [path]; [reason] says why, a bounded set fit for counting, and
      * [detail], when there is one, adds what a log needs, such as the exception of a failed notification.
      */
-    public class ObserverRemoved(
+    public class ObserverRemoved internal constructor(
         override val peer: Endpoint,
         public val path: String,
         public val reason: Reason,
         public val detail: String? = null,
     ) : EndpointEvent {
-        /** Why an observer was removed. New reasons may be added before 1.0; use an `else` branch. */
+        /** Why an observer was removed. New reasons may be added in any minor release; use an `else` branch. */
         public enum class Reason {
             /** The client deregistered with a GET or FETCH carrying Observe 1 (RFC 7641 §3.6). */
             DEREGISTERED,
@@ -497,6 +584,18 @@ public sealed interface EndpointEvent {
              * message security or its sequence-number store fails, or a link failed; [detail] says how.
              */
             FAILED,
+
+            /**
+             * The resource's `AccessPolicy` no longer permits the observer, which got a last 4.01 Unauthorized or 4.03
+             * Forbidden (RFC 7641 §4.2).
+             */
+            ACCESS_REVOKED,
+
+            /**
+             * The security context of the registration is not in force any more: it was removed, replaced, evicted or
+             * expired. The observer got nothing, since an error would have needed that context (RFC 8613 §8.3).
+             */
+            SECURITY_CONTEXT_GONE,
         }
 
         override fun toString(): String =

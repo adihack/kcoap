@@ -11,7 +11,7 @@ any kcoap module and rarely names it.
 | | `LoggerFactory`, `Logger` | What every component that logs takes (`loggerFactory = LoggerFactory.Global`, or a factory of its own for one component); messages are lambdas, evaluated only at an enabled level |
 | | `LogSink`, `ConsoleSink`, `RingBufferSink`, `CompositeSink`, `LogFormatter`, `LogRecord` | Where records go: a one-method interface, the console, the latest records in memory for diagnostics, several sinks at once (`sink + other`, `sink.atLeast(level)`) |
 | | `LogTags` | The catalogue of tags kcoap logs under (`coap.message`, `oscore`, `edhoc`, `transport`, ...) |
-| `dev.kcoap.common` | `KcoapException` | The root of every protocol's exception: `CoapException`, `OscoreException`, `EdhocException` and its subtypes, `CborException`, `CertificateFormatException`. One `catch` handles the runtime failures of any kcoap call, and the public suspend entry points list it in `@Throws` for Swift |
+| `dev.kcoap.common` | `KcoapException` | The root of every protocol's exception: `CoapException`, `OscoreException`, `EdhocException` and its subtypes, `CborException`, `CertificateFormatException`. One `catch` handles the runtime failures of any call of a protocol (to `bind` a socket throws the platform's `IOException` too), and the public suspend entry points list it in `@Throws` for Swift |
 | | `constantTimeEquals`, `ByteArray.wipe()` | Comparison in time that depends only on the lengths, for MACs, tags and other secret-derived values; overwriting a secret once it is no longer needed |
 | | `Hex`, `toHex()`, `hexToBytes()` | Lower-case hex, for test vectors and logs |
 | | `@ExperimentalKcoapApi` | Marks a published SPI that nothing implements yet (`DatagramSecurity`); using it needs `@OptIn` ([versioning](../docs/versioning.md#api-tiers)) |
@@ -38,7 +38,7 @@ runtime failures in one place, and a mistake of the caller still surfaces as `Il
 ```kotlin
 try {
     val (_, protection) = EdhocClientHandshake.over(client, server, initiatorConfig, crypto).runCombined()
-    security.install(client, server, protection)
+    peers.install(client, server, protection)
     client.get("coap://192.0.2.1/lights")
 } catch (e: KcoapException) {
     when (e) {
@@ -50,16 +50,15 @@ try {
 ```
 
 The signals of the SPIs between kcoap's layers (`MessageSecurityException`, `CoapFormatException`,
-`SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`,
-`CertificateValidationException`) do not extend it: each layer translates them at its boundary
-([architecture](../docs/architecture.md#the-coap-endpoint-as-built), "Errors").
+`SessionEndedException`, `AeadAuthenticationException`, `UnsupportedAlgorithmException`) do not extend it: each layer
+translates them at its boundary ([architecture](../docs/architecture.md#the-coap-endpoint-as-built), "Errors").
 
 ## Verified by
 
 | Test | What |
 |---|---|
 | `LoggerTest` | the WARN default on the console sink, levels inherited along tags and cleared again, OFF, messages not built when disabled, fields and child tags, payloads as hex only when enabled, a sink that throws, a global change reaching existing loggers |
-| `SinkTest` | the ring buffer (newest records in order, a capacity it needs), composite and threshold sinks, the formatter with an error, the console sink |
+| `SinkTest` | the ring buffer (newest records in order, a capacity it needs), composite and threshold sinks, a sink that throws beside others that keep every record and get one report of it, the formatter with an error, the console sink |
 | `BytesTest` | hex both ways and bad hex, `constantTimeEquals`, `wipe`, the unsigned big-endian helpers |
 | `KcoapExceptionTest` | a subtype keeps its message and cause, the cause is optional, one `catch` handles every subtype |
 

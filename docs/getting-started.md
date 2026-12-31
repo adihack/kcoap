@@ -6,9 +6,9 @@ on the loopback interface with the platform's cryptography, by
 `kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt` (on free ports
 instead of 5683).
 
-> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Every breaking change is listed
-> in the [changelog](../CHANGELOG.md) with a migration note, and [versioning](versioning.md) says what each kind of
-> release may change.
+> **Before 1.0, a minor release may break the API.** The latest release is 0.1.0. Do not use it for more than trying
+> kcoap out: 0.2.0 closes more than 40 weaknesses in it. Every breaking change is listed in the [changelog](../CHANGELOG.md) with
+> a migration note, and [versioning](versioning.md) says what each kind of release may change.
 
 ## Add kcoap to a build
 
@@ -85,9 +85,9 @@ as dependencies of these. Every artifact below is in `kcoap-bom`.
 |---|---|---|---|---|
 | `coap` (UDP, RFC 7252) | `kcoap-transport-ktor` | `KtorUdpTransport` | `KtorUdpTransport` | JVM, Android, Apple, Linux |
 | `coap+tcp` (RFC 8323) | `kcoap-transport-ktor` | `KtorTcpConnector` | `KtorTcpListener` | JVM, Android, Apple, Linux |
-| `coaps+tcp` (TLS) | `kcoap-transport-ktor` | `KtorTlsConnector` (JVM and Android only) | none in kcoap: a TLS-terminating reverse proxy in front of `KtorTcpListener` ([ADR 0010](adr/0010-server-side-tls.md)) | client on JVM and Android |
+| `coaps+tcp` (TLS) | `kcoap-transport-ktor` | `KtorTlsConnector` | `KtorTlsListener`; on other platforms a TLS-terminating reverse proxy in front of `KtorTcpListener` ([ADR 0010](adr/0010-server-side-tls.md)) | JVM and Android |
 | `coap+ws` (RFC 8323) | `kcoap-transport-ktor-websocket`; server: `kcoap-transport-ktor-websocket-server` and a ktor server engine you choose | `KtorWebSocketConnector` | `KtorWebSocketListener` | client everywhere, browsers and Node.js included; server on the JVM, Apple and Linux |
-| `coaps+ws` (TLS) | as `coap+ws` | `KtorWebSocketConnector()` on Apple, js and wasmJs; on the JVM and Android, `KtorWebSocketConnector(client)` with an `HttpClient` whose engine checks host names (OkHttp, or the Java engine on the JVM), not CIO ([why](platforms.md#clients)) | none in kcoap: a ktor engine that runs TLS (Netty, Jetty) or a TLS-terminating proxy | see [platforms](platforms.md#tls-support-per-runtime) |
+| `coaps+ws` (TLS) | as `coap+ws` | `KtorWebSocketConnector()` on Apple, js and wasmJs; on the JVM and Android, `KtorWebSocketConnector(client)` with an `HttpClient` whose engine checks host names (OkHttp, or the Java engine on the JVM), not CIO ([why](platforms.md#clients)), and with [the limits for that engine](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own) | none in kcoap: a ktor engine that runs TLS (Netty, Jetty) or a TLS-terminating proxy | see [platforms](platforms.md#tls-support-per-runtime) |
 | `coaps` (DTLS) | none yet | — | — | DTLS comes last (roadmap E1); a `coaps` request fails with `CoapException(TRANSPORT_UNAVAILABLE)` before anything is sent |
 | in memory, for tests | `kcoap-testkit` | `InMemoryNetwork`, `InMemoryConnections` | the same | everywhere |
 
@@ -99,11 +99,11 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 
 | Platform | Modules | What to know |
 |---|---|---|
-| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp` and `coap+ws` servers; TLS at a reverse proxy. Supply a bounded `MutableSecurityContextRepository` to an `EdhocServer` and durable sequence-number stores ([sample application](../samples/jvm-consumer/README.md)) |
-| **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). Which algorithms exist depends on the device's providers, and EDHOC offers only what runs |
+| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; supply durable sequence-number stores for keys that outlive the process ([sample application](../samples/jvm-consumer/README.md)) |
+| **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for Ed25519, X25519 and post-quantum | The jvm artifacts, from API level 26; Kotlin 2.3 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). **No Android has Ed25519, and X25519 is there for kcoap only on the newest**, so with `DefaultCryptoBackend` EDHOC runs suites 2, 3 and 24 (and 5 from Android 10 on) with P-256 and P-384 credentials. For the Ed25519 and X25519 keys of the examples below, pass `BouncyCastleCryptoBackend(DefaultCryptoBackend())` ([per API level](platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession |
 | **Linux gateway** (linuxX64) | as the JVM server, without `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy |
-| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.1 MB minified, 310 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
+| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there. A minimal client with OSCORE bundles to about 1.3 MB minified, 350 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
 | **Node.js** (js, wasmJs) | as the browser | The WebSocket client only: kcoap ships no Node socket transport |
 
 [Platforms](platforms.md) has the minimum versions, the algorithms and EDHOC suites each target runs, the TLS per
@@ -134,13 +134,21 @@ suspend fun helloClient(scope: CoroutineScope) {
 - The `scope` is yours: the endpoint's coroutines run in it, and cancelling it closes the endpoint. Give it the
   endpoint's lifetime: on Android an `Application`-level scope (or `ProcessLifecycleOwner`'s) for endpoints and
   contexts that outlive a screen, not an Activity's `lifecycleScope`; on a server the application's
-  ([mobile lifecycle](platforms.md#mobile-lifecycle)).
+  ([mobile lifecycle](platforms.md#mobile-lifecycle)). A scope waits for what runs in it: `main` with `runBlocking { }`
+  as the scope does not end before every client and server is closed.
 - Error codes come back as responses (`response.isSuccess`). What fails at runtime throws a `CoapException`, with a
   `reason` such as `RESPONSE_TIMEOUT`, `RESET` or `TRANSPORT_UNAVAILABLE`; every protocol's exception extends
-  `KcoapException`, so one `catch` covers kcoap. `IllegalArgumentException` and `IllegalStateException` mean a
-  mistake in the calling code, such as a string that is not a CoAP URI.
+  `KcoapException`, so one `catch` covers what their calls report at runtime. The platform's sockets are apart: `bind`
+  throws an `IOException` too, such as for a port that is taken. `IllegalArgumentException` and `IllegalStateException`
+  mean a mistake in the calling code, such as a string that is not a CoAP URI.
 - `CoapClientConfig { ... }` and `CoapEndpointConfig { ... }` are builders: set what you need, the rest keeps its
-  default.
+  default. In the block an option's name means the option, so a value from a property of your class with the same name
+  is `this@YourClass.security` ([guide](guide-client-server.md#tuning-the-endpoint)).
+
+The examples on this page leave out the imports. Messages, URIs and responses are in `dev.kcoap.coap`, with clients in
+`.client`, servers in `.server` and `CoapException` and `CoapEndpointConfig` in `.stack`. The sockets are in
+`dev.kcoap.transport.ktor`, WebSockets in `.websocket` below it, `DefaultCryptoBackend` in `dev.kcoap.crypto.backend`,
+and the rest in the package with the name of its module, such as `dev.kcoap.oscore` or `dev.kcoap.edhoc.oscore`.
 
 The [client and server guide](guide-client-server.md) goes on from here: Observe, block-wise bodies, discovery,
 TCP and WebSockets, Q-Block, endpoint tuning and tests on virtual time.
@@ -201,10 +209,14 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
   are new in this process run, as EDHOC's are.
 - **One live context per key.** Derive a pre-shared context once per process and share it, as `clientContext` is
   meant to be used; never derive it twice at the same time from the same store and context name, from two screens
-  say. Two live contexts hand out the same sequence numbers, so one nonce would protect two messages under one
-  Sender Key, which RFC 8613 §7.2 forbids and kcoap cannot detect
-  ([kcoap-oscore](../kcoap-oscore/README.md#sequence-numbers-and-freshness)). On the server, the one
-  `OscoreServer` holds the context for every request.
+  say. Two live contexts would hand out the same sequence numbers, so one nonce would protect two messages under one
+  Sender Key, which RFC 8613 §7.2 forbids. kcoap stops a context that finds another one's value in its store, but
+  not two that are derived at the same moment ([kcoap-oscore](../kcoap-oscore/README.md#sequence-numbers-and-freshness)).
+  On the server, the one `OscoreServer` holds the context for every request.
+- **One store per server that a client talks to.** The store tells contexts apart by their IDs, not by their keys. A
+  client that is `0x00` to two servers, both `0x01`, gives each context a store of its own, such as a directory. Do so
+  from the start: in an empty store the numbers begin at zero again, which takes
+  [new keys](../kcoap-oscore/README.md#sequence-numbers-and-freshness).
 - **It fails closed** ([ADR 0008](adr/0008-fail-closed-message-security.md)). With `security` set, every resource
   takes OSCORE requests only, unless its `AccessPolicy` says otherwise; a plain request gets 4.01 before any handler
   runs. A client without a context for a server sends nothing and fails with `CoapException(SECURITY)`, and it acts
@@ -213,12 +225,11 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
 ## EDHOC, then OSCORE
 
 EDHOC (RFC 9528) authenticates both sides with their credentials and gives them a fresh OSCORE context; with the
-combined request of RFC 9668 the whole handshake takes two round trips. Each side has a credential, here a CWT
-Claims Set with an Ed25519 key, and trusts the other's:
+combined request of RFC 9668 the whole handshake takes two round trips. Each side has a credential and trusts the
+other's. Here it is a raw public key: a CWT Claims Set (CCS) with an Ed25519 key and a name for it:
 
 ```kotlin
-suspend fun credential(subject: String, kid: Byte): LocalCredential {
-    val keys = crypto.generateKeyPair(KeyType.ED25519)
+fun credential(subject: String, kid: Byte, keys: KeyPair): LocalCredential {
     val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
     return LocalCredential(
         AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
@@ -243,12 +254,32 @@ fun responderConfig(server: LocalCredential, client: LocalCredential) = EdhocRes
 )
 ```
 
+`keys` comes from `crypto.generateKeyPair(KeyType.ED25519)`. A real client and server make their keys once and keep
+them, on the JVM for example so:
+
+```kotlin
+/** The key pair in [file], made when there is none. Whoever reads the file can pretend to be this side. */
+suspend fun storedKeys(file: Path): KeyPair {
+    if (!Files.exists(file)) {
+        val made = crypto.generateKeyPair(KeyType.ED25519)
+        val both = (made.privateKey as SoftwarePrivateKey).encoded() + made.publicKey // 32 bytes each
+        val ownerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+        Files.write(Files.createFile(file, ownerOnly), both)
+    }
+    val stored = Files.readAllBytes(file)
+    return crypto.importKeyPair(KeyType.ED25519, stored.copyOfRange(0, 32), stored.copyOfRange(32, 64))
+}
+```
+
+The other side never sees that file. Give it the bytes of `credential("client", 0x0c, keys).credential.encoded`, which
+hold only the public key, and let it read them with `AuthenticationCredential.ccs(bytes)` for its `TrustedCredentials`.
+
 The server mounts the EDHOC resource and verifies OSCORE, the combined request included, against the contexts
 EDHOC adds; the client runs the handshake and installs the protection it returns:
 
 ```kotlin
 suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig): CoapServer {
-    val contexts = InMemoryContextRepository() // one context per handshake: bound it in production
+    val contexts = InMemoryContextRepository() // one context per handshake, 20 000 at most
     val edhoc = EdhocServer(config, crypto, contexts)
     val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
     return CoapServer(KtorUdpTransport.bind("0.0.0.0", 5683), scope, CoapServerConfig(security = security)) {
@@ -263,12 +294,12 @@ suspend fun edhocServer(scope: CoroutineScope, config: EdhocResponderConfig): Co
 }
 
 suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
-    val security = PeerSecurity()
-    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { this.security = security })
+    val peers = PeerSecurity()
+    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = peers })
     val server = CoapUri.parse("coap://127.0.0.1:5683")
     // message_1 and message_2 here; message_3 rides on the first OSCORE request (RFC 9668).
     val (_, protection) = EdhocClientHandshake.over(client, server, config, crypto).runCombined()
-    security.install(client, server, protection)
+    peers.install(client, server, protection)
     println(client.get("coap://127.0.0.1:5683/lights").payloadAsText())
     client.close()
 }
@@ -277,18 +308,27 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
 - EDHOC offers and accepts only the cipher suites the backend runs (`CipherSuite.isSupportedBy(crypto, method)`), so
   a list that names suites a platform lacks still works there. Suites 2 and 3 (P-256) are the ones RFC 9528 makes
   mandatory; suite 0 (X25519, Ed25519) is used here because its credentials are short.
-- Pinning the peer's credential (`TrustedCredentials`) is how kcoap trusts one today: it ships no X.509 path
-  validator yet, so an `x5chain` is trusted by pinning or by a `CertificateValidator` you supply
-  ([kcoap-edhoc](../kcoap-edhoc/README.md)).
+- The example pins the peer's credential (`TrustedCredentials`). To trust whatever certificate an authority issued,
+  give it an `X509PathValidator` with that authority's certificate and the name you expect. It does not check
+  revocation ([kcoap-edhoc](../kcoap-edhoc/README.md#certificates-trust-and-authorization)).
 - A production `EdhocServer` bounds its repository and its pending handshakes; the
   [kcoap-edhoc-oscore README](../kcoap-edhoc-oscore/README.md) says how, and what a handler learns about its peer.
+- `runCombined()` and `run()` return the EDHOC session too, for the peer's credential
+  (`session.edhoc.peerCredential`). Its secrets are wiped, since the
+  OSCORE keys can be derived again from them (RFC 9528 §9.8). For more keys from its exporter, pass
+  `keepsSessionKeys = true` to the handshake and destroy the session yourself.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
   not answer with EDHOC at all.
+- After `runCombined()` the server has not seen the client's credential yet: message_3 brings it with the first request.
+  A client that the server refuses therefore fails there, with `CoapException(UNVERIFIED_RESPONSE)`. The EDHOC error is
+  the body of `exception.response`, with Content-Format `EDHOC_CBOR_SEQ` (`EdhocError.decode`), and nothing has verified
+  it. Running EDHOC again does not help before the server knows the credential.
 
 ## Post-quantum EDHOC
 
-On the JVM and Android, `kcoap-crypto-bc` adds ML-KEM and ML-DSA to the platform's classical cryptography, and
+On the JVM and Android, `kcoap-crypto-bc` adds ML-KEM and ML-DSA to the platform's classical cryptography (and on
+Android the X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks), and
 EDHOC then also runs suite -24 (ML-KEM-512, ML-DSA-44; libedhoc's private suite of draft-ietf-lake-pqsuites):
 
 ```kotlin
@@ -298,13 +338,13 @@ val postQuantum = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 
 Pass `postQuantum` wherever `crypto` goes above, list `CipherSuite.SUITE_PQC_1` in the configurations, and give each
 side an ML-DSA-44 credential (a `CoseKey` of type `AKP` with `SignatureAlgorithm.ML_DSA_44`). Its message_2 and
-message_3 exceed a UDP datagram and travel block-wise, and the combined request does not yet fall back to the
-sequential flow when message_3 is too large to combine (RFC 9668 §3.2.2 step 3.1), so the client takes `run()`
-rather than `runCombined()` and installs the context it returns:
+message_3 exceed a UDP datagram and travel block-wise. So message_3 never fits a combined request:
+`runCombined()` finds that out at the first request and sends message_3 alone ahead of it (RFC 9668 §3.2.2 step
+3.1). The client here takes `run()`, which does the same before it returns, and installs the context:
 
 ```kotlin
 val session = EdhocClientHandshake.over(client, server, config, postQuantum).run() // message_1 to message_3
-security.install(client, server, OscoreClient(session.oscore))
+peers.install(client, server, OscoreClient(session.oscore))
 ```
 
 Suite -24 is cross-tested against libedhoc in both roles with EDHOC's own messages
@@ -326,10 +366,22 @@ That client sends `coap+tcp`, `coaps+tcp` (the TLS connector, on the JVM and And
 `coaps+ws` where the WebSocket connector's own engine authenticates the server: on Apple, in browsers and on
 Node.js. On the JVM and Android, give the connector an `HttpClient` whose engine checks host names, such as OkHttp
 or (on the JVM) the Java engine, for `coaps+ws`; not CIO, whose name check falls short of RFC 9525 §6
-([platforms](platforms.md#clients)). A request whose scheme the endpoint cannot serve, `coaps` included, fails with
-`CoapException(TRANSPORT_UNAVAILABLE)` before anything is sent. Servers over TCP and WebSockets are in the
-[guide](guide-client-server.md#over-tcp-and-websockets); TLS for servers ends at a reverse proxy
-([platforms](platforms.md#servers)).
+([platforms](platforms.md#clients)). ktor sets no limit on what a server can make such a client queue, and the engines
+take different ones; this is the one for OkHttp ([the others](../kcoap-transport-ktor-websocket/README.md#limits-for-a-client-of-your-own)):
+
+```kotlin
+val http = HttpClient(OkHttp) {
+    install(WebSockets) {
+        channels { incoming = bounded(512, ChannelOverflow.CLOSE); outgoing = bounded(8) }
+    }
+}
+val client = CoapClient(listOf(KtorWebSocketConnector(http)), scope)
+```
+
+A request whose scheme the endpoint cannot serve, `coaps` included, fails with `CoapException(TRANSPORT_UNAVAILABLE)`
+before anything is sent. Servers over TCP and WebSockets are in the
+[guide](guide-client-server.md#over-tcp-and-websockets); `coaps+tcp` servers have `KtorTlsListener` on the JVM and a
+reverse proxy elsewhere ([platforms](platforms.md#servers)).
 
 ## Next steps
 

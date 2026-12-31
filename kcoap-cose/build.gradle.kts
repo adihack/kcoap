@@ -10,5 +10,8 @@ kotlin {
             api(project(":kcoap-crypto"))
             implementation(project(":kcoap-common"))
         }
+        commonTest.dependencies {
+            implementation(project(":kcoap-testkit"))
+        }
     }
 }

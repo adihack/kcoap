@@ -1,7 +1,7 @@
 # kcoap-testkit
 
 An in-memory datagram network and in-memory connections for tests: of kcoap itself, and of
-applications built on it.
+applications built on it. Its API may change in any minor release ([versioning](../docs/versioning.md#api-tiers)).
 
 - `InMemoryNetwork`: attaches `InMemoryTransport`s (a `DatagramTransport` each) at UDP-style
   addresses and delivers datagrams between them in memory.

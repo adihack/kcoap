@@ -37,8 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * - `POST /report`: the outcome the page saw, handed to the server's report callback, for the headless-browser
  *   check.
  *
- * Page and CoAP share one origin, so the page needs no CORS and the WebSocket goes where the page came from. In
- * production the same application runs behind TLS, and the page then speaks `coaps+ws`.
+ * Page and CoAP share one origin, so the page needs no CORS and the WebSocket goes where the page came from. The
+ * listener accepts pages of its own origin and refuses others (RFC 6455 §10.2), so there is no page to list in its
+ * `allowedOrigins`. In production the same application runs behind TLS, and the page then speaks `coaps+ws`.
  *
  * The sample hands a session to anyone who asks, and every session may read `lights`: OSCORE here protects the
  * exchange, it does not decide who may make it. In production `/oscore-session` sits behind the application's own
@@ -88,6 +89,12 @@ class SampleServer private constructor(
             val http = embeddedServer(CIO, host = host, port = port) {
                 install(WebSockets) {
                     pingPeriodMillis = 0 // RFC 8323 §4.4: CoAP pings test the connection, not WebSocket pings
+                    // Without limits one client could fill the server's memory; ktor sets none by default.
+                    maxFrameSize = KtorWebSocketListener.DEFAULT_MAX_FRAME_SIZE
+                    channels {
+                        incoming = bounded(8)
+                        outgoing = bounded(8)
+                    }
                 }
                 routing {
                     coapOverWebSockets(listener)

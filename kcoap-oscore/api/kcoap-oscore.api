@@ -19,11 +19,18 @@ public final class dev/kcoap/oscore/FreshnessPolicy : java/lang/Enum {
 }
 
 public final class dev/kcoap/oscore/InMemoryContextRepository : dev/kcoap/oscore/MutableSecurityContextRepository {
+	public static final field Companion Ldev/kcoap/oscore/InMemoryContextRepository$Companion;
+	public static final field DEFAULT_MAX_ESTABLISHED_CONTEXTS I
 	public fun <init> ()V
+	public synthetic fun <init> (IJLkotlin/time/TimeSource;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IJLkotlin/time/TimeSource;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun add (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun addIfAbsent (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun find ([B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun remove (Ldev/kcoap/oscore/SecurityContext;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/oscore/InMemoryContextRepository$Companion {
 }
 
 public abstract interface class dev/kcoap/oscore/MutableSecurityContextRepository : dev/kcoap/oscore/SecurityContextRepository {
@@ -37,13 +44,18 @@ public final class dev/kcoap/oscore/OscoreClient : dev/kcoap/coap/security/Clien
 	public synthetic fun <init> (Ldev/kcoap/oscore/ClientContextResolver;Ldev/kcoap/log/LoggerFactory;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ldev/kcoap/oscore/SecurityContext;Ldev/kcoap/log/LoggerFactory;)V
 	public synthetic fun <init> (Ldev/kcoap/oscore/SecurityContext;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun cacheScope (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun prepareBody (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class dev/kcoap/oscore/OscoreError : java/lang/Enum {
+	public static final field ALREADY_PROTECTED Ldev/kcoap/oscore/OscoreError;
+	public static final field CONTEXT_NOT_DERIVED Ldev/kcoap/oscore/OscoreError;
 	public static final field CONTEXT_NOT_FOUND Ldev/kcoap/oscore/OscoreError;
 	public static final field DECODE_FAILED Ldev/kcoap/oscore/OscoreError;
 	public static final field DECRYPTION_FAILED Ldev/kcoap/oscore/OscoreError;
+	public static final field MESSAGE_TOO_LARGE Ldev/kcoap/oscore/OscoreError;
 	public static final field REPLAY Ldev/kcoap/oscore/OscoreError;
 	public static final field SEQUENCE_EXHAUSTED Ldev/kcoap/oscore/OscoreError;
 	public final fun getDiagnostic ()Ljava/lang/String;
@@ -101,6 +113,7 @@ public final class dev/kcoap/oscore/SecurityContext {
 	public final fun getName ()Ljava/lang/String;
 	public final fun getRecipientId ()[B
 	public final fun getSenderId ()[B
+	public final fun isObserved ()Z
 	public final fun peekSequenceNumber (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
@@ -113,6 +126,7 @@ public final class dev/kcoap/oscore/SecurityContext$Companion {
 public final class dev/kcoap/oscore/SecurityContextParameters {
 	public fun <init> ([B[B[B[B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/HashAlgorithm;ZI)V
 	public synthetic fun <init> ([B[B[B[B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/HashAlgorithm;ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun destroy ()V
 	public final fun getAeadAlgorithm ()Ldev/kcoap/crypto/AeadAlgorithm;
 	public final fun getHkdfAlgorithm ()Ldev/kcoap/crypto/HashAlgorithm;
 	public final fun getIdContext ()[B

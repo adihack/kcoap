@@ -19,20 +19,26 @@ package dev.kcoap.oscore
  *
  * At most one live context may use a store under one context name. Discard the previous context before
  * deriving it again from the same store: the store keeps one limit per name and cannot tell two contexts
- * apart, so both would hand out the same numbers ([SecurityContext.derive] explains how).
+ * apart, not even two with different keys ([SecurityContext.derive] explains what happens). A context [load]s its value
+ * again before each [store], and stops when another one has changed it.
  */
 public interface SequenceNumberStore {
-    /** The last value [store]d for [contextName], or null when the store never saw that context. */
+    /**
+     * The value that was [store]d last for [contextName], exactly, or null when the store never saw that context. A
+     * context takes any other value for that of another context under its name and stops, so a store must not round it up
+     * or add a margin. None is needed: every number in use is below the value.
+     */
     public suspend fun load(contextName: String): Long?
 
     /**
      * Records that numbers below [limit] may have been used by the context [contextName].
      *
-     * - Durable when it returns: after a crash or power loss right afterwards, [load] returns at least
-     *   [limit].
+     * - Durable when it returns: after a crash or power loss right afterwards, [load] returns [limit].
      * - It may throw or be cancelled. The persisted value is then the previous or the new limit, never a
      *   torn or lower one. The context assumes nothing was persisted: it hands out no number at or above
-     *   the previous limit and writes again on its next use. Its exception reaches the caller unchanged.
+     *   the previous limit and writes again on its next use. The call that needed the number fails with the store's
+     *   exception as a cause: [SecurityContext.derive] with an [OscoreException], a request of the client with a
+     *   `CoapException` of reason `SECURITY`.
      * - The limits of one context never decrease; a retry repeats the same value.
      */
     public suspend fun store(contextName: String, limit: Long)

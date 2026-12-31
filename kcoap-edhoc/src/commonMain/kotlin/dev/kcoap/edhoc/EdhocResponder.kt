@@ -1,6 +1,7 @@
 package dev.kcoap.edhoc
 
 import dev.kcoap.common.KcoapException
+import dev.kcoap.common.asException
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.UnsupportedAlgorithmException
@@ -66,6 +67,7 @@ public class EdhocResponder(
     public val session: EdhocSession?
         get() = when (val current = state) {
             is State.Completed -> current.session
+            is State.Finished -> current.session
             is State.Persisted -> current.session
             else -> null
         }
@@ -132,7 +134,7 @@ public class EdhocResponder(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun createMessage2(): ByteArray {
         val verified = expect<State.VerifiedMessage1>("createMessage2")
-        return step("message_2") {
+        return step("message_2") { secrets ->
             val (method, suite, initiatorConnectionIdentifier) = verified.negotiation
             val keySchedule = verified.keySchedule
             val own = config.credentialFor(method, suite)!!
@@ -158,11 +160,11 @@ public class EdhocResponder(
                 val kind = method.responderAuthentication
                 // PRK_3e2m = EDHOC_Extract( SALT_3e2m, G_RX ) with static DH (RFC 9528 §4.1.1.2).
                 prk3e2m = if (kind == AuthenticationKind.STATIC_DH) {
-                    val salt3e2m = keySchedule.salt3e2m(prk2e, th2)
-                    val gRX = exchange.staticAgreementWithShare(own.privateKey, verified.gX)
+                    val salt3e2m = secrets.hold(keySchedule.salt3e2m(prk2e, th2))
+                    val gRX = secrets.hold(exchange.staticAgreementWithShare(own.privateKey, verified.gX))
                     record("SALT_3e2m", salt3e2m)
                     record("G_RX", gRX)
-                    keySchedule.extract(salt3e2m, gRX).also { wipeAll(salt3e2m, gRX) }
+                    keySchedule.extract(salt3e2m, gRX)
                 } else {
                     prk2e.copyOf()
                 }
@@ -175,7 +177,7 @@ public class EdhocResponder(
                 val signatureOrMac2 = authenticator.create(mac2, input, kind, own.privateKey)
                 val plaintext2 =
                     AuthenticatedPlaintext(connectionIdentifier, own.identifier, signatureOrMac2, ead).encode()
-                val keystream2 = keySchedule.keystream2(prk2e, th2, plaintext2.size)
+                val keystream2 = secrets.hold(keySchedule.keystream2(prk2e, th2, plaintext2.size))
                 val message2 = SingleByteStringMessage.encode(share.gY + Handshake.xor(plaintext2, keystream2))
                 val th3 = keySchedule.nextTranscriptHash(th2, plaintext2, own.credential.encoded)
                 record("PRK_3e2m", prk3e2m)
@@ -184,7 +186,6 @@ public class EdhocResponder(
                 record("PLAINTEXT_2", plaintext2)
                 record("KEYSTREAM_2", keystream2)
                 record("TH_3", th3)
-                wipeAll(keystream2)
 
                 // Y is still needed for G_IY when the Initiator authenticates with static DH (RFC 9528 §4.1.1.3).
                 val keepY = method.initiatorAuthentication == AuthenticationKind.STATIC_DH
@@ -217,27 +218,26 @@ public class EdhocResponder(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun processMessage3(message3: ByteArray): EdhocSession {
         val waiting = expect<State.WaitingForMessage3>("processMessage3")
-        return step("message_3") {
+        return step("message_3") { secrets ->
             log.trace { "message_3 ${log.payload(message3)}" }
             if (MessageReader.startsWithInteger(message3)) throw EdhocPeerErrorException(Handshake.peerError(message3))
             val (method, suite, initiatorConnectionIdentifier) = waiting.negotiation
             val keySchedule = waiting.keySchedule
             val ciphertext3 = SingleByteStringMessage.decode(message3, "message_3")
             val th3 = waiting.th3
-            val k3 = keySchedule.k3(waiting.prk3e2m, th3)
-            val iv3 = keySchedule.iv3(waiting.prk3e2m, th3)
+            val k3 = secrets.hold(keySchedule.k3(waiting.prk3e2m, th3))
+            val iv3 = secrets.hold(keySchedule.iv3(waiting.prk3e2m, th3))
             record("K_3", k3)
             record("IV_3", iv3)
             val aad3 = Handshake.encrypt0Aad(th3)
             val plaintext3 = Handshake.decrypt(crypto, suite, k3, iv3, ciphertext3, aad3, "message_3")
-            wipeAll(k3, iv3)
             record("PLAINTEXT_3", plaintext3)
             val received = AuthenticatedPlaintext.decode(plaintext3, withConnectionIdentifier = false, "PLAINTEXT_3")
             config.eadHandler.receive(EdhocMessage.MESSAGE_3, received.ead)
-            val verified = verifyMessage3(waiting, received)
+            val verified = verifyMessage3(waiting, received, secrets)
             val th4 = keySchedule.nextTranscriptHash(th3, plaintext3, verified.credential.encoded)
-            val prkOut = keySchedule.prkOut(verified.prk, th4)
-            val prkExporter = keySchedule.prkExporter(prkOut)
+            val prkOut = secrets.hold(keySchedule.prkOut(verified.prk, th4))
+            val prkExporter = secrets.hold(keySchedule.prkExporter(prkOut))
             record("PRK_4e3m", verified.prk)
             record("MAC_3", verified.mac)
             record("TH_4", th4)
@@ -248,13 +248,12 @@ public class EdhocResponder(
                 waiting.responderConnectionIdentifier, received.credentialIdentifier, verified.credential,
                 prkOut, prkExporter, crypto,
             )
-            wipeAll(prkOut, prkExporter)
-            waiting.destroy(log)
             log.debug {
                 "message_3 verified: ID_CRED_I ${received.credentialIdentifier}, EAD_3 ${received.ead.describe()}; " +
                     "session completed"
             }
-            state = State.Completed(waiting.negotiation, session, keySchedule, verified.prk, th4)
+            state = State.Completed(waiting.negotiation, session, keySchedule, verified.prk.copyOf(), th4)
+            waiting.destroy(log)
             session
         }
     }
@@ -263,6 +262,7 @@ public class EdhocResponder(
     private suspend fun verifyMessage3(
         waiting: State.WaitingForMessage3,
         received: AuthenticatedPlaintext,
+        secrets: StepSecrets,
     ): VerifiedPeer {
         val (method, suite) = waiting.negotiation
         val keySchedule = waiting.keySchedule
@@ -274,19 +274,20 @@ public class EdhocResponder(
         val candidates = Handshake.resolvePeer(config.credentialResolver, received.credentialIdentifier, kind, suite)
         // PRK_4e3m = EDHOC_Extract( SALT_4e3m, G_IY ) when the Initiator uses static DH (RFC 9528 §4.1.1.3).
         val salt4e3m =
-            if (kind == AuthenticationKind.STATIC_DH) keySchedule.salt4e3m(waiting.prk3e2m, waiting.th3) else null
-        val verified = authenticator.firstVerified(
+            if (kind == AuthenticationKind.STATIC_DH) secrets.hold(keySchedule.salt4e3m(waiting.prk3e2m, waiting.th3)) else null
+        return authenticator.firstVerified(
+            "Signature_or_MAC_3",
             candidates,
             kind,
             received.signatureOrMac,
             prkFor = { candidate ->
                 if (salt4e3m == null) {
-                    waiting.prk3e2m.copyOf()
+                    secrets.hold(waiting.prk3e2m.copyOf())
                 } else {
-                    val gIY = waiting.exchange.staticAgreement(waiting.ephemeralKey!!, candidate.publicKey)
+                    val gIY = secrets.hold(waiting.exchange.staticAgreement(waiting.ephemeralKey!!, candidate.publicKey))
                     record("SALT_4e3m", salt4e3m)
                     record("G_IY", gIY)
-                    keySchedule.extract(salt4e3m, gIY).also { wipeAll(gIY) }
+                    secrets.hold(keySchedule.extract(salt4e3m, gIY))
                 }
             },
             inputFor = { candidate ->
@@ -295,8 +296,6 @@ public class EdhocResponder(
                 )
             },
         )
-        wipeAll(salt4e3m)
-        return verified ?: throw EdhocException.authenticationFailed("Verification of Signature_or_MAC_3 failed")
     }
 
     /**
@@ -306,17 +305,16 @@ public class EdhocResponder(
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun createMessage4(): ByteArray {
         val completed = expect<State.Completed>("createMessage4")
-        return step("message_4") {
+        return step("message_4") { secrets ->
             val keySchedule = completed.keySchedule
             val ead = config.eadHandler.produce(EdhocMessage.MESSAGE_4)
-            val k4 = keySchedule.k4(completed.prk4e3m, completed.th4)
-            val iv4 = keySchedule.iv4(completed.prk4e3m, completed.th4)
+            val k4 = secrets.hold(keySchedule.k4(completed.prk4e3m, completed.th4))
+            val iv4 = secrets.hold(keySchedule.iv4(completed.prk4e3m, completed.th4))
             record("K_4", k4)
             record("IV_4", iv4)
             val ciphertext4 = Handshake.encrypt(
                 crypto, keySchedule.suite, k4, iv4, Plaintext4.encode(ead), Handshake.encrypt0Aad(completed.th4),
             )
-            wipeAll(k4, iv4)
             val message4 = SingleByteStringMessage.encode(ciphertext4)
             log.debug { "message_4: EAD_4 ${ead.describe()}" }
             log.trace { "message_4 ${log.payload(message4)}" }
@@ -324,6 +322,17 @@ public class EdhocResponder(
             state = State.Persisted(completed.negotiation, completed.session)
             message4
         }
+    }
+
+    /**
+     * Ends a session whose application profile has no message_4: wipes PRK_4e3m, which only message_4 needs (RFC 9528
+     * §9.8). [session] stays usable and [phase] [EdhocPhase.COMPLETED]; [createMessage4] is not allowed afterwards. It does
+     * nothing in any other phase. [EdhocSession.destroy] wipes the session's own keys.
+     */
+    public fun complete() {
+        val completed = state as? State.Completed ?: return
+        completed.destroy(log)
+        state = State.Finished(completed.negotiation, completed.session)
     }
 
     /**
@@ -342,13 +351,22 @@ public class EdhocResponder(
 
     /**
      * Runs one protocol step; any failure aborts the session and surfaces as an [EdhocException]. A missing
-     * algorithm is this side's failure, and the diagnostic says so instead of blaming the peer's input.
+     * algorithm is this side's failure, and the diagnostic says so instead of blaming the peer's input. The secrets
+     * the step holds are wiped however it ends.
      */
-    private inline fun <R> step(what: String, block: () -> R): R = try {
+    private inline fun <R> step(what: String, block: (StepSecrets) -> R): R {
+        val secrets = StepSecrets()
+        return try {
+            abortingOnFailure(what) { block(secrets) }
+        } finally {
+            secrets.wipe()
+        }
+    }
+
+    private inline fun <R> abortingOnFailure(what: String, block: () -> R): R = try {
         block()
     } catch (e: EdhocException) {
         abortWith(e)
-        log.warn { "$what failed: ${e.message}" }
         throw e
     } catch (e: CancellationException) {
         abortWith(EdhocException.unspecified("Cancelled while processing $what", e))
@@ -356,9 +374,9 @@ public class EdhocResponder(
     } catch (e: UnsupportedAlgorithmException) {
         val failure = EdhocException.unavailable(e.algorithm, e)
         abortWith(failure)
-        log.warn { "$what failed: ${failure.message}" }
         throw failure
-    } catch (e: Exception) {
+    } catch (thrown: Throwable) {
+        val e = thrown.asException()
         val failure = EdhocException.unspecified("Processing $what failed", e)
         abortWith(failure)
         log.warn(e) { "$what failed" }
@@ -432,6 +450,9 @@ public class EdhocResponder(
         ) : State(EdhocPhase.COMPLETED) {
             override fun destroy(log: Logger) = wipeAll(prk4e3m)
         }
+
+        /** [Completed] without the key for message_4. */
+        class Finished(override val negotiation: Negotiation, val session: EdhocSession) : State(EdhocPhase.COMPLETED)
 
         class Persisted(override val negotiation: Negotiation, val session: EdhocSession) : State(EdhocPhase.PERSISTED)
 

@@ -8,7 +8,6 @@ import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
-import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
@@ -39,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -183,6 +183,111 @@ class ObserveTest {
         assertEquals(0, counter.observerCount)
     }
 
+    /** An observable resource whose handler returns [reply]. */
+    private class Changing(var reply: CoapResponse) : ObservableResource("changing") {
+        override suspend fun handleGet(context: RequestContext): CoapResponse = reply
+
+        fun change(newReply: CoapResponse) {
+            reply = newReply
+            notifyObservers()
+        }
+    }
+
+    private fun content(format: Int?, text: String = "x") =
+        CoapResponse(CoapCode.CONTENT, OptionSet.build { format?.let { contentFormat(it) } }, text.encodeToByteArray())
+
+    /** Observes [first] and then lets the handler return [second]: the codes that arrive, up to the end of the flow. */
+    private suspend fun TestScope.codesOf(
+        first: CoapResponse,
+        second: CoapResponse,
+        accept: Int? = null,
+        qBlock: Boolean = false,
+    ): List<CoapCode> {
+        val fixture = StackFixture(this)
+        val resource = Changing(first)
+        val serverConfig = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)
+        val server = fixture.server(serverConfig) { add(resource) }
+        val mode = if (qBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF
+        val client = fixture.client(CoapClientConfig { this.qBlock = QBlockClientConfig(mode = mode) })
+        val codes = mutableListOf<CoapCode>()
+        val uri = CoapUri.parse(fixture.uri(server, "/changing"))
+        val request = CoapRequest(CoapCode.GET, uri, OptionSet.build { accept?.let { accept(it) } })
+        val observing = launch { client.observe(request).collect { codes += it.code } }
+        delay(2.seconds)
+        assertEquals(1, resource.observerCount)
+        resource.change(first)
+        delay(20.seconds)
+        assertEquals(listOf(first.code, first.code), codes, "a notification in the registration's format arrives")
+        resource.change(second)
+        delay(20.seconds)
+        if (observing.isActive) {
+            assertEquals(1, resource.observerCount)
+            observing.cancel()
+        } else {
+            assertEquals(0, resource.observerCount)
+            assertEquals(
+                EndpointEvent.ObserverRemoved.Reason.ERROR_RESPONSE,
+                fixture.events.filterIsInstance<EndpointEvent.ObserverRemoved>().single().reason,
+            )
+        }
+        return codes.drop(2)
+    }
+
+    /**
+     * RFC 7641 §4.2: the Content-Format of a 2.xx notification MUST be the one of the initial response, else the server
+     * SHOULD send 4.06 and MUST remove the observer. No format at all is another one than any format.
+     */
+    @Test
+    fun rfc7641Section4_2ANotificationInAnotherContentFormatEndsTheObservationWith4_06() = runTest {
+        val cbor = content(ContentFormat.CBOR)
+        val text = content(ContentFormat.TEXT_PLAIN)
+        val none = content(null)
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, text))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, text, accept = ContentFormat.CBOR), "with Accept, as a GET would get")
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, none, accept = ContentFormat.CBOR))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(cbor, none))
+        assertEquals(listOf(CoapCode.NOT_ACCEPTABLE), codesOf(none, cbor))
+        assertEquals(listOf(CoapCode.CONTENT), codesOf(none, content(null, "y")))
+        assertEquals(listOf(CoapCode.CONTENT), codesOf(cbor, content(ContentFormat.CBOR, "y"), accept = ContentFormat.CBOR))
+    }
+
+    /** RFC 9177 §4.5: the same for notifications that go as Q-Block2 bodies. */
+    @Test
+    fun rfc7641Section4_2ANotificationBodyInAnotherContentFormatEndsTheObservationWith4_06() = runTest {
+        val large = "x".repeat(3000)
+        assertEquals(
+            listOf(CoapCode.NOT_ACCEPTABLE),
+            codesOf(content(ContentFormat.CBOR, large), content(ContentFormat.TEXT_PLAIN, large), qBlock = true),
+        )
+    }
+
+    /** RFC 7252 §5.10.4: 4.06 is sent "unless another error code takes precedence for this response". */
+    @Test
+    fun rfc7252Section5_10_4AnErrorOfTheHandlerTakesPrecedenceOver4_06() = runTest {
+        assertEquals(listOf(CoapCode.FORBIDDEN), codesOf(content(ContentFormat.CBOR), CoapResponse(CoapCode.FORBIDDEN), accept = ContentFormat.CBOR))
+    }
+
+    /**
+     * RFC 7641 §3.2: a 2.03 carries no representation and so no format. It passes among notifications in any format,
+     * and after a registration answered with 2.03 the first representation decides the format.
+     */
+    @Test
+    fun rfc7641Section3_2AValidNotificationHasNoContentFormat() = runTest {
+        val valid = CoapResponse(CoapCode.VALID, OptionSet.build { etag(byteArrayOf(1)) })
+        assertEquals(listOf(CoapCode.VALID), codesOf(content(ContentFormat.CBOR), valid))
+
+        val fixture = StackFixture(this)
+        val resource = Changing(valid)
+        val server = fixture.server { add(resource) }
+        val codes = async { fixture.client().observe(fixture.uri(server, "/changing")).toList().map { it.code } }
+        delay(1.seconds)
+        for (reply in listOf(content(ContentFormat.CBOR), valid, content(ContentFormat.CBOR), content(ContentFormat.TEXT_PLAIN))) {
+            resource.change(reply)
+            delay(5.seconds)
+        }
+        assertEquals(listOf(CoapCode.VALID, CoapCode.CONTENT, CoapCode.VALID, CoapCode.CONTENT, CoapCode.NOT_ACCEPTABLE), codes.await())
+    }
+
     @Test
     fun rfc7641Section4_5AnUnacknowledgedNotificationRemovesTheObserver() = runTest {
         val fixture = StackFixture(this)
@@ -231,6 +336,38 @@ class ObserveTest {
         job.cancel()
     }
 
+    /**
+     * A departure from RFC 7641 §4.4, which wants the current value on a retransmission: the message goes again as it was,
+     * since its state is still the latest. The value moves with the state (§4.5.2), so the client is never misled.
+     */
+    @Test
+    fun rfc7641Section4_4ARetransmittedNotificationKeepsItsObserveValueUntilTheStateChanges() = runTest {
+        val fixture = StackFixture(this)
+        val counter = Counter()
+        val server = fixture.server { add(counter) }
+        val (first, second) = fixture.client() to fixture.client()
+        for (client in listOf(first, second)) {
+            backgroundScope.launch { client.observe(fixture.uri(server, "/counter")).collect {} }
+            delay(1.seconds)
+        }
+        // The first client's ACKs are lost, and the second one's notification takes the next value of the counter.
+        fixture.network.filter = { it.from != fixture.address(first.endpoint) }
+        counter.change(1)
+        delay(8.seconds)
+        counter.change(2)
+        delay(40.seconds)
+
+        val toFirst = fixture.traffic
+            .filter { it.from == fixture.address(server.endpoint) && it.to == fixture.address(first.endpoint) }
+            .mapNotNull { it.message }
+        val (old, new) = toFirst.drop(1).partition { it.payloadAsText() == "1" }
+        assertTrue(old.size > 1 && new.size > 1, "both were retransmitted: ${old.size}, ${new.size}")
+        for (copies in listOf(old, new)) {
+            assertEquals(1, copies.map { it.messageId to it.options.observe }.distinct().size, "the same message again")
+        }
+        assertTrue(new.first().options.observe!! > old.first().options.observe!!, "a later value for the later state")
+    }
+
     /** An observable value whose handler reads the value, then waits for [gate] while one is set. */
     private class Gated : ObservableResource("gated") {
         var value = 0
@@ -250,6 +387,46 @@ class ObserveTest {
         fun open() {
             gate?.complete(Unit)
             gate = null
+        }
+    }
+
+    /**
+     * RFC 7641 §4.1: a resource removed while the handler of a registration runs notifies nobody any more, so the
+     * registration is answered like a plain GET, without Observe, and the server keeps no observer, with RFC 7959 and
+     * with a Q-Block2 registration (RFC 9177 §4.5). One registered before the removal gets its 4.04 (§3.2).
+     */
+    @Test
+    fun rfc7641Section4_1AResourceRemovedWhileItsRegistrationIsAnsweredHasNoObserver() = runTest {
+        for (qBlock in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val gated = Gated()
+            val config = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = qBlock), amplification = AmplificationPolicy.OFF)
+            val server = fixture.server(config) { add(gated) }
+            val peer = QBlockPeer.of(fixture, server)
+            fun register(token: ByteArray) = CoapMessage.request(CoapCode.GET) {
+                this.token = token
+                options { uriPath("gated"); observe(0); if (qBlock) qBlock2(BlockOption(0, true, 6)) }
+            }
+
+            val early = peer.token()
+            peer.send(register(early))
+            assertEquals(0L, peer.drain().single().options.observe, "Q-Block $qBlock: registered while the resource is there")
+            gated.gate = CompletableDeferred()
+            val late = peer.token()
+            peer.send(register(late))
+            runCurrent()
+            server.root.remove("gated")
+            gated.open()
+            val messages = peer.drain().filter { it.isResponse }
+
+            assertEquals(CoapCode.NOT_FOUND, messages.single { it.hasToken(early) }.code, "Q-Block $qBlock")
+            val answer = messages.single { it.hasToken(late) }
+            assertEquals(CoapCode.CONTENT, answer.code, "Q-Block $qBlock: the handler's response")
+            assertNull(answer.options.observe, "Q-Block $qBlock: the client must not wait for notifications")
+            assertEquals(0, server.stats().observers, "Q-Block $qBlock: nothing counts against the observer limits")
+            val removed = fixture.events.filterIsInstance<EndpointEvent.ObserverRemoved>()
+            assertEquals(fixture.events.count { it is EndpointEvent.ObserverAdded }, removed.size, "Q-Block $qBlock: events in pairs")
+            assertTrue(removed.all { it.reason == EndpointEvent.ObserverRemoved.Reason.RESOURCE_REMOVED && it.path == "/gated" }, "$removed")
         }
     }
 
@@ -417,6 +594,30 @@ class ObserveTest {
         job.cancel()
     }
 
+    /** RFC 7252 §4.5: however many notifications a server sends in NON_LIFETIME, the client takes them all. */
+    @Test
+    fun rfc7252Section4_5NotificationsDoNotFillTheClientsDeduplicationCache() = runTest {
+        val fixture = StackFixture(this)
+        val resource = NonCounter()
+        val server = fixture.server { add(resource) }
+        val bounded = fixture.endpointConfig().toBuilder().apply { maxDeduplicationEntriesPerPeer = 5 }.build()
+        val client = fixture.client(endpointConfig = bounded)
+
+        val received = mutableListOf<String>()
+        val job = launch { client.observe(fixture.uri(server, "/non")).collect { received += it.payloadAsText() } }
+        runCurrent()
+        delay(1.seconds)
+        for (value in 1..20) {
+            resource.value = value
+            resource.notifyObservers()
+            delay(4.seconds)
+        }
+
+        assertEquals((0..20).map { "$it" }, received)
+        assertEquals(emptyList(), fixture.events.filterIsInstance<EndpointEvent.LimitReached>())
+        job.cancel()
+    }
+
     /**
      * RFC 7641 §4.5: only a resource that asks for Non-confirmable notifications gets them; any other type an
      * [ObservableResource] subclass names, an ACK for instance, asks for Confirmable ones, as before PeerLink.
@@ -444,10 +645,17 @@ class ObserveTest {
         job.cancel()
     }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.notificationTypes(security: ServerMessageSecurity?): List<CoapMessageType> {
+    private suspend fun kotlinx.coroutines.test.TestScope.notificationTypes(
+        security: ServerMessageSecurity?,
+        most: Int = CoapServerConfig.DEFAULT_MAX_NON_CONFIRMABLE_NOTIFICATIONS,
+    ): List<CoapMessageType> {
         val fixture = StackFixture(this)
         val resource = NonCounter()
-        val config = CoapServerConfig(security = security, nonConfirmableNotificationInterval = kotlin.time.Duration.ZERO)
+        val config = CoapServerConfig(
+            security = security,
+            nonConfirmableNotificationInterval = kotlin.time.Duration.ZERO,
+            maxNonConfirmableNotifications = most,
+        )
         val server = fixture.server(config) { add(resource) }
         val client = fixture.client()
         val received = Channel<String>(Channel.UNLIMITED)
@@ -465,12 +673,15 @@ class ObserveTest {
     @Test
     fun rfc7641Section7NonConfirmableNotificationsToAnUnauthenticatedClientAreInterspersedWithConfirmableOnes() = runTest {
         assertEquals(List(8) { CoapMessageType.NON } + CoapMessageType.CON + CoapMessageType.NON, notificationTypes(security = null))
+        val every = List(3) { listOf(CoapMessageType.NON, CoapMessageType.NON, CoapMessageType.CON) }.flatten()
+        assertEquals(every + CoapMessageType.NON, notificationTypes(security = null, most = 2))
     }
 
+    /** RFC 7641 §4.5: a client that went away gets no more than this many, and not those of a day. */
     @Test
-    fun rfc7641Section7AnAuthenticatedClientGetsNonConfirmableNotificationsOnly() = runTest {
+    fun rfc7641Section4_5SoAreThoseToAnAuthenticatedClientAfterAsManyAsTheServerAllows() = runTest {
         val identified = object : ServerMessageSecurity {
-            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) = object : UnprotectedRequest {
+            override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) = object : SimpleUnprotected {
                 override val message: CoapMessage = request
                 override val identity = object : SecurityIdentity {
                     override val description: String = "authenticated"
@@ -480,6 +691,9 @@ class ObserveTest {
             }
         }
         assertEquals(List(10) { CoapMessageType.NON }, notificationTypes(identified))
+        val every = List(2) { List(4) { CoapMessageType.NON } + CoapMessageType.CON }.flatten()
+        assertEquals(every, notificationTypes(identified, most = 4))
+        assertEquals(List(10) { CoapMessageType.CON }, notificationTypes(identified, most = 0))
     }
 
     @Test
@@ -639,7 +853,8 @@ class ObserveTest {
             }
         }
         val client = fixture.client()
-        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query"))).payload("q").build()
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse(fixture.uri(server, "/query")))
+            .payload("q").contentFormat(ContentFormat.TEXT_PLAIN).build()
         val first = client.observe(request).first()
         assertEquals("for q", first.payloadAsText())
         assertIs<ObservableResource>(server.root.child("query"))

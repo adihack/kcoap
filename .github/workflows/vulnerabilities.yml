@@ -1,0 +1,61 @@
+# Whether a library that ships with kcoap has a known vulnerability: scripts/check-vulnerabilities looks the resolved
+# versions up in the OSV database, and the OpenSSL inside cryptography-kotlin's Linux klib in the OpenSSL project's own
+# list. SECURITY.md says what happens then.
+#
+# Every day, since an advisory comes when it comes and nobody has to push anything for it. It fails until somebody
+# updates the library or writes down in gradle/accepted-vulnerabilities.txt why it does not matter; GitHub mails whoever
+# last changed the schedule. Not a required check: a new advisory must not stop pull requests that have nothing to do
+# with it. GitHub turns a schedule off after 60 days without a commit; it is turned on again under Actions.
+name: Known vulnerabilities
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'gradle/libs.versions.toml'
+      - 'gradle/accepted-vulnerabilities.txt'
+      - 'gradle/shipped-dependencies.init.gradle.kts'
+      - '**/build.gradle.kts'
+      - 'scripts/check-vulnerabilities*'
+      - '.github/workflows/vulnerabilities.yml'
+  pull_request:
+    paths:
+      - 'gradle/libs.versions.toml'
+      - 'gradle/accepted-vulnerabilities.txt'
+      - 'gradle/shipped-dependencies.init.gradle.kts'
+      - '**/build.gradle.kts'
+      - 'scripts/check-vulnerabilities*'
+      - '.github/workflows/vulnerabilities.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: vulnerabilities-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Libraries that ship with kcoap
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Test the check
+        run: scripts/check-vulnerabilities-test
+      - name: List the libraries
+        run: >-
+          ./gradlew --console=plain -I gradle/shipped-dependencies.init.gradle.kts --no-configuration-cache
+          shippedDependencies
+      - name: Look them up
+        run: scripts/check-vulnerabilities ./*/build/shipped-dependencies.txt

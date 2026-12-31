@@ -109,12 +109,10 @@ internal class QBlock1Receiver<R>(
             return listOf(QBlockAction.Reject(ref, CoapCode.BAD_REQUEST, "Block ${block.number} is beyond Size1 $size1"))
         }
         val previousHighest = received.highest
-        val isNew = received.addRange(block.number, units)
+        val isNew = hold(block.number, units, payload)
         if (received.highest > previousHighest) highestRef = ref
         if (isNew) {
             // Only progress counts: a duplicate must not put off asking for what is missing.
-            chunks[block.number] = payload
-            heldBytes += payload.size
             lastActivity = now
             retries = 0
         }
@@ -139,6 +137,27 @@ internal class QBlock1Receiver<R>(
             return listOf(QBlockAction.Send231(ref, setEnd))
         }
         return listOf(QBlockAction.NoResponse(ref))
+    }
+
+    /**
+     * Keeps what [payload], [units] blocks from [first] on, adds to the body; false when it adds nothing. BERT blocks
+     * may overlap: of one that does, only the numbers that are new are kept, or many of them would hold far more than
+     * the body.
+     */
+    private fun hold(first: Long, units: Long, payload: ByteArray): Boolean {
+        val new = (first until first + units).filter(received::add)
+        if (new.size.toLong() == units) {
+            chunks[first] = payload
+            heldBytes += payload.size
+        } else {
+            for (num in new) {
+                val start = ((num - first) * unit).toInt()
+                val chunk = payload.copyOfRange(start, minOf(start + unit, payload.size))
+                chunks[num] = chunk
+                heldBytes += chunk.size
+            }
+        }
+        return new.isNotEmpty()
     }
 
     /** When [onTimer] must run next, or null once the body ended. */

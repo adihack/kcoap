@@ -89,9 +89,13 @@
         </ul>
 
         <h2 id="status">Install status</h2>
+        <div class="callout callout-warning">
+          <span class="callout-title">Do not use 0.1.0 in production</span>
+          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
+        </div>
         <div class="callout callout-status">
           <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.1.0 is on Maven Central, its <code>linuxX64</code> artifacts included. CI runs every common test as native Linux code, and the WebSocket loopback test natively; the UDP and TCP adapter tests run on the JVM only, from the same common code.</p>
+          <p>kcoap 0.1.0 is on Maven Central, its <code>linuxX64</code> artifacts included. CI runs every common test as native Linux code, those over real UDP and TCP sockets and the WebSocket loopback test included.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -229,7 +233,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <h2 id="security">Keys and state on a gateway</h2>
         <ul>
           <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Linux recipe</a> uses POSIX calls with <code>fsync</code> on the file and its directory. It is not compiled or tested on Linux yet.</li>
-          <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Bound the security contexts on a long-running gateway: <code>InMemoryContextRepository</code> never evicts.</li>
+          <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Bound the security contexts on a long-running gateway: in 0.1.0 <code>InMemoryContextRepository</code> never evicts, and from 0.2.0 on it keeps at most 20&nbsp;000 of them unless you set another bound.</li>
           <li><strong>No post-quantum EDHOC on Linux native yet</strong>: ML-KEM and ML-DSA come only from <code>kcoap-crypto-bc</code>, which is for the JVM and Android.</li>
         </ul>
 

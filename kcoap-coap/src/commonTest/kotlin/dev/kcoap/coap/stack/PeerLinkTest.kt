@@ -51,7 +51,8 @@ class PeerLinkTest {
         assertNotEquals(fixture.endpoint().datagramLinkTo(peer), link, "another endpoint's transport")
         assertNotEquals<Any>(peer, link)
         assertTrue("$peer" in link.toString())
-        assertIs<NotificationPolicy.Interspersed>(link.notificationPolicy(Duration.ZERO, isAuthenticated = false, 24.seconds))
+        val policy = link.notificationPolicy(Duration.ZERO, isAuthenticated = false, 24.seconds, 100)
+        assertIs<NotificationPolicy.Interspersed>(policy)
     }
 
     @Test
@@ -105,7 +106,7 @@ class PeerLinkTest {
         assertFalse(link.supersede(Delivery.Written, get()))
         // RFC 8323 §3.1: nothing answers a response, so there is nothing to leave unanswered either.
         link.deferResponse(CoapMessage.response(get(), CoapCode.CONTENT))
-        val policy = link.notificationPolicy(Duration.ZERO, isAuthenticated = false, 24.seconds)
+        val policy = link.notificationPolicy(Duration.ZERO, isAuthenticated = false, 24.seconds, 100)
         assertSame(NotificationPolicy.Untyped, policy)
         assertTrue(policy.nextIsConfirmable(requested = true, Duration.ZERO))
         assertFalse(policy.nextIsConfirmable(requested = false, 1000.seconds), "nothing interspersed")
@@ -118,17 +119,20 @@ class PeerLinkTest {
     /** RFC 7641 §4.5 and §7: Confirmable notifications interspersed by time and, unauthenticated, by count. */
     @Test
     fun rfc7641Section7TheDatagramPolicyIntersperseConfirmableNotifications() {
-        val authenticated = NotificationPolicy.Interspersed(Duration.ZERO, isAuthenticated = true, confirmableInterval = 24.seconds)
+        val authenticated = NotificationPolicy.Interspersed(Duration.ZERO, isAuthenticated = true, 24.seconds, 20)
         assertTrue(authenticated.nextIsConfirmable(requested = true, 1.seconds), "the resource asks for it")
-        repeat(20) {
+        repeat(19) {
             assertFalse(authenticated.nextIsConfirmable(requested = false, 1.seconds))
             authenticated.sent(confirmable = false, 1.seconds)
         }
+        assertFalse(authenticated.nextIsConfirmable(requested = false, 23.seconds))
         assertTrue(authenticated.nextIsConfirmable(requested = false, 24.seconds), "once per interval")
+        authenticated.sent(confirmable = false, 1.seconds)
+        assertTrue(authenticated.nextIsConfirmable(requested = false, 1.seconds), "and after 20 others")
         authenticated.sent(confirmable = true, 24.seconds)
         assertFalse(authenticated.nextIsConfirmable(requested = false, 25.seconds))
 
-        val unauthenticated = NotificationPolicy.Interspersed(Duration.ZERO, isAuthenticated = false, confirmableInterval = 24.seconds)
+        val unauthenticated = NotificationPolicy.Interspersed(Duration.ZERO, isAuthenticated = false, 24.seconds, 20)
         val types = List(10) {
             unauthenticated.nextIsConfirmable(requested = false, 1.seconds).also { unauthenticated.sent(it, 1.seconds) }
         }

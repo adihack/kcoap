@@ -20,24 +20,26 @@ internal sealed interface NotificationPolicy {
 
     /**
      * RFC 7641 §4.5 and §7 on a datagram link: a resource may ask for Non-confirmable notifications, but a
-     * Confirmable one still goes out at least every [confirmableInterval], whose ACK shows that the client
-     * still wants them, and to a client that neither message nor channel security authenticated
-     * ([isAuthenticated] false) at least every [UNAUTHENTICATED_NON_CONFIRMABLE_RUN] + 1st notification, since
-     * a spoofed registration does not acknowledge.
+     * Confirmable one still goes out at least every [confirmableInterval] and after at most [maxNonConfirmable] others,
+     * so that a client that went away does not get them for a day: only the ACK shows that it still wants them. To one
+     * that neither message nor channel security authenticated ([isAuthenticated] false) no more than
+     * [UNAUTHENTICATED_NON_CONFIRMABLE_RUN] go out in a row, since a spoofed registration does not acknowledge.
      */
     class Interspersed(
         registeredAt: Duration,
-        private val isAuthenticated: Boolean,
+        isAuthenticated: Boolean,
         private val confirmableInterval: Duration,
+        maxNonConfirmable: Int,
     ) : NotificationPolicy {
         private var lastConfirmableAt = registeredAt
+        private val maxInRow =
+            if (isAuthenticated) maxNonConfirmable else minOf(maxNonConfirmable, UNAUTHENTICATED_NON_CONFIRMABLE_RUN)
 
         /** Non-confirmable notifications since the last Confirmable one. */
         private var nonConfirmableInRow = 0
 
         override fun nextIsConfirmable(requested: Boolean, now: Duration): Boolean =
-            requested || now - lastConfirmableAt >= confirmableInterval ||
-                (!isAuthenticated && nonConfirmableInRow >= UNAUTHENTICATED_NON_CONFIRMABLE_RUN)
+            requested || now - lastConfirmableAt >= confirmableInterval || nonConfirmableInRow >= maxInRow
 
         override fun sent(confirmable: Boolean, now: Duration) {
             if (confirmable) {

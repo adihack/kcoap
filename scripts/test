@@ -8,18 +8,28 @@
 #                           committed ABI dumps, checkAndroidApi on every jvm jar (Android minSdk),
 #                           checkAndroidApiDependencies on the libraries behind them (against a baseline)
 #                           and verifyBomConstraints (kcoap-bom constrains exactly the published modules)
-#   scripts/test interop    the cross-tests against libcoap and libedhoc (builds their Docker images)
-#   scripts/test coverage   unit and interop tests with the Kover report and the coverage rule
+#   scripts/test interop    the cross-tests against libcoap, libedhoc, aiocoap and Californium (builds their
+#                           Docker images); fails when Docker is missing, an image does not build or a
+#                           cross-test is skipped
+#   scripts/test interop-strict
+#                           checks that promise: a cross-test without its image must fail
+#   scripts/test coverage   unit and interop tests with the Kover reports and the coverage floors; without
+#                           Docker the interop tests are skipped
 #   scripts/test apple      the common tests on macOS and the iOS simulator, and checkKotlinAbi with
 #                           the Apple klibs built natively (macOS only)
 #   scripts/test swift      the Swift smoke test: links kcoap-swift-smoke's macOS framework, compiles
 #                           its Swift script against it with xcrun swiftc, and runs it (macOS only)
 #   scripts/test browser [command]
-#                           kcoap-transport-ktor-websocket's js tests in a headless browser against a
-#                           JVM WebSocket listener; command is google-chrome (the default), chromium or
-#                           firefox (on Ubuntu /snap/bin/firefox), and Gradle flags may follow it or
-#                           replace it
-#   scripts/test images     only build the pinned libcoap and libedhoc images
+#                           the js and wasmJs tests of every module that browsers use, in a headless
+#                           browser (scripts/browser-tests), and before them the js tests of
+#                           kcoap-transport-ktor-websocket against a JVM WebSocket listener; command is
+#                           google-chrome (the default), chromium or firefox (on Ubuntu
+#                           /snap/bin/firefox), and Gradle flags may follow it or replace it
+#   scripts/test android [part of a name]
+#                           kcoap's jvm and common tests, and the sample app, on the Android device or
+#                           emulator that adb sees; needs the Android SDK (ANDROID_HOME). With an emulator
+#                           of its own:  scripts/android-emulator 26 scripts/test android
+#   scripts/test images     only build the pinned images of the interop peers
 #   scripts/test all        unit, interop and coverage
 #
 # Extra arguments go to Gradle, e.g.  scripts/test interop --tests '*Oscore*'
@@ -33,20 +43,30 @@ shift || true
 
 LIBCOAP_IMAGE="kcoap/libcoap:v4.3.5b"
 LIBEDHOC_IMAGE="kcoap/libedhoc:0363bd3"
+AIOCOAP_IMAGE="kcoap/aiocoap:0.4.18"
+CALIFORNIUM_IMAGE="kcoap/californium:fbc0c39"
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 gradle() { ./gradlew --console=plain "$@"; }
 
+docker_available() { docker info >/dev/null 2>&1; }
+
+# Never call it in a condition or before ||: that turns set -e off inside it, and a build that failed would go
+# unnoticed when the next one works.
 build_images() {
-    if ! docker info >/dev/null 2>&1; then
-        echo "Docker is not available: interop tests will be skipped." >&2
+    if ! docker_available; then
+        echo "Docker is not available, and the interop tests need it." >&2
         return 1
     fi
     say "Building $LIBCOAP_IMAGE"
     docker build -q -t "$LIBCOAP_IMAGE" interop/libcoap
     say "Building $LIBEDHOC_IMAGE (first build takes a few minutes)"
     docker build -q -t "$LIBEDHOC_IMAGE" interop/libedhoc
+    say "Building $AIOCOAP_IMAGE"
+    docker build -q -t "$AIOCOAP_IMAGE" interop/aiocoap
+    say "Building $CALIFORNIUM_IMAGE"
+    docker build -q -t "$CALIFORNIUM_IMAGE" interop/californium
 }
 
 # Unit tests of every target the host can build; Kotlin's allTests skips what it cannot run here. The
@@ -57,16 +77,50 @@ unit() {
         checkAndroidApiDependencies verifyBomConstraints -Pkcoap.tests=unit --continue "$@"
 }
 
+# The JVM results of earlier runs, which the summary would otherwise count: a run with a filter, or of another suite,
+# leaves those of the modules it does not run.
+forget_jvm_results() {
+    rm -rf */build/test-results/jvmTest
+    results=('*/build/test-results/jvmTest')
+}
+
 interop() {
-    build_images || true
-    say "Interop tests against libcoap and libedhoc"
-    gradle jvmTest -Pkcoap.tests=interop --continue "$@"
+    require_tests=--require-tests
+    forget_jvm_results
+    build_images
+    say "Interop tests against libcoap, libedhoc, aiocoap and Californium"
+    gradle jvmTest -Pkcoap.tests=interop -Pkcoap.interop=required --continue "$@"
+}
+
+interop_strict() {
+    say "An interop test without its image must fail"
+    local log
+    log="$(mktemp)"
+    if KCOAP_LIBCOAP_IMAGE=kcoap/libcoap:no-such-image gradle :kcoap-edhoc-oscore:jvmTest -Pkcoap.tests=interop \
+        -Pkcoap.interop=required --tests '*.LibcoapProxyTest' "$@" 2>&1 | tee "$log"; then
+        echo "The interop tests passed without the libcoap image: -Pkcoap.interop=required does not work." >&2
+        return 1
+    fi
+    # For that reason, not because something else broke.
+    if ! grep -q 'did not run, and -Pkcoap.interop=required asks for every one' "$log"; then
+        echo "The build failed, but not over the missing image." >&2
+        return 1
+    fi
+    rm -f "$log"
+    say "It failed as it must"
 }
 
 coverage() {
-    build_images || true
+    local interop=optional
+    forget_jvm_results
+    if docker_available; then
+        build_images
+        interop=required
+    else
+        echo "Docker is not available: the interop tests are skipped." >&2
+    fi
     say "Unit and interop tests with coverage"
-    gradle jvmTest koverHtmlReport koverXmlReport koverVerify --continue "$@"
+    gradle jvmTest koverHtmlReport koverXmlReport koverVerify "-Pkcoap.interop=$interop" --continue "$@"
     echo "Coverage report: build/reports/kover/html/index.html"
 }
 
@@ -100,48 +154,62 @@ browser() {
     rm -f "$report"
     say "WebSocket js tests in $command against a JVM listener"
     gradle :kcoap-transport-ktor-websocket:jvmTest --tests '*BrowserAgainstJvmListenerTest' \
-        "-Pkcoap.browser=$command" "$@"
+        jsTestTestDevelopmentExecutableCompileSync wasmJsTestTestDevelopmentExecutableCompileSync "-Pkcoap.browser=$command" "$@"
     if ! grep -q 'JsWebSocketSubprotocolTest' "$report" 2>/dev/null; then
         echo "No browser results in $report: BrowserAgainstJvmListenerTest did not run." >&2
         return 1
     fi
+    say "The js and wasmJs tests of the other modules in $command"
+    scripts/browser-tests "$command"
 }
 
-summary() {
-    command -v python3 >/dev/null || return 0
-    python3 - <<'PY'
-import glob, os, xml.etree.ElementTree as E
-rows = {}
-failures = []
-for path in glob.glob("*/build/test-results/*/*.xml"):
-    target = path.split(os.sep)[-2]
-    root = E.parse(path).getroot()
-    t = rows.setdefault(target, [0, 0, 0])
-    t[0] += int(root.get("tests", 0))
-    t[1] += int(root.get("failures", 0)) + int(root.get("errors", 0))
-    t[2] += int(root.get("skipped", 0))
-    for case in root.findall("testcase"):
-        if case.find("failure") is not None or case.find("error") is not None:
-            failures.append(f"{case.get('classname')}.{case.get('name')}")
-print()
-print(f"{'target':<16}{'tests':>8}{'failed':>8}{'skipped':>9}")
-for target, (tests, failed, skipped) in sorted(rows.items()):
-    print(f"{target:<16}{tests:>8}{failed:>8}{skipped:>9}")
-for name in failures[:30]:
-    print("  FAILED", name)
-PY
+android() {
+    # The part of a test's name comes first when given; anything starting with '-' is already a Gradle flag.
+    local only=
+    if [[ $# -gt 0 && $1 != -* ]]; then
+        only=$1
+        shift
+    fi
+    say "kcoap and its tests as Android apps"
+    # What Android takes of a publication: the jvm artifacts, and the modules' metadata that lead to them.
+    gradle publishJvmPublicationToMavenLocal publishKotlinMultiplatformPublicationToMavenLocal \
+        :kcoap-bom:publishToMavenLocal jvmTestJar "$@"
+    gradle -p samples/android-consumer :device-tests:assembleDebug :app:assembleRelease "$@"
+    say "On the device"
+    scripts/android-device-tests "$only"
 }
 
-trap summary EXIT
+# The results directories the summary counts, as patterns: before a clean build there is nothing to match. A suite
+# narrows them to what it runs.
+results=('*/build/test-results/*')
+require_tests=
+
+# Prints the summary, also to the job's page on GitHub, and keeps the suite's exit status, except that a suite that
+# must run tests fails when none ran.
+finish() {
+    local status=$?
+    trap - EXIT
+    if command -v python3 >/dev/null; then
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            { echo "### scripts/test $suite"; echo; scripts/test-summary --markdown "${results[@]}"; } >>"$GITHUB_STEP_SUMMARY" || true
+        fi
+        # $require_tests is a flag or nothing.
+        scripts/test-summary $require_tests "${results[@]}" || [[ $status -ne 0 ]] || status=1
+    fi
+    exit "$status"
+}
+trap finish EXIT
 
 case "$suite" in
     unit) unit "$@" ;;
     interop) interop "$@" ;;
+    interop-strict) trap - EXIT; interop_strict "$@" ;;
     coverage) coverage "$@" ;;
-    apple) apple "$@" ;;
+    apple) results=('*/build/test-results/'{macosArm64Test,iosSimulatorArm64Test}); apple "$@" ;;
     swift) trap - EXIT; swift_smoke "$@" ;;
-    browser) browser "$@" ;;
+    browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest '*/build/test-results/'{js,wasmJs}BrowserTest); browser "$@" ;;
+    android) trap - EXIT; android "$@" ;;
     images) trap - EXIT; build_images ;;
-    all) unit "$@"; interop "$@"; coverage "$@" ;;
-    *) sed -n '2,25p' "$0"; trap - EXIT; exit 2 ;;
+    all) unit "$@"; interop "$@"; coverage "$@"; results=('*/build/test-results/*') ;;
+    *) trap - EXIT; sed -n '2,/^set -/{/^#/p;}' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,71 @@
+# Known vulnerabilities in libraries that ship with kcoap which were looked at and do not matter to it, for
+# scripts/check-vulnerabilities: the identifier, the library with the version that was looked at, and why. SECURITY.md
+# has the policy. Before you add a line, read the advisory and say what makes the code unreachable, not that it is of
+# low severity. An entry ends with the version it names: the check asks for its deletion after an update.
+#
+# OpenSSL is libcrypto.a in cryptography-provider-openssl3-prebuilt, linked into Linux executables that use
+# kcoap-crypto-default. cryptography-kotlin 0.6.0 calls only its EVP, OSSL_PARAM, OSSL_DECODER, OSSL_ENCODER, EC, BN,
+# OBJ and ERR functions, and EVP_Cipher() is not among them (read in its sources, tag 0.6.0). kcoap asks it for SHA-2,
+# HMAC, AES in GCM, ECB and CTR, ChaCha20-Poly1305, ECDH and ECDSA on P-256 and P-384, X25519, X448 and Ed25519, with
+# keys as raw bytes (DefaultCryptoBackend.kt). So OpenSSL sees no certificate, no CMS and no file with keys from kcoap.
+CVE-2025-11187 openssl:3.6.0 PKCS#12 is not used
+CVE-2025-15467 openssl:3.6.0 CMS is not used
+CVE-2025-15468 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2025-15469 openssl:3.6.0 only the openssl command is affected, and it is not shipped
+CVE-2025-66199 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2025-68160 openssl:3.6.0 the line-buffering BIO is not used
+CVE-2025-69418 openssl:3.6.0 AES-OCB is not used
+CVE-2025-69419 openssl:3.6.0 PKCS#12 is not used
+CVE-2025-69420 openssl:3.6.0 time stamps (TS) are not used
+CVE-2025-69421 openssl:3.6.0 PKCS#12 is not used
+CVE-2026-2673 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-7383 openssl:3.6.0 the ASN.1 string conversions are not called, and need half a gigabyte of input
+CVE-2026-9076 openssl:3.6.0 CMS is not used
+CVE-2026-14456 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-14457 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-18798 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-22795 openssl:3.6.0 PKCS#12 is not used
+CVE-2026-22796 openssl:3.6.0 PKCS#7 is not used
+CVE-2026-28386 openssl:3.6.0 AES-CFB is not used
+CVE-2026-28387 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-28388 openssl:3.6.0 certificates are not handled by OpenSSL here
+CVE-2026-28389 openssl:3.6.0 CMS is not used
+CVE-2026-28390 openssl:3.6.0 CMS is not used
+CVE-2026-31789 openssl:3.6.0 only 32-bit platforms are affected; kcoap has linuxX64 only
+CVE-2026-31790 openssl:3.6.0 RSA is not used
+CVE-2026-34180 openssl:3.6.0 needs an ASN.1 element of more than 2 GB; the only DER that kcoap has decoded is around its own P-256 or P-384 key
+CVE-2026-34181 openssl:3.6.0 PKCS#12 is not used
+CVE-2026-34182 openssl:3.6.0 CMS is not used
+CVE-2026-34183 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-35188 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-35189 openssl:3.6.0 certificates are not handled by OpenSSL here
+CVE-2026-35191 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-42764 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-42765 openssl:3.6.0 certificates are not handled by OpenSSL here
+CVE-2026-42766 openssl:3.6.0 CMS is not used
+CVE-2026-42767 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-42768 openssl:3.6.0 CMS and PKCS#7 are not used
+CVE-2026-42769 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-42770 openssl:3.6.0 finite-field Diffie-Hellman (X9.42) is not used
+CVE-2026-42772 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-45445 openssl:3.6.0 AES-OCB and EVP_Cipher() are not used
+CVE-2026-45446 openssl:3.6.0 AES-SIV and AES-GCM-SIV are not used
+CVE-2026-45447 openssl:3.6.0 PKCS#7 is not used
+CVE-2026-54872 openssl:3.6.0 P-256 and P-384 have constant-time code of their own; other prime curves are not used
+CVE-2026-54873 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-54874 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-54875 openssl:3.6.0 SM2 is not used
+CVE-2026-54876 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-63072 openssl:3.6.0 CMS is not used
+CVE-2026-63073 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-63074 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-63075 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-63076 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-72897 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-75803 openssl:3.6.0 EVP_Cipher() is not called: cryptography-kotlin ends each operation with EVP_CipherFinal()
+CVE-2026-75804 openssl:3.6.0 libssl, which has QUIC, is not linked
+CVE-2026-75805 openssl:3.6.0 CMP and CRMF are not used
+CVE-2026-75806 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-77696 openssl:3.6.0 SM2 is not used
+CVE-2026-84782 openssl:3.6.0 libssl, which has TLS and DTLS, is not linked
+CVE-2026-84784 openssl:3.6.0 libssl, which has QUIC, is not linked

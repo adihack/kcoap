@@ -184,7 +184,8 @@ class RoundTripTest {
 
     @Test
     fun randomConnectionIdentifiersAreShortAndDistinct() = runTest {
-        repeat(20) {
+        // One draw in 48 hits the peer's, so this many would miss a provider that keeps it once in 10^9 runs.
+        repeat(1_000) {
             val identifier = ConnectionIdentifierProvider.Random.choose(backend, ConnectionIdentifier.ofInt(0))
             assertEquals(1, identifier.encode().size)
             assertNotEquals(ConnectionIdentifier.ofInt(0), identifier)

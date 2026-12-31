@@ -40,6 +40,8 @@ import kotlinx.coroutines.delay
 internal class LibcoapProxy private constructor(
     /** The WebSocket port browsers connect to. */
     val webSocketPort: Int,
+    /** The port of clients that reach it over UDP. */
+    val udpPort: Int,
     private val container: String,
     private val hosts: File,
 ) : AutoCloseable {
@@ -160,7 +162,7 @@ internal class LibcoapProxy private constructor(
                 hosts.delete()
                 error("The libcoap proxy did not start: ${result.output}")
             }
-            return LibcoapProxy(webSocketPort, name, hosts)
+            return LibcoapProxy(webSocketPort, port, name, hosts)
         }
 
         /** A port free for both UDP and TCP, since `coap-server -p` listens on both (RFC 8323 §8.1). */
@@ -171,7 +173,8 @@ internal class LibcoapProxy private constructor(
             }
         }
 
-        private class Result(val exitCode: Int, val output: String)
+        /** What a command printed, and how it ended: -1 when it was stopped. */
+        class Result(val exitCode: Int, val output: String)
 
         private fun exitCode(vararg command: String): Int = try {
             run(command.toList(), 60).exitCode
@@ -179,7 +182,8 @@ internal class LibcoapProxy private constructor(
             -1
         }
 
-        private fun run(command: List<String>, timeoutSeconds: Long): Result {
+        /** Runs [command] to its end, for [timeoutSeconds] at most. */
+        fun run(command: List<String>, timeoutSeconds: Long): Result {
             val output = File.createTempFile("kcoap-proxy", ".log")
             try {
                 val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start()

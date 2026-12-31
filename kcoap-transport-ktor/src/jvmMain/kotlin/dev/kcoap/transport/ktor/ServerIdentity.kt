@@ -7,9 +7,8 @@ import java.security.cert.X509Certificate
 
 /**
  * Whether a server certificate names the host a client asked for, by RFC 9525 §6: the subjectAltName entries
- * only, since §2 rules out the subject's Common Name. ktor-network-tls checks names too, but accepts any
- * certificate without a DNS name and checks IP addresses not at all when no server name is set, so the
- * connector does it here, before its pinning hook.
+ * only, since §2 rules out the subject's Common Name. JSSE's own check (`endpointIdentificationAlgorithm`) falls back
+ * to that name in a certificate without DNS names, so the connector does it here, before its pinning hook.
  */
 internal object ServerIdentity {
     private const val DNS_NAME = 2

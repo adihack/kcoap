@@ -1,11 +1,13 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.edhoc.oscore.EdhocServerEvent.LimitReached.Limit
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
@@ -38,6 +40,7 @@ internal class PendingSessions(
     private val maxSessionsPerPeer: Int,
     private val lifetime: Duration,
     private val gracePeriod: Duration,
+    private val unverifiedSessions: Int,
     private val timeSource: TimeSource,
     private val events: EdhocServerEventListener,
     private val log: Logger,
@@ -61,9 +64,23 @@ internal class PendingSessions(
         var responder: EdhocResponder? = null
         var deadline: TimeMark? = null
         var evictableAt: TimeMark? = null
+
+        /** Completes once the session is released. */
+        val released = CompletableDeferred<Unit>()
     }
 
     internal enum class Stage { ADMITTED, WAITING, COMPLETING, RELEASED }
+
+    /** What [admit] decided about a message_1. */
+    sealed interface Admission {
+        class Admitted(val session: Session) : Admission
+
+        /** Over the bounds. */
+        data object Refused : Admission
+
+        /** Nobody knows yet whether the client is at the address it sent from, and that matters now. */
+        data object NeedsVerifiedAddress : Admission
+    }
 
     /** A session its own peer continues, and the responder that waited for it. */
     class Taken(val session: Session, val responder: EdhocResponder)
@@ -72,12 +89,16 @@ internal class PendingSessions(
     suspend fun waitingCount(): Int = locked { waiting.size }
 
     /**
-     * Admits a new session for [peer], or returns null and reports [EdhocServerEvent.LimitReached] when
+     * Admits a new session for [peer], or refuses it and reports [EdhocServerEvent.LimitReached] when
      * [maxSessionsPerPeer] are in progress for this peer, or [maxSessions] in total and none of them has
      * waited for message_3 longer than [gracePeriod]. Otherwise, when all places are taken, the oldest
      * waiting session is wiped and dropped for the new one, and reported as [EdhocServerEvent.SessionEvicted].
+     *
+     * A client of whom the address [isUnverified] gets one of the first [unverifiedSessions] places only, and never
+     * another client's: so a flood from spoofed addresses leaves the other places to those that answer.
      */
-    suspend fun admit(peer: Endpoint): Session? = locked { report ->
+    suspend fun admit(peer: Endpoint, isUnverified: Boolean = false): Admission = locked { report ->
+        if (isUnverified && admitted >= unverifiedSessions) return@locked Admission.NeedsVerifiedAddress
         val limit = when {
             (perPeer[peer.origin()] ?: 0) >= maxSessionsPerPeer -> Limit.PENDING_SESSIONS_PER_PEER
             admitted < maxSessions -> null
@@ -85,13 +106,13 @@ internal class PendingSessions(
             else -> Limit.PENDING_SESSIONS
         }
         if (limit != null) {
-            log.warn { "Refused message_1 from $peer: $limit reached" }
+            log.debug { "Refused message_1 from $peer: $limit reached" }
             report(EdhocServerEvent.LimitReached(peer, limit))
-            return@locked null
+            return@locked Admission.Refused
         }
         admitted++
         perPeer[peer.origin()] = (perPeer[peer.origin()] ?: 0) + 1
-        Session(peer)
+        Admission.Admitted(Session(peer))
     }
 
     /**
@@ -131,7 +152,7 @@ internal class PendingSessions(
     suspend fun take(responderId: ConnectionIdentifier, peer: Endpoint): Taken? = locked { report ->
         val session = reserved[responderId]?.takeIf { it.stage == Stage.WAITING } ?: return@locked null
         if (session.peer.origin() != peer.origin()) {
-            log.warn { "Ignored a continuation of session ${responderId.hex()} from $peer, started by ${session.peer}" }
+            log.debug { "Ignored a continuation of session ${responderId.hex()} from $peer, started by ${session.peer}" }
             report(EdhocServerEvent.ContinuationFromAnotherPeer(peer, responderId))
             return@locked null
         }
@@ -140,8 +161,22 @@ internal class PendingSessions(
         Taken(session, session.responder!!)
     }
 
+    /**
+     * Waits while the session [responderId] of [peer] is being completed, so that its OSCORE context is in place, or
+     * known not to come, when the client sends message_3 again in the middle. Returns at once for any other session,
+     * and for another peer, which learns nothing from it.
+     */
+    suspend fun awaitCompletion(responderId: ConnectionIdentifier, peer: Endpoint) {
+        locked {
+            reserved[responderId]?.takeIf { it.stage == Stage.COMPLETING && it.peer.origin() == peer.origin() }
+        }?.released?.await()
+    }
+
     /** Ends [session]: frees its C_R and its place under the bounds. Calling it again does nothing. */
-    suspend fun release(session: Session): Unit = locked { remove(session) }
+    suspend fun release(session: Session) {
+        locked { remove(session) }
+        session.released.complete(Unit)
+    }
 
     /**
      * Runs [block] under the lock after dropping expired sessions, then hands the events it reported, and
@@ -157,8 +192,8 @@ internal class PendingSessions(
         for (event in reported) {
             try {
                 events.onEvent(event)
-            } catch (e: Exception) {
-                log.error(e) { "Event listener failed on $event" }
+            } catch (thrown: Throwable) {
+                log.error(thrown.asException()) { "Event listener failed on $event" }
             }
         }
         return result
@@ -169,7 +204,7 @@ internal class PendingSessions(
             val oldest = waiting.firstOrNull() ?: return
             if (!oldest.deadline!!.hasPassedNow()) return
             val responderId = drop(oldest, "EDHOC session expired")
-            log.info { "Session ${responderId.hex()} of ${oldest.peer} expired before message_3" }
+            log.debug { "Session ${responderId.hex()} of ${oldest.peer} expired before message_3" }
             reported += EdhocServerEvent.SessionExpired(oldest.peer, responderId)
         }
     }
@@ -183,7 +218,7 @@ internal class PendingSessions(
     private fun evictOldest(report: (EdhocServerEvent) -> Unit): Boolean {
         val oldest = waiting.firstOrNull()?.takeIf { it.evictableAt!!.hasPassedNow() } ?: return false
         val responderId = drop(oldest, "EDHOC session evicted")
-        log.warn { "Evicted session ${responderId.hex()} of ${oldest.peer}: $maxSessions sessions pending" }
+        log.debug { "Evicted session ${responderId.hex()} of ${oldest.peer}: $maxSessions sessions pending" }
         report(EdhocServerEvent.SessionEvicted(oldest.peer, responderId))
         return true
     }

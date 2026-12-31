@@ -37,7 +37,15 @@ public class EdhocError(
 
     override fun hashCode(): Int = 31 * code + info.hashCode()
 
-    override fun toString(): String = "EdhocError($code, $info)"
+    override fun toString(): String {
+        val meaning = when {
+            code == WRONG_SELECTED_CIPHER_SUITE && cipherSuites != null ->
+                "wrong selected cipher suite, supported: $cipherSuites"
+            code == UNKNOWN_CREDENTIAL_REFERENCED -> "unknown credential referenced"
+            else -> "$info"
+        }
+        return "EdhocError($code, $meaning)"
+    }
 
     public companion object {
         /** Reserved for success; internal use only (RFC 9528 §6.1). */
@@ -172,6 +180,10 @@ public class EdhocPeerErrorException @JvmOverloads constructor(
      * (RFC 9528 §6.3.1), or null when the session is aborted.
      */
     public val retryWith: CipherSuite? = null,
-) : EdhocException(error, "The peer sent $error") {
+) : EdhocException(
+    error,
+    "The peer sent $error" +
+        if (error.code == EdhocError.UNKNOWN_CREDENTIAL_REFERENCED) ": it does not know this side's credential" else "",
+) {
     override val errorMessage: ByteArray? get() = null
 }

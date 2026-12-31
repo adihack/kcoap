@@ -12,6 +12,10 @@ import dev.kcoap.common.KcoapException
 import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.transport.ktor.KtorTcpListener
+import dev.kcoap.transport.ktor.KtorTlsListener
+import dev.kcoap.transport.ktor.KtorUdpTransport
+import java.io.IOException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.CancellationException
@@ -62,13 +66,26 @@ class ThrowsDeclarationsTest {
         )
         // Each of the seven method shortcuts has a CoapUri and a String overload, besides request, ping and discover.
         assertTrue(methods.size >= 20, "${methods.size} overloads")
-        assertDeclares(runtimeFailures, methods)
+        val (ofText, ofUri) = methods.partition { it.parameterTypes.first() == String::class.java }
+        assertEquals(9, ofText.size, "each but request has an overload that parses its URI")
+        assertDeclares(runtimeFailures, ofUri)
+        // The overload parses, so it lists what CoapUri.parse does.
+        assertDeclares(runtimeFailures + IllegalArgumentException::class.java, ofText)
+    }
+
+    /** A name without an address, and a socket that cannot be bound, such as one whose port is taken. */
+    @Test
+    fun theBindFunctionsListKcoapExceptionIoExceptionAndCancellation() {
+        val expected = runtimeFailures + IOException::class.java
+        assertDeclares(expected, KtorUdpTransport.Companion::class.java.methodsNamed("bind"))
+        assertDeclares(expected, KtorTcpListener.Companion::class.java.methodsNamed("bind"))
+        assertDeclares(expected, KtorTlsListener.Companion::class.java.methodsNamed("bind"))
     }
 
     @Test
-    fun bothPingsOfCoapEndpointListKcoapExceptionAndCancellation() {
+    fun pingOfCoapEndpointListsKcoapExceptionAndCancellation() {
         val methods = CoapEndpoint::class.java.methodsNamed("ping")
-        assertEquals(2, methods.size, "ping(peer) and ping(peer, custody)")
+        assertEquals(1, methods.size, "ping(peer, custody)")
         assertDeclares(runtimeFailures, methods)
     }
 
@@ -99,18 +116,22 @@ class ThrowsDeclarationsTest {
         assertDeclares(runtimeFailures, Class.forName("dev.kcoap.edhoc.oscore.OscoreFromEdhocKt").methodsNamed("oscoreContext"))
     }
 
-    /** URIs are often typed in, so Swift catches a malformed one; it is the only caller mistake that is listed. */
+    /** URIs are often typed in, so Swift catches a malformed one: a mistake that only the functions that parse list. */
     @Test
-    fun coapUriParseListsIllegalArgumentException() {
+    fun coapUriParseAndResolveListIllegalArgumentException() {
         assertDeclares(setOf(IllegalArgumentException::class.java), CoapUri.Companion::class.java.methodsNamed("parse"))
+        assertDeclares(setOf(IllegalArgumentException::class.java), CoapUri::class.java.methodsNamed("resolve"))
     }
 
     /** Kotlin/Native requires every override, OSCORE's included, to keep the list of the member it overrides. */
     @Test
-    fun theFourMessageSecurityOperationsListMessageSecurityExceptionAndCancellation() {
-        assertDeclares(spiFailures, ClientMessageSecurity::class.java.methodsNamed("protectRequest"))
+    fun theMessageSecurityOperationsListMessageSecurityExceptionAndCancellation() {
+        val ofClient = ClientMessageSecurity::class.java.methodsNamed("protectRequest", "prepareBody", "cacheScope")
+        assertDeclares(spiFailures, ofClient)
         assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("unprotectResponse"))
+        assertDeclares(spiFailures, ProtectedRequest::class.java.methodsNamed("protectInSameContext"))
         assertDeclares(spiFailures, ServerMessageSecurity::class.java.methodsNamed("unprotectRequest"))
         assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("protectResponse"))
+        assertDeclares(spiFailures, UnprotectedRequest::class.java.methodsNamed("isCurrent"))
     }
 }

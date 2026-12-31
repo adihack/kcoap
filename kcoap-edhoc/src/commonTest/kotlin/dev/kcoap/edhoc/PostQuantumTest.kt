@@ -2,7 +2,8 @@ package dev.kcoap.edhoc
 
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.AeadAlgorithm
-import dev.kcoap.crypto.CertificateValidationException
+import dev.kcoap.crypto.CertificateRefusal
+import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
@@ -13,6 +14,7 @@ import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
+import dev.kcoap.crypto.x509.X509Certificate
 import dev.kcoap.log.LoggerFactory
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -45,7 +47,11 @@ class PostQuantumTest {
         val validated = mutableListOf<List<ByteArray>>()
         val validator = CertificateValidator { chain ->
             validated += chain
-            if (!chain.last().contentEquals(root)) throw CertificateValidationException("unknown root")
+            if (chain.last().contentEquals(root)) {
+                CertificateValidation.Trusted(X509Certificate.parse(chain.first()))
+            } else {
+                CertificateValidation.Refused(CertificateRefusal.UNTRUSTED, "unknown root")
+            }
         }
         val initiatorConfig = EdhocInitiatorConfig(
             EdhocMethod.SIGNATURE_SIGNATURE, listOf(suite), listOf(initiatorCredential),

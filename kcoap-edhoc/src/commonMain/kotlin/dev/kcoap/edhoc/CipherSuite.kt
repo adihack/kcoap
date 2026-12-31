@@ -98,7 +98,7 @@ public class CipherSuite private constructor(
     public val appHash: HashAlgorithm,
     /**
      * Whether kcoap can run this suite. False only for [SUITE_25], whose EdDSA signatures use Ed448, a key
-     * type kcoap's crypto layer does not model and no backend provides.
+     * type kcoap's crypto layer does not model.
      */
     public val isImplemented: Boolean,
 ) {

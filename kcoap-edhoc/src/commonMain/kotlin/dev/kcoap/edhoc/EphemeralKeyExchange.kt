@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.common.asException
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.EcdhCurve
@@ -61,7 +62,7 @@ internal sealed class EphemeralKeyExchange(
         }
         return try {
             block(pair)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             pair.privateKey.release(log)
             throw e
         }
@@ -228,8 +229,8 @@ internal sealed class EphemeralKeyExchange(
             throw e
         } catch (e: UnsupportedAlgorithmException) {
             throw EdhocException.unavailable(algorithm, e)
-        } catch (e: Exception) {
-            throw EdhocException.unspecified(diagnostic, e)
+        } catch (thrown: Throwable) {
+            throw EdhocException.unspecified(diagnostic, thrown.asException())
         }
     }
 }
@@ -247,7 +248,7 @@ internal fun wipeAll(vararg secrets: ByteArray?) {
 internal fun PrivateKey.release(log: Logger) {
     try {
         destroy()
-    } catch (e: Exception) {
-        log.warn(e) { "Destroying the ephemeral $type key failed; it may not be released" }
+    } catch (thrown: Throwable) {
+        log.warn(thrown.asException()) { "Destroying the ephemeral $type key failed; it may not be released" }
     }
 }

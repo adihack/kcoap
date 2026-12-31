@@ -1,6 +1,7 @@
 package dev.kcoap.coap.stack
 
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.common.asException
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 
@@ -37,8 +38,8 @@ internal inline fun List<MessageInterceptor>.intercept(
     for (interceptor in this) {
         current = try {
             call(interceptor, current)
-        } catch (e: Exception) {
-            log.error(e) { "Interceptor $interceptor failed; dropping $current" }
+        } catch (thrown: Throwable) {
+            log.error(thrown.asException()) { "Interceptor $interceptor failed; dropping $current" }
             null
         } ?: return null
     }

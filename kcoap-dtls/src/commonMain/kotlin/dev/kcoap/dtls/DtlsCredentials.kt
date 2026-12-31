@@ -15,7 +15,10 @@ public class DtlsCredentials(
     public val localCredential: DtlsLocalCredential? = null,
     /** RawPublicKey mode: which peer keys are accepted. */
     public val rawPublicKeyTrust: RawPublicKeyTrust? = null,
-    /** Certificate mode: chain validation. RFC 7252 §9.1.3.3 name matching is done by DTLS itself. */
+    /**
+     * Certificate mode: chain validation, with [dev.kcoap.crypto.x509.X509PathValidator] for example. DTLS matches the
+     * name of RFC 7252 §9.1.3.3 itself, against the certificate the validator returns.
+     */
     public val certificateValidator: CertificateValidator? = null,
 )
 

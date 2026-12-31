@@ -4,12 +4,10 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.codec.UdpMessageCodec
-import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
-import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -76,7 +74,8 @@ class EdgeCaseTest {
         val exchange = endpoint.openExchange(session, CoapMessage.request(CoapCode.GET), true, null)
         val error = assertFailsWith<CoapException> { endpoint.awaitResponse(exchange, 10.seconds) }
         assertEquals(CoapException.Reason.SESSION_ENDED, error.reason)
-        assertTrue(fixture.events.any { it is EndpointEvent.SessionEnded })
+        val ended = fixture.events.filterIsInstance<EndpointEvent.SessionEnded>().single()
+        assertEquals(SessionEndReason.ALERT, ended.reason, "the transport's exception says why")
     }
 
     @Test
@@ -193,8 +192,8 @@ class EdgeCaseTest {
     @Test
     fun aFailingProtectionFailsTheRequestWithSecurityAndSendsNothing() = runTest {
         val fixture = StackFixture(this)
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest =
+        val security = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): Nothing =
                 throw MessageSecurityException("No context for $peer")
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
@@ -209,8 +208,8 @@ class EdgeCaseTest {
     fun aSecurityLayerReturningNullSendsUnprotected() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.server { resource("r") { get { CoapResponse.content("plain") } } }
-        val security = object : ClientMessageSecurity {
-            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint): ProtectedRequest? = null
+        val security = object : SimpleClientSecurity {
+            override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int) = null
         }
         val client = fixture.client(CoapClientConfig { this.security = security })
         assertEquals("plain", client.get(fixture.uri(server, "/r")).payloadAsText())
@@ -382,6 +381,7 @@ class EdgeCaseTest {
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxRequestBodySize = 0) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxConcurrentTransfers = 0) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(confirmableNotificationInterval = 0.seconds) }
+        assertFailsWith<IllegalArgumentException> { CoapServerConfig(maxNonConfirmableNotifications = -1) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(nonConfirmableNotificationInterval = (-1).seconds) }
         assertFailsWith<IllegalArgumentException> { CoapServerConfig(securityReserve = -1) }
         assertTrue(CoapClientConfig.Default.toString().startsWith("CoapClientConfig("))
@@ -394,9 +394,11 @@ class EdgeCaseTest {
         val resolver = EndpointResolver.Default
         assertEquals(Endpoint.Udp("::1", 5683), resolver.resolve(CoapUri.parse("coap://[0:0:0:0:0:0:0:1]")))
         assertEquals(Endpoint.Udp("127.0.0.1", 1234), resolver.resolve(CoapUri.parse("coap://localhost:1234")))
-        assertFailsWith<IllegalArgumentException> { resolver.resolve(CoapUri.parse("coap://example.com")) }
+        val refused = assertFailsWith<CoapException> { resolver.resolve(CoapUri.parse("coap://example.com")) }
+        assertEquals(CoapException.Reason.UNRESOLVED_HOST, refused.reason)
+        assertTrue("DnsEndpointResolver" in refused.message.orEmpty(), "says what does resolve names: ${refused.message}")
         // RFC 3986 §3.2.2 and §7.4: a leading zero makes a name, which a resolver may read as octal.
-        assertFailsWith<IllegalArgumentException> { resolver.resolve(CoapUri.parse("coap://010.0.0.1")) }
+        assertFailsWith<CoapException> { resolver.resolve(CoapUri.parse("coap://010.0.0.1")) }
     }
 
     /** RFC 8323 §8: responses come on the connection, so names stay names for the connector to resolve. */
@@ -424,7 +426,7 @@ class EdgeCaseTest {
             EndpointEvent.ResetReceived(peer, 1), EndpointEvent.DuplicateReceived(peer, 1),
             EndpointEvent.MalformedMessage(peer, EndpointEvent.MalformedMessage.Reason.FORMAT_ERROR, "bad"),
             EndpointEvent.MessageRejected(peer, 1, EndpointEvent.MessageRejected.Reason.PING),
-            EndpointEvent.SessionEnded(peer), EndpointEvent.ObserverAdded(peer, "/a"),
+            EndpointEvent.SessionEnded(peer, SessionEndReason.TIMEOUT), EndpointEvent.ObserverAdded(peer, "/a"),
             EndpointEvent.ObserverRemoved(peer, "/a", EndpointEvent.ObserverRemoved.Reason.RESET),
             EndpointEvent.ObserverRemoved(peer, "/a", EndpointEvent.ObserverRemoved.Reason.FAILED, "why"),
         )

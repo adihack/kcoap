@@ -1,0 +1,6 @@
+#!/bin/sh
+# run server|client [arguments]: starts /peer/server.py or /peer/client.py, for 15 minutes at most: a test that was
+# killed leaves no container behind.
+program="$1"
+shift
+exec timeout 900 python "/peer/$program.py" "$@"

@@ -1,6 +1,9 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapOption
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.Aead
@@ -9,12 +12,17 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -115,6 +123,132 @@ class OscorePartsTest {
         assertEquals(CoapCode.INTERNAL_SERVER_ERROR, error.toMessageSecurityException().responseCode)
     }
 
+    /**
+     * RFC 8613 §7.2: requests that are protected at the same time never get the same number, which would be the same
+     * nonce, also while blocks of numbers are persisted; and §7.4: of copies of a request that arrive at the same
+     * time the replay window admits exactly one. On targets with threads the calls really run at the same time.
+     */
+    @Test
+    fun rfc8613Section7_2NumbersAndTheReplayWindowHoldUnderConcurrency() = runTest {
+        val (context, _) = contexts()
+        withContext(Dispatchers.Default) {
+            val numbers = List(50) { async { List(40) { context.takeSequenceNumber() } } }.awaitAll().flatten()
+            assertEquals((0L until 2_000L).toList(), numbers.sorted(), "each number once, none left out")
+
+            for (sequence in 0L until 40L) {
+                val admissions = List(16) { async { context.admit(sequence, echo = null) } }.awaitAll()
+                assertEquals(1, admissions.count { it == SecurityContext.Admission.Accepted }, "Partial IV $sequence")
+                assertEquals(15, admissions.count { it == SecurityContext.Admission.Replay }, "Partial IV $sequence")
+            }
+        }
+    }
+
+    /** The two contexts of a pair; one with `numbersLeft` has that many Sender Sequence Numbers left. */
+    private suspend fun contexts(clientNumbersLeft: Long? = null, serverNumbersLeft: Long? = null): Pair<SecurityContext, SecurityContext> {
+        suspend fun context(senderId: Byte, recipientId: Byte, numbersLeft: Long?): SecurityContext {
+            val parameters = SecurityContextParameters(secret, byteArrayOf(senderId), byteArrayOf(recipientId))
+            val store = EphemeralSequenceNumberStore()
+            if (numbersLeft != null) store.store(parameters.name, SecurityContext.MAX_SEQUENCE_NUMBER + 1 - numbersLeft)
+            return SecurityContext.derive(parameters, DefaultCryptoBackend(), store, freshness = FreshnessPolicy.ASSUME_FRESH)
+        }
+        return context(1, 2, clientNumbersLeft) to context(2, 1, serverNumbersLeft)
+    }
+
+    private val get = CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
+
+    private suspend fun assertRefused(expected: OscoreError, message: String, block: suspend () -> Unit) {
+        val error = assertFailsWith<OscoreException>(message) { block() }
+        assertEquals(expected, error.error, message)
+    }
+
+    /**
+     * RFC 8613 §7.2.1: once the last number is used, the endpoint processes no more messages with the context. That
+     * includes a response that would take the request's nonce, and a request, whose client is told to get a new
+     * context.
+     */
+    @Test
+    fun rfc8613Section7_2_1AnExhaustedContextStopsAnswering() = runTest {
+        val (client, server) = contexts(serverNumbersLeft = 1)
+        suspend fun receive() = OscoreProtection.unprotectRequest(OscoreProtection.protectRequest(client, get).first) { _, _ -> server }.binding
+        suspend fun answer(binding: RequestBinding, newPartialIv: Boolean) =
+            OscoreProtection.protectResponse(binding, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv)
+        val (first, second) = receive() to receive()
+
+        assertFalse(server.isExhausted)
+        val last = OscoreOptionValue.decode(answer(first, newPartialIv = true).options.oscore!!)
+        assertEquals("ffffffffff", last.partialIv?.toHex(), "the last number still protects a response")
+
+        assertTrue(server.isExhausted)
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "a request verified before, with its own nonce") { answer(second, newPartialIv = false) }
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "and with a new Partial IV") { answer(second, newPartialIv = true) }
+        assertRefused(OscoreError.CONTEXT_NOT_FOUND, "a new request") { receive() }
+    }
+
+    @Test
+    fun rfc8613Section7_2_1AContextRestoredWithoutNumbersIsExhaustedAtOnce() = runTest {
+        val (client, server) = contexts(serverNumbersLeft = 0)
+
+        assertTrue(server.isExhausted)
+        assertRefused(OscoreError.CONTEXT_NOT_FOUND, "request") {
+            OscoreProtection.unprotectRequest(OscoreProtection.protectRequest(client, get).first) { _, _ -> server }
+        }
+    }
+
+    /** The answer to a client's last request belongs to the Recipient Context, so it is still read (§7.2.1). */
+    @Test
+    fun rfc8613Section7_2_1TheLastRequestStillTakesItsResponse() = runTest {
+        val (client, server) = contexts(clientNumbersLeft = 1)
+        val (request, binding) = OscoreProtection.protectRequest(client, get)
+        val received = OscoreProtection.unprotectRequest(request) { _, _ -> server }.binding
+        val response = OscoreProtection.protectResponse(received, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv = false)
+
+        assertEquals(CoapCode.CONTENT, OscoreProtection.unprotectResponse(binding, response).first.code)
+        assertRefused(OscoreError.SEQUENCE_EXHAUSTED, "the next request") { OscoreProtection.protectRequest(client, get) }
+    }
+
+    /**
+     * RFC 8613 §4.1.3.7: a message that has an OSCORE option already is not protected again, whatever put the
+     * option there, and no Sender Sequence Number is spent on it.
+     */
+    @Test
+    fun rfc8613Section4_1_3_7AMessageWithAnOscoreOptionIsNotProtected() = runTest {
+        val (client, server) = contexts()
+        val (request, _) = OscoreProtection.protectRequest(client, get)
+        val binding = OscoreProtection.unprotectRequest(request) { _, _ -> server }.binding
+        val response = OscoreProtection.protectResponse(binding, CoapMessage.response(get, CoapCode.CONTENT), newPartialIv = false)
+        val (clientNext, serverNext) = client.peekSequenceNumber() to server.peekSequenceNumber()
+
+        assertRefused(OscoreError.ALREADY_PROTECTED, "a protected request") { OscoreProtection.protectRequest(client, request) }
+        assertRefused(OscoreError.ALREADY_PROTECTED, "a protected response") { OscoreProtection.protectResponse(binding, response, newPartialIv = true) }
+
+        assertEquals(clientNext to serverNext, client.peekSequenceNumber() to server.peekSequenceNumber(), "no number is spent")
+        val error = OscoreException(OscoreError.ALREADY_PROTECTED).toMessageSecurityException()
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, error.responseCode)
+    }
+
+    /**
+     * RFC 8613 Figure 5 (RFC 9175 §2.2.1 for Echo): options in both classes go inside, because this endpoint is not
+     * a proxy, so nobody on the way reads or changes them.
+     */
+    @Test
+    fun rfc8613Section4_1OptionsInBothClassesGoInside() = runTest {
+        val (client, server) = contexts()
+        val both = listOf(CoapOptions.SIZE1, CoapOptions.SIZE2, CoapOptions.NO_RESPONSE, CoapOptions.ECHO).map { CoapOption(it.number, byteArrayOf(2)) }
+        fun CoapMessage.withBoth() = toBuilder().options { addAll(both) }.build()
+
+        val request = get.withBoth()
+        val (protectedRequest, clientBinding) = OscoreProtection.protectRequest(client, request)
+        val verified = OscoreProtection.unprotectRequest(protectedRequest) { _, _ -> server }
+        val response = CoapMessage.response(request, CoapCode.CONTENT).withBoth()
+        val protectedResponse = OscoreProtection.protectResponse(verified.binding, response, newPartialIv = false)
+
+        for (outer in listOf(protectedRequest, protectedResponse)) {
+            assertEquals(listOf(CoapOptions.OSCORE.number), outer.options.map { it.number }, "nothing else is outside")
+        }
+        assertEquals(request, verified.message)
+        assertEquals(response, OscoreProtection.unprotectResponse(clientBinding, protectedResponse).first)
+    }
+
     @Test
     fun parameterValidation() {
         assertFailsWith<IllegalArgumentException>("empty secret") { SecurityContextParameters(ByteArray(0), byteArrayOf(1), byteArrayOf(2)) }
@@ -174,6 +308,77 @@ class OscorePartsTest {
         assertContentEquals(salt, parameters.masterSalt())
     }
 
+    /** The context works without the Master Secret, so its owner can wipe it as soon as the keys are there. */
+    @Test
+    fun aContextOutlivesItsDestroyedParameters() = runTest {
+        val crypto = DefaultCryptoBackend()
+        val salt = byteArrayOf(9)
+        val id = byteArrayOf(3)
+        val ofClient =
+            SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), salt, idContext = id, includeIdContext = true)
+        val ofServer = SecurityContextParameters(secret, byteArrayOf(2), byteArrayOf(1), salt, idContext = id)
+        val client = ephemeralContext(ofClient, crypto)
+        val server = ephemeralContext(ofServer, crypto)
+        ofClient.destroy()
+        ofServer.destroy()
+        ofServer.destroy() // does nothing
+
+        val request = CoapMessage.request(CoapCode.GET) { options { uriPath("temp") } }
+        val (protected, _) = OscoreProtection.protectRequest(client, request)
+        val verified = OscoreProtection.unprotectRequest(protected) { kid, kidContext ->
+            assertContentEquals(byteArrayOf(1), kid)
+            assertContentEquals(byteArrayOf(3), kidContext)
+            server
+        }
+        assertEquals(request.options, verified.message.options)
+
+        val store = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = error("asked")
+
+            override suspend fun store(contextName: String, limit: Long) = error("written")
+        }
+        assertFailsWith<IllegalStateException> { ofClient.masterSecret() }
+        assertFailsWith<IllegalStateException> { ofClient.masterSalt() }
+        val error = assertFailsWith<IllegalStateException>("a mistake of the caller") {
+            SecurityContext.derive(ofClient, crypto, store)
+        }
+        assertEquals("The parameters sid=01,rid=02,idc=03 are destroyed", error.message, "the store was not asked")
+    }
+
+    /**
+     * A platform may miss an AEAD only when a message is sealed, as Android 8 does ChaCha20-Poly1305, so derivation
+     * asks: a context that fails at each message must not be there. Nothing is derived or recorded for it.
+     */
+    @Test
+    fun anAeadThePlatformLacksIsRefusedAtOnce() = runTest {
+        val default = DefaultCryptoBackend()
+        var isUsed = false
+        val lacking = object : CryptoBackend by default {
+            override suspend fun supports(algorithm: AeadAlgorithm): Boolean = algorithm != AeadAlgorithm.CHACHA20_POLY1305
+
+            override suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray {
+                isUsed = true
+                return default.hmac(algorithm, key, data)
+            }
+        }
+        val store = object : SequenceNumberStore {
+            override suspend fun load(contextName: String): Long? = null.also { isUsed = true }
+
+            override suspend fun store(contextName: String, limit: Long) {
+                isUsed = true
+            }
+        }
+        val parameters =
+            SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), aeadAlgorithm = AeadAlgorithm.CHACHA20_POLY1305)
+        val cause = assertNotDerived { SecurityContext.derive(parameters, lacking, store) }
+        val refused = assertIs<UnsupportedAlgorithmException>(cause)
+        assertEquals("CHACHA20_POLY1305", refused.algorithm)
+        assertFalse(isUsed, "no key derived, nothing stored")
+
+        SecurityContext.derive(SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2)), lacking, store)
+        assertTrue(isUsed, "another AEAD of the same backend works")
+    }
+
     /** The keys the backend got for AEADs it then could not build belong to no context: they are wiped. */
     @Test
     fun aBackendThatCannotBuildTheAeadGetsItsKeysWiped() = runTest {
@@ -188,7 +393,7 @@ class OscorePartsTest {
             }
         }
         val parameters = SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2))
-        assertFailsWith<UnsupportedAlgorithmException> { ephemeralContext(parameters, failing) }
+        assertIs<UnsupportedAlgorithmException>(assertNotDerived { ephemeralContext(parameters, failing) })
 
         val expected = SecurityContext.deriveKeys(parameters, default)
         assertEquals(listOf(expected.senderKey.size, expected.recipientKey.size), keys.map { it.size })
@@ -196,7 +401,7 @@ class OscorePartsTest {
         assertTrue(keys.all { key -> key.all { it == 0.toByte() } }, "Sender and Recipient Key wiped")
     }
 
-    /** A backend failing during HKDF-Expand (§3.2.1) fails the derivation with its own exception. */
+    /** A backend failing during HKDF-Expand (§3.2.1) fails the derivation, with its exception as the cause. */
     @Test
     fun aFailingKeyExpansionReachesTheCaller() = runTest {
         val default = DefaultCryptoBackend()
@@ -216,7 +421,7 @@ class OscorePartsTest {
                     return default.aead(algorithm, key)
                 }
             }
-            val error = assertFailsWith<IllegalStateException> { ephemeralContext(parameters, failing) }
+            val error = assertIs<IllegalStateException>(assertNotDerived { ephemeralContext(parameters, failing) })
             assertEquals("HMAC $failingCall failed", error.message)
             assertEquals(0, aeads, "no AEAD was built after a failed expansion")
         }
@@ -232,7 +437,7 @@ class OscorePartsTest {
             val client = ephemeralContext(SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), aeadAlgorithm = algorithm), crypto)
             val server = ephemeralContext(SecurityContextParameters(secret, byteArrayOf(2), byteArrayOf(1), aeadAlgorithm = algorithm), crypto)
             assertEquals(algorithm, client.aeadAlgorithm)
-            val request = dev.kcoap.coap.CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
+            val request = CoapMessage.request(CoapCode.GET) { options { uriPath("x") } }
             val (protected, _) = OscoreProtection.protectRequest(client, request)
             val decrypted = OscoreProtection.unprotectRequest(protected) { _, _ -> server }.message
             assertEquals(request, decrypted, algorithm.name)

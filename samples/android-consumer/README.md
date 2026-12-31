@@ -2,9 +2,14 @@
 
 An Android app that uses kcoap as any application would: from a Maven repository, built with the
 Android Gradle plugin (AGP) at kcoap's minimum Android version, and shrunk with R8. It is a Gradle build
-of its own, outside kcoap's, because it needs the Android SDK; CI builds it in the `android` job
-([testing](../../docs/testing.md#continuous-integration)). Work package PL-1 of
-[plan-qblock-and-platforms.md](../../docs/plan-qblock-and-platforms.md).
+of its own, outside kcoap's, because it needs the Android SDK; CI builds it in the `android` job and runs it on
+emulators in the `android-device` job ([testing](../../docs/testing.md#continuous-integration)). Work packages PL-1 and
+PL-2 of [plan-qblock-and-platforms.md](../../docs/plan-qblock-and-platforms.md).
+
+| Module | What it is |
+|---|---|
+| `app` | the sample |
+| `device-tests` | an app that runs kcoap's own tests on a device ([testing](../../docs/testing.md#on-an-android-device)); not an example of how to use kcoap |
 
 ## What it checks
 
@@ -33,17 +38,17 @@ Two flavors cover the two ways an app sets up kcoap's cryptography:
 | Flavor | Backend | Brings |
 |---|---|---|
 | `classical` | `DefaultCryptoBackend` | the platform's JCA providers through cryptography-kotlin |
-| `postQuantum` | `BouncyCastleCryptoBackend` over it | Bouncy Castle (`kcoap-crypto-bc`) for ML-KEM and ML-DSA |
+| `postQuantum` | `BouncyCastleCryptoBackend` over it | Bouncy Castle (`kcoap-crypto-bc`) for ML-KEM and ML-DSA, and for the X25519, Ed25519 and ChaCha20/Poly1305 that the device lacks |
 
-API levels below 26 are checked without the Android SDK, in kcoap's own build: `checkAndroidApi` runs
-animal-sniffer over every jvm jar against the API 26 signature ([build checks](../../docs/testing.md#build-checks)).
-Running the app on emulators across API levels is PL-2.
+That kcoap's code keeps to API level 26 is checked without the Android SDK too, in kcoap's own build: `checkAndroidApi`
+runs animal-sniffer over every jvm jar against the API 26 signature ([build checks](../../docs/testing.md#build-checks)).
 
 ## Building it
 
 ```bash
-./gradlew publishToMavenLocal                                     # in the repository root: kcoap into ~/.m2
-./gradlew -p samples/android-consumer assembleRelease lint test   # needs the Android SDK (ANDROID_HOME)
+./gradlew publishToMavenLocal                         # in the repository root: kcoap into ~/.m2
+./gradlew -p samples/android-consumer :app:assembleRelease :app:lint :app:test   # needs the Android SDK (ANDROID_HOME)
+scripts/android-emulator 26 scripts/test android      # both, and then the device tests and the sample on an emulator
 ```
 
 The sample takes the kcoap version, which it writes once, for `kcoap-bom`, from `-Pkcoap.version` or,
@@ -90,12 +95,12 @@ its tour on the JVM, in both flavors.
 | Where | Uses | Android has it | Kept by R8 | Outcome |
 |---|---|---|---|---|
 | kcoap's own jvm jars | nothing outside API 26 | — | — | nothing to fix |
-| ktor-utils 3.6.1, `IntellijIdeaDebugDetector` | `java.lang.management` | never | no | unreachable from kcoap |
+| ktor-utils 3.6.3, `IntellijIdeaDebugDetector` | `java.lang.management` | never | no | unreachable from kcoap |
 | kotlinx-serialization-core 1.10–1.11, `ClassValueReferences` (through ktor and cryptography-kotlin) | `java.lang.ClassValue` | never | no | guarded by the library, which also ships a `-dontwarn` for it |
 | cryptography-provider-jdk 0.6.0, `JdkDsa$DsaParametersGenerator` | `java.security.spec.DSAGenParameterSpec` | never | no | DSA is unused |
-| cryptography-provider-jdk 0.6.0, `BouncyCastleBridge` | Bouncy Castle; `java.security.interfaces.EdECPrivateKey` and `XECPrivateKey` | Bouncy Castle only with `kcoap-crypto-bc`; the interfaces from API 33 | yes | touches Bouncy Castle only after `Class.forName` finds it at runtime; R8 failed the classical flavor on the missing classes, so `kcoap-crypto-default` now ships `-dontwarn` rules for them. The interfaces are tested only on Ed25519, X25519, Ed448 and X448 keys, and only when Bouncy Castle is present: PL-2 checks on emulators that those capability probes answer at API 26–32 |
+| cryptography-provider-jdk 0.6.0, `BouncyCastleBridge` | Bouncy Castle; `java.security.interfaces.EdECPrivateKey` and `XECPrivateKey` | Bouncy Castle only with `kcoap-crypto-bc`; the interfaces from API 33 | yes | touches Bouncy Castle only after `Class.forName` finds it at runtime; R8 failed the classical flavor on the missing classes, so `kcoap-crypto-default` now ships `-dontwarn` rules for them. The interfaces are tested only on Ed25519, X25519, Ed448 and X448 keys, and only when Bouncy Castle is present: at API 26, 27, 28 and 29 the capability probes answer beside Bouncy Castle (`BouncyCastleConformanceTest` on emulators) |
 | bcprov-jdk18on 1.86, LDAP certificate store (`X509LDAPCertStoreSpi`, `CrlCache`, `LDAPStoreHelper`) | `javax.naming` | never | no | `kcoap-crypto-bc` uses only the lightweight ML-KEM and ML-DSA classes |
-| typesafe config 1.4.9 and kotlin-reflect 2.3, through ktor-server | `java.beans`, `java.lang.ClassValue` | never | — | only `kcoap-transport-ktor-websocket-server`, which an Android app does not use |
+| typesafe config 1.4.10 and kotlin-reflect 2.3, through ktor-server | `java.beans`, `java.lang.ClassValue` | never | — | only `kcoap-transport-ktor-websocket-server`, which an Android app does not use |
 
 **minSdk 26 holds.** The violations are all in libraries, on paths kcoap does not reach or guarded at
 runtime, and core library desugaring would not supply any of them: it covers `java.time`,
@@ -126,5 +131,6 @@ baseline for the libraries, and R8 in CI for what a release build keeps.
   refers to them.
 - **Only in CI:** the Kotlin compilation against `android.jar`, D8, AGP's R8 against the real
   `android.jar` 36, AGP's packaging, lint, and the unit tests under AGP.
-- **Only on an emulator or device (PL-2):** that the app runs at API 26 and later, and the capability
-  report per API level.
+- **On emulators, by `scripts/test android` in CI:** the release build of both flavors, as R8 shrank it, starts
+  at API levels 26, 29, 33 and 36, answers a GET over UDP and one under OSCORE, and prints the capability report
+  of its API level. No physical device has run it.

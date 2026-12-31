@@ -19,6 +19,11 @@ kotlin {
             api(project(":kcoap-common"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            // HandshakeOriginTest: the listener on CIO, and handshakes written by hand on a plain socket.
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.network)
+        }
     }
 }
 

@@ -1,181 +1,148 @@
 package dev.kcoap.transport.ktor
 
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.KcoapException
 import dev.kcoap.log.LogTags
 import dev.kcoap.log.LoggerFactory
-import dev.kcoap.transport.ByteStreamConnection
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Connection
 import dev.kcoap.transport.ConnectionListener
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
-import dev.kcoap.transport.PeerIdentity
 import io.ktor.network.selector.SelectorManager
-import io.ktor.network.sockets.InetSocketAddress
-import io.ktor.network.sockets.ServerSocket
-import io.ktor.network.sockets.Socket
-import io.ktor.network.sockets.aSocket
-import io.ktor.network.sockets.isClosed
-import io.ktor.network.sockets.openReadChannel
-import io.ktor.network.sockets.openWriteChannel
-import io.ktor.utils.io.readAvailable
-import io.ktor.utils.io.writeFully
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 
 /**
- * Opens TCP connections for `coap+tcp` (RFC 8323 §8.1) on ktor-network, on every target ktor-network
- * supports. The connection is a plain byte stream; the CoAP endpoint does the framing, the CSM exchange
- * and everything else in common code.
+ * Opens TCP connections for `coap+tcp` (RFC 8323 §8.1) on every target that has sockets: ktor-network's sockets on
+ * the JVM, the operating system's on the native targets. The connection is a plain byte stream; the CoAP endpoint
+ * does the framing, the CSM exchange and everything else in common code.
  *
  * ```
  * val client = CoapClient(listOf(KtorTcpConnector()), scope)
  * client.get("coap+tcp://192.0.2.1/sensors/temp")
  * ```
  *
- * @param selector the ktor selector to use; when null, the connector creates one on `Dispatchers.IO` and
- *   closes it in [close].
+ * @param selector the ktor selector to use, which must stay open as long as the connections; when null, the
+ *   connector creates one, on a thread of its own, and closes it when it and its connections are closed.
+ * @throws IOException on a native target when it cannot create one, because the process has too many sockets and
+ *   files open.
  */
 public class KtorTcpConnector(
     selector: SelectorManager? = null,
     loggerFactory: LoggerFactory = LoggerFactory.Global,
 ) : Connector {
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
-    private val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
-    private val selector: SelectorManager = selector ?: owned!!
+    private val own = if (selector == null) SharedSelector() else null
+    private val selector: SelectorManager = selector ?: own!!.manager
+    private var lookup = HostLookup()
+
+    /** For tests, which look names up themselves. */
+    internal constructor(lookup: HostLookup, loggerFactory: LoggerFactory = LoggerFactory.Global) : this(null, loggerFactory) {
+        this.lookup = lookup
+    }
 
     override val schemes: Set<CoapScheme> = setOf(CoapScheme.COAP_TCP)
 
-    /** @throws IllegalArgumentException for anything but a plain (non-TLS) [Endpoint.Tcp]. */
+    /**
+     * Connects to [peer]. A host name is looked up through the platform's resolver, off the caller's thread, and
+     * its addresses are tried in the order that gives until one accepts; one that does not answer within 5 seconds
+     * gives way to the next.
+     *
+     * @throws IllegalArgumentException for anything but a plain (non-TLS) [Endpoint.Tcp].
+     * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host has no address.
+     * @throws IOException for other failures to connect.
+     */
     override suspend fun connect(peer: Endpoint): Connection {
         require(peer is Endpoint.Tcp && !peer.usesTls) { "A plain TCP connector cannot reach $peer" }
-        // Small messages, often a request at a time: Nagle's algorithm would only add latency.
-        val socket = aSocket(selector).tcp().connect(peer.host, peer.port) { noDelay = true }
-        log.debug { "Connected to $peer from ${socket.localAddress}" }
-        return KtorTcpConnection(socket, peer, PeerIdentity.None)
+        val use = own?.use()
+        try {
+            return lookup.connect(peer.host) { address ->
+                val connection = connectTcp(SocketAddress(address, peer.port), peer, selector) { use?.complete() }
+                log.debug { "Connected to $peer at $address" }
+                connection
+            }
+        } catch (e: Throwable) {
+            use?.complete()
+            throw e
+        }
     }
 
+    /** Releases the connector's own selector once the connections it opened are closed too; until then they work on. */
     override suspend fun close() {
-        owned?.close()
+        own?.close()
     }
 
     override fun toString(): String = "KtorTcpConnector"
 }
 
 /**
- * Accepts TCP connections for `coap+tcp` (RFC 8323 §8.1) on ktor-network. Each accepted peer is an
- * [Endpoint.Tcp] with its address in [IpLiteral] form and its own port.
+ * Accepts TCP connections for `coap+tcp` (RFC 8323 §8.1), on the same sockets as [KtorTcpConnector]. Each accepted
+ * peer is an [Endpoint.Tcp] with its address in [IpLiteral] form, a link-local one with its zone, and its own port.
  *
  * ```
  * val server = CoapServer(listOf(KtorTcpListener.bind(port = 5683)), scope) { ... }
  * ```
  */
 public class KtorTcpListener private constructor(
-    private val server: ServerSocket,
-    private val owned: SelectorManager?,
+    private val acceptor: TcpAcceptor,
     loggerFactory: LoggerFactory,
 ) : ConnectionListener {
     private val log = loggerFactory.logger(LogTags.TRANSPORT)
 
-    @Volatile
-    private var isClosed = false
-
     override val scheme: CoapScheme get() = CoapScheme.COAP_TCP
 
     /** The address and port the listener is bound to. */
-    public val localEndpoint: Endpoint.Tcp = (server.localAddress as InetSocketAddress).let { Endpoint.Tcp(canonicalHost(it), it.port) }
+    public val localEndpoint: Endpoint.Tcp = endpointOf(acceptor.local)
 
+    /**
+     * The next connection, or null once the listener is closed. A connection that breaks before it is accepted is
+     * passed over. On the native targets one is closed at once while the process has so many sockets and files open
+     * that its descriptor is 1024 or more, which ktor's selector there cannot serve; the log says so.
+     *
+     * @throws IOException when the socket fails, for example because the process may open no more descriptors.
+     */
     override suspend fun accept(): Connection? {
-        val socket = try {
-            server.accept()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isClosed || server.isClosed) return null
-            throw e
-        }
-        val address = socket.remoteAddress as InetSocketAddress
-        val peer = Endpoint.Tcp(canonicalHost(address), address.port)
-        log.debug { "Accepted a connection from $peer" }
-        return KtorTcpConnection(socket, peer, PeerIdentity.None)
+        val connection = acceptor.accept(::endpointOf) ?: return null
+        log.debug { "Accepted a connection from ${connection.remote}" }
+        return connection
     }
 
+    /**
+     * Stops accepting. Connections already accepted stay open; the listener's own selector is released once they are
+     * closed too.
+     */
     override suspend fun close() {
-        if (isClosed) return
-        isClosed = true
-        server.close()
-        owned?.close()
-        log.info { "Closed TCP listener $localEndpoint" }
+        if (acceptor.close()) log.info { "Closed TCP listener $localEndpoint" }
     }
 
     override fun toString(): String = "KtorTcpListener($localEndpoint)"
 
     public companion object {
         /**
-         * Binds a TCP listener to [host] and [port] (0 picks a free one; RFC 8323 §8.1 uses 5683 by
-         * default, the same number as UDP).
+         * Binds a TCP listener to [host], an IP address or a name of this host, and [port] (0 picks a free one;
+         * RFC 8323 §8.1 uses 5683 by default, the same number as UDP). `::` serves IPv4 and IPv6 peers; `0.0.0.0`,
+         * the default, does on the JVM, but serves only IPv4 on the native targets.
          *
-         * @param selector the ktor selector to use; when null, the listener creates one on `Dispatchers.IO`
-         *   and closes it with the listener.
+         * @param selector the ktor selector to use, which must stay open as long as the listener and its connections;
+         *   when null, the listener creates one, on a thread of its own, and closes it when it and they are closed.
+         * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when [host] is a name without an address.
+         * @throws IOException when the socket cannot be bound, for example because the port is taken.
          */
+        @Throws(KcoapException::class, IOException::class, CancellationException::class)
         public suspend fun bind(
             host: String = "0.0.0.0",
             port: Int = 0,
             selector: SelectorManager? = null,
             loggerFactory: LoggerFactory = LoggerFactory.Global,
         ): KtorTcpListener {
-            require(port in 0..65535) { "Port out of range: $port" }
-            val owned = if (selector == null) SelectorManager(Dispatchers.IO) else null
-            val server = try {
-                aSocket(selector ?: owned!!).tcp().bind(host, port)
-            } catch (e: Throwable) {
-                owned?.close()
-                throw e
-            }
-            return KtorTcpListener(server, owned, loggerFactory).also { listener ->
-                loggerFactory.logger(LogTags.TRANSPORT).info { "Listening for TCP on ${listener.localEndpoint}" }
+            val log = loggerFactory.logger(LogTags.TRANSPORT)
+            return KtorTcpListener(TcpAcceptor.bind(host, port, selector, log), loggerFactory).also { listener ->
+                log.info { "Listening for TCP on ${listener.localEndpoint}" }
             }
         }
     }
 }
 
-/** A TCP socket as a [ByteStreamConnection]: reads what has arrived, writes and flushes every message. */
-internal class KtorTcpConnection(
-    private val socket: Socket,
-    override val remote: Endpoint,
-    override val peerIdentity: PeerIdentity,
-) : ByteStreamConnection {
-    private val input = socket.openReadChannel()
-    private val output = socket.openWriteChannel(autoFlush = false)
-    private val writeLock = Mutex()
-
-    override suspend fun read(into: ByteArray, offset: Int, length: Int): Int = input.readAvailable(into, offset, length)
-
-    override suspend fun write(bytes: ByteArray) {
-        writeLock.withLock {
-            output.writeFully(bytes)
-            output.flush()
-        }
-    }
-
-    override suspend fun close() {
-        try {
-            output.flushAndClose()
-        } catch (e: Exception) {
-            // The peer may have gone already; the socket closes anyway.
-        }
-        socket.close()
-    }
-
-    override fun toString(): String = "KtorTcpConnection($remote)"
-}
-
-/** The canonical text of a socket address's IP, never a name from a reverse lookup. */
-internal fun canonicalHost(address: InetSocketAddress): String {
-    val raw = address.resolveAddress()
-    return if (raw != null) IpLiteral.format(raw) else IpLiteral.canonical(address.hostname) ?: address.hostname
-}
+private fun endpointOf(address: SocketAddress): Endpoint.Tcp = Endpoint.Tcp(address.ip.text, address.port)

@@ -147,6 +147,7 @@ abstract interface dev.kcoap.transport/MessageConnection : dev.kcoap.transport/C
     abstract suspend fun close() // dev.kcoap.transport/MessageConnection.close|close(){}[0]
     abstract suspend fun receive(): kotlin/ByteArray? // dev.kcoap.transport/MessageConnection.receive|receive(){}[0]
     abstract suspend fun send(kotlin/ByteArray) // dev.kcoap.transport/MessageConnection.send|send(kotlin.ByteArray){}[0]
+    open fun limitMessageSize(kotlin/Long) // dev.kcoap.transport/MessageConnection.limitMessageSize|limitMessageSize(kotlin.Long){}[0]
 }
 
 sealed interface dev.kcoap.transport/Connection { // dev.kcoap.transport/Connection|null[0]

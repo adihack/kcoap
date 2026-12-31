@@ -5,8 +5,14 @@ import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** The connector without a server: what holds on every target before a WebSocket opens. */
 class KtorWebSocketConnectorTest {
@@ -40,6 +46,29 @@ class KtorWebSocketConnectorTest {
         } finally {
             connector.close()
             client.close()
+        }
+    }
+
+    /**
+     * A closed client runs no request, so nobody would ever say how it went: the caller is told at once, and not by a
+     * CancellationException, which would look like its own cancellation. On real time, as the engine's dispatcher is.
+     */
+    @Test
+    fun aClosedClientFailsTheConnectAtOnce() = runTest {
+        withContext(Dispatchers.Default) { closedClientsFailTheConnect() }
+    }
+
+    private suspend fun closedClientsFailTheConnect() {
+        val peer = Endpoint.WebSocket.of("127.0.0.1", 9)
+        val own = KtorWebSocketConnector()
+        own.close()
+        val shared = defaultClient()
+        val onShared = KtorWebSocketConnector(shared)
+        shared.close()
+        for (connector in listOf(own, onShared)) {
+            val error = assertFailsWith<IllegalStateException> { withTimeout(5.seconds) { connector.connect(peer) } }
+            assertFalse(error is CancellationException, "$error")
+            assertEquals("The HttpClient is closed", error.message)
         }
     }
 
