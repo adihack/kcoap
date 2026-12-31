@@ -9,19 +9,29 @@ import kotlinx.coroutines.test.runTest
  */
 class EndpointFuzzTest {
     @Test
-    fun aServerUnderAttackServesTheNextClient() = runTest { fuzz("datagramServer", 1L..ROUNDS) { datagramServerRound(it) } }
+    fun aServerUnderAttackServesTheNextClient() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("datagramServer", 1L..ROUNDS) { datagramServerRound(it) }
+    }
 
     @Test
-    fun clientsOnALossyNetworkGetTheirOwnAnswers() = runTest { fuzz("datagramLoss", 1L..ROUNDS) { datagramLossRound(it) } }
+    fun clientsOnALossyNetworkGetTheirOwnAnswers() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("datagramLoss", 1L..ROUNDS) { datagramLossRound(it) }
+    }
 
     @Test
-    fun clientsAndServersSurviveChangedMessages() = runTest { fuzz("datagramChanges", 1L..ROUNDS) { datagramChangesRound(it) } }
+    fun clientsAndServersSurviveChangedMessages() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("datagramChanges", 1L..ROUNDS) { datagramChangesRound(it) }
+    }
 
     @Test
-    fun clientsOnConnectionsGetTheirOwnAnswers() = runTest { fuzz("connections", 1L..ROUNDS) { connectionsRound(it) } }
+    fun clientsOnConnectionsGetTheirOwnAnswers() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("connections", 1L..ROUNDS) { connectionsRound(it) }
+    }
 
     @Test
-    fun clientsAndServersSurviveChangedConnections() = runTest { fuzz("connectionChanges", 1L..ROUNDS) { connectionChangesRound(it) } }
+    fun clientsAndServersSurviveChangedConnections() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("connectionChanges", 1L..ROUNDS) { connectionChangesRound(it) }
+    }
 
     @Test
     fun clientsOfAProxyGetTheirOwnAnswers() = runTest { fuzz("proxyLoss", 1L..ROUNDS) { proxyLossRound(it) } }

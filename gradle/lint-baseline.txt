@@ -172,7 +172,6 @@
 2 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/client/RequestAuthorityTest.kt
 6 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/client/ResponseStoreTest.kt
 1 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/client/RetryAfterTest.kt
-4 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/fuzz/EndpointFuzzTest.kt
 12 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/server/AddressVerificationTest.kt
 3 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/server/CoapResponseExceptionTest.kt
 1 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/server/EchoValuesTest.kt
@@ -265,7 +264,6 @@
 2 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/NativeErrorTest.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/PeerSecurityInstallTest.kt
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/Peers.kt
-1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocEndpointFuzzTest.kt
 5 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocProtection.kt
 3 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt
 4 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/PostQuantumCombinedFlowTest.kt
@@ -297,7 +295,6 @@
 24 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreQBlockTest.kt
 18 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/Rfc8613VectorsTest.kt
 9 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/SequenceNumberPersistenceTest.kt
-1 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/fuzz/OscoreEndpointFuzzTest.kt
 1 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/fuzz/OscoreProtection.kt
 3 max-line-length kcoap-oscore/src/jvmTest/kotlin/dev/kcoap/oscore/LibcoapOscoreInteropTest.kt
 41 max-line-length kcoap-oscore/src/jvmTest/kotlin/dev/kcoap/oscore/OscoreQBlockEndToEndTest.kt
