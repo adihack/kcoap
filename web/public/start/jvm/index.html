@@ -72,7 +72,7 @@
         <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>jvm</code>, Java 17 bytecode</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, TLS, WebSocket; client and server</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Cryptography</span><span class="fact-tile-value">JCA; Bouncy Castle for post-quantum</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">Java 17, Kotlin 2.3</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">Java 17, Kotlin 2.4</span></li>
       </ul>
     </div>
   </section>
@@ -84,7 +84,7 @@
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>A JDK 17 or newer, to build and run your application.</li>
-          <li>Kotlin 2.3 or newer in your project. The samples use 2.4.21, the version kcoap is built with.</li>
+          <li>Kotlin 2.4 or newer in your project. The samples use 2.5.0, the version kcoap is built with.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
@@ -102,7 +102,7 @@
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"jvm"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"jvm"</span>) version <span class="tok-s">"2.5.0"</span>
     application
 }
 
@@ -127,7 +127,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
 kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
@@ -179,7 +179,7 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
                 <tbody>
                   <tr><th scope="row">WebSocket client</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket</code></td></tr>
                   <tr><th scope="row">WebSocket server</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket-server</code> and a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.3</code>, the ktor version kcoap is built with</td></tr>
-                  <tr><th scope="row">Post-quantum EDHOC</th><td><code>dev.kcoap:kcoap-crypto-bc</code> (ML-KEM and ML-DSA on Bouncy Castle 1.86), next to <code>kcoap-crypto-default</code></td></tr>
+                  <tr><th scope="row">Post-quantum EDHOC</th><td><code>dev.kcoap:kcoap-crypto-bc</code> (ML-KEM and ML-DSA on Bouncy Castle 1.87), next to <code>kcoap-crypto-default</code></td></tr>
                   <tr><th scope="row">Tests on virtual time</th><td><code>dev.kcoap:kcoap-testkit</code> and <code>org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0</code></td></tr>
                 </tbody>
               </table>

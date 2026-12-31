@@ -83,7 +83,7 @@
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
-          <li>A Kotlin Multiplatform project with a <code>js</code> or <code>wasmJs</code> target and the <code>nodejs()</code> environment, on Kotlin 2.3 or newer; the samples use 2.4.21, the version kcoap is built with.</li>
+          <li>A Kotlin Multiplatform project with a <code>js</code> or <code>wasmJs</code> target and the <code>nodejs()</code> environment, on Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
           <li>The build sets no minimum Node.js version. kcoap’s tests run on the Node.js the Kotlin Gradle plugin downloads.</li>
         </ul>
@@ -103,7 +103,7 @@
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.5.0"</span>
 }
 
 <span class="tok-f">repositories</span> {
@@ -132,7 +132,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
 kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
@@ -219,6 +219,8 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
+          <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
+          <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
           <dt>The process does not exit</dt>
           <dd>An open client keeps its connection, and so the event loop, alive. Call <code>client.close()</code> when you are done.</dd>
           <dt><code>kcoap-transport-ktor</code> has no variant for <code>js</code></dt>

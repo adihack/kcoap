@@ -85,7 +85,7 @@
         <ul>
           <li>A Mac with Apple silicon and Xcode. kcoap has no Intel targets (<code>iosX64</code>, <code>macosX64</code>), and none for tvOS or watchOS.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
-          <li>Kotlin 2.3 or newer in the shared module; the samples use 2.4.21, the version kcoap is built with.</li>
+          <li>Kotlin 2.5 or newer in the shared module; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>The build sets no iOS or macOS deployment target yet, so none is documented.</li>
         </ul>
 
@@ -104,7 +104,7 @@
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">shared/build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.5.0"</span>
 }
 
 <span class="tok-f">repositories</span> {
@@ -135,7 +135,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
 kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
@@ -246,6 +246,8 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
+          <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
+          <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
           <dt>The app crashes when a request times out</dt>
           <dd>The function Swift calls has no <code>@Throws</code>. Add <code>@Throws(Exception::class)</code> to every function of your shared module that Swift calls and that can throw.</dd>
           <dt>The app crashes on a malformed URI</dt>

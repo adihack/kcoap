@@ -84,7 +84,7 @@
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>An x86-64 Linux machine to build on, with a JDK 17 or newer for Gradle. The Kotlin/Native toolchain downloads itself.</li>
-          <li>Kotlin 2.3 or newer; the samples use 2.4.21, the version kcoap is built with.</li>
+          <li>Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>An x86-64 gateway to run on. The executable needs no JVM and no system OpenSSL.</li>
         </ul>
 
@@ -103,7 +103,7 @@
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.5.0"</span>
 }
 
 <span class="tok-f">repositories</span> {
@@ -130,7 +130,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
 kcoap = <span class="tok-s">"0.2.0"</span>
 
 <span class="tok-k">[libraries]</span>
@@ -243,8 +243,10 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:…-linuxx64</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in your repositories, and that the target is <code>linuxX64</code>: kcoap publishes no other Linux target.</dd>
+          <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
+          <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
+          <dt>Could not find <code>dev.kcoap:…</code></dt>
+          <dd>Check that <code>mavenCentral()</code> is in your repositories.</dd>
           <dt><code>Dispatchers.IO</code> does not resolve</dt>
           <dd>On Kotlin/Native it needs <code>import kotlinx.coroutines.IO</code>. <code>Dispatchers.Default</code> works without it.</dd>
           <dt><code>Cannot resolve '…': the default resolver takes IP literals and localhost only</code></dt>

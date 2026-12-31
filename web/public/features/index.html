@@ -179,7 +179,7 @@
           <h2 id="post-quantum">Post-quantum EDHOC</h2>
           <p class="lede">The KEM-based key exchange of draft-ietf-lake-pqsuites, as libedhoc’s private cipher suite −24: ML-KEM-512 for the key exchange, ML-DSA-44 for signatures.</p>
           <ul class="checks">
-            <li><span class="visually-hidden">Done: </span>Round trips with real ML-KEM and ML-DSA on Bouncy Castle 1.86.</li>
+            <li><span class="visually-hidden">Done: </span>Round trips with real ML-KEM and ML-DSA on Bouncy Castle 1.87.</li>
             <li><span class="visually-hidden">Done: </span>ML-KEM and ML-DSA checked against a subset of NIST’s ACVP vectors, at a pinned ACVP-Server commit.</li>
             <li><span class="visually-hidden">Done: </span>Live against libedhoc’s liboqs build, in both roles, with CCS and ML-DSA-44 X.509 credentials.</li>
             <li><span class="visually-hidden">Done: </span>Method 0 only: methods 1 to 3 need static Diffie-Hellman keys, which a KEM suite has not, so they are refused.</li>
@@ -550,6 +550,7 @@
             <tr><th scope="row">Interop</th><td data-label="Runner">Linux, Docker</td><td data-label="Runs">The cross-tests with libcoap, libedhoc, aiocoap and Californium, TLS and libcoap’s forward-proxy included</td></tr>
             <tr><th scope="row">Native tests</th><td data-label="Runner">macOS</td><td data-label="Runs">The common tests on macOS and the iOS simulator, a Swift smoke test against a framework of <code>kcoap-coap</code>, and the ABI check with the Apple klibs</td></tr>
             <tr><th scope="row">Browser</th><td data-label="Runner">Linux</td><td data-label="Runs">The JS and Wasm tests in headless Chrome and Firefox, and the JS WebSocket client in Chrome against a JVM listener</td></tr>
+            <tr><th scope="row">Multiplatform consumer</th><td data-label="Runner">Linux, macOS</td><td data-label="Runs">A sample library for every target, against the packages as they are published: EDHOC and OSCORE over CoAP on each target that the runner can run</td></tr>
             <tr><th scope="row">Android consumer</th><td data-label="Runner">Linux</td><td data-label="Runs">The sample app at minSdk 26: R8 on both release variants, lint, unit tests</td></tr>
             <tr><th scope="row">Android emulators</th><td data-label="Runner">Linux, KVM</td><td data-label="Runs">The JVM and common tests and the sample app at API levels 26, 29, 33 and 36</td></tr>
             <tr><th scope="row">API reference</th><td data-label="Runner">Linux</td><td data-label="Runs">The API reference built with Dokka</td></tr>
