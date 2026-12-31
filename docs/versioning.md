@@ -114,6 +114,7 @@ What kcoap sends and accepts follows the published RFCs, and is versioned as fol
 | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml); `checkAndroidApi` checks every jvm jar against the API 26 signature, and CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 and runs it and [kcoap's tests](testing.md#on-an-android-device) on emulators from that level on |
 | Kotlin in a project for the JVM or Android | 2.4 | kcoap is built with Kotlin 2.5, and a Kotlin compiler reads metadata at most one minor version ahead of its own ([what an app needs](../samples/android-consumer/README.md#what-an-app-needs)) |
 | Kotlin in a project for any other target | 2.5 | kcoap publishes what is for Apple, Linux, js and wasmJs as a Kotlin archive, which Kotlin 2.5 is the first to read ([ADR 0024](adr/0024-kotlin-archives.md)) |
+| 64-bit ARM Linux | glibc 2.25 | the version that Kotlin's compiler links a program against, and that the OpenSSL in it needs ([what a device needs](platforms.md#a-device-with-arm-linux)) |
 | JVM bytecode and runtime | Java 17 | kcoap's jvm classes are Java 17 (`KcoapBuild.kt`): they run on Java 17 or newer, and Kotlin inlines kcoap's inline functions only into bytecode of the same target or newer, so a consumer compiles to Java 17 or newer. D8 handles Java 17 bytecode at any minSdk |
 | Building kcoap | JDK 17 | [README](../README.md#build-and-test) |
 
