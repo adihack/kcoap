@@ -65,7 +65,7 @@ public class CwtClaimsSet private constructor(
     /** The `iat` claim (RFC 8392 §3.1.6): when it was issued. */
     public val issuedAt: Instant?,
     cwtId: ByteArray?,
-    confirmationKeyId: ByteArray?,
+    confirmationKid: ByteArray?,
     /**
      * The claims without a property here, by their labels (RFC 8392 §3 says to ignore what is not understood). A `cnf`
      * claim (8) is among them when it has neither a COSE_Key nor a key ID: the claims set is then bound to a key in a
@@ -75,7 +75,7 @@ public class CwtClaimsSet private constructor(
     private val originalEncoding: ByteArray?,
 ) {
     private val cwtIdBytes = cwtId?.copyOf()
-    private val confirmationKeyIdBytes = confirmationKeyId?.copyOf()
+    private val confirmationKidBytes = confirmationKid?.copyOf()
 
     /**
      * The `cti` claim (RFC 8392 §3.1.7): a number that names this one token. To look for it in a list, use [hasCwtId].
@@ -86,7 +86,7 @@ public class CwtClaimsSet private constructor(
      * The key ID of the `cnf` claim (RFC 8747 §3.4), for a receiver that has the key already. Key IDs are not unique,
      * and only the issuer knows which key it meant. When there is a [confirmationKey] as well, that one counts.
      */
-    public val confirmationKeyId: ByteArray? get() = confirmationKeyIdBytes?.copyOf()
+    public val confirmationKid: ByteArray? get() = confirmationKidBytes?.copyOf()
 
     /**
      * Claims to be made into a CWT or a CCS.
@@ -108,17 +108,17 @@ public class CwtClaimsSet private constructor(
         notBefore: Instant? = null,
         issuedAt: Instant? = null,
         cwtId: ByteArray? = null,
-        confirmationKeyId: ByteArray? = null,
+        confirmationKid: ByteArray? = null,
         otherClaims: CborMap = CborMap(),
     ) : this(
         subject, confirmationKey, issuer, audience.toList(),
         expirationTime?.wholeSeconds(), notBefore?.wholeSeconds(), issuedAt?.wholeSeconds(),
-        cwtId, confirmationKeyId, CborMap(otherClaims.entries.toList()), originalEncoding = null,
+        cwtId, confirmationKid, CborMap(otherClaims.entries.toList()), originalEncoding = null,
     ) {
         val labels = this.otherClaims.entries.map { it.first }
         require(labels.all(::isClaimKey)) { "A claim's label is an integer or a text" }
         require(labels.toSet().size == labels.size) { "otherClaims has a claim twice" }
-        val hasConfirmation = confirmationKey != null || confirmationKeyId != null
+        val hasConfirmation = confirmationKey != null || confirmationKid != null
         require(labels.none { it in OWN_CLAIMS || (it == CNF && hasConfirmation) }) {
             "otherClaims has a claim that is a parameter of its own"
         }
@@ -144,7 +144,7 @@ public class CwtClaimsSet private constructor(
         cwtIdBytes?.let { entries += CLAIM_CWT_ID.toCbor() to it.toCbor() }
         val confirmation = listOfNotNull(
             confirmationKey?.let { CNF_COSE_KEY.toCbor() to it.toCbor() },
-            confirmationKeyIdBytes?.let { CNF_KEY_ID.toCbor() to it.toCbor() },
+            confirmationKidBytes?.let { CNF_KID.toCbor() to it.toCbor() },
         )
         if (confirmation.isNotEmpty()) entries += CNF to CborMap(confirmation)
         return CborMap(entries + otherClaims.entries)
@@ -181,7 +181,7 @@ public class CwtClaimsSet private constructor(
         public const val CLAIM_CNF: Int = 8
         public const val CNF_COSE_KEY: Int = 1
         private const val CNF_ENCRYPTED_COSE_KEY = 2
-        public const val CNF_KEY_ID: Int = 3
+        public const val CNF_KID: Int = 3
 
         private val CNF = CLAIM_CNF.toCbor()
 
@@ -193,7 +193,7 @@ public class CwtClaimsSet private constructor(
 
         /** Whether the `cnf` claim [confirmation] names a key in a way that has a property here. */
         private fun isReadable(confirmation: CborMap): Boolean =
-            confirmation[CNF_COSE_KEY] != null || confirmation[CNF_KEY_ID] != null
+            confirmation[CNF_COSE_KEY] != null || confirmation[CNF_KID] != null
 
         /** Far more items than a credential has, and few enough that decoding hostile input costs little. */
         private const val MAX_ITEMS = 1024
@@ -225,7 +225,7 @@ public class CwtClaimsSet private constructor(
             if (key != null && cnf[CNF_ENCRYPTED_COSE_KEY] != null) {
                 throw CborException("cnf claim with more than one key")
             }
-            val keyId = cnf?.get(CNF_KEY_ID)?.asBytes()
+            val kid = cnf?.get(CNF_KID)?.asBytes()
             val hasConfirmation = cnf != null && isReadable(cnf)
             return CwtClaimsSet(
                 subject = claims[CLAIM_SUBJECT]?.asText(),
@@ -236,7 +236,7 @@ public class CwtClaimsSet private constructor(
                 notBefore = timeOf(claims[CLAIM_NOT_BEFORE]),
                 issuedAt = timeOf(claims[CLAIM_ISSUED_AT]),
                 cwtId = claims[CLAIM_CWT_ID]?.asBytes(),
-                confirmationKeyId = keyId,
+                confirmationKid = kid,
                 otherClaims = CborMap(
                     claims.entries.filter { (label, _) -> label !in OWN_CLAIMS && !(label == CNF && hasConfirmation) },
                 ),

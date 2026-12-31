@@ -122,21 +122,21 @@ public class TrustedIssuers(
             refuse(CwtRefusal.UNSUPPORTED, "The token has claims in its header (RFC 9597)")
         }
         // Everything read so far serves to find the key. What is returned comes from verify().
-        val candidates = candidatesFor(issuer, envelope.messageTag, headers.keyId)
+        val candidates = candidatesFor(issuer, envelope.messageTag, headers.kid)
         return CwtClaimsSet.decode(verifiedPayloadOf(envelope.message, candidates))
     }
 
     /** The keys that a token of the issuer [name] can be under. The hints it gives take keys away and never add one. */
-    private fun candidatesFor(name: String?, messageTag: Long?, keyId: ByteArray?): List<CwtIssuer> {
+    private fun candidatesFor(name: String?, messageTag: Long?, kid: ByteArray?): List<CwtIssuer> {
         val named = issuers.filter { it.name == name }
         if (named.isEmpty()) {
             val claimed = if (name == null) "no issuer" else "an issuer that is not trusted here"
             refuse(CwtRefusal.UNTRUSTED, "The token names $claimed")
         }
         return named.filter { issuer ->
-            val expected = issuer.key.keyId
+            val expected = issuer.key.kid
             (messageTag == null || messageTag == issuer.key.messageTag) &&
-                (keyId == null || expected == null || keyId.contentEquals(expected))
+                (kid == null || expected == null || kid.contentEquals(expected))
         }.ifEmpty {
             refuse(CwtRefusal.UNTRUSTED, "No key of the issuer $name fits the token's kid and kind of message")
         }

@@ -69,6 +69,7 @@ The same concept has the same name in every module, so a named-argument call sit
 |---|---|---|
 | A `LoggerFactory` parameter | `loggerFactory`, default `LoggerFactory.Global` | `CoapEndpointConfig.loggerFactory`, `EdhocServer(..., loggerFactory)` |
 | A `CryptoBackend` parameter | `crypto` | `SecurityContext.derive(parameters, crypto, ...)`, `CipherSuite.isSupportedBy(crypto, method)` |
+| A COSE key ID | `kid`, the name that COSE, CWT, OSCORE and EDHOC give it | `CoseKey.kid`, `Cwt.sign(..., kid)`, `CoseHeaders.kid`, `CwtClaimsSet.confirmationKid`, `AuthenticationCredential.x509(der, kid)` |
 | Block sizes | `preferredBlockSize` on the client (it asks for one, RFC 7959 §2.4), `maxBlockSize` on the server (it caps them) | `CoapClientConfig`, `CoapServerConfig` |
 | Body limits | `maxRequestBodySize` (the server assembles requests), `maxResponseBodySize` (the client assembles responses) | `CoapServerConfig`, `CoapClientConfig` |
 | A lookup by a property | `from<Property>(x)`, null when nothing matches | `CoapMessageType.fromValue`, `CipherSuite.fromValue`, `CoseCurve.fromValue` |

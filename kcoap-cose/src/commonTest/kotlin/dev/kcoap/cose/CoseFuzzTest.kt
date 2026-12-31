@@ -183,7 +183,7 @@ class CoseFuzzTest {
             crypto,
             listOf(
                 CwtIssuer("issuer", coseKeyOf(pair, CoseCurve.ED25519, kid = byteArrayOf(1))),
-                CwtIssuer.withSharedKey("issuer", shared, MacAlgorithm.HMAC_256_64, keyId = byteArrayOf(2)),
+                CwtIssuer.withSharedKey("issuer", shared, MacAlgorithm.HMAC_256_64, kid = byteArrayOf(2)),
             ),
             audience = "two", subject = ExpectedSubject.NotChecked, clock = clockAt(1_800_000_000),
         )
