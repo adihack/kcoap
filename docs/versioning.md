@@ -8,8 +8,10 @@ The first release is 0.1.0, of 2026-11-06 ([changelog](../CHANGELOG.md)).
 
 ## Version numbers
 
-- A version is `MAJOR.MINOR.PATCH`, such as `0.1.0`. A pre-release adds a suffix, such as `0.2.0-rc1`,
-  and the release workflow marks it as a pre-release on GitHub.
+- A version is `MAJOR.MINOR.PATCH`, such as `0.1.0`. A pre-release adds a suffix, such as `0.2.0-rc1`.
+  It is built and tested as every release is, for trying it in real applications, but it goes to GitHub Packages only,
+  not to Maven Central ([why](releasing.md#maven-centrals-limits)), and what is new in it may still change before the
+  final release.
 - Every published module is released at once, with the same version: `dev.kcoap:<module>:<version>`.
   Use one version for all kcoap modules in a build. The modules call each other's internal plumbing
   (`@InternalKcoapApi`, below), which may change in any release, so mixed versions are not supported.
