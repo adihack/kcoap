@@ -21,6 +21,10 @@ package dev.kcoap.coap.server
  * @property qBlock2Bodies the Q-Block2 response bodies kept for Continues and requests of missing blocks, or still
  *   sending their sets (RFC 9177 §4.4), at most twice `QBlockServerConfig.maxCachedBodies`, and with message
  *   security as many of clients that nothing verified.
+ * @property proxiedExchanges the requests a [ForwardProxy] is forwarding, at most [ForwardProxyConfig.maxExchanges]; 0
+ *   without a proxy, like [proxiedObservations].
+ * @property proxiedObservations the observations a [ForwardProxy] has with servers (RFC 7641 §5), at most
+ *   [ForwardProxyConfig.maxObservations]. The clients that share them are among the [observers].
  */
 public class ServerStats internal constructor(
     public val observers: Int,
@@ -28,8 +32,11 @@ public class ServerStats internal constructor(
     public val block2Transfers: Int,
     public val qBlock1Bodies: Int,
     public val qBlock2Bodies: Int,
+    public val proxiedExchanges: Int,
+    public val proxiedObservations: Int,
 ) {
     override fun toString(): String =
         "ServerStats(observers=$observers, block1Transfers=$block1Transfers, block2Transfers=$block2Transfers, " +
-            "qBlock1Bodies=$qBlock1Bodies, qBlock2Bodies=$qBlock2Bodies)"
+            "qBlock1Bodies=$qBlock1Bodies, qBlock2Bodies=$qBlock2Bodies, " +
+            "proxiedExchanges=$proxiedExchanges, proxiedObservations=$proxiedObservations)"
 }

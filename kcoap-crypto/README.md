@@ -4,13 +4,14 @@ The seam between kcoap's protocols and cryptography, and the building blocks the
 (OSCORE, EDHOC, COSE, DTLS) never calls a platform API: it calls a `CryptoBackend`, and what every
 backend would otherwise implement again is common code here. Pure Kotlin with no platform dependencies,
 so it builds for every target, browsers included; the backends live in `kcoap-crypto-default` (the
-platform's cryptography) and `kcoap-crypto-bc` (post-quantum on Bouncy Castle).
+platform's cryptography), `kcoap-crypto-pq` (post-quantum in common Kotlin) and `kcoap-crypto-bc` (post-quantum on
+Bouncy Castle).
 
 | Type | What it is |
 |---|---|
 | `CryptoBackend` | The SPI, all `suspend` (WebCrypto is asynchronous): digest, HMAC, the AES block, AEADs, key pairs, key agreement, signatures, KEMs, and the `supports` members that say what runs ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)) |
 | `PrivateKey`, `SoftwarePrivateKey`, `KeyPair`, `KemEncapsulation` | Opaque private-key handles with `destroy()`, a software key in memory, raw public keys, a KEM result whose secret leaves only through `sharedSecret()` |
-| `AesCcm`, `Hkdf`, `Shake256`, `Kmac256` | AES-CCM on the backend's AES block (RFC 3610), HKDF on its HMAC (RFC 5869), SHAKE256 and KMAC256 on Keccak (FIPS 202, NIST SP 800-185) |
+| `AesCcm`, `Hkdf`, `Shake256`, `Kmac256` | AES-CCM on the backend's AES block (RFC 3610), HKDF on its HMAC (RFC 5869), SHAKE256 and KMAC256 on Keccak (FIPS 202, NIST SP 800-185). SHA-3 and SHAKE128, which ML-KEM and ML-DSA need, are for kcoap's modules only (`@InternalKcoapApi`) |
 | `Sec1` | P-256 and P-384 points checked to be on the curve, and compressed ones expanded to `04 \|\| x \|\| y` (SEC 1 v2 §3.2.2.1, §2.3.4) |
 | `EcdsaSignatureCodec` | ECDSA signatures between raw `r \|\| s` (COSE) and DER (X.509, TLS) |
 | `x509.X509PathValidator`, `x509.ExpectedIdentity`, `x509.KeyPurpose` | Validates a peer's certificate chain against trust anchors and the identity you expect (below) |
@@ -116,7 +117,8 @@ when (val answer = validator.validate(chain)) {
   Ed25519, and ML-DSA where the backend has it; validity on a `Clock` you can inject; basicConstraints with
   pathLenConstraint; keyUsage; extendedKeyUsage; names from the device up to the anchor.
 - **What it does not understand, it refuses**: unknown critical extensions, and name constraints, policy constraints
-  and inhibitAnyPolicy even when they are not critical. It also refuses ECDSA with the hash of another curve:
+  and inhibitAnyPolicy even when they are not critical. It also refuses an Ed25519 key of low order, for which anybody
+  can sign, and ECDSA with the hash of another curve:
   OpenSSL signs with SHA-256 by default, so pass it `-sha384` for an authority with a P-384 key. A chain must be
   complete, in order and without extra certificates; the trust anchor may come along at its end.
 - **The identity cannot be forgotten.** A valid chain only says that an authority knows the peer, not that it is the
@@ -157,7 +159,7 @@ the application pinned it.
 | `PostQuantumKeyEncodingsTest` | the seed, expanded-key and `tr` lengths against FIPS 203 Tables 2 and 3 and FIPS 204 Tables 1 and 2, and none for the classical types |
 | `Sec1DifferentialTest` (JVM) | 128 random points and 400 random x-coordinates against Bouncy Castle |
 | `EcdsaSignatureCodecJcaTest` (JVM) | the JDK's DER and IEEE P1363 ECDSA signatures, each converted and verified as the other, on P-256 and P-384 |
-| `KeccakDifferentialTest` (JVM) | SHAKE256 and KMAC256 against Bouncy Castle |
+| `KeccakDifferentialTest` (JVM) | SHA3-256, SHA3-512, SHAKE128, SHAKE256 and KMAC256 against Bouncy Castle |
 
 All but the JVM ones run on every target: JVM, Linux native, Apple native (on macOS), and Node.js as
 JavaScript and as Wasm. The AES-CCM and HKDF vectors run through the backends, in `kcoap-crypto-default`.

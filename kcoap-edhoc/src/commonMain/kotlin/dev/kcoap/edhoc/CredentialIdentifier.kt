@@ -3,12 +3,16 @@ package dev.kcoap.edhoc
 import dev.kcoap.cbor.Cbor
 import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborBytes
+import dev.kcoap.cbor.CborException
 import dev.kcoap.cbor.CborInt
 import dev.kcoap.cbor.CborMap
+import dev.kcoap.cbor.CborTag
 import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.CborWriter
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseHeader
+import dev.kcoap.cose.Cwt
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
@@ -30,7 +34,7 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
     /** The header map. */
     public val header: CborMap get() = Cbor.decode(encodedBytes) as CborMap
 
-    /** Whether the credential travels inside the identifier ('kccs', 'x5chain') rather than by reference. */
+    /** Whether the credential travels inside the identifier ('kccs', 'kcwt', 'x5chain') rather than by reference. */
     public abstract val isByValue: Boolean
 
     /** The representation in PLAINTEXT_2 / PLAINTEXT_3 (RFC 9528 §3.5.3.2). */
@@ -90,7 +94,12 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
 
         override val isByValue: Boolean get() = true
 
-        /** The end-entity certificate as a credential; CRED_x is the end-entity certificate only (RFC 9528 §3.5.2). */
+        /**
+         * The end-entity certificate as a credential; CRED_x is the end-entity certificate only (RFC 9528 §3.5.2).
+         *
+         * @throws dev.kcoap.crypto.x509.CertificateFormatException as [AuthenticationCredential.x509] does.
+         */
+        @Throws(KcoapException::class)
         public fun endEntityCredential(): AuthenticationCredential = AuthenticationCredential.x509(chain[0])
 
         override fun toString(): String = "X509Chain(${chain.size} certificates)"
@@ -103,15 +112,66 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
 
         override val isByValue: Boolean get() = true
 
-        /** The carried credential; CRED_x is the CCS. */
+        /**
+         * The carried credential; CRED_x is the CCS.
+         *
+         * @throws IllegalArgumentException as [AuthenticationCredential.ccs] does, also for a key that a peer sent and
+         *   kcoap does not support.
+         */
+        @Throws(IllegalArgumentException::class)
         public fun credential(): AuthenticationCredential = AuthenticationCredential.ccs(claimsSet)
 
         override fun toString(): String = "Kccs($claimsSet)"
     }
 
     /**
-     * Any other header map, such as several parameters or a type kcoap does not interpret ('kcwt', 'c5t',
-     * 'x5u'). A resolver may still understand it through [header].
+     * `{ 13 : COSE_Messages }`, a CWT by value (RFC 9528 §3.5.3.1): a claims set that an issuer signed, or
+     * authenticated with a key it shares with the receiver.
+     */
+    public class Kcwt private constructor(encoded: ByteArray, private val untagged: ByteArray) :
+        CredentialIdentifier(encoded) {
+        /**
+         * An identifier that carries [token], which is sent without its tags.
+         *
+         * @throws CborException when [token] does not begin like a CWT.
+         */
+        @Throws(KcoapException::class)
+        public constructor(token: ByteArray) : this(map(CoseHeader.KCWT, Cwt.untagged(token)), Cwt.untagged(token))
+
+        /** The token without tags, which is CRED_x (RFC 9528 §3.5.2). */
+        public val token: ByteArray get() = untagged.copyOf()
+
+        override val isByValue: Boolean get() = true
+
+        /**
+         * The carried credential. **Nobody has checked who issued it**; [TrustedCredentials] does that with a
+         * [dev.kcoap.cose.CwtValidator].
+         *
+         * @throws CborException as [AuthenticationCredential.cwt] does.
+         * @throws IllegalArgumentException as that does, also for a key that a peer sent and kcoap does not support.
+         */
+        @Throws(KcoapException::class, IllegalArgumentException::class)
+        public fun credential(): AuthenticationCredential = AuthenticationCredential.cwt(untagged)
+
+        override fun toString(): String = "Kcwt(${untagged.size} bytes)"
+
+        internal companion object {
+            /** The identifier in the header map [encoded], whose [value] may have the tag of its COSE message. */
+            fun fromHeader(encoded: ByteArray, value: CborValue): Kcwt {
+                val token = value.encode()
+                // The value is a COSE message (RFC 9528 §10.6), so tag 61 of a CWT has no place around it.
+                if (value is CborTag && value.tag == Cwt.TAG) throw CborException("Tag ${Cwt.TAG} in 'kcwt'")
+                if (Cwt.unverifiedClaims(token).confirmationKey == null) {
+                    throw CborException("A CWT without a COSE_Key in its cnf claim")
+                }
+                return Kcwt(encoded, Cwt.untagged(token))
+            }
+        }
+    }
+
+    /**
+     * Any other header map, such as several parameters or a type kcoap does not interpret ('c5t', 'x5u'). A resolver
+     * may still understand it through [header].
      */
     public class Other internal constructor(encoded: ByteArray) : CredentialIdentifier(encoded) {
         /** An identifier from its header map, encoded with entries in the given order. */
@@ -173,13 +233,21 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
                     },
                 )
                 CoseHeader.KCCS -> if (value is CborMap) {
-                    try {
-                        Kccs(CwtClaimsSet.decode(value.encode()))
+                    val claims = try {
+                        CwtClaimsSet.decode(value.encode())
                     } catch (e: Exception) {
                         throw EdhocException.malformed("$what: invalid CCS in 'kccs'", e)
                     }
+                    // RFC 9528 §3.5.3.1: the claims set MUST contain a COSE_Key in its cnf claim.
+                    if (claims.confirmationKey == null) malformed()
+                    Kccs(claims)
                 } else {
                     malformed()
+                }
+                CoseHeader.KCWT -> try {
+                    Kcwt.fromHeader(encoded, value)
+                } catch (e: CborException) {
+                    throw EdhocException.malformed("$what: invalid CWT in 'kcwt'", e)
                 }
                 else -> Other(encoded)
             }

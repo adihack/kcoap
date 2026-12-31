@@ -17,6 +17,10 @@
 #                           Docker the interop tests are skipped
 #   scripts/test apple      the common tests on macOS and the iOS simulator, and checkKotlinAbi with
 #                           the Apple klibs built natively (macOS only)
+#   scripts/test linux-arm64 [part of a name]
+#                           the common tests on 64-bit ARM Linux (scripts/linux-arm64-tests): links the test
+#                           programs and runs them in an emulator, in about ten minutes on a fast machine.
+#                           On an ARM machine, where Kotlin has no compiler, it runs those that are there
 #   scripts/test swift      the Swift smoke test: links kcoap-swift-smoke's macOS framework, compiles
 #                           its Swift script against it with xcrun swiftc, and runs it (macOS only)
 #   scripts/test browser [command]
@@ -72,6 +76,8 @@ build_images() {
 # Unit tests of every target the host can build; Kotlin's allTests skips what it cannot run here. The
 # build checks run in the same invocation, so a failing test does not hide an ABI or layout problem.
 unit() {
+    # The results of the suites that Gradle does not run. The summary would count those of an earlier run.
+    rm -rf */build/test-results/{linuxArm64Test,jsBrowserTest,wasmJsBrowserTest}
     say "Unit tests and build checks"
     gradle allTests :build-logic:test verifyCommonOnly verifyNoServerEngine checkKotlinAbi checkAndroidApi \
         checkAndroidApiDependencies verifyBomConstraints -Pkcoap.tests=unit --continue "$@"
@@ -131,6 +137,22 @@ apple() {
     fi
     say "Apple tests (macOS and the iOS simulator) and the ABI check with native Apple klibs"
     gradle macosArm64Test iosSimulatorArm64Test checkKotlinAbi --continue "$@"
+}
+
+linux_arm64() {
+    # The part of a test's name comes first when given; anything starting with '-' is already a Gradle flag.
+    local part=
+    if [[ $# -gt 0 && $1 != -* ]]; then
+        part=$1
+        shift
+    fi
+    rm -rf */build/test-results/linuxArm64Test
+    if [[ "$(uname -sm)" != "Linux aarch64" ]]; then
+        say "Linking the test programs for 64-bit ARM Linux"
+        gradle linkReleaseTestLinuxArm64 "$@"
+    fi
+    say "The common tests on 64-bit ARM Linux"
+    scripts/linux-arm64-tests ${part:+--part "$part"}
 }
 
 swift_smoke() {
@@ -206,6 +228,7 @@ case "$suite" in
     interop-strict) trap - EXIT; interop_strict "$@" ;;
     coverage) coverage "$@" ;;
     apple) results=('*/build/test-results/'{macosArm64Test,iosSimulatorArm64Test}); apple "$@" ;;
+    linux-arm64) results=('*/build/test-results/linuxArm64Test'); linux_arm64 "$@" ;;
     swift) trap - EXIT; swift_smoke "$@" ;;
     browser) results=(kcoap-transport-ktor-websocket/build/test-results/jvmTest '*/build/test-results/'{js,wasmJs}BrowserTest); browser "$@" ;;
     android) trap - EXIT; android "$@" ;;

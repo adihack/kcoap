@@ -9,6 +9,7 @@ import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
+import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -59,11 +60,27 @@ class CoseTest {
         val akp = CoseKey(CoseKeyType.AKP, curve = null, x = ByteArray(1312), algorithm = -48)
         assertEquals(akp, CoseKey.fromCbor(akp.toCbor()))
         assertEquals(-48, CoseKey.fromCbor(akp.toCbor()).algorithm)
-        // draft-ietf-cose-dilithium: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
+        // RFC 9964 §3: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
         assertEquals(listOf(1L, 3L, -1L), akp.toCbor().entries.map { (it.first as CborInt).value })
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), 3.toCbor() to (-48).toCbor())) }
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), (-1).toCbor() to ByteArray(4).toCbor())) }
         assertNotEquals(okp, akp)
+    }
+
+    /**
+     * RFC 9053 §7.1: "Applications MUST check that the curve and the key type are consistent". The whole point of a P-256
+     * key would fit into the x of an OKP key, which then verified ES256 signatures.
+     */
+    @Test
+    fun rfc9053Section7_1AKeyIsOnACurveOfItsType() {
+        for (curve in CoseCurve.entries) {
+            val raw = ByteArray(curve.keyType.publicKeyLength) { 9 }
+            val isEc2 = curve == CoseCurve.P_256 || curve == CoseCurve.P_384
+            val failure = assertFailsWith<IllegalArgumentException>("$curve") {
+                if (isEc2) CoseKey(CoseKeyType.OKP, curve, raw) else CoseKey(CoseKeyType.EC2, curve, raw, raw)
+            }
+            assertTrue("$curve" in failure.message!!, failure.message)
+        }
     }
 
     @Test
@@ -192,7 +209,7 @@ class CoseTest {
         for (map in listOf(okp(truncated), akp(truncated, 1312), okp("EdDSA".toCbor()), akp(text, 1312))) {
             assertFailsWith<CborException>(map.toString().take(40)) { CoseKey.fromCbor(map) }
         }
-        // draft-ietf-cose-dilithium: alg fixes the length of pub.
+        // RFC 9964 §7.3: alg fixes the length of pub.
         for ((alg, length) in listOf(-48 to 1312, -49 to 1952, -50 to 2592)) {
             assertEquals(length, CoseKey.fromCbor(akp(alg.toCbor(), length)).x.size)
             val failure = assertFailsWith<CborException> { CoseKey.fromCbor(akp(alg.toCbor(), length - 1)) }
@@ -200,6 +217,34 @@ class CoseTest {
         }
         // An algorithm kcoap does not know has no length to check.
         assertEquals(-999, CoseKey.fromCbor(akp((-999).toCbor(), 5)).algorithm)
+    }
+
+    /**
+     * RFC 9964 §3 forbids the private part in a public key, and nothing public has a use for it. Where it is, the key was
+     * exported by mistake, and a credential made of it would send it to every peer.
+     */
+    @Test
+    fun aKeyWithItsPrivatePartIsRefused() {
+        fun key(kty: Int, vararg others: Pair<Int, CborValue>) =
+            CborMap(listOf(1 to kty.toCbor(), *others).map { (label, value) -> label.toCbor() to value })
+        val secret = ByteArray(32) { 0x55 }.toCbor()
+        val x = ByteArray(32) { 1 }.toCbor()
+        val pub = ByteArray(KeyType.ML_DSA_44.publicKeyLength).toCbor()
+        val keys = mapOf(
+            "EC2" to Pair(key(2, -1 to 1.toCbor(), -2 to x, -3 to x), -4),
+            "OKP" to Pair(key(1, -1 to 6.toCbor(), -2 to x), -4),
+            "AKP" to Pair(key(7, 3 to (-48).toCbor(), -1 to pub), -2),
+        )
+        for ((name, given) in keys) {
+            val (public, label) = given
+            CoseKey.fromCbor(public)
+            val whole = CborMap(public.entries + (label.toCbor() to secret))
+            val failure = assertFailsWith<CborException>(name) { CoseKey.fromCbor(whole) }
+            assertTrue("private" in failure.message.orEmpty(), failure.message)
+            assertTrue("55" !in failure.message.orEmpty(), failure.message)
+            val claims = CborMap(8.toCbor() to CborMap(1.toCbor() to whole))
+            assertFailsWith<CborException>(name) { CwtClaimsSet.decode(claims.encode()) }
+        }
     }
 
     /** RFC 9052 §9: no map with the same label twice is processed, whichever label and however the map was parsed. */
@@ -370,12 +415,13 @@ class CoseTest {
             ).hexToBytes()
         val ccs = CwtClaimsSet.decode(credR)
         assertEquals("example.edu", ccs.subject)
-        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey.kid)
-        assertEquals(CoseCurve.P_256, ccs.confirmationKey.curve)
+        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey!!.kid)
+        assertEquals(CoseCurve.P_256, ccs.confirmationKey?.curve)
         assertContentEquals(credR, ccs.encoded)
         assertContentEquals(credR, CwtClaimsSet(ccs.subject, ccs.confirmationKey).encoded)
         assertEquals("CwtClaimsSet(subject=example.edu, CoseKey(EC2, P_256, kid=32))", ccs.toString())
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a0".hexToBytes()) }
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a108a0".hexToBytes()) }
+        for (withoutKey in listOf("a0", "a108a0")) {
+            assertNull(CwtClaimsSet.decode(withoutKey.hexToBytes()).confirmationKey, "only EDHOC needs one")
+        }
     }
 }

@@ -213,12 +213,26 @@ suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiator
     peers.install(client, server, OscoreClient(session.oscore))
 }
 
-client.keepObserving("coap://192.0.2.1/state", 60.seconds) { runEdhoc(client, server, config, peers) }
+/** As [runEdhoc], and again as long as the server is busy, or away behind a proxy. */
+suspend fun renewKeys(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
+    while (true) {
+        try {
+            return runEdhoc(client, server, config, peers)
+        } catch (failure: EdhocException) {
+            if (!failure.isTransient) throw failure
+        }
+        delay(5.seconds)
+    }
+}
+
+client.keepObserving("coap://192.0.2.1/state", 60.seconds) { renewKeys(client, server, config, peers) }
 ```
 
-A handshake that gets no answer is tried again. One that fails, since the server does not trust the client any more or
-cannot be trusted itself, ends the flow with its `EdhocException`. That is why this is `run()` and not `runCombined()`,
-where the client would learn of a refusal with its next request only and try again without end.
+A handshake that gets no answer is tried again. So is one that the server has no place for now, that a restart of the
+server cut in two, or that a [proxy](#a-proxy-for-other-servers) could not deliver: `isTransient` tells those from a
+refusal. One that fails, since the server does not trust the client any more or cannot be trusted itself, ends the flow
+with its `EdhocException`. That is why this is `run()` and not `runCombined()`, where the client would learn of a refusal
+with its next request only and try again without end.
 
 ### Errors
 
@@ -236,7 +250,7 @@ than GET or FETCH.
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
-| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
+| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back; or, with `ClientRederivation`, a POST or PATCH reached a server that had lost the keys | Re-establish the context: run EDHOC, or with `ClientRederivation` send the next request, and one more if that fails too; if they keep failing, call `renew()`, and with libcoap's server also open a new `CoapClient`. The request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
 | `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |
@@ -288,9 +302,10 @@ fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
   in memory in plaintext until it is evicted, so call `clearCache()` when a user signs out.
 - **Bounds.** `maxEntries` (256) and `maxBytes` (4 MiB, with options and bookkeeping counted) bound it; the response used
   longest ago goes first, and a larger one is not kept.
-- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), with a block or an observation of their
-  own, or to a proxy. A body that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so
-  validating it brings the whole body again.
+- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), or with a block, an observation, a
+  Proxy-Scheme or a Proxy-Uri of their own. Those of a client with `proxy` are cached, for each server apart. A body
+  that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so validating it brings the
+  whole body again.
 
 ## Client and server on one port
 
@@ -332,10 +347,10 @@ class DeviceApi(private val security: ClientMessageSecurity) {
 ```
 
 `requestTimeout = requestTimeout` with a property of your class compiles and sets nothing. Where that would weaken
-security it does not compile: `security` of the client's configuration, `access` and `freshness` of a resource and
-`payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is nearer than
-the option, so with one of those `this.security = security` sets the option.) Values are checked when the configuration
-is built, which throws `IllegalArgumentException` for one out of range.
+security it does not compile: `security` and `proxy` of the client's configuration, `access` and `freshness` of a
+resource and `payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is
+nearer than the option, so with one of those `this.security = security` sets the option.) Values are checked when the
+configuration is built, which throws `IllegalArgumentException` for one out of range.
 
 `TransmissionParameters` holds RFC 7252 §4.8's ACK_TIMEOUT, ACK_RANDOM_FACTOR, MAX_RETRANSMIT, NSTART,
 PROBING_RATE and MAX_LATENCY and derives EXCHANGE_LIFETIME and the other §4.8.2 values. Interceptors see
@@ -382,10 +397,11 @@ fun report(server: CoapServer) {
   suppressed the answer, the OSCORE identity, and the duration. The endpoint answers some requests before a server
   sees them: duplicates, from its deduplication cache, and the 5.03 of an overload, which `LimitReached` with
   `CONCURRENT_REQUESTS` counts.
-- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected,
-  RFC 8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613
-  Appendix B.1.2). `REQUEST_NOT_FRESH` is the answer of a resource that asks for [fresh requests](#fresh-requests); the
-  first request of every client gets it, so do not alarm on it.
+- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected, RFC
+  8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613 Appendix
+  B.1.2, and the first request in a context that a `ServerRederivation` does not know). `REQUEST_NOT_FRESH` is the
+  answer of a resource that asks for [fresh requests](#fresh-requests); the first request of every client gets it, so do
+  not alarm on it.
 - `ResponseRejected` comes on the client for a response it did not act on: `VERIFICATION_FAILED`, dropped as RFC
   8613 §8.4 asks, and `UNVERIFIED`, an error without OSCORE. It is the only sign of a bad notification, which
   does not end an observation.
@@ -419,7 +435,7 @@ val limits = CoapEndpointConfig {
 |---|---|---|
 | `maxDeduplicationEntries`, `maxDeduplicationEntriesPerPeer` | 50 000, 10 000 | The oldest message RFC 7252 §4.5 lets the endpoint process again makes room: an answered GET, PUT, DELETE, FETCH or iPATCH (under OSCORE any request, but only 45 s after its answer, when its client no longer sends it again; the replay window refuses a later copy, RFC 8613 §7.4), a message answered with a Reset, a request refused or dropped before anything acted on it and before message security verified it. Otherwise the new message is dropped without an answer. POSTs take three quarters at most, so a POST flood never keeps out a GET, nor the responses to the endpoint's own requests |
 | `maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | A request or separate response that needs a new Message ID is refused, since §4.4 forbids reusing one within EXCHANGE_LIFETIME, and a notification goes later with the latest state, the observer kept. Responses to Non-confirmable requests, which a flood from forged addresses draws, are refused already at three quarters, so the rest stays free for what the endpoint must send. Piggybacked responses need none |
-| `maxExchanges`, `maxExchangesPerPeer` | 16 384, 256 | In total, the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up, as a spoofed source never acknowledges; otherwise a request fails with `IDENTIFIERS_EXHAUSTED`, a separate response is not sent, and a notification goes later with the latest state |
+| `maxExchanges`, `maxExchangesPerPeer` | 16 384, 256 | In total, the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up, as a spoofed source never acknowledges; blocks of a Q-Block1 upload over TCP or WebSockets that hardly get its response make room, too; otherwise a request fails with `IDENTIFIERS_EXHAUSTED`, a separate response is not sent, and a notification goes later with the latest state |
 | `maxConcurrentRequests` | 256 | A Confirmable request gets a piggybacked 5.03 with Max-Age 2, a Non-confirmable one is dropped |
 
 The observer bounds are in `CoapServerConfig` (`maxObservers`, `maxObserversPerPeer`,
@@ -618,6 +634,76 @@ fun secureClient(scope: CoroutineScope, serverCa: X509Certificate, keyStore: Key
 
 What TLS each runtime has is in [platforms.md](platforms.md#tls-support-per-runtime).
 
+## A proxy for other servers
+
+A page in a browser has WebSockets and no UDP, and a device on a local network is out of reach from outside. A **forward
+proxy** (RFC 7252 §5.7.2) stands between: the client names the server it wants, and the proxy asks that one over UDP. A
+`CoapServer` is one when its configuration has a `ForwardProxy`, over whatever transports its clients come:
+
+```kotlin
+suspend fun gateway(scope: CoroutineScope, port: Int, device: String): CoapServer {
+    val proxy = ForwardProxy(
+        addresses = listOf(CoapUri.parse("coap+ws://127.0.0.1:$port")), // all that clients may use
+        policy = ProxyTargets {
+            network("10.20.0.0/16") // the devices in this network, on port 5683
+            except("10.20.0.1") // but not the router
+            server("coap://boiler.example.org", within = "10.30.0.0/16") // one by its name, only in that network
+            server(device) // one by its address, such as "coap://192.0.2.7:5684"
+        },
+        upstream = CoapEndpoint(KtorUdpTransport.bind(), scope), // yours to close, after the server
+        config = ForwardProxyConfig { resolver = DnsEndpointResolver() }, // only for targets with names
+    )
+    val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port)
+    return CoapServer(listOf(listener), scope, CoapServerConfig(proxy = proxy)) {
+        resource("status") { get { CoapResponse.content("up") } } // resources of its own, as in any server
+    }
+}
+
+suspend fun readThroughGateway(scope: CoroutineScope, port: Int, device: String): String {
+    val config = CoapClientConfig { proxy = CoapUri.parse("coap+ws://127.0.0.1:$port") }
+    val client = CoapClient(listOf(KtorWebSocketConnector()), scope, config)
+    val temperature = client.get("$device/temperature").payloadAsText()
+    client.close()
+    return temperature
+}
+```
+
+The client asks for the device's URI as if it reached it. Observing, transfers in blocks, the response cache, OSCORE and
+EDHOC work as without a proxy, and `PeerSecurity` keeps a protection for each server. Over UDP a Non-confirmable `send`
+may be answered with the question for the client's address, which `CoapClient` answers by sending it again. If that
+question is lost, so is the update, and nobody hears of it: send what matters Confirmable. Even then `send` returns once
+the proxy has the request, unless the device answers within a second. A device that is off, or has lost its keys in a
+restart, goes unnoticed, so ask for a response from time to time.
+
+**Everybody who reaches the proxy reaches what its policy permits**, with the proxy's address and from inside your
+network. So:
+
+- List the devices, not the whole network. A network that is listed includes the router and the proxy's own host, by its
+  address there. `ProxyTargets` permits loopback and link-local addresses only to `server(...)` with the address itself.
+- The devices need [message security](#message-security) of their own. To them every request comes from the proxy, so an
+  access policy that looks at the address lets everybody in.
+- To tell clients apart, write a `ProxyPolicy` that looks at `request.peerIdentity` or `request.peer`, and asks a
+  `ProxyTargets` about the rest. A certificate over TLS gives an identity; OSCORE does not, as it ends at the device.
+- Check the [origins of web pages](#web-pages) as for every WebSocket server.
+- The proxy reads and could change whatever OSCORE does not protect, and what it says itself, such as a 5.04, is not
+  protected either: an OSCORE request then ends with `CoapException.Reason.UNVERIFIED_RESPONSE`.
+
+| The client gets | When |
+|---|---|
+| 5.05 Proxying Not Supported | the policy, or a rule of the proxy, does not permit the server, or its name leads nowhere. It never says which |
+| 5.04 Gateway Timeout | the server did not answer within `requestTimeout` (2 minutes) or the whole answer took longer than `exchangeTimeout` (4 minutes). Or a POST or PATCH went out and then lost its place to another request: whether it ran is not known |
+| 5.02 Bad Gateway | the server refused the request with a Reset, or its answer cannot be passed on, for example because it is larger than `maxResponseBodySize` (256 KiB) |
+| 5.03, 4.29 with Max-Age | the proxy is [at a limit](operating.md#a-coap-proxy-for-devices), or this client is. Also as the last notification, when the observation made room for another client |
+| 4.00 Bad Request | the request leaves out the host or port, and the proxy has several `addresses` that it may have been sent to |
+| 4.01 with Echo | the client came over UDP and has to show that it receives at its address; `CoapClient` answers by itself |
+| 4.02 Bad Option | the request has an option that the proxy does not know and must not pass on, such as Q-Block |
+| 5.08 Hop Limit Reached | it went through too many proxies (RFC 8768); the text names them |
+
+The proxy keeps no responses for other clients, forwards to `coap` servers over UDP only, and speaks no HTTP. It is no
+reverse proxy either: for that, answer in a handler with what a `CoapClient` of yours gets. The reasons are in
+[ADR 0026](adr/0026-forward-proxy.md), and what to look at when you run one in
+[Running a server](operating.md#a-coap-proxy-for-devices).
+
 ## Q-Block (RFC 9177)
 
 Q-Block moves large bodies in bursts of blocks instead of one round trip per block, and recovers lost
@@ -662,6 +748,8 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
   sends one block per ACK. A Non-confirmable body holds one NSTART slot towards the peer while it lasts.
 - **Observe.** Where both sides have Q-Block on, `observe` registers with Q-Block2 and every
   notification comes as a Q-Block2 body, emitted once it is whole.
+- **Behind a proxy** (`CoapClientConfig.proxy`) the client keeps Q-Block off, whatever `mode` says: a proxy that does
+  not know its options has to refuse them (RFC 9177 §4.1).
 - **TCP and WebSockets.** The client keeps Q-Block off there (`onReliableTransports = false`), since
   BERT does the same with fewer messages; the server takes it (`QBlockServerConfig.onReliableTransports`).
 - **OSCORE.** Q-Block under message security is opt-in on both sides: `withMessageSecurity = true` in
@@ -733,9 +821,10 @@ What a client may do ends in one of two ways, and its observations end with it
   observations, instead of the next notification.
 - **Its context.** `contexts.remove(context)` makes the client unknown: its requests get an unprotected 4.01 "Security
   context not found", and no notification is protected with that context again, nor the rest of a Q-Block body. Its
-  observations end without a message,
-  since the last one would have to be protected with the context that was withdrawn. The client notices at its next
-  request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
+  observations end without a message, since the last one would have to be protected with the context that was withdrawn.
+  The client notices at its next request. A client of EDHOC runs it again and is refused, or not, by the credential
+  resolver. With a `ServerRederivation` it takes `clients.remove(recipientId)`, since a client that only loses its
+  context gets another one.
 
 To do both and tell a client with a pre-shared key, take the steps in this order:
 
@@ -760,6 +849,9 @@ Both halves of the policy count. A request without OSCORE has no identity, and t
 second half alone would let everybody in who does not use OSCORE. The policy governs every resource that has none of its
 own; one with an `access` of its own has to ask for `revoked`, too. The set does not outlive the process, so also take the
 key out of the place that the server reads its keys from when it starts.
+
+**With a `ServerRederivation`** the last step is `clients.remove(recipientId)`. The client has the same identity
+whatever its keys are, `OscoreIdentity(recipientId, null)`, so that is what goes into `revoked`.
 
 **A client of EDHOC** gets new keys, and with them a new `OscoreIdentity`, with every handshake. What stays is its
 credential. So a list of the credentials that are trusted decides about both, the handshake and each request:
@@ -787,6 +879,62 @@ Its contexts may stay where they are. They open nothing that the policy governs,
 `recheckObservations()` returns at once, and without it an observation ends at the next change of its resource. Until
 then it gives the client nothing new, but it counts against `maxObserversPerPeer`. Each observation that ends is an
 `EndpointEvent.ObserverRemoved` with the reason `ACCESS_REVOKED` or `SECURITY_CONTEXT_GONE`.
+
+### Clients with a token
+
+A server with many devices can trust the issuer of their tokens (CWT) instead of a list of their keys. How to issue one
+and what EDHOC needs is in [kcoap-edhoc](../kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list). This is the CoAP
+server around it:
+
+```kotlin
+/** A server that knows its devices by the issuer of their tokens; [config] has the issuer. */
+suspend fun tokenServer(
+    transport: DatagramTransport,
+    scope: CoroutineScope,
+    config: EdhocResponderConfig,
+    operators: Set<String>,
+    clock: Clock = Clock.System,
+): CoapServer {
+    val contexts = ExpiringContexts(InMemoryContextRepository(), clock) // a context ends when its token does
+    // One context for each device, also when it comes back with a new token.
+    val oneEach = OneContextPerCredential(contexts, clientOf = { it.verifiedClaims?.subject ?: it })
+    val edhoc = EdhocServer(config, crypto, contexts, listener = oneEach)
+    val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
+    val server = CoapServer(transport, scope, CoapServerConfig(security = security)) {
+        resource(".well-known") { add(EdhocResource(edhoc)) }
+        resource("valve") {
+            access = AccessPolicy { request ->
+                val client = request.securityIdentity as? EdhocIdentity
+                client?.peerCredential?.verifiedClaims?.subject in operators // what the issuer says
+            }
+            observable()
+            get { CoapResponse.content("open") }
+        }
+    }
+    scope.launch {
+        while (true) {
+            delay(10.minutes)
+            server.recheckObservations() // ends those whose token has expired
+        }
+    }
+    return server
+}
+```
+
+- **A token is checked during the handshake only.** What ends the client's access at its `exp` is `ExpiringContexts`,
+  which `EdhocServer` and `OscoreServer` must both be given. The client then gets the unprotected 4.01 "Security context
+  not found" and runs EDHOC again, with a new token if it has one by then.
+- **An observation ends when it is asked for**, at the next change of its resource. `recheckObservations()` asks at once,
+  so a resource that seldom changes does not keep the observers of old tokens.
+- **A renewed token is a new credential**, so without `clientOf` a device has a context and its observations once for each
+  token. What the device itself can change in a token, the unprotected headers, makes no new one. If several issuers name
+  their devices as they like, use the issuer and the subject together.
+- `ExpiringContexts` also goes by the `exp` of a CCS and by the last day of a certificate, and by those of pinned
+  credentials. With a `clockTolerance` in `TrustedIssuers`, give it the same one.
+- **To revoke a token before it expires**, refuse it in the `ExpectedSubject` of `TrustedIssuers`, by its subject, or by
+  its ID if the issuer writes one, and in the access policy, and call `recheckObservations()`.
+- On the client's side nothing ends by itself. A device that should not trust its gateway longer than the gateway's
+  token says runs EDHOC again at `session.edhoc.peerCredential.verifiedClaims?.expirationTime`.
 
 ### Fresh requests
 

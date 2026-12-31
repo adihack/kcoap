@@ -44,7 +44,8 @@
     runner.on('end', function () { report(); });
   }
 
-  mocha.setup({ ui: 'bdd', timeout: 60000, reporter: Reporter });
+  // The limit of KcoapBuild.kt for Node.js: above what any test gives runTest.
+  mocha.setup({ ui: 'bdd', timeout: 360000, reporter: Reporter });
 
   var log = console.log;
   console.log = function (text) {

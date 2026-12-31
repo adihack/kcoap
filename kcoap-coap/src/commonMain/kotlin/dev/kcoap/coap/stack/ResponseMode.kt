@@ -1,5 +1,7 @@
 package dev.kcoap.coap.stack
 
+import kotlinx.coroutines.CompletableDeferred
+
 /** How a [ClientExchange] hands on the responses to its request. */
 internal sealed interface ResponseMode {
     /** The first response ends the exchange (RFC 7252 §5.2): an ordinary request. */
@@ -14,11 +16,25 @@ internal sealed interface ResponseMode {
     data object Unwanted : ResponseMode
 
     /**
+     * No response is wanted either, but the exchange stays open after the request went out, which completes [wentOut],
+     * until the first response or until whoever opened it [ends][ClientExchange.finish] it: for a Non-confirmable
+     * request in place of which a proxy may ask for an Echo value (RFC 9175 §2.3).
+     */
+    class Overheard(val wentOut: CompletableDeferred<Unit>) : ResponseMode {
+        override fun toString(): String = "Overheard"
+    }
+
+    /**
      * Every response is handed on and the exchange stays open until it is cancelled or fails: an
      * observation, whose notifications all answer the registration (RFC 7641 §3.2). A collector that falls
      * more than 64 behind loses the oldest, which §3.3.1 allows, since a newer state replaces them.
+     *
+     * One that [outlivesItsRequest] was open before: the request, which is somebody else's, only takes over the token
+     * of an observation that goes on, whether the request arrives or not.
      */
-    data object Stream : ResponseMode
+    class Stream(val outlivesItsRequest: Boolean = false) : ResponseMode {
+        override fun toString(): String = "Stream"
+    }
 
     /**
      * Responses, and how the request's transmission ended, go to [inbox] as [ExchangeEvent]s, and the

@@ -67,9 +67,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [oscore] protects requests with the context derived from the session; [message3] is the Initiator's message_3.
  * [EdhocClientHandshake.runCombined] makes one that can send message_3 alone. One made with this constructor cannot:
  * it attaches message_3 to the next request again instead, until a response verifies or a repeated one is answered
- * with EDHOC error code 1. It fails a request that does not fit with it, and a Q-Block body that message_3 has to go
- * ahead of, so that a smaller or Confirmable request can go first. The probe of a client in
- * [dev.kcoap.coap.client.QBlockMode.PROBE] fails like that in either case; the client then goes on without Q-Block.
+ * with EDHOC error code 1. It fails a request that does not fit with it, so that a smaller or Confirmable one can go
+ * first, and refuses a Q-Block body that message_3 has to go ahead of, which kcoap-coap's client then sends with RFC
+ * 7959. The probe of a client in [dev.kcoap.coap.client.QBlockMode.PROBE] fails like that in either case; the client
+ * then goes on without Q-Block.
  */
 public class CombinedRequestSecurity internal constructor(
     internal val oscore: ClientMessageSecurity,
@@ -250,7 +251,9 @@ public class CombinedRequestSecurity internal constructor(
             if (!response.code.isSuccess) throw EdhocTransferException("Unexpected ${response.code} after message_3", response)
         } else {
             val error = EdhocError.decode(response.payload)
-            if (!attempt.isRepeat || error.code != EdhocError.UNSPECIFIED_ERROR) throw EdhocPeerErrorException(error)
+            if (!attempt.isRepeat || error.code != EdhocError.UNSPECIFIED_ERROR) {
+                throw EdhocPeerErrorException(error, isTransient = response.code.isServerError)
+            }
             log.debug { "The server has no session for message_3 any more: $error" }
         }
     }

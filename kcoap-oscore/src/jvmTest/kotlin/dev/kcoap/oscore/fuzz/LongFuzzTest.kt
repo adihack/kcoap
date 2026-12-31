@@ -10,4 +10,7 @@ import org.junit.jupiter.api.Timeout
 class LongFuzzTest {
     @Test
     fun oscore() = longFuzz("oscore") { oscoreRound(it) }
+
+    @Test
+    fun rederivation() = longFuzz("rederivation") { rederivationRound(it) }
 }

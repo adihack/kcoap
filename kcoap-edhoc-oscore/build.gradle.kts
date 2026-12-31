@@ -24,11 +24,14 @@ kotlin {
                 "../kcoap-coap/src/commonFuzz/kotlin",
                 "../kcoap-coap/src/commonProxy/kotlin",
                 "../kcoap-oscore/src/commonFuzz/kotlin",
+                "../kcoap-crypto/src/testCertificates/kotlin",
             )
         }
         jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }
         commonTest.dependencies {
             implementation(project(":kcoap-crypto-default"))
+            // ML-KEM and ML-DSA for suite -24, whose messages take several blocks.
+            implementation(project(":kcoap-crypto-pq"))
             implementation(project(":kcoap-testkit"))
         }
         jvmTest.dependencies {
@@ -36,10 +39,19 @@ kotlin {
             // them. Post-quantum EDHOC cannot cross that proxy yet (docs/adr/0009-browser-topology-interop.md).
             implementation(project(":kcoap-transport-ktor"))
             implementation(project(":kcoap-transport-ktor-websocket"))
-            // docs/getting-started.md's post-quantum backend, compiled by GettingStartedExamplesTest.
+            // ThrowsDeclarationsTest reads the lists of every module.
+            implementation(project(":kcoap-transport-ktor-websocket-server"))
+            // docs/getting-started.md's post-quantum backend for the JVM, compiled by GettingStartedExamplesTest.
             implementation(project(":kcoap-crypto-bc"))
             // The metrics library of docs/operating.md's example, compiled by OperatingExamplesTest.
             implementation(libs.micrometer.core)
         }
     }
+}
+
+// ThrowsDeclarationsTest also reads the KDoc and the API dumps of every module.
+tasks.named<Test>("jvmTest") {
+    inputs.files(fileTree(rootDir) { include("kcoap-*/src/*Main/**/*.kt", "kcoap-*/api/*.api") })
+        .withPropertyName("documentedApi")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

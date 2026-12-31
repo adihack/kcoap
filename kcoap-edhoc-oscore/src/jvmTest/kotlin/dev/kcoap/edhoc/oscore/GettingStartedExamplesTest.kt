@@ -25,6 +25,7 @@ import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CipherSuite
@@ -34,6 +35,7 @@ import dev.kcoap.edhoc.EdhocMethod
 import dev.kcoap.edhoc.EdhocResponderConfig
 import dev.kcoap.edhoc.LocalCredential
 import dev.kcoap.edhoc.TrustedCredentials
+import dev.kcoap.oscore.ClientRederivation
 import dev.kcoap.oscore.EphemeralSequenceNumberStore
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.OscoreClient
@@ -41,6 +43,7 @@ import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.oscore.SequenceNumberStore
+import dev.kcoap.oscore.ServerRederivation
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.ktor.KtorTcpConnector
 import dev.kcoap.transport.ktor.KtorTcpListener
@@ -72,7 +75,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The examples of `docs/getting-started.md`, compiled and run over real UDP sockets on the loopback interface,
  * with the platform's cryptography. Each function is the document's, with the port as a parameter where the
- * document writes 5683, and `println` collected for the assertions.
+ * document writes 5683, and `println` collected for the assertions. What two of its examples have in common is a function
+ * of its own here.
  */
 class GettingStartedExamplesTest {
     private val output = mutableListOf<String>()
@@ -102,23 +106,23 @@ class GettingStartedExamplesTest {
 
     val crypto = DefaultCryptoBackend()
 
-    suspend fun oscoreServer(
-        scope: CoroutineScope,
-        masterSecret: ByteArray,
-        store: SequenceNumberStore,
-        port: Int,
-    ): CoapServer {
-        val context = SecurityContext.derive(
-            SecurityContextParameters(
-                masterSecret = masterSecret,
-                senderId = byteArrayOf(0x01),
-                recipientId = byteArrayOf(0x00),
+    suspend fun oscoreServer(scope: CoroutineScope, masterSecret: ByteArray, port: Int): CoapServer {
+        val clients = ServerRederivation(
+            listOf( // one entry for each client, with a Master Secret and a Recipient ID of its own
+                SecurityContextParameters(
+                    masterSecret = masterSecret,
+                    senderId = byteArrayOf(0x01),
+                    recipientId = byteArrayOf(0x00),
+                ),
             ),
             crypto,
-            sequenceStore = store, // durable for a pre-shared key
         )
-        val contexts = InMemoryContextRepository().apply { add(context) }
-        val config = CoapServerConfig(security = OscoreServer(contexts))
+        return lights(scope, OscoreServer(clients), port)
+    }
+
+    // The rest of the document's oscoreServer, which "With stored sequence numbers" uses too.
+    private suspend fun lights(scope: CoroutineScope, security: OscoreServer, port: Int): CoapServer {
+        val config = CoapServerConfig(security = security)
         return CoapServer(KtorUdpTransport.bind("0.0.0.0", port), scope, config) {
             resource("lights") { get { CoapResponse.content("on") } } // OSCORE only: the default with security
             resource("status") {
@@ -126,6 +130,39 @@ class GettingStartedExamplesTest {
                 get { CoapResponse.content("up") }
             }
         }
+    }
+
+    // Once per process, shared by every client that talks to that server.
+    fun lightsServer(masterSecret: ByteArray) = ClientRederivation(
+        SecurityContextParameters(
+            masterSecret = masterSecret,
+            senderId = byteArrayOf(0x00),
+            recipientId = byteArrayOf(0x01),
+        ),
+        crypto,
+    )
+
+    suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation, port: Int) =
+        oscoreClient(scope, OscoreClient(server), port)
+
+    // The rest of the document's oscoreClient, for either security.
+    private suspend fun oscoreClient(scope: CoroutineScope, oscore: OscoreClient, port: Int) {
+        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = oscore })
+        println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
+        client.close()
+    }
+
+    suspend fun serverContexts(masterSecret: ByteArray, store: SequenceNumberStore): InMemoryContextRepository {
+        val context = SecurityContext.derive(
+            SecurityContextParameters(
+                masterSecret = masterSecret,
+                senderId = byteArrayOf(0x01),
+                recipientId = byteArrayOf(0x00),
+            ),
+            crypto,
+            sequenceStore = store, // durable
+        )
+        return InMemoryContextRepository().apply { add(context) }
     }
 
     // Once per process, shared by every client that talks to that server (below).
@@ -137,14 +174,8 @@ class GettingStartedExamplesTest {
                 recipientId = byteArrayOf(0x01),
             ),
             crypto,
-            sequenceStore = store, // durable for a pre-shared key
+            sequenceStore = store, // durable
         )
-
-    suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext, port: Int) {
-        val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = OscoreClient(context) })
-        println(client.get("coap://127.0.0.1:$port/lights").payloadAsText())
-        client.close()
-    }
 
     fun credential(subject: String, kid: Byte, keys: KeyPair): LocalCredential {
         val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, keys.publicKey, kid = byteArrayOf(kid))
@@ -208,8 +239,11 @@ class GettingStartedExamplesTest {
         client.close()
     }
 
-    // JVM and Android: ML-KEM and ML-DSA from Bouncy Castle, everything else from the platform.
-    val postQuantum = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
+    // Every target: ML-KEM and ML-DSA in common Kotlin, everything else from the platform.
+    val postQuantum = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())
+
+    // JVM and Android: the same algorithms from Bouncy Castle, which is faster.
+    val postQuantumOnTheJvm = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 
     fun reliableClient(scope: CoroutineScope): CoapClient =
         CoapClient(listOf(KtorTcpConnector(), KtorTlsConnector(), KtorWebSocketConnector()), scope)
@@ -300,8 +334,8 @@ class GettingStartedExamplesTest {
     fun anOscoreClientReachesTheServerThatSharesItsMasterSecret() = onLoopback { scope ->
         val port = freePort()
         val masterSecret = crypto.randomBytes(16)
-        val server = oscoreServer(scope, masterSecret, EphemeralSequenceNumberStore(), port)
-        oscoreClient(scope, clientContext(masterSecret, EphemeralSequenceNumberStore()), port)
+        val server = oscoreServer(scope, masterSecret, port)
+        oscoreClient(scope, lightsServer(masterSecret), port)
         val plain = CoapClient(KtorUdpTransport.bind(), scope)
         val refused = plain.get("coap://127.0.0.1:$port/lights")
         val status = plain.get("coap://127.0.0.1:$port/status")
@@ -314,13 +348,59 @@ class GettingStartedExamplesTest {
     }
 
     @Test
-    fun clientsThatShareOneDerivedContextKeepItsSequenceNumbersApart() = onLoopback { scope ->
+    fun eitherSideOfTheOscoreExampleCanRestartWithoutStoringAnything() = onLoopback { scope ->
         val port = freePort()
         val masterSecret = crypto.randomBytes(16)
-        val server = oscoreServer(scope, masterSecret, EphemeralSequenceNumberStore(), port)
+        val server = oscoreServer(scope, masterSecret, port)
+        val association = lightsServer(masterSecret)
+        oscoreClient(scope, association, port)
+        server.close()
+        val restarted = oscoreServer(scope, masterSecret, port)
+        oscoreClient(scope, association, port)
+        oscoreClient(scope, lightsServer(masterSecret), port) // the client's process started again
+        restarted.close()
+
+        assertEquals(listOf("on", "on", "on"), output)
+    }
+
+    /** The first example of kcoap-oscore/README.md, between the client and the server of this page. */
+    @Test
+    fun theExampleOfTheOscoreReadmeWorksToo() = onLoopback { scope ->
+        val port = freePort()
+        val masterSecret = crypto.randomBytes(16)
+
+        // Server: one entry for each client, with a Master Secret and a Recipient ID of its own.
+        val clients = ServerRederivation(
+            listOf(
+                SecurityContextParameters(masterSecret, senderId = byteArrayOf(0x01), recipientId = byteArrayOf(0x00)),
+            ),
+            crypto,
+        )
+        val server = OscoreServer(clients)
+
+        // Client: one object for each server, for as long as the process runs.
+        val association = ClientRederivation(
+            SecurityContextParameters(masterSecret, senderId = byteArrayOf(0x00), recipientId = byteArrayOf(0x01)),
+            crypto,
+        )
+        val client = OscoreClient(association)
+
+        val running = lights(scope, server, port)
+        oscoreClient(scope, client, port)
+        running.close()
+
+        assertEquals(listOf("on"), output)
+    }
+
+    @Test
+    fun clientsThatShareOneStoredContextKeepItsSequenceNumbersApart() = onLoopback { scope ->
+        val port = freePort()
+        val masterSecret = crypto.randomBytes(16)
+        val contexts = serverContexts(masterSecret, EphemeralSequenceNumberStore())
+        val server = lights(scope, OscoreServer(contexts), port)
         val context = clientContext(masterSecret, EphemeralSequenceNumberStore())
-        oscoreClient(scope, context, port)
-        oscoreClient(scope, context, port) // a second screen, say: the same context, the next sequence number
+        oscoreClient(scope, OscoreClient(context), port)
+        oscoreClient(scope, OscoreClient(context), port) // a second screen, say: the next sequence number
         server.close()
 
         assertEquals(listOf("on", "on"), output, "the server's replay window accepts both")

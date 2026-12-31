@@ -8,6 +8,7 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.BodyLease
 import dev.kcoap.coap.stack.BoundEcho
@@ -64,7 +65,7 @@ import kotlinx.coroutines.withContext
  * **Responses.** Every request of a body reports to one [ExchangeInbox], so a response counts on whichever
  * token of the body it comes (§4.3, §4.4). A Q-Block2 body, also one that answers an upload (§4.7), is
  * assembled by [QBlock2Receiver]; its Continues and requests for missing blocks repeat the request's method
- * and options without Observe, ETag, payload (a FETCH keeps its payload unless it was uploaded with Q-Block1)
+ * and options without Observe, ETag, payload (a FETCH or GET keeps its payload unless it was uploaded with Q-Block1)
  * or Q-Block1, with the Request-Tag of the upload. Tokens are kept until the body ends, except those the
  * cores release and, for a long download, the oldest of [MAX_OPEN_FOLLOW_UPS] follow-ups; the requests for a
  * notification body go when that body is delivered, given up or superseded, except the one whose answer starts
@@ -72,15 +73,17 @@ import kotlinx.coroutines.withContext
  * transport nothing is asked for again (Appendix B), so the inbox there has room for every block of the
  * largest body ([ExchangeInbox.forReliableBody]) and never drops one.
  *
- * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not
- * take Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with
- * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. A protected POST or PATCH is not sent again for
- * a Reset, which anyone can send, but fails with [CoapException.Reason.RESET]. Anything else counts first: a 2.31, a
- * 4.08 or a block shows that the server took Q-Block, so a later 4.02 rejected some other option and is the
- * answer. A 4.01 with Echo (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers
- * separately sends before its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers
- * the request acknowledged first, or comes while blocks are still unsent; one to a later block once all are sent is
- * the answer, since a server that rejects Q-Block had said so to the first.
+ * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not take
+ * Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with RFC 7959 ([send]
+ * returns null), and [QBlockSupport.rejected] is told. A protected POST or PATCH is not sent again for a Reset, which
+ * anyone can send, but fails with [CoapException.Reason.RESET]. Anything else counts first: a 2.31, a 4.08 or a block
+ * shows that the server took Q-Block, so a later 4.02 rejected some other option and is the answer. A 4.01 with Echo
+ * (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers separately sends before
+ * its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers the request acknowledged
+ * first, or comes while blocks are still unsent; one to a later block once all are sent is the answer, since a server
+ * that rejects Q-Block had said so to the first. A body that message security cannot get the server ready for goes with
+ * RFC 7959 as well: its messages wait for each other, so that the first one can bring what the others need, and message
+ * security decides on each of them whether it is sent (ADR 0008).
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
  * has that request sent again once with the Echo value, which every later message of the body carries too. An upload
@@ -184,7 +187,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 support.rejected(peer, isProtected, outcome.reason, outcome.isVerified)
                 null
             }
-            is Outcome.Rfc7959 -> null
+            is Outcome.Rfc7959, Outcome.NotReady -> null
         }
     }
 
@@ -209,7 +212,10 @@ internal class QBlockClient(private val client: CoapClient) {
                 null
             }
             // The server answered with Block2: its other blocks are fetched with RFC 7959 only.
-            is Outcome.Rfc7959 -> client.blockwise.complete(peer, outcome.followUps, outcome.first, confirmable)
+            is Outcome.Rfc7959 -> client.blockwise.complete(
+                peer, outcome.followUps, outcome.first, confirmable, isWhole = outcome.isWhole,
+            )
+            Outcome.NotReady -> null
         }
     }
 
@@ -245,8 +251,14 @@ internal class QBlockClient(private val client: CoapClient) {
          */
         class Fallback(val reason: String, val isVerified: Boolean) : Outcome
 
-        /** The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps]. */
-        class Rfc7959(val first: CoapMessage, val followUps: CoapMessage) : Outcome
+        /**
+         * The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps], which is
+         * not [isWhole] when it lacks a body that was uploaded in blocks.
+         */
+        class Rfc7959(val first: CoapMessage, val followUps: CoapMessage, val isWhole: Boolean) : Outcome
+
+        /** Message security cannot get the peer ready for a body: nothing was sent, the request goes with RFC 7959. */
+        data object NotReady : Outcome
     }
 
     /**
@@ -370,7 +382,18 @@ internal class QBlockClient(private val client: CoapClient) {
             try {
                 val upload = uploadBlockSize()
                 val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
-                if (mode == BodyMode.NON || upload != null) prepare(request, leased.takeIf { mode == BodyMode.NON })
+                if (mode == BodyMode.NON || upload != null) {
+                    try {
+                        prepare(request, leased.takeIf { mode == BodyMode.NON })
+                    } catch (e: CoapException) {
+                        // Any other cause is a failure of what it sent, which would only fail once more. And RFC 7959
+                        // has no registration in blocks.
+                        val isRegistrationInBlocks = observer != null && upload != null
+                        if (e.cause !is MessageSecurityException || isRegistrationInBlocks) throw e
+                        logger.debug { "RFC 7959 for $method: ${e.message}" }
+                        return Outcome.NotReady
+                    }
+                }
                 if (upload != null) startUpload(upload) else startDownload()
                 while (true) {
                     outcome?.let { return it }
@@ -493,6 +516,8 @@ internal class QBlockClient(private val client: CoapClient) {
                 open(block, sequence)
             }
             sequences[sequence] = exchange.key.token
+            // Appendix B: the response may come on it, but hardly does ([QBlock1Sender]).
+            if (mode == BodyMode.RELIABLE && num > 0 && more) endpoint.markSpare(exchange)
         }
 
         /** The response [message] ended the upload; it arrived on [sequence]. */
@@ -508,7 +533,8 @@ internal class QBlockClient(private val client: CoapClient) {
                     startReceiver()
                     onBlock(message, isFollowUp = false)
                 }
-                message.options.block2?.more == true -> outcome = Outcome.Rfc7959(message, followUpBase)
+                message.options.block2?.more == true ->
+                    outcome = Outcome.Rfc7959(message, followUpBase, isWhole = carriesBody)
                 else -> done(message)
             }
             logger.debug { "Upload ended with ${message.code} on request $sequence" }
@@ -518,7 +544,7 @@ internal class QBlockClient(private val client: CoapClient) {
 
         private suspend fun startDownload() {
             followUpBase = request.toBuilder().apply {
-                if (method != CoapCode.FETCH) payload = ByteArray(0)
+                if (method != CoapCode.FETCH && method != CoapCode.GET) payload = ByteArray(0)
             }.build()
             sizeExponent = downloadSizeExponent()
             val message = request.toBuilder().options { qBlock2(BlockOption(0, true, sizeExponent)) }.build()
@@ -603,7 +629,7 @@ internal class QBlockClient(private val client: CoapClient) {
             }
             if (isRejection(message)) return
             if (message.options.block2?.more == true) {
-                outcome = Outcome.Rfc7959(message, followUpBase)
+                outcome = Outcome.Rfc7959(message, followUpBase, isWhole = carriesBody)
                 return
             }
             done(message)
@@ -645,8 +671,8 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         /**
-         * A Continue or a request for missing blocks (§4.4): the request without Observe, ETag, payload (but
-         * a FETCH's) or Q-Block1, with one Q-Block2 option per entry of [blocks].
+         * A Continue or a request for missing blocks (§4.4): the request without Observe, ETag, payload (but that
+         * of a FETCH or GET) or Q-Block1, with one Q-Block2 option per entry of [blocks].
          */
         private suspend fun sendFollowUp(blocks: List<BlockOption>, isEchoRetry: Boolean = false) {
             val message = followUpBase.toBuilder().options {
@@ -850,7 +876,7 @@ internal class QBlockClient(private val client: CoapClient) {
             val exchange = client.openExchange(
                 peer, message, confirmable, ResponseMode.Inbox(inbox),
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
-                recognizedOptions = RECOGNIZED_OPTIONS,
+                isRecognized = RECOGNIZED_OPTIONS::contains,
                 echo = echo,
                 security = security,
             )

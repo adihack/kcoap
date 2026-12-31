@@ -12,7 +12,8 @@ package dev.kcoap.common
  * | kcoap-oscore | `OscoreException`, with its `OscoreError` (RFC 8613 §8.2, §7.4) |
  * | kcoap-edhoc | `EdhocException`, with its `EdhocError` (RFC 9528 §6), and `EdhocPeerErrorException` |
  * | kcoap-edhoc-oscore | `EdhocTransferException`, an `EdhocException` (RFC 9528 Appendix A.2) |
- * | kcoap-cbor | `CborException` (RFC 8949), also for COSE structures (RFC 9052) |
+ * | kcoap-cbor | `CborException` (RFC 8949), also for malformed COSE structures (RFC 9052) |
+ * | kcoap-cose | `CoseException`, with its `Reason`, for a COSE message that does not verify (RFC 9052) |
  * | kcoap-crypto | `CertificateFormatException` (RFC 5280 §4.1) |
  *
  * Catching `KcoapException` handles every such failure of any kcoap call at once; catching the subtype handles
@@ -22,8 +23,9 @@ package dev.kcoap.common
  *
  * **Swift and Objective-C.** The public suspend entry points (the `CoapClient` requests, `discover` and `ping`,
  * the EDHOC steps, `SecurityContext.derive` and the others) list this class and `CancellationException` in
- * `@Throws`, so on Apple platforms such a failure reaches Swift as an `NSError` that a `do`/`catch` handles, with
- * the Kotlin exception in its `userInfo` under the key `"KotlinException"`. An exception of a type the function
+ * `@Throws`, and the functions that read bytes, such as `CoseSign1.decode`, list this class. So on Apple platforms
+ * such a failure reaches Swift as an `NSError` that a `do`/`catch` handles, with the Kotlin exception in its
+ * `userInfo` under the key `"KotlinException"`. An exception of a type the function
  * does not list, such as the `IllegalArgumentException` of a mistake of the caller, still ends the process there,
  * as a failed precondition does in Swift. `CoapUri.parse`, whose input is often typed in, lists
  * `IllegalArgumentException` so that Swift can catch a malformed URI.

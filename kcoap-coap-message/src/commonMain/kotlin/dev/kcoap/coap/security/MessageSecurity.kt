@@ -85,7 +85,9 @@ public interface ClientMessageSecurity {
      * @return whether [peer] can verify the body now; with [mayWait] true, false makes the client call again.
      * Its failures and time limits are those of [protectRequest].
      *
-     * @throws MessageSecurityException when the body cannot be protected so that [peer] verifies it.
+     * @throws MessageSecurityException when the body cannot be protected so that [peer] verifies it. kcoap-coap's
+     *   client then sends the request with RFC 7959, whose first message can bring what the others need, and
+     *   [protectRequest] says for each of them whether it can go.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean
@@ -109,8 +111,8 @@ public interface ClientMessageSecurity {
      * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
      * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the
      * one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
-     * stores it files under [ProtectedRequest.cacheScope], an Echo value goes out only if that is the same, and nobody
-     * joins a registration that went out in another.
+     * stores it files under [ProtectedRequest.cacheScope], an Echo value goes out only if that is the same, and a
+     * registration is joined by those who would go out in the scope that it went out in.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = null
@@ -181,8 +183,9 @@ public interface ProtectedRequest {
      * failed or timed out, its caller was cancelled, or it was never sent. The stack calls it whatever ended the
      * exchange, also when the caller is cancelled, which does not interrupt it; a second call must change nothing.
      * It is for a layer whose other requests wait for the answer to this one, as EDHOC + OSCORE's do (RFC 9668
-     * §3.2.1); any other does nothing. A decorator passes the call on: without it those requests wait until the layer
-     * gives up on this one, after MAX_TRANSMIT_WAIT (93 s). An exception is logged and changes nothing.
+     * §3.2.1), and a Q-Block body while two sides derive new keys (RFC 8613 Appendix B.2); any other does nothing. A
+     * decorator passes the call on: without it those requests wait until the layer gives up on this one, after
+     * MAX_TRANSMIT_WAIT (93 s). An exception is logged and changes nothing.
      */
     public suspend fun onExchangeEnded()
 }
@@ -218,9 +221,11 @@ public interface UnprotectedRequest {
 
     /**
      * A response the security layer requires instead of processing the request, such as OSCORE's
-     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo), or null to process
-     * the request. When it is set, the stack does not pass the request to a resource; it sends [protectResponse]
-     * of this message, with the type and Message ID it would give any response.
+     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo) and the 4.01 that
+     * begins a new context (Appendix B.2), or null to process the request. When it is set, the stack does not pass the
+     * request to a resource; it sends [protectResponse] of this message, with the type and Message ID it would give any
+     * response. It may hand the layer a copy of the request later, so a layer that sets this records nothing of the
+     * request that would make it answer the copy differently.
      *
      * A decorator passes it on. One that answers null instead has the request processed, which may be a recorded one
      * that somebody sends again after a restart.

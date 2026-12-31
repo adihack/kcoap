@@ -25,7 +25,8 @@ import kotlin.time.Duration.Companion.seconds
  *   kind are kept for clients that nothing verified, at public resources such as the one for EDHOC, and as many again
  *   for protected messages that a proxy cuts into blocks (RFC 8613 §4.1.3.4.2), each of at most
  *   [dev.kcoap.coap.stack.CoapEndpointConfig.maxUnfragmentedSize] bytes: anyone can start those, so they have places of
- *   their own and take none from the transfers of verified clients.
+ *   their own and take none from the transfers of verified clients. With [proxy], as many more of each kind are for
+ *   requests that it forwards for clients whose address nobody verified ([ForwardProxyConfig.maxUnverifiedExchanges]).
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as
@@ -46,7 +47,8 @@ import kotlin.time.Duration.Companion.seconds
  *   observer, and reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached]. Re-registrations of an
  *   observer (same client endpoint and token) do not count again. With [security], observers that neither it
  *   nor their session verified, of resources open to all, count apart, up to as many again in each of the
- *   three bounds: registrations from made-up addresses then keep no verified client from observing.
+ *   three bounds: registrations from made-up addresses then keep no verified client from observing. So do, with
+ *   [proxy], those that it forwards for clients whose address nobody verified.
  * @property maxObserversPerPeer the most observers one client endpoint (address and port, or DTLS session)
  *   may have across all resources. One source, over UDP possibly a spoofed one, registering with ever new
  *   tokens would otherwise take all of [maxObservers], and every other client would then be served
@@ -83,6 +85,10 @@ import kotlin.time.Duration.Companion.seconds
  *   message security fails closed, and [AccessPolicy.Public] otherwise. `/.well-known/core` and
  *   kcoap-edhoc-oscore's `EdhocResource` are [AccessPolicy.Public] of their own. A server that also takes
  *   DTLS-authenticated requests without OSCORE sets [AccessPolicy.Authenticated].
+ * @property proxy makes the server a forward-proxy too (RFC 7252 §5.7.2, ADR 0026): requests with Proxy-Uri or
+ *   Proxy-Scheme go on to other servers, those the [ForwardProxy.policy] permits. Null, the default, answers them with
+ *   5.05 Proxying Not Supported. Access policies are for the server's own resources and do not apply to what is
+ *   forwarded.
  */
 public class CoapServerConfig(
     public val security: ServerMessageSecurity? = null,
@@ -103,6 +109,7 @@ public class CoapServerConfig(
     public val verifiedAddressLifetime: Duration = DEFAULT_VERIFIED_ADDRESS_LIFETIME,
     public val qBlock: QBlockServerConfig = QBlockServerConfig(),
     public val defaultAccess: AccessPolicy = if (security == null) AccessPolicy.Public else AccessPolicy.MessageSecurityRequired,
+    public val proxy: ForwardProxy? = null,
 ) {
     init {
         require(maxBlockSize in 16..1024 && maxBlockSize and (maxBlockSize - 1) == 0) {
@@ -149,5 +156,6 @@ public class CoapServerConfig(
 
     override fun toString(): String =
         "CoapServerConfig(security=${security != null}, defaultAccess=$defaultAccess, maxBlockSize=$maxBlockSize, " +
-            "maxRequestBodySize=$maxRequestBodySize, amplification=$amplification, qBlock=${qBlock.isEnabled})"
+            "maxRequestBodySize=$maxRequestBodySize, amplification=$amplification, qBlock=${qBlock.isEnabled}, " +
+            "proxy=$proxy)"
 }

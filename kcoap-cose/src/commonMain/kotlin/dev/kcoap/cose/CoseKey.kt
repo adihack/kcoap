@@ -10,10 +10,12 @@ import dev.kcoap.cbor.asArray
 import dev.kcoap.cbor.asBytes
 import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.isEd25519KeyOfLowOrder
 
 /** COSE key types (RFC 9053 §7, RFC 9052 §7). */
 public enum class CoseKeyType(public val value: Int) {
@@ -23,7 +25,7 @@ public enum class CoseKeyType(public val value: Int) {
     /** Elliptic curve with x and y: P-256, P-384, P-521. */
     EC2(2),
 
-    /** Algorithm Key Pair, used for ML-DSA keys (draft-ietf-cose-dilithium). */
+    /** Algorithm Key Pair, used for ML-DSA keys (RFC 9964 §3). */
     AKP(7),
     ;
 
@@ -50,10 +52,13 @@ public enum class CoseCurve(public val value: Int, public val keyType: KeyType) 
  * A public COSE_Key (RFC 9052 §7). Private parts are never modelled: private keys live in a
  * [dev.kcoap.crypto.CryptoBackend].
  *
- * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (draft-ietf-cose-dilithium) have no
- * curve and carry their public key as `pub` under label -1 instead. The order of [encode] follows the
+ * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (RFC 9964 §3) have no curve and
+ * carry their public key as `pub` under label -1 instead. The order of [encode] follows the
  * examples in RFC 9529 (kty, kid, crv, x, y), so credentials built from this class match the traces byte
  * for byte.
+ *
+ * @throws IllegalArgumentException when the parts do not make a key of [keyType]: a curve of another type (RFC 9053
+ *   §7.1), a missing curve, y or algorithm, or one of them too many.
  */
 public class CoseKey(
     public val keyType: CoseKeyType,
@@ -75,6 +80,8 @@ public class CoseKey(
             CoseKeyType.OKP -> require(curve != null && yBytes == null) { "OKP keys have a curve and no y" }
             CoseKeyType.AKP -> require(curve == null && algorithm != null) { "AKP keys have an algorithm and no curve" }
         }
+        // RFC 9053 §2.1, §2.2: the type decides which algorithms a key is for, and what its raw form is.
+        require(curve == null || keyType == keyTypeOf(curve)) { "$keyType keys are not on $curve (RFC 9053 §7.1)" }
     }
 
     /** x for EC2 and OKP; the public key `pub` for AKP. */
@@ -107,6 +114,21 @@ public class CoseKey(
      */
     public fun permitsAlgorithm(signature: SignatureAlgorithm): Boolean =
         algorithm == null || algorithm == signature.coseId || algorithm == signature.fullySpecifiedCoseId
+
+    /**
+     * The one algorithm that this key verifies signatures with, or null when its type, `alg` or `key_ops` allow none.
+     * An Ed25519 key of low order has none either: anybody can write signatures that verify under it.
+     */
+    internal val verificationAlgorithm: SignatureAlgorithm?
+        get() {
+            if (curve == CoseCurve.ED25519 && isEd25519KeyOfLowOrder(xBytes)) return null
+            val signature = if (keyType == CoseKeyType.AKP) {
+                akpAlgorithm(algorithm)
+            } else {
+                SignatureAlgorithm.entries.firstOrNull { it.keyType == curve?.keyType }
+            }
+            return signature?.takeIf { permitsVerification && permitsAlgorithm(it) }
+        }
 
     /** The public key in the raw encoding [dev.kcoap.crypto.CryptoBackend] expects. */
     public fun rawPublicKey(): ByteArray = when (keyType) {
@@ -150,10 +172,18 @@ public class CoseKey(
         /** The public key of an AKP key; it shares label -1 with crv of the other key types. */
         public const val LABEL_AKP_PUB: Int = -1
 
+        // The private part of an EC2 or OKP key (RFC 9053 §7.1.1, §7.2) and of an AKP key (RFC 9964 §3).
+        private const val LABEL_D = -4
+        private const val LABEL_AKP_PRIV = -2
+
         // RFC 9052 §7.1, Table 5.
         private const val OPERATION_VERIFY = 2
         private const val OPERATION_DERIVE_KEY = 7
         private const val OPERATION_DERIVE_BITS = 8
+
+        /** The algorithms that RFC 9964 §5 defines for keys of type AKP. */
+        private val AKP_ALGORITHMS =
+            listOf(SignatureAlgorithm.ML_DSA_44, SignatureAlgorithm.ML_DSA_65, SignatureAlgorithm.ML_DSA_87)
 
         /**
          * Parses a COSE_Key map. Unknown parameters are ignored, as RFC 9052 §7 allows.
@@ -164,6 +194,8 @@ public class CoseKey(
          *
          * @throws CborException for a map that is not a COSE_Key kcoap supports, among them
          *   - a map with the same label twice (RFC 9052 §9), since two implementations could read two keys in it;
+         *   - a key with its private part (`d`, or `priv` of an ML-DSA key, RFC 9964 §3): a credential keeps the bytes
+         *     that it was read from, so the peers of an endpoint would get its private key;
          *   - a curve that does not belong to the key type, which RFC 9053 §7.1 says to reject;
          *   - a coordinate, or the `pub` of an ML-DSA key, that does not have the length of its curve or algorithm
          *     (RFC 9053 §7.1.1: leading zeros are kept);
@@ -172,17 +204,21 @@ public class CoseKey(
          *   - an `alg` or a `key_ops` value that is not an integer in the Int range: kcoap knows none given as text,
          *     and dropping one would lift the restriction it puts on the key.
          */
+        @Throws(KcoapException::class)
         public fun fromCbor(map: CborMap): CoseKey {
             if (map.hasDuplicateKeys()) throw CborException("COSE_Key with the same label twice")
             val type = map[LABEL_KTY]?.asInt()?.let(CoseKeyType::fromValue)
                 ?: throw CborException("COSE_Key has a missing or unsupported kty")
+            if (map[if (type == CoseKeyType.AKP) LABEL_AKP_PRIV else LABEL_D] != null) {
+                throw CborException("COSE_Key with its private part, where a public key belongs")
+            }
             val kid = map[LABEL_KID]?.asBytes()
             val algorithm = map[LABEL_ALG]?.asInt()
             val operations = map[LABEL_KEY_OPS]?.asArray()?.items?.map(CborValue::asInt)?.toSet()
             if (type == CoseKeyType.AKP) {
                 val pub = map[LABEL_AKP_PUB]?.asBytes() ?: throw CborException("AKP COSE_Key without pub")
                 if (algorithm == null) throw CborException("AKP COSE_Key without alg")
-                val length = SignatureAlgorithm.fromCoseId(algorithm)?.keyType?.publicKeyLength
+                val length = akpAlgorithm(algorithm)?.keyType?.publicKeyLength
                 if (length != null && pub.size != length) {
                     throw CborException("AKP COSE_Key pub has ${pub.size} bytes, alg $algorithm needs $length")
                 }
@@ -206,6 +242,12 @@ public class CoseKey(
             }
             return CoseKey(type, curve, x, y, kid, algorithm, operations)
         }
+
+        /**
+         * The algorithm of an AKP key whose `alg` is [id]. Those of the other key types are none for it: RFC 9053 §2.1
+         * and §2.2 say which type they need.
+         */
+        private fun akpAlgorithm(id: Int?): SignatureAlgorithm? = AKP_ALGORITHMS.firstOrNull { it.coseId == id }
 
         /** The key type of [curve] (RFC 9053 §7.1, Table 18). */
         private fun keyTypeOf(curve: CoseCurve): CoseKeyType = when (curve) {
@@ -236,7 +278,7 @@ public class CoseKey(
 }
 
 /** The identifier that names the curve too (RFC 9864 §4.2.1). Those of ML-DSA have always named the parameter set. */
-private val SignatureAlgorithm.fullySpecifiedCoseId: Int
+internal val SignatureAlgorithm.fullySpecifiedCoseId: Int
     get() = when (this) {
         SignatureAlgorithm.ES256 -> -9 // ESP256
         SignatureAlgorithm.ES384 -> -51 // ESP384

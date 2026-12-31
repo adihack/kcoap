@@ -13,8 +13,13 @@ import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
+import dev.kcoap.cose.vectors.ENCRYPT0_EXAMPLES
+import dev.kcoap.cose.vectors.MAC0_EXAMPLES
+import dev.kcoap.cose.vectors.SIGN1_EXAMPLES
 import dev.kcoap.crypto.KeyType
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.testkit.ByteMutator
+import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,9 +28,9 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * Hostile COSE_Keys and CWT Claims Sets, which arrive inside an EDHOC credential before its sender is authenticated:
- * they decode, or fail with [CborException] and with nothing else, and what decodes means the same key when it is
- * encoded again. The seeds are fixed, so a failure reproduces.
+ * Hostile COSE_Keys, CWT Claims Sets and tokens, which arrive inside an EDHOC credential before its sender is
+ * authenticated: they decode, or fail with [CborException] and with nothing else, and what decodes means the same when
+ * it is encoded again. The seeds are fixed, so a failure reproduces.
  */
 class CoseFuzzTest {
     // CRED_R of RFC 9529 §3.3, a P-256 key: { sub, cnf: { COSE_Key } }.
@@ -53,7 +58,7 @@ class CoseFuzzTest {
             CoseKeyType.OKP, CoseCurve.ED25519, ByteArray(32) { 9 }, kid = byteArrayOf(1), algorithm = -8,
             keyOperations = setOf(2),
         ),
-        CwtClaimsSet.decode(p256Claims).confirmationKey,
+        CwtClaimsSet.decode(p256Claims).confirmationKey!!,
         CoseKey(CoseKeyType.AKP, curve = null, x = ByteArray(KeyType.ML_DSA_44.publicKeyLength), algorithm = -48),
     )
 
@@ -69,12 +74,15 @@ class CoseFuzzTest {
             val claims = orNull(input) { CwtClaimsSet.decode(input) } ?: return@repeat
             accepted++
             assertContentEquals(input, claims.encoded)
-            assertKeyKeepsItsMeaning(claims.confirmationKey)
+            claims.confirmationKey?.let(::assertKeyKeepsItsMeaning)
         }
         assertTrue(accepted in ITERATIONS / 100 until ITERATIONS / 2, "both kinds are covered: $accepted accepted")
     }
 
-    /** Changed structure: keys that lose, gain and change parameters, with values of every type and of lengths near the right ones. */
+    /**
+     * Changed structure: keys that lose, gain and change parameters, with values of every type and of lengths near the
+     * right ones.
+     */
     @Test
     fun coseKeysOfAnyShapeFailCleanly() {
         val random = Random(0xC05E2)
@@ -127,6 +135,82 @@ class CoseFuzzTest {
                 }
             }
         }
+    }
+
+    /**
+     * Changed messages: one that still decodes is encoded to the bytes it came in, and its headers follow the rules.
+     */
+    @Test
+    fun mutatedMessagesFailCleanly() {
+        val random = Random(0xC05E3)
+        val examples = (SIGN1_EXAMPLES + MAC0_EXAMPLES + ENCRYPT0_EXAMPLES).filter { !it.mustFail }
+        val seeds = examples.map { it.message.hexToBytes() }
+        var accepted = 0
+        repeat(ITERATIONS) { round ->
+            val input = ByteMutator.mutate(seeds[round % seeds.size], random)
+            for ((read, tag) in listOf(::readSign1 to 0xd2, ::readMac0 to 0xd1, ::readEncrypt0 to 0xd0)) {
+                val message = try {
+                    orNull(input) { read(input, input.isNotEmpty() && input[0] == tag.toByte()) }
+                } catch (e: CoseException) {
+                    assertEquals(CoseException.Reason.CRITICAL_HEADER, e.reason)
+                    null
+                } ?: continue
+                accepted++
+                // An empty map in the protected bucket is written as an empty string.
+                if (!input.toHex().contains("41a0")) assertContentEquals(input, message)
+            }
+        }
+        assertTrue(accepted > ITERATIONS / 100, "$accepted accepted")
+    }
+
+    private fun readSign1(bytes: ByteArray, isTagged: Boolean) = CoseSign1.decode(bytes).encode(isTagged)
+
+    private fun readMac0(bytes: ByteArray, isTagged: Boolean) = CoseMac0.decode(bytes).encode(isTagged)
+
+    private fun readEncrypt0(bytes: ByteArray, isTagged: Boolean) = CoseEncrypt0.decode(bytes).encode(isTagged)
+
+    /**
+     * Changed tokens: the validator refuses them, without an exception. It may accept a change of what is not
+     * authenticated, the tags and the unprotected bucket, and then the claims are the issuer's all the same.
+     */
+    @Test
+    fun mutatedTokensNeverSaySomethingElse() = runTest {
+        val random = Random(0xC05E4)
+        val crypto = DefaultCryptoBackend()
+        val pair = crypto.generateKeyPair(KeyType.ED25519)
+        val shared = ByteArray(32) { 5 }
+        val validator = TrustedIssuers(
+            crypto,
+            listOf(
+                CwtIssuer("issuer", coseKeyOf(pair, CoseCurve.ED25519, kid = byteArrayOf(1))),
+                CwtIssuer.withSharedKey("issuer", shared, MacAlgorithm.HMAC_256_64, kid = byteArrayOf(2)),
+            ),
+            audience = "two", subject = ExpectedSubject.NotChecked, clock = clockAt(1_800_000_000),
+        )
+        val claims = CwtClaimsSet.decode(fullClaims)
+        val tokens = listOf(
+            Cwt.sign(claims, pair.privateKey, crypto, byteArrayOf(1)).encode(),
+            Cwt.mac(claims, shared, MacAlgorithm.HMAC_256_64, crypto, byteArrayOf(2)).encode(),
+            Cwt.tagged(Cwt.mac(claims, shared, MacAlgorithm.HMAC_256_64, crypto).encode()),
+        )
+        for (token in tokens) assertContentEquals(fullClaims, validator.trustedClaims(token).encoded)
+        var accepted = 0
+        val reasons = HashSet<CwtRefusal>()
+        repeat(ITERATIONS) { round ->
+            val input = ByteMutator.mutate(tokens[round % tokens.size], random)
+            when (val answer = validator.validate(input)) {
+                is CwtValidation.Trusted -> {
+                    accepted++
+                    assertContentEquals(fullClaims, answer.claims.encoded, input.toHex())
+                }
+                is CwtValidation.Refused -> {
+                    reasons += answer.reason
+                    assertTrue(answer.detail.length < 400 && answer.detail.all { it in ' '..'~' }, answer.detail)
+                }
+            }
+        }
+        assertTrue(accepted < ITERATIONS / 5, "$accepted accepted")
+        assertTrue(CwtRefusal.UNREADABLE in reasons && CwtRefusal.SIGNATURE in reasons, "$reasons")
     }
 
     /** Encoding [key] gives a key that is equal and has the same raw bytes. */

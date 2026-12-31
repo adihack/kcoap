@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
@@ -7,6 +8,13 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.oscore.EphemeralSequenceNumberStore
+import dev.kcoap.oscore.InMemoryContextRepository
+import dev.kcoap.oscore.MutableSecurityContextRepository
+import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.CancellationException
@@ -95,5 +103,59 @@ class PeerSecurityInstallTest {
         install.cancelAndJoin()
         assertIs<CancellationException>(failure, "not a CoapException")
         client.close()
+    }
+
+    /** A repository of the application's, such as one in a database, that fails from its [failsAt]th change on. */
+    private class FailingRepository(
+        private val storage: MutableSecurityContextRepository = InMemoryContextRepository(),
+    ) : MutableSecurityContextRepository by storage {
+        var failsAt = Int.MAX_VALUE
+
+        private fun change() = check(--failsAt > 0) { "The database is gone" }
+
+        override suspend fun addIfAbsent(context: SecurityContext): Boolean {
+            change()
+            return storage.addIfAbsent(context)
+        }
+
+        override suspend fun remove(context: SecurityContext): Boolean {
+            change()
+            return storage.remove(context)
+        }
+    }
+
+    /**
+     * What `install` says about a repository that fails: the protection before stays when the new context cannot be
+     * added, and the new one is installed when only what comes after that fails.
+     */
+    @Test
+    fun aRepositoryThatFailsLeavesTheProtectionThatInstallNames() = runTest {
+        val crypto = DefaultCryptoBackend()
+        val peer = Endpoint.Udp("192.0.2.1", 5683)
+        val request = CoapMessage.request(CoapCode.GET) { options { uriPath("lights") } }
+        suspend fun protection(recipientId: Int, secret: Int): OscoreClient {
+            val masterSecret = ByteArray(16) { secret.toByte() }
+            val parameters = SecurityContextParameters(masterSecret, byteArrayOf(9), byteArrayOf(recipientId.toByte()))
+            return OscoreClient(SecurityContext.derive(parameters, crypto, EphemeralSequenceNumberStore()))
+        }
+        // The Recipient ID of the new context, the change that fails, and whether the new protection is there then.
+        val cases = listOf(
+            Triple(2, 1, false), // adding the new context
+            Triple(2, 2, true), // taking the old one out
+            Triple(1, 1, false), // after a key update, which keeps the Recipient ID: adding the new one
+            Triple(1, 2, true), // taking the old one out
+            Triple(1, 3, true), // adding the new one in its place
+        )
+        for ((recipientId, failsAt, isInstalled) in cases) {
+            val repository = FailingRepository()
+            val security = PeerSecurity(contexts = ClientContexts(repository))
+            val old = protection(recipientId = 1, secret = 1)
+            val new = protection(recipientId, secret = 2)
+            security.install(peer, old)
+            repository.failsAt = failsAt
+            assertFailsWith<IllegalStateException>("$recipientId, $failsAt") { security.install(peer, new) }
+            val expected = if (isInstalled) new else old
+            assertSame(expected.cacheScope(request, peer), security.cacheScope(request, peer), "$recipientId, $failsAt")
+        }
     }
 }

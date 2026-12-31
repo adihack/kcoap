@@ -20,7 +20,7 @@ not.
 
 ## Decision
 
-- **kcoap publishes Kotlin archives**, from 0.2.0 on: 35 publications and about 760 files a release.
+- **kcoap publishes Kotlin archives**, from 0.2.0 on: 37 publications and about 800 files a release.
 - **kcoap builds with Kotlin 2.5**, which the archives need.
 - **A separate project proves that they work.** [samples/kmp-consumer](../../samples/kmp-consumer/README.md) takes
   kcoap from a Maven repository, compiles for each of its targets and runs CoAP, OSCORE and EDHOC on those that the

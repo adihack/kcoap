@@ -12,6 +12,7 @@ public interface MessageCodec {
     public fun encode(message: CoapMessage): ByteArray
 
     /** @throws CoapFormatException when [bytes] are not a well-formed message. */
+    @Throws(CoapFormatException::class)
     public fun decode(bytes: ByteArray): CoapMessage
 }
 

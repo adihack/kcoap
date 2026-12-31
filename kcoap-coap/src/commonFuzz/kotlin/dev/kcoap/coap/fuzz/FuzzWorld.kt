@@ -10,6 +10,7 @@ import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -115,7 +116,11 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
     }
 
     /** A server with bounds so small that a round reaches them, and features the seed chooses. */
-    fun serverConfig(usesQBlock: Boolean, security: ServerMessageSecurity? = null) = CoapServerConfig(
+    fun serverConfig(
+        usesQBlock: Boolean,
+        security: ServerMessageSecurity? = null,
+        proxy: ForwardProxy? = null,
+    ) = CoapServerConfig(
         security = security,
         maxBlockSize = listOf(64, 128, 1024).random(random),
         maxRequestBodySize = 4_096,
@@ -134,6 +139,7 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
             maxCachedBodies = 6,
             maxBodiesPerPeer = 3,
         ),
+        proxy = proxy,
     )
 
     fun clientConfig(usesQBlock: Boolean, security: ClientMessageSecurity? = null): CoapClientConfig = CoapClientConfig {
@@ -160,10 +166,12 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
         fun bound(what: String, count: Int, most: Int) {
             if (count > most) violation("$count $what, more than $most")
         }
-        // With message security, clients that nothing verified and protected messages in blocks have places apart.
+        // With message security, clients that nothing verified and protected messages in blocks have places apart. With a
+        // proxy so do its clients whose address nobody verified.
         val shares = if (config.security == null) 1 else 2
-        bound("observers", held.observers, shares * config.maxObservers)
-        val mostTransfers = config.maxConcurrentTransfers * if (config.security == null) 1 else 3
+        val proxied = if (config.proxy == null) 0 else 1
+        bound("observers", held.observers, (shares + proxied) * config.maxObservers)
+        val mostTransfers = config.maxConcurrentTransfers * ((if (config.security == null) 1 else 3) + proxied)
         bound("Block1 transfers", held.block1Transfers, mostTransfers)
         bound("Block2 transfers", held.block2Transfers, mostTransfers)
         bound("Q-Block1 bodies", held.qBlock1Bodies, shares * config.qBlock.maxPartialBodies)

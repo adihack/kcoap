@@ -16,10 +16,47 @@ public final class dev/kcoap/cose/CoseCurve$Companion {
 	public final fun fromValue (I)Ldev/kcoap/cose/CoseCurve;
 }
 
+public final class dev/kcoap/cose/CoseEncrypt0 {
+	public static final field Companion Ldev/kcoap/cose/CoseEncrypt0$Companion;
+	public static final field TAG J
+	public final fun decrypt ([BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun decrypt$default (Ldev/kcoap/cose/CoseEncrypt0;[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun encode (Z)[B
+	public static synthetic fun encode$default (Ldev/kcoap/cose/CoseEncrypt0;ZILjava/lang/Object;)[B
+	public final fun getHeaders ()Ldev/kcoap/cose/CoseHeaders;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/cose/CoseEncrypt0$Companion {
+	public final fun decode ([BLjava/util/Set;)Ldev/kcoap/cose/CoseEncrypt0;
+	public static synthetic fun decode$default (Ldev/kcoap/cose/CoseEncrypt0$Companion;[BLjava/util/Set;ILjava/lang/Object;)Ldev/kcoap/cose/CoseEncrypt0;
+	public final fun encrypt ([B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun encrypt$default (Ldev/kcoap/cose/CoseEncrypt0$Companion;[B[BLdev/kcoap/crypto/AeadAlgorithm;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[B[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/cose/CoseException : dev/kcoap/common/KcoapException {
+	public fun <init> (Ldev/kcoap/cose/CoseException$Reason;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ldev/kcoap/cose/CoseException$Reason;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason ()Ldev/kcoap/cose/CoseException$Reason;
+}
+
+public final class dev/kcoap/cose/CoseException$Reason : java/lang/Enum {
+	public static final field ALGORITHM Ldev/kcoap/cose/CoseException$Reason;
+	public static final field AUTHENTICATION Ldev/kcoap/cose/CoseException$Reason;
+	public static final field BACKEND Ldev/kcoap/cose/CoseException$Reason;
+	public static final field CONTENT Ldev/kcoap/cose/CoseException$Reason;
+	public static final field CRITICAL_HEADER Ldev/kcoap/cose/CoseException$Reason;
+	public static final field KEY Ldev/kcoap/cose/CoseException$Reason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/cose/CoseException$Reason;
+	public static fun values ()[Ldev/kcoap/cose/CoseException$Reason;
+}
+
 public final class dev/kcoap/cose/CoseHeader {
 	public static final field ALG J
 	public static final field CONTENT_TYPE J
 	public static final field CRIT J
+	public static final field CWT_CLAIMS J
 	public static final field INSTANCE Ldev/kcoap/cose/CoseHeader;
 	public static final field IV J
 	public static final field KCCS J
@@ -28,6 +65,18 @@ public final class dev/kcoap/cose/CoseHeader {
 	public static final field PARTIAL_IV J
 	public static final field X5CHAIN J
 	public static final field X5T J
+}
+
+public final class dev/kcoap/cose/CoseHeaders {
+	public fun <init> ()V
+	public fun <init> (Ldev/kcoap/cbor/CborMap;Ldev/kcoap/cbor/CborMap;)V
+	public synthetic fun <init> (Ldev/kcoap/cbor/CborMap;Ldev/kcoap/cbor/CborMap;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun get (J)Ldev/kcoap/cbor/CborValue;
+	public final fun getAlgorithm ()Ldev/kcoap/cbor/CborValue;
+	public final fun getKid ()[B
+	public final fun getProtected ()Ldev/kcoap/cbor/CborMap;
+	public final fun getUnprotected ()Ldev/kcoap/cbor/CborMap;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/cose/CoseKey {
@@ -79,38 +128,186 @@ public final class dev/kcoap/cose/CoseKeyType$Companion {
 	public final fun fromValue (I)Ldev/kcoap/cose/CoseKeyType;
 }
 
+public final class dev/kcoap/cose/CoseMac0 {
+	public static final field Companion Ldev/kcoap/cose/CoseMac0$Companion;
+	public static final field TAG J
+	public final fun encode (Z)[B
+	public static synthetic fun encode$default (Ldev/kcoap/cose/CoseMac0;ZILjava/lang/Object;)[B
+	public final fun getHeaders ()Ldev/kcoap/cose/CoseHeaders;
+	public final fun isDetached ()Z
+	public fun toString ()Ljava/lang/String;
+	public final fun verify ([BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun verify$default (Ldev/kcoap/cose/CoseMac0;[BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/cose/CoseMac0$Companion {
+	public final fun create ([B[BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[BZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun create$default (Ldev/kcoap/cose/CoseMac0$Companion;[B[BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[BZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun decode ([BLjava/util/Set;)Ldev/kcoap/cose/CoseMac0;
+	public static synthetic fun decode$default (Ldev/kcoap/cose/CoseMac0$Companion;[BLjava/util/Set;ILjava/lang/Object;)Ldev/kcoap/cose/CoseMac0;
+}
+
+public final class dev/kcoap/cose/CoseSign1 {
+	public static final field Companion Ldev/kcoap/cose/CoseSign1$Companion;
+	public static final field TAG J
+	public final fun encode (Z)[B
+	public static synthetic fun encode$default (Ldev/kcoap/cose/CoseSign1;ZILjava/lang/Object;)[B
+	public final fun getHeaders ()Ldev/kcoap/cose/CoseHeaders;
+	public final fun isDetached ()Z
+	public fun toString ()Ljava/lang/String;
+	public final fun verify (Ldev/kcoap/cose/CoseKey;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun verify$default (Ldev/kcoap/cose/CoseSign1;Ldev/kcoap/cose/CoseKey;Ldev/kcoap/crypto/CryptoBackend;[B[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/cose/CoseSign1$Companion {
+	public final fun decode ([BLjava/util/Set;)Ldev/kcoap/cose/CoseSign1;
+	public static synthetic fun decode$default (Ldev/kcoap/cose/CoseSign1$Companion;[BLjava/util/Set;ILjava/lang/Object;)Ldev/kcoap/cose/CoseSign1;
+	public final fun sign ([BLdev/kcoap/crypto/PrivateKey;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[BZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun sign$default (Ldev/kcoap/cose/CoseSign1$Companion;[BLdev/kcoap/crypto/PrivateKey;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/cose/CoseHeaders;[BZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
 public final class dev/kcoap/cose/CoseStructures {
 	public static final field INSTANCE Ldev/kcoap/cose/CoseStructures;
 	public final fun encStructure ([B[BLjava/lang/String;)[B
 	public static synthetic fun encStructure$default (Ldev/kcoap/cose/CoseStructures;[B[BLjava/lang/String;ILjava/lang/Object;)[B
+	public final fun macStructure ([B[B[BLjava/lang/String;)[B
+	public static synthetic fun macStructure$default (Ldev/kcoap/cose/CoseStructures;[B[B[BLjava/lang/String;ILjava/lang/Object;)[B
 	public final fun sigStructure ([B[B[BLjava/lang/String;)[B
 	public static synthetic fun sigStructure$default (Ldev/kcoap/cose/CoseStructures;[B[B[BLjava/lang/String;ILjava/lang/Object;)[B
+}
+
+public final class dev/kcoap/cose/Cwt {
+	public static final field INSTANCE Ldev/kcoap/cose/Cwt;
+	public static final field TAG J
+	public final fun mac (Ldev/kcoap/cose/CwtClaimsSet;[BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun mac$default (Ldev/kcoap/cose/Cwt;Ldev/kcoap/cose/CwtClaimsSet;[BLdev/kcoap/cose/MacAlgorithm;Ldev/kcoap/crypto/CryptoBackend;[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun sign (Ldev/kcoap/cose/CwtClaimsSet;Ldev/kcoap/crypto/PrivateKey;Ldev/kcoap/crypto/CryptoBackend;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun sign$default (Ldev/kcoap/cose/Cwt;Ldev/kcoap/cose/CwtClaimsSet;Ldev/kcoap/crypto/PrivateKey;Ldev/kcoap/crypto/CryptoBackend;[BLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun tagged ([B)[B
+	public final fun untagged ([B)[B
+	public final fun unverifiedClaims ([B)Ldev/kcoap/cose/CwtClaimsSet;
 }
 
 public final class dev/kcoap/cose/CwtClaimsSet {
 	public static final field CLAIM_AUDIENCE I
 	public static final field CLAIM_CNF I
+	public static final field CLAIM_CWT_ID I
 	public static final field CLAIM_EXPIRATION_TIME I
 	public static final field CLAIM_ISSUED_AT I
 	public static final field CLAIM_ISSUER I
 	public static final field CLAIM_NOT_BEFORE I
 	public static final field CLAIM_SUBJECT I
 	public static final field CNF_COSE_KEY I
+	public static final field CNF_KID I
 	public static final field Companion Ldev/kcoap/cose/CwtClaimsSet$Companion;
-	public fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;)V
+	public fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;Ljava/lang/String;Ljava/util/List;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;[B[BLdev/kcoap/cbor/CborMap;)V
+	public synthetic fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;Ljava/lang/String;Ljava/util/List;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;[B[BLdev/kcoap/cbor/CborMap;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAudience ()Ljava/util/List;
 	public final fun getConfirmationKey ()Ldev/kcoap/cose/CoseKey;
+	public final fun getConfirmationKid ()[B
+	public final fun getCwtId ()[B
 	public final fun getEncoded ()[B
 	public final fun getExpirationTime ()Lkotlin/time/Instant;
 	public final fun getIssuedAt ()Lkotlin/time/Instant;
 	public final fun getIssuer ()Ljava/lang/String;
 	public final fun getNotBefore ()Lkotlin/time/Instant;
+	public final fun getOtherClaims ()Ldev/kcoap/cbor/CborMap;
 	public final fun getSubject ()Ljava/lang/String;
+	public final fun hasCwtId ([B)Z
 	public final fun toCbor ()Ldev/kcoap/cbor/CborMap;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kcoap/cose/CwtClaimsSet$Companion {
 	public final fun decode ([B)Ldev/kcoap/cose/CwtClaimsSet;
+}
+
+public final class dev/kcoap/cose/CwtIssuer {
+	public static final field Companion Ldev/kcoap/cose/CwtIssuer$Companion;
+	public fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;)V
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/cose/CwtIssuer$Companion {
+	public final fun withSharedKey (Ljava/lang/String;[BLdev/kcoap/cose/MacAlgorithm;[B)Ldev/kcoap/cose/CwtIssuer;
+	public static synthetic fun withSharedKey$default (Ldev/kcoap/cose/CwtIssuer$Companion;Ljava/lang/String;[BLdev/kcoap/cose/MacAlgorithm;[BILjava/lang/Object;)Ldev/kcoap/cose/CwtIssuer;
+}
+
+public final class dev/kcoap/cose/CwtRefusal : java/lang/Enum {
+	public static final field AUDIENCE Ldev/kcoap/cose/CwtRefusal;
+	public static final field OTHER Ldev/kcoap/cose/CwtRefusal;
+	public static final field SIGNATURE Ldev/kcoap/cose/CwtRefusal;
+	public static final field SUBJECT Ldev/kcoap/cose/CwtRefusal;
+	public static final field UNREADABLE Ldev/kcoap/cose/CwtRefusal;
+	public static final field UNSUPPORTED Ldev/kcoap/cose/CwtRefusal;
+	public static final field UNTRUSTED Ldev/kcoap/cose/CwtRefusal;
+	public static final field VALIDITY Ldev/kcoap/cose/CwtRefusal;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/cose/CwtRefusal;
+	public static fun values ()[Ldev/kcoap/cose/CwtRefusal;
+}
+
+public abstract class dev/kcoap/cose/CwtValidation {
+}
+
+public final class dev/kcoap/cose/CwtValidation$Refused : dev/kcoap/cose/CwtValidation {
+	public fun <init> (Ldev/kcoap/cose/CwtRefusal;Ljava/lang/String;)V
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getReason ()Ldev/kcoap/cose/CwtRefusal;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/cose/CwtValidation$Trusted : dev/kcoap/cose/CwtValidation {
+	public fun <init> (Ldev/kcoap/cose/CwtClaimsSet;)V
+	public final fun getClaims ()Ldev/kcoap/cose/CwtClaimsSet;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class dev/kcoap/cose/CwtValidator {
+	public abstract fun validate ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class dev/kcoap/cose/ExpectedSubject {
+	public static final field Companion Ldev/kcoap/cose/ExpectedSubject$Companion;
+	public abstract fun matches (Ldev/kcoap/cose/CwtClaimsSet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/cose/ExpectedSubject$Companion {
+	public final fun getNotChecked ()Ldev/kcoap/cose/ExpectedSubject;
+	public final fun named (Ljava/lang/String;Ljava/lang/String;)Ldev/kcoap/cose/ExpectedSubject;
+	public static synthetic fun named$default (Ldev/kcoap/cose/ExpectedSubject$Companion;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/kcoap/cose/ExpectedSubject;
+}
+
+public final class dev/kcoap/cose/MacAlgorithm : java/lang/Enum {
+	public static final field Companion Ldev/kcoap/cose/MacAlgorithm$Companion;
+	public static final field HMAC_256_256 Ldev/kcoap/cose/MacAlgorithm;
+	public static final field HMAC_256_64 Ldev/kcoap/cose/MacAlgorithm;
+	public static final field HMAC_384_384 Ldev/kcoap/cose/MacAlgorithm;
+	public final fun getCoseId ()I
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getKeyLength ()I
+	public final fun getTagLength ()I
+	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/cose/MacAlgorithm;
+	public static fun values ()[Ldev/kcoap/cose/MacAlgorithm;
+}
+
+public final class dev/kcoap/cose/MacAlgorithm$Companion {
+	public final fun fromCoseId (I)Ldev/kcoap/cose/MacAlgorithm;
+}
+
+public final class dev/kcoap/cose/TrustedIssuers : dev/kcoap/cose/CwtValidator {
+	public static final field Companion Ldev/kcoap/cose/TrustedIssuers$Companion;
+	public static final field MAX_TOKEN_SIZE I
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ljava/lang/String;Ldev/kcoap/cose/ExpectedSubject;Lkotlin/time/Clock;JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ljava/lang/String;Ldev/kcoap/cose/ExpectedSubject;Lkotlin/time/Clock;JZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAudience ()Ljava/lang/String;
+	public final fun getIssuers ()Ljava/util/List;
+	public final fun getSubject ()Ldev/kcoap/cose/ExpectedSubject;
+	public fun toString ()Ljava/lang/String;
+	public fun validate ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/cose/TrustedIssuers$Companion {
 }
 

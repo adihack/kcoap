@@ -126,9 +126,10 @@ internal object Fixtures {
         backend: CryptoBackend,
         configs: Pair<EdhocInitiatorConfig, EdhocResponderConfig>,
         withMessage4: Boolean = false,
+        responderBackend: CryptoBackend = backend,
     ): Handshake {
         val initiator = EdhocInitiator(configs.first, backend)
-        val responder = EdhocResponder(configs.second, backend)
+        val responder = EdhocResponder(configs.second, responderBackend)
         val message1 = initiator.createMessage1()
         responder.processMessage1(message1)
         val message2 = responder.createMessage2()
@@ -146,8 +147,8 @@ internal object Fixtures {
 }
 
 /**
- * [classical] plus test doubles for the post-quantum algorithms, until a real ML-KEM / ML-DSA backend is
- * available on every target. They have the sizes of FIPS 203 / FIPS 204 but none of their security:
+ * [classical] plus test doubles for the post-quantum algorithms, which are quick and whose calls a test can count. They
+ * have the sizes of FIPS 203 / FIPS 204 but none of their security:
  *
  * - ML-KEM is a Diffie-Hellman shim: the encapsulation key is an X25519 public key padded to the ML-KEM
  *   size, the ciphertext an ephemeral X25519 public key padded likewise, the shared secret their X25519.

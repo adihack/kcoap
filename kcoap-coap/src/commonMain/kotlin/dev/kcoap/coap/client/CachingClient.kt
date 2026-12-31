@@ -24,6 +24,9 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
     val store = ResponseStore(config) { client.endpoint.now() }
     private val log = client.endpoint.config.loggerFactory.logger(LogTags.COAP_CLIENT)
 
+    /** The options that keep a request away from the store ([goesAround]). */
+    private val goesAround = if (client.config.proxy == null) GOES_AROUND + CoapOptions.PROXY_SCHEME.number else GOES_AROUND
+
     /** The response to [message], from the store unless [bypasses], or from the server. */
     suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean, bypasses: Boolean): CoapResponse {
         if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable).first }
@@ -98,11 +101,13 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
 
     /**
      * Whether a GET or FETCH neither takes from the store nor adds to it: one that asks for a part of a body or for an
-     * observation, depends on a condition, goes to a proxy, whose target the client does not see, or has a body that GET
-     * gives no meaning. By number, since the options are not checked here and a getter may throw for a bad length.
+     * observation, depends on a condition, has a Proxy-* option of the application's, whose target the client does not
+     * see, or has a body that GET gives no meaning. The one of [CoapClientConfig.proxy] is part of the key instead. By
+     * number, since the options are not checked here and a getter may throw for a bad length.
      */
     private fun goesAround(message: CoapMessage): Boolean =
-        message.code == CoapCode.GET && message.payloadSize > 0 || message.options.any { it.number in GOES_AROUND }
+        message.code == CoapCode.GET && message.payloadSize > 0 ||
+            message.options.any { it.number in goesAround }
 
     /**
      * The response of the server, and the one scope all exchanges for it had, or null. Every call has a witness of its own,
@@ -117,7 +122,7 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
 
     private companion object {
         val GOES_AROUND = setOf(
-            CoapOptions.IF_MATCH, CoapOptions.IF_NONE_MATCH, CoapOptions.PROXY_URI, CoapOptions.PROXY_SCHEME, CoapOptions.OBSERVE,
+            CoapOptions.IF_MATCH, CoapOptions.IF_NONE_MATCH, CoapOptions.PROXY_URI, CoapOptions.OBSERVE,
             CoapOptions.BLOCK1, CoapOptions.BLOCK2, CoapOptions.Q_BLOCK1, CoapOptions.Q_BLOCK2,
         ).map { it.number }.toSet()
         val LOCATION = listOf(CoapOptions.LOCATION_PATH.number, CoapOptions.LOCATION_QUERY.number)

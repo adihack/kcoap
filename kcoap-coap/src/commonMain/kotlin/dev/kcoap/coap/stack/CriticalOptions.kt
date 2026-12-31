@@ -13,11 +13,15 @@ import dev.kcoap.coap.OptionSet
  * only §5.4.1 is a requirement. The value and the repeats are robustness: a caller gets a [CoapException] for a value
  * the client could not read. Elective options never count; the typed properties of [OptionSet] ignore a malformed one.
  */
-internal fun OptionSet.unrecognizedCritical(recognized: Set<Int>): List<CoapOption> {
+internal fun OptionSet.unrecognizedCritical(recognized: Set<Int>): List<CoapOption> =
+    unrecognizedCritical(recognized::contains)
+
+/** Like [unrecognizedCritical] of a set, where [isRecognized] says it of an option's number. */
+internal fun OptionSet.unrecognizedCritical(isRecognized: (Int) -> Boolean): List<CoapOption> {
     val seen = HashSet<Int>()
     return filter { option ->
         val isIllegalRepeat = !seen.add(option.number) && option.definition?.repeatable == false
         val isCritical = option.number % 2 == 1
-        isCritical && (option.number !in recognized || !option.isWellFormed || isIllegalRepeat)
+        isCritical && (!isRecognized(option.number) || !option.isWellFormed || isIllegalRepeat)
     }
 }

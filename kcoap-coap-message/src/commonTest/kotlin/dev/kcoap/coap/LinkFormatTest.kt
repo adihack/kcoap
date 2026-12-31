@@ -60,6 +60,15 @@ class LinkFormatTest {
         assertEquals(emptyList(), WebLink("/plain").attributes)
     }
 
+    /** "Any present value MUST be ignored by parsers", and so must "occurrences after the first". */
+    @Test
+    fun rfc8613Section9AValueOfOscIsIgnored() {
+        val text = "</a>;osc,</b>;osc=\"1\",</c>;osc=\"\",</d>;osc=0,</e>;osc;osc=\"no\",</f>;osx"
+        val links = LinkFormat.parse(text)
+        assertEquals(listOf("/a", "/b", "/c", "/d", "/e"), links.filter { it.has(LinkFormat.OSCORE) }.map { it.target })
+        assertEquals(6, links.size)
+    }
+
     @Test
     fun rfc6690Section4_1QueryFiltering() {
         val links = LinkFormat.parse("</sensors/temp>;rt=\"temperature-c\";if=\"sensor\",</sensors/light>;rt=\"light-lux core.sen-light\";if=\"sensor\",</fw>;sz=262144;obs")

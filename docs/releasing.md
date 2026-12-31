@@ -46,9 +46,9 @@ git push origin v0.2.0
    git grep -n -F '<last version>' -- '*.md' .github samples ':!CHANGELOG.md' ':!web'
    ```
 
-   `scripts/check-status` compares SECURITY.md, README.md, getting started and kcoap-bom's README with the changelog,
-   and nothing else. Sentences about what the new version will bring go, such as "until it is out". The website waits
-   until [after the release](#after-the-release).
+   `scripts/check-status` compares SECURITY.md, README.md, getting started and the READMEs of kcoap-bom,
+   kcoap-crypto-bc and kcoap-crypto-pq with the changelog, and nothing else. Sentences about what the new version
+   will bring go, such as "until it is out". The website waits until [after the release](#after-the-release).
 4. If `release.yml` or `build-logic` changed since the last release, there was a release candidate (`v0.2.0-rc1`). It
    needs an entry of its own in CHANGELOG.md, `## 0.2.0-rc1 - <date>`. Tag it on the branch of the pull request that
    does the points above, before it is merged, so that `main` does not tell people to install a version that is not on
@@ -290,7 +290,7 @@ holds what every target but the JVM needs, and `<module>-jvm` with the jar for t
 A publisher may put 1,167 files, 78 MB and 7 releases on Maven Central in a calendar month. That was in December 2026,
 on [Sonatype's page](https://central.sonatype.org/publish/maven-central-publishing-limits/); the numbers can change,
 and the *Usage Center* in the Central Portal (under *Publishing*) has the current ones and what is used. A release of
-kcoap has about 760 files, so **one fits into a month and two do not**. This counts them, each with its signature and
+kcoap has about 800 files, so **one fits into a month and two do not**. This counts them, each with its signature and
 two checksums:
 
 ```bash

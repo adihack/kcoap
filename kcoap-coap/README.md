@@ -80,8 +80,9 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   default) or a DSL; 4.04; 4.02 with a diagnostic for unrecognized critical options, wrong lengths, strings that are
   no UTF-8 and repetitions (§5.4.1, §5.4.3, §3.2, §5.4.5), rejection for NON; 4.15 for a FETCH, PATCH or iPATCH body
   without Content-Format (RFC 8132 §2.3.1); 4.06 for Accept (§5.10.4); 5.05 for
-  Proxy-Uri / Proxy-Scheme (§5.10.2); an error a handler throws as `CoapResponseException`, from however deep in
-  the application, sent as if returned, and a bare 5.00 for any other exception; conditional-request helper (§5.10.8);
+  Proxy-Uri / Proxy-Scheme (§5.10.2) unless the server is a proxy; an error a handler throws as
+  `CoapResponseException`, from however deep in the application, sent as if returned, and a bare 5.00 for any other
+  exception; conditional-request helper (§5.10.8);
   a GET or FETCH that names the ETag of its 2.05 answered with 2.03 Valid, notifications included (§5.10.6.2, RFC
   7641 §4.3.2), with `RequestContext.etagOf` for handlers without a version of their own;
   `/.well-known/core` with `rt`, `if`, `ct`, `sz`, `title`, `obs`, `osc` and RFC 6690 §4.1 filtering;
@@ -119,11 +120,19 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   that runs alone carries none, unless the one before it did not conclude, which one that wants no response never does:
   a block that arrives late stays out of the next body, under message security for as long as the endpoint lives
   (§3.5.1). The server keeps bodies and answers apart by it, and refuses an upload in which one block comes twice with
-  different bytes.
+  different bytes. A GET with a body always has a tag: a server may read that body, and nothing else tells the request
+  apart from the other GETs of the resource, which carry none.
 - **Outer Block-wise of proxies** (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)): a protected
   message that a proxy without a security context cut into blocks is put together before message security sees it, by
   the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these
   blocks, so on the server they have `maxConcurrentTransfers` places of their own. Lower both on a device with little memory.
+- **Forward proxy** (RFC 7252 §5.7.2, RFC 8768, [ADR 0026](../docs/adr/0026-forward-proxy.md)), both halves off by
+  default. `CoapClientConfig.proxy` sends a client's requests through a proxy and keeps what it knows about a server per
+  server. `CoapServerConfig.proxy` makes a server forward requests over UDP to the servers its `ProxyPolicy` permits;
+  there is no policy by default. Block-wise, tokens and transports are each side's own, one observation serves all
+  clients that ask for the same thing, protected requests go on as they are, and Hop-Limit ends a loop. Requests,
+  observations and messages are shared out between clients. It has no cache.
+  How to set it up is in the [guide](../docs/guide-client-server.md#a-proxy-for-other-servers).
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
   value it just had, under message security only after a verified one; the blocks of an upload go on with it, and a value
   that came with another response goes into the next request. A value returns only to the connection, DTLS session or
@@ -243,10 +252,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
 
 DTLS (`coaps`, last on the roadmap; the endpoint already follows the rules in `docs/architecture.md`),
 a TLS listener and a `coaps+tcp` client off the JVM (docs/platforms.md; `coaps+ws` works on the ktor engine's TLS where it
-authenticates the server), multicast, proxying (and with it a cache that several clients share), Hop-Limit, client
+authenticates the server), multicast and with it Q-Block's rules for it (RFC 9177 §4.8), of proxying a cache that
+several clients share, HTTP (RFC 8075) and servers behind the proxy over other transports than UDP, client
 re-registration when Max-Age expires (optional in RFC 7641 §3.3.1), a per-client rate limiter that answers 4.29 by
-itself (RFC 8516 §3 leaves it to the application); Q-Block's multicast (RFC 9177 §4.8) and proxy rules
-(§8–9), which wait for multicast and proxying.
+itself (RFC 8516 §3 leaves it to the application).
 
 ## Verified by
 
@@ -308,6 +317,12 @@ itself (RFC 8516 §3 leaves it to the application); Q-Block's multicast (RFC 917
   (`SpoofedFloodTest`); `ConcurrencyStressTest` on real threads through
   `kcoap-testkit`'s `Stress`, on the JVM and Kotlin/Native: close racing requests and collectors, the
   observer registry, the connection pool, requests racing an idle Release.
+- The forward proxy between a client and a server on virtual time, over datagrams and connections: what it forwards and
+  what it refuses (`ForwardProxyTest`, `ProxyTargetsTest`, `ProxyAddressCheckTest`), its limits (`ProxyLimitsTest`),
+  blocks (`ProxyBlockwiseTest`), observations (`ProxyObserveTest`, `ProxyProtectedObserveTest`), Hop-Limit
+  (`ProxyHopLimitTest`) and hostile input (`ProxyHostileInputTest`); in the endpoint fuzzer; over real sockets
+  (`ProxyLoopbackTest`); and with libcoap's client and server on its two sides (`LibcoapClientThroughKcoapProxyTest`).
+  The client's half is `ClientProxyTest`.
 - Q-Block (RFC 9177): every figure of §10 and Appendices A–B as a script on virtual time
   (`QBlockFiguresTest`), the server, the client and both together at 10 % and 30 % loss (`QBlockTest`),
   Observe (`QBlockObserveTest`), Q-Block bodies on real threads (`QBlockStressTest`), and libcoap

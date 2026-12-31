@@ -1,5 +1,5 @@
 // Klib ABI Dump
-// Targets: [iosArm64, iosSimulatorArm64, js, linuxX64, macosArm64, wasmJs]
+// Targets: [iosArm64, iosSimulatorArm64, js, linuxArm64, linuxX64, macosArm64, wasmJs]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -132,6 +132,8 @@ final class dev.kcoap.edhoc/AuthenticationCredential { // dev.kcoap.edhoc/Authen
         final fun <get-kid>(): kotlin/ByteArray? // dev.kcoap.edhoc/AuthenticationCredential.kid.<get-kid>|<get-kid>(){}[0]
     final val publicKey // dev.kcoap.edhoc/AuthenticationCredential.publicKey|{}publicKey[0]
         final fun <get-publicKey>(): kotlin/ByteArray // dev.kcoap.edhoc/AuthenticationCredential.publicKey.<get-publicKey>|<get-publicKey>(){}[0]
+    final val verifiedClaims // dev.kcoap.edhoc/AuthenticationCredential.verifiedClaims|{}verifiedClaims[0]
+        final fun <get-verifiedClaims>(): dev.kcoap.cose/CwtClaimsSet? // dev.kcoap.edhoc/AuthenticationCredential.verifiedClaims.<get-verifiedClaims>|<get-verifiedClaims>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.edhoc/AuthenticationCredential.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kcoap.edhoc/AuthenticationCredential.hashCode|hashCode(){}[0]
@@ -140,6 +142,7 @@ final class dev.kcoap.edhoc/AuthenticationCredential { // dev.kcoap.edhoc/Authen
     final object Companion { // dev.kcoap.edhoc/AuthenticationCredential.Companion|null[0]
         final fun ccs(dev.kcoap.cose/CwtClaimsSet): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/AuthenticationCredential.Companion.ccs|ccs(dev.kcoap.cose.CwtClaimsSet){}[0]
         final fun ccs(kotlin/ByteArray): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/AuthenticationCredential.Companion.ccs|ccs(kotlin.ByteArray){}[0]
+        final fun cwt(kotlin/ByteArray): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/AuthenticationCredential.Companion.cwt|cwt(kotlin.ByteArray){}[0]
         final fun x509(kotlin/ByteArray, kotlin/ByteArray? = ...): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/AuthenticationCredential.Companion.x509|x509(kotlin.ByteArray;kotlin.ByteArray?){}[0]
     }
 }
@@ -326,10 +329,12 @@ final class dev.kcoap.edhoc/EdhocInitiatorConfig { // dev.kcoap.edhoc/EdhocIniti
 }
 
 final class dev.kcoap.edhoc/EdhocPeerErrorException : dev.kcoap.edhoc/EdhocException { // dev.kcoap.edhoc/EdhocPeerErrorException|null[0]
-    constructor <init>(dev.kcoap.edhoc/EdhocError, dev.kcoap.edhoc/CipherSuite? = ...) // dev.kcoap.edhoc/EdhocPeerErrorException.<init>|<init>(dev.kcoap.edhoc.EdhocError;dev.kcoap.edhoc.CipherSuite?){}[0]
+    constructor <init>(dev.kcoap.edhoc/EdhocError, dev.kcoap.edhoc/CipherSuite? = ..., kotlin/Boolean = ...) // dev.kcoap.edhoc/EdhocPeerErrorException.<init>|<init>(dev.kcoap.edhoc.EdhocError;dev.kcoap.edhoc.CipherSuite?;kotlin.Boolean){}[0]
 
     final val errorMessage // dev.kcoap.edhoc/EdhocPeerErrorException.errorMessage|{}errorMessage[0]
         final fun <get-errorMessage>(): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocPeerErrorException.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    final val isTransient // dev.kcoap.edhoc/EdhocPeerErrorException.isTransient|{}isTransient[0]
+        final fun <get-isTransient>(): kotlin/Boolean // dev.kcoap.edhoc/EdhocPeerErrorException.isTransient.<get-isTransient>|<get-isTransient>(){}[0]
     final val retryWith // dev.kcoap.edhoc/EdhocPeerErrorException.retryWith|{}retryWith[0]
         final fun <get-retryWith>(): dev.kcoap.edhoc/CipherSuite? // dev.kcoap.edhoc/EdhocPeerErrorException.retryWith.<get-retryWith>|<get-retryWith>(){}[0]
 }
@@ -452,7 +457,7 @@ final class dev.kcoap.edhoc/Message3 { // dev.kcoap.edhoc/Message3|null[0]
 }
 
 final class dev.kcoap.edhoc/TrustedCredentials : dev.kcoap.edhoc/CredentialResolver { // dev.kcoap.edhoc/TrustedCredentials|null[0]
-    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/ByteArray>> = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?;kotlin.collections.List<kotlin.collections.List<kotlin.ByteArray>>){}[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential>, dev.kcoap.crypto/CertificateValidator? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/ByteArray>> = ..., dev.kcoap.cose/CwtValidator? = ..., kotlin.collections/List<kotlin/ByteArray> = ...) // dev.kcoap.edhoc/TrustedCredentials.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.edhoc.AuthenticationCredential>;dev.kcoap.crypto.CertificateValidator?;kotlin.collections.List<kotlin.collections.List<kotlin.ByteArray>>;dev.kcoap.cose.CwtValidator?;kotlin.collections.List<kotlin.ByteArray>){}[0]
 
     final suspend fun resolve(dev.kcoap.edhoc/CredentialIdentifier): kotlin.collections/List<dev.kcoap.edhoc/AuthenticationCredential> // dev.kcoap.edhoc/TrustedCredentials.resolve|resolve(dev.kcoap.edhoc.CredentialIdentifier){}[0]
 }
@@ -466,6 +471,8 @@ open class dev.kcoap.edhoc/EdhocException : dev.kcoap.common/KcoapException { //
         final fun <get-errorCode>(): kotlin/Int // dev.kcoap.edhoc/EdhocException.errorCode.<get-errorCode>|<get-errorCode>(){}[0]
     open val errorMessage // dev.kcoap.edhoc/EdhocException.errorMessage|{}errorMessage[0]
         open fun <get-errorMessage>(): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocException.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    open val isTransient // dev.kcoap.edhoc/EdhocException.isTransient|{}isTransient[0]
+        open fun <get-isTransient>(): kotlin/Boolean // dev.kcoap.edhoc/EdhocException.isTransient.<get-isTransient>|<get-isTransient>(){}[0]
 }
 
 sealed class dev.kcoap.edhoc/CredentialIdentifier { // dev.kcoap.edhoc/CredentialIdentifier|null[0]
@@ -490,6 +497,18 @@ sealed class dev.kcoap.edhoc/CredentialIdentifier { // dev.kcoap.edhoc/Credentia
 
         final fun credential(): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/CredentialIdentifier.Kccs.credential|credential(){}[0]
         final fun toString(): kotlin/String // dev.kcoap.edhoc/CredentialIdentifier.Kccs.toString|toString(){}[0]
+    }
+
+    final class Kcwt : dev.kcoap.edhoc/CredentialIdentifier { // dev.kcoap.edhoc/CredentialIdentifier.Kcwt|null[0]
+        constructor <init>(kotlin/ByteArray) // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.<init>|<init>(kotlin.ByteArray){}[0]
+
+        final val isByValue // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.isByValue|{}isByValue[0]
+            final fun <get-isByValue>(): kotlin/Boolean // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.isByValue.<get-isByValue>|<get-isByValue>(){}[0]
+        final val token // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.token|{}token[0]
+            final fun <get-token>(): kotlin/ByteArray // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.token.<get-token>|<get-token>(){}[0]
+
+        final fun credential(): dev.kcoap.edhoc/AuthenticationCredential // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.credential|credential(){}[0]
+        final fun toString(): kotlin/String // dev.kcoap.edhoc/CredentialIdentifier.Kcwt.toString|toString(){}[0]
     }
 
     final class KeyId : dev.kcoap.edhoc/CredentialIdentifier { // dev.kcoap.edhoc/CredentialIdentifier.KeyId|null[0]

@@ -10,6 +10,7 @@ import dev.kcoap.crypto.testsuite.vectors.ML_KEM_512_INVALID_EK
 import dev.kcoap.crypto.testsuite.vectors.ML_KEM_ENCAPSULATION_VECTORS
 import dev.kcoap.crypto.testsuite.vectors.ML_KEM_IMPLICIT_REJECTION_VECTORS
 import dev.kcoap.crypto.testsuite.vectors.ML_KEM_KEYGEN_VECTORS
+import dev.kcoap.crypto.testsuite.vectors.WYCHEPROOF_ML_KEM_DECAPSULATIONS
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -127,6 +128,21 @@ public abstract class MlKemConformanceTest {
             assertHexEquals(vector.k, backend.decapsulate(pair.privateKey, vector.c.hex()), vector.name)
             val other = backend.decapsulate(pair.privateKey, vector.c.hex().flipped(5))
             assertFalse(vector.k.hex().contentEquals(other), vector.name)
+        }
+    }
+
+    /**
+     * FIPS 203 Algorithm 18, line 9, compares all of the two ciphertexts: Wycheproof's have a zero byte before the
+     * first difference, where a comparison of C strings would stop.
+     */
+    @Test
+    public fun wycheproofCiphertextsAreComparedToTheEnd(): TestResult = runTest {
+        val supported = supportedParameterSets()
+        for (vector in WYCHEPROOF_ML_KEM_DECAPSULATIONS.filter { it.algorithm in supported }) {
+            val backend = createBackend(ScriptedRandom(vector.seed.hex()))
+            val pair = backend.generateKeyPair(vector.algorithm.keyType)
+            val secret = backend.decapsulate(pair.privateKey, vector.ciphertext.hex())
+            assertHexEquals(vector.sharedSecret, secret, vector.name)
         }
     }
 

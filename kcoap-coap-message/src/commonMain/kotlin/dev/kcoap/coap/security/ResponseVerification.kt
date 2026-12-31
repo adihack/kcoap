@@ -10,7 +10,7 @@ import dev.kcoap.coap.CoapMessage
  * security layer throws [MessageSecurityException] and the stack drops it (RFC 8613 §8.4).
  */
 public sealed class ResponseVerification {
-    /** The response as the layers above see it: decrypted for [Verified], as it came for [Unverified]. */
+    /** The response as the layers above see it: decrypted for [Verified], mostly as it came for [Unverified]. */
     public abstract val message: CoapMessage
 
     /**
@@ -30,6 +30,10 @@ public sealed class ResponseVerification {
      * what it knows about the peer, or end an observation. A request without a verified response yet ends with
      * kcoap-coap's `CoapException.Reason.UNVERIFIED_RESPONSE`, which carries [message]; an established
      * observation drops it.
+     *
+     * A layer also returns this for an answer that did verify but does not tell whether the request was processed, for a
+     * method that must not run twice: that of a server which lost the context of the request and offers a new one
+     * (RFC 8613 Appendix B.2). [message] is decrypted then.
      *
      * @property reason why it is unverified, for logs.
      */

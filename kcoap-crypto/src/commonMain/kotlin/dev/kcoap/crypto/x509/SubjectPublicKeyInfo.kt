@@ -1,5 +1,6 @@
 package dev.kcoap.crypto.x509
 
+import dev.kcoap.common.KcoapException
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
 
@@ -44,6 +45,7 @@ public class SubjectPublicKeyInfo private constructor(
          * @throws CertificateFormatException for malformed DER, an unsupported algorithm or curve, a key of
          *   the wrong length, or a compressed point that is not on its curve.
          */
+        @Throws(KcoapException::class)
         public fun decode(der: ByteArray): SubjectPublicKeyInfo {
             val outer = DerReader(der)
             val spki = outer.read(DerReader.SEQUENCE).reader()

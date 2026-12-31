@@ -173,6 +173,9 @@ public class CoapEndpointConfig private constructor(builder: Builder) {
      * sent. It bounds the queue that a peer which never acknowledges, such as a spoofed one, can build up
      * (§11.3). One request more may go to each peer for message security, which sends it while it protects another one
      * and lets that one and those beside it wait, as EDHOC + OSCORE does with message_3 (RFC 9668 §3.2.2).
+     *
+     * A Q-Block1 upload over a connection holds up to 41 of them until its response comes, but all except two make room
+     * for any other (RFC 9177 §4.3, Appendix B).
      */
     public val maxExchangesPerPeer: Int = builder.maxExchangesPerPeer
 

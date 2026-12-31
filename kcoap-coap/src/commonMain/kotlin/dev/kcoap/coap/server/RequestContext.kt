@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.stack.InboundRequest
+import dev.kcoap.coap.stack.PeerLink
 import dev.kcoap.common.InternalKcoapApi
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.PeerIdentity
@@ -63,6 +64,9 @@ public class RequestContext internal constructor(
 
     /** True when the handler runs to produce an Observe notification rather than to answer a request. */
     public val isNotification: Boolean get() = inbound == null
+
+    /** The link the request came on; null for a notification. */
+    internal val link: PeerLink? get() = inbound?.link
 
     /**
      * Sends an Empty ACK now, so a slow handler's response goes separately (RFC 7252 §5.2.2). The server

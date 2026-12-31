@@ -69,16 +69,51 @@ stop() {
 }
 trap stop EXIT
 
-booted=
-for _ in {1..300}; do
-    if ! kill -0 "$emulator" 2>/dev/null; then break; fi
-    if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then booted=1; break; fi
-    sleep 1
-done
-if [[ -z $booted ]]; then
+# Waits until Android has started, for up to five minutes.
+wait_for_boot() {
+    for _ in {1..300}; do
+        if ! kill -0 "$emulator" 2>/dev/null; then break; fi
+        if [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then return; fi
+        sleep 1
+    done
     cat "$log" >&2
     echo "The emulator with API level $level did not start within five minutes." >&2
     exit 1
+}
+
+# Whether the apps get the heap that dalvik.vm.heapsize promises. They are forked from zygote and inherit its limit, which
+# it reads from that property once, when it starts. The init scripts of level 29 set the property only after they started
+# zygote: when zygote is faster, it takes 16 MB, and getprop shows the right value all the same. What tells is the
+# address space that zygote reserved for its heap, never less than the limit. (Only the zygotes themselves have init as
+# their parent; what they forked may have less.)
+heap_as_promised() {
+    local promised zygotes zygote range bytes
+    promised="$("$adb" -s "$serial" shell getprop dalvik.vm.heapsize | tr -d '\r')"
+    zygotes="$("$adb" -s "$serial" shell su 0 pgrep -f -P 1 zygote | tr -d '\r')"
+    heap="dalvik.vm.heapsize is '$promised'"
+    [[ $promised =~ ^[0-9]+m$ && -n $zygotes ]] || return 1
+    for zygote in $zygotes; do
+        bytes=0
+        while read -r range _; do
+            bytes=$((bytes + 16#${range#*-} - 16#${range%-*}))
+        done < <("$adb" -s "$serial" shell su 0 cat "/proc/$zygote/maps" | grep 'dalvik-main space')
+        heap+=", zygote $zygote reserved $((bytes >> 20)) MB"
+        [[ $((bytes >> 20)) -ge ${promised%m} ]] || return 1
+    done
+}
+
+wait_for_boot
+if ! heap_as_promised; then
+    echo "Android started with too small a heap for its apps ($heap); starting its framework again." >&2
+    # The property is set by now, so this zygote cannot miss it. The pause lets the services of the old one go, on which
+    # the new one would trip. `start` fails on an image without a second zygote for 32 bits, having started the rest; what
+    # counts is whether Android comes up, and with which heap.
+    "$adb" -s "$serial" shell 'su 0 sh -c "stop; setprop sys.boot_completed 0; sleep 2; start"' >/dev/null 2>&1 || true
+    wait_for_boot
+    if ! heap_as_promised; then
+        echo "The apps of the emulator with API level $level have too small a heap even after a second start: $heap." >&2
+        exit 1
+    fi
 fi
 echo "Android $("$adb" -s "$serial" shell getprop ro.build.version.release | tr -d '\r'), API level $level, on $serial"
 ANDROID_SERIAL="$serial" "$@"

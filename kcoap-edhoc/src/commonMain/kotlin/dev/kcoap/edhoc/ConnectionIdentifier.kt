@@ -54,6 +54,14 @@ public class ConnectionIdentifier(bytes: ByteArray) {
  * Chooses the connection identifier an endpoint asks its peer to use (RFC 9528 §3.3.1). The Initiator
  * calls it once per message_1 with `peer = null`; the Responder calls it with C_I and must not return
  * C_I, because with OSCORE both would become the same Recipient ID (RFC 9528 §3.3.3).
+ *
+ * With OSCORE it has at most 7 bytes, or 6 with cipher suites 4, 5, 6 and 24, whose nonces are shorter (RFC 8613 §3.3),
+ * and every request to whoever chose it carries it afterwards, so the default is as short as possible. A server behind a
+ * proxy, to which many clients are one, wants identifiers that nobody guesses:
+ *
+ * ```
+ * ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }
+ * ```
  */
 public fun interface ConnectionIdentifierProvider {
     /** The identifier to send; [peer] is C_I when the Responder chooses C_R, null for the Initiator. */

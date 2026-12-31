@@ -1,5 +1,6 @@
 package dev.kcoap.cbor
 
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 
 /**
@@ -144,21 +145,56 @@ public fun ByteArray.toCbor(): CborBytes = CborBytes(this)
 
 public fun Boolean.toCbor(): CborBool = CborBool(this)
 
-/** The value as a Long, or an exception naming the type that was found instead. */
+/**
+ * The value of an integer.
+ *
+ * @throws CborException for any other item; the message names its type.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asLong(): Long = (this as? CborInt)?.value ?: throw unexpected("an integer")
 
+/**
+ * The value of an integer in the Int range.
+ *
+ * @throws CborException for a greater one and any other item.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asInt(): Int {
     val value = asLong()
     if (value !in Int.MIN_VALUE..Int.MAX_VALUE) throw CborException("Integer $value does not fit an Int")
     return value.toInt()
 }
 
+/**
+ * The bytes of a byte string.
+ *
+ * @throws CborException for any other item.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asBytes(): ByteArray = (this as? CborBytes)?.bytes ?: throw unexpected("a byte string")
 
+/**
+ * The text of a text string.
+ *
+ * @throws CborException for any other item.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asText(): String = (this as? CborText)?.value ?: throw unexpected("a text string")
 
+/**
+ * This value as an array.
+ *
+ * @throws CborException for any other item.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asArray(): CborArray = this as? CborArray ?: throw unexpected("an array")
 
+/**
+ * This value as a map.
+ *
+ * @throws CborException for any other item.
+ */
+@Throws(KcoapException::class)
 public fun CborValue.asMap(): CborMap = this as? CborMap ?: throw unexpected("a map")
 
 /** Names the type only: the value is often a peer's, and its text would end up in this side's logs. */

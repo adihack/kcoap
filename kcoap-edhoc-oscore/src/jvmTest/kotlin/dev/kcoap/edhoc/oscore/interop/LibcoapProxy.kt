@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.transport.CoapScheme
 import java.io.File
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.util.UUID
@@ -21,7 +22,7 @@ import kotlinx.coroutines.delay
  * `kcoap/libcoap` image (`interop/libcoap/Dockerfile`, built with `--enable-proxy-code`) on the host network as
  *
  * ```
- * timeout <lifetime> coap-server -A 127.0.0.1 -p <port> -w <ws port> -X 1152 -v 7 -P ,kcoap-proxy
+ * timeout <lifetime> coap-server -A <host> -p <port> -w <ws port> -X 1152 -v 7 -P ,kcoap-proxy
  * ```
  *
  * `-P ,kcoap-proxy` makes it a direct forward-proxy (no next hop) known as `kcoap-proxy`: a request with
@@ -36,8 +37,14 @@ import kotlinx.coroutines.delay
  * listens on 5683. The requests name that address and the default port, so a proxy that honours the target
  * opens the same one; and runs at the same time, each with its own address, neither collide nor reach each
  * other's device.
+ *
+ * It repeats a Uri-Port that it is sent and then drops every later option (item 3 there). A client leaves Uri-Port out
+ * when the server has the port that the proxy has (RFC 7252 §6.4 step 7), so the proxy listens on 5683 as well, where
+ * the test's client reaches it, on another loopback address than the device.
  */
 internal class LibcoapProxy private constructor(
+    /** The address the proxy listens on. */
+    private val host: String,
     /** The WebSocket port browsers connect to. */
     val webSocketPort: Int,
     /** The port of clients that reach it over UDP. */
@@ -45,8 +52,11 @@ internal class LibcoapProxy private constructor(
     private val container: String,
     private val hosts: File,
 ) : AutoCloseable {
-    /** `coap+ws://127.0.0.1:<port>`, the proxy as a browser addresses it. */
-    val webSocketUri: CoapUri get() = CoapUri(CoapScheme.COAP_WS, "127.0.0.1", webSocketPort)
+    /** `coap+ws://<host>:<port>`, the proxy as a browser addresses it. */
+    val webSocketUri: CoapUri get() = CoapUri(CoapScheme.COAP_WS, host, webSocketPort)
+
+    /** `coap://<host>:<port>`, the proxy as a client on UDP addresses it. */
+    val udpUri: CoapUri get() = CoapUri(CoapScheme.COAP, host, udpPort)
 
     /** Everything the proxy logged so far at verbosity 7; read before [close], which removes its log. */
     fun logs(): String = run(listOf("docker", "logs", container), 30).output
@@ -135,12 +145,19 @@ internal class LibcoapProxy private constructor(
         val LIFETIME: Duration = 10.minutes
 
         /**
-         * Starts a proxy on free ports, whose direct forwarding reaches [localhost] (an IPv4 address) on port
-         * 5683; [close] removes its container, and it stops by itself after [lifetime].
+         * Starts a proxy on a loopback address of its own, whose direct forwarding reaches [localhost] (an IPv4
+         * address) on port 5683; [close] removes its container, and it stops by itself after [lifetime]. Its own port
+         * 5683 is that of WebSockets, or of UDP without [takesWebSockets]; not both, since `-p` listens on TCP as well.
          */
-        fun start(localhost: String, lifetime: Duration = LIFETIME): LibcoapProxy {
-            val port = freeUdpAndTcpPort()
-            val webSocketPort = ServerSocket(0).use { it.localPort }
+        fun start(
+            localhost: String,
+            lifetime: Duration = LIFETIME,
+            takesWebSockets: Boolean = true,
+        ): LibcoapProxy {
+            val host = UdpDevice.loopbackAlias()
+            val free = freeUdpAndTcpPort(host)
+            val port = if (takesWebSockets) free else UdpDevice.PORT
+            val webSocketPort = if (takesWebSockets) UdpDevice.PORT else free
             val name = "kcoap-interop-proxy-${UUID.randomUUID()}"
             val hosts = Files.createTempFile("kcoap-proxy", ".hosts").toFile()
             hosts.writeText("$localhost localhost\n")
@@ -151,7 +168,7 @@ internal class LibcoapProxy private constructor(
                     "docker", "run", "-d", "-t", "--rm", "--name", name, "--network", "host",
                     "-v", "${hosts.absolutePath}:/etc/hosts:ro", IMAGE,
                     "timeout", "${lifetime.inWholeSeconds}",
-                    "coap-server", "-A", "127.0.0.1", "-p", "$port", "-w", "$webSocketPort", "-X", "1152", "-v", "7",
+                    "coap-server", "-A", host, "-p", "$port", "-w", "$webSocketPort", "-X", "1152", "-v", "7",
                     "-P", ",$NAME",
                 ),
                 60,
@@ -162,14 +179,15 @@ internal class LibcoapProxy private constructor(
                 hosts.delete()
                 error("The libcoap proxy did not start: ${result.output}")
             }
-            return LibcoapProxy(webSocketPort, port, name, hosts)
+            return LibcoapProxy(host, webSocketPort, port, name, hosts)
         }
 
         /** A port free for both UDP and TCP, since `coap-server -p` listens on both (RFC 8323 §8.1). */
-        private fun freeUdpAndTcpPort(): Int {
+        private fun freeUdpAndTcpPort(host: String): Int {
+            val address = InetAddress.getByName(host)
             while (true) {
-                val port = DatagramSocket(0).use { it.localPort }
-                if (runCatching { ServerSocket(port).close() }.isSuccess) return port
+                val port = DatagramSocket(0, address).use { it.localPort }
+                if (runCatching { ServerSocket(port, 0, address).close() }.isSuccess) return port
             }
         }
 

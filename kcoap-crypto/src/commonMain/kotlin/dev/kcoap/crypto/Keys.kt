@@ -1,7 +1,7 @@
 package dev.kcoap.crypto
 
+import dev.kcoap.common.SecretGuard
 import dev.kcoap.common.wipe
-import kotlin.concurrent.Volatile
 
 /**
  * A private key, as a handle owned by a [CryptoBackend]. Protocol code never sees key material: it
@@ -39,36 +39,24 @@ public abstract class PrivateKey protected constructor(public val type: KeyType)
 public class SoftwarePrivateKey(type: KeyType, encoded: ByteArray) : PrivateKey(type) {
     private val material = encoded.copyOf()
 
-    // Read without a lock by the backends that use the key; set once, before the material is wiped.
-    @Volatile
-    private var isDestroyed = false
+    // Backends use the key while another thread may destroy it.
+    private val guard = SecretGuard(material)
 
     /**
      * A copy of the raw private key: scalar for EC, seed for Ed25519, FIPS 203/204 encoding for ML-*.
      *
-     * @throws IllegalStateException after [destroy], also when [destroy] runs on another thread while the
-     *   copy is taken.
+     * @throws IllegalStateException after [destroy]. While [destroy] runs on another thread, the copy is whole or
+     *   this is thrown.
      */
-    public fun encoded(): ByteArray {
-        check(!isDestroyed) { DESTROYED }
-        val copy = material.copyOf()
-        // destroy() sets the flag before it wipes: if the flag is still clear once the copy is complete, the
-        // wipe had not begun while it was taken. Otherwise the copy may hold zeros.
-        if (isDestroyed) {
-            copy.wipe()
-            throw IllegalStateException(DESTROYED)
-        }
-        return copy
-    }
+    public fun encoded(): ByteArray =
+        guard.read { material.copyOf() } ?: throw IllegalStateException("The private key was destroyed")
 
-    /** Overwrites the key material; [encoded] throws afterwards. Calling it again does nothing. */
-    override fun destroy() {
-        isDestroyed = true
-        material.wipe()
-    }
+    /**
+     * Overwrites the key material; [encoded] throws afterwards. A copy that another thread takes at this moment is
+     * finished first. Calling it again does nothing.
+     */
+    override fun destroy(): Unit = guard.destroy()
 }
-
-private const val DESTROYED = "The private key was destroyed"
 
 /** A public key in the raw encoding of its [KeyType], with the handle of its private key. */
 public class KeyPair(publicKey: ByteArray, public val privateKey: PrivateKey) {

@@ -111,7 +111,8 @@ public class EdhocInitiatorConfig(
  *   (RFC 9528 §6.3). [supportedBy] narrows the list to them up front.
  * @property credentials own credentials; the first one usable for the received method and suite is used.
  * @property credentialResolver resolves and authorizes ID_CRED_I.
- * @property connectionIdentifiers chooses C_R given C_I.
+ * @property connectionIdentifiers chooses C_R given C_I. `EdhocServer` in kcoap-edhoc-oscore asks it again when the
+ *   identifier is in use, and by default draws random ones that get longer when the short ones run out.
  * @property ephemeralKeys source of Y on Diffie-Hellman suites.
  */
 public class EdhocResponderConfig(

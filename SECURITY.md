@@ -34,7 +34,7 @@ The latest release is 0.1.0.
 | Item | Examples |
 |---|---|
 | Affected module and version | `kcoap-oscore` 0.1.0, or the commit of `main` |
-| Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc` or your own `CryptoBackend` |
+| Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc`, `kcoap-crypto-pq` or your own `CryptoBackend` |
 | Transport | UDP, TCP, TLS or WebSocket, and the URI scheme |
 | Security mode | no security; OSCORE with its AEAD and HKDF algorithms; EDHOC with its method, cipher suite and credential type; the EDHOC + OSCORE combined request |
 | What an attacker can do | read, forge or replay messages, impersonate a peer, bypass an access policy, exhaust memory, crash the endpoint |
@@ -79,7 +79,7 @@ Protocol and crypto handling in the published modules:
 - Block-wise transfers, Q-Block and Observe
 - OSCORE protection, verification, replay protection and sequence numbers
 - EDHOC handshakes, credentials and key derivation
-- the parsing and validation of certificates
+- the parsing and validation of certificates, tokens (CWT) and COSE messages
 - the EDHOC to OSCORE glue
 - access policies and response verification
 - the crypto backends
@@ -95,8 +95,8 @@ A weakness in the CI workflows or the release process should be reported private
   dependency makes them exploitable ([below](#vulnerabilities-in-the-libraries-kcoap-uses))
 - attacks that need control of the device, its keys or its storage
 - features documented as not implemented yet in [RFC compliance](docs/rfc-compliance.md), such as DTLS,
-  TLS for `coaps+tcp` on Apple and Linux targets, revocation checks for certificates, and OSCORE Appendix B.2. A way
-  their absence makes a deployment unsafe that the documentation does not warn about is in scope.
+  TLS for `coaps+tcp` on Apple and Linux targets, and revocation checks for certificates and tokens. A way their absence
+  makes a deployment unsafe that the documentation does not warn about is in scope.
 
 ## Vulnerabilities in the libraries kcoap uses
 
@@ -120,13 +120,14 @@ The targets for the first assessment are the ones [above](#what-happens-next), c
 
 - **Bouncy Castle** (`kcoap-crypto-bc`, on the JVM) and every other library on the JVM is an ordinary dependency: ask
   for the fixed version in your own build, and Gradle and Maven take it.
-- **OpenSSL** (`kcoap-crypto-default`, on `linuxX64`) is linked into your executable, so updating the system's OpenSSL
-  changes nothing. A fixed one comes with a new version of cryptography-kotlin, which you can ask for in your own build
-  too, and takes a new build of your executable. In December 2026 its newest release, 0.6.0, has OpenSSL 3.6.0. The
-  OpenSSL project lists 61 CVEs for that version and scanners will show them; kcoap reaches none of them. It asks
-  OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and keys on the curves of EDHOC and OSCORE, never for certificates,
-  CMS, PKCS#12 or TLS, and the file above has the reason for each. If your application itself calls OpenSSL or
-  cryptography-kotlin, look at them again for your use.
+- **OpenSSL** (`kcoap-crypto-default`, on `linuxX64` and `linuxArm64`) is linked into your executable, so updating the
+  system's OpenSSL changes nothing, though the one in your executable reads the system's `openssl.cnf`
+  ([kcoap-crypto-default](kcoap-crypto-default/README.md)). A fixed one comes with a new version of cryptography-kotlin,
+  which you can ask for in your own build too, and takes a new build of your executable. In December 2026 its newest
+  release, 0.6.0, has OpenSSL 3.6.0. The OpenSSL project lists 61 CVEs for that version and scanners will show them. The
+  file above says of each why it was accepted. kcoap asks OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and keys on
+  the curves of EDHOC and OSCORE, never for certificates, CMS, PKCS#12 or TLS. If your application itself calls OpenSSL
+  or cryptography-kotlin, look at them again for your use.
 
 On Apple platforms, Android, JDKs and browsers the cryptography is the platform's, and its updates come with the
 platform.
@@ -143,6 +144,7 @@ The design is written down here:
 - [ADR 0021](docs/adr/0021-fresh-requests.md): which requests a server asks to repeat with Echo before it acts.
 - [ADR 0023](docs/adr/0023-web-origins.md): web pages may use a WebSocket server only from its own origin or a
   listed one. Without that check any page could, also when the server is bound to 127.0.0.1.
+- [ADR 0029](docs/adr/0029-cwt-credentials.md): how a token is validated, and what an access policy may believe of it.
 - [Architecture: layers](docs/architecture.md#layers): the two kinds of security (OSCORE end to end,
   DTLS and TLS hop by hop), where authorization sits and which identity each layer reports.
 - [ADR 0018](docs/adr/0018-tls-from-the-platform.md): TLS comes from the platform, not from kcoap.

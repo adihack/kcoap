@@ -58,7 +58,10 @@ public abstract class dev/kcoap/crypto/testsuite/MlDsaConformanceTest {
 	public final fun fips204SigGenMatchesAcvpVectors ()V
 	public final fun fips204SigVerMatchesAcvpVectors ()V
 	public final fun fips204VerifyRejectsModifiedAndMalformedSignatures ()V
+	public final fun fips204VerifyRejectsOtherEncodingsOfTheSameHint ()V
 	public final fun importChecksThatThePrivateKeyBelongsToThePublicKey ()V
+	public final fun wycheproofSignaturesAtTheBoundsAreRejected ()V
+	public final fun wycheproofSignaturesOfRareValuesMatch ()V
 }
 
 public abstract class dev/kcoap/crypto/testsuite/MlKemConformanceTest {
@@ -72,6 +75,7 @@ public abstract class dev/kcoap/crypto/testsuite/MlKemConformanceTest {
 	public final fun fips203ModulusCheckRejectsAcvpEncapsulationKey ()V
 	public final fun fips203SeedAndExpandedDecapsulationKeyAgree ()V
 	public final fun importRejectsADecapsulationKeyOfAnotherEncapsulationKey ()V
+	public final fun wycheproofCiphertextsAreComparedToTheEnd ()V
 }
 
 public final class dev/kcoap/crypto/testsuite/ScriptedRandom {

@@ -7,6 +7,7 @@ public final class dev/kcoap/edhoc/AuthenticationCredential {
 	public final fun getKeyType ()Ldev/kcoap/crypto/KeyType;
 	public final fun getKid ()[B
 	public final fun getPublicKey ()[B
+	public final fun getVerifiedClaims ()Ldev/kcoap/cose/CwtClaimsSet;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -14,6 +15,7 @@ public final class dev/kcoap/edhoc/AuthenticationCredential {
 public final class dev/kcoap/edhoc/AuthenticationCredential$Companion {
 	public final fun ccs (Ldev/kcoap/cose/CwtClaimsSet;)Ldev/kcoap/edhoc/AuthenticationCredential;
 	public final fun ccs ([B)Ldev/kcoap/edhoc/AuthenticationCredential;
+	public final fun cwt ([B)Ldev/kcoap/edhoc/AuthenticationCredential;
 	public final fun x509 ([B[B)Ldev/kcoap/edhoc/AuthenticationCredential;
 	public static synthetic fun x509$default (Ldev/kcoap/edhoc/AuthenticationCredential$Companion;[B[BILjava/lang/Object;)Ldev/kcoap/edhoc/AuthenticationCredential;
 }
@@ -107,6 +109,14 @@ public final class dev/kcoap/edhoc/CredentialIdentifier$Kccs : dev/kcoap/edhoc/C
 	public fun <init> (Ldev/kcoap/cose/CwtClaimsSet;)V
 	public final fun credential ()Ldev/kcoap/edhoc/AuthenticationCredential;
 	public final fun getClaimsSet ()Ldev/kcoap/cose/CwtClaimsSet;
+	public fun isByValue ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/edhoc/CredentialIdentifier$Kcwt : dev/kcoap/edhoc/CredentialIdentifier {
+	public fun <init> ([B)V
+	public final fun credential ()Ldev/kcoap/edhoc/AuthenticationCredential;
+	public final fun getToken ()[B
 	public fun isByValue ()Z
 	public fun toString ()Ljava/lang/String;
 }
@@ -209,6 +219,7 @@ public class dev/kcoap/edhoc/EdhocException : dev/kcoap/common/KcoapException {
 	public final fun getError ()Ldev/kcoap/edhoc/EdhocError;
 	public final fun getErrorCode ()I
 	public fun getErrorMessage ()[B
+	public fun isTransient ()Z
 }
 
 public final class dev/kcoap/edhoc/EdhocInitiator {
@@ -277,9 +288,11 @@ public final class dev/kcoap/edhoc/EdhocMethod$Companion {
 public final class dev/kcoap/edhoc/EdhocPeerErrorException : dev/kcoap/edhoc/EdhocException {
 	public fun <init> (Ldev/kcoap/edhoc/EdhocError;)V
 	public fun <init> (Ldev/kcoap/edhoc/EdhocError;Ldev/kcoap/edhoc/CipherSuite;)V
-	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocError;Ldev/kcoap/edhoc/CipherSuite;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/edhoc/EdhocError;Ldev/kcoap/edhoc/CipherSuite;Z)V
+	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocError;Ldev/kcoap/edhoc/CipherSuite;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getErrorMessage ()[B
 	public final fun getRetryWith ()Ldev/kcoap/edhoc/CipherSuite;
+	public fun isTransient ()Z
 }
 
 public final class dev/kcoap/edhoc/EdhocPhase : java/lang/Enum {
@@ -435,8 +448,8 @@ public final class dev/kcoap/edhoc/Message3 {
 }
 
 public final class dev/kcoap/edhoc/TrustedCredentials : dev/kcoap/edhoc/CredentialResolver {
-	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;)V
-	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;Ldev/kcoap/cose/CwtValidator;Ljava/util/List;)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/CryptoBackend;Ljava/util/List;Ldev/kcoap/crypto/CertificateValidator;Ljava/util/List;Ldev/kcoap/cose/CwtValidator;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun resolve (Ldev/kcoap/edhoc/CredentialIdentifier;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

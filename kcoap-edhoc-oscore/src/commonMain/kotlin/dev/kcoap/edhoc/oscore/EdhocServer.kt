@@ -10,6 +10,7 @@ import dev.kcoap.common.asException
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
+import dev.kcoap.edhoc.ConnectionIdentifierProvider
 import dev.kcoap.edhoc.EdhocError
 import dev.kcoap.edhoc.EdhocException
 import dev.kcoap.edhoc.EdhocResponder
@@ -64,6 +65,11 @@ import kotlin.time.TimeSource
  * §5) or the application, took it meanwhile, the handshake fails with an EDHOC error instead of replacing
  * that context.
  *
+ * C_R is random and one byte long as long as there are free ones, since the client's requests carry it afterwards. Set
+ * [EdhocResponderConfig.connectionIdentifiers] to choose it yourself; what is taken already is asked for again, up to
+ * 16 times. **Behind a proxy choose longer ones**, as [ConnectionIdentifierProvider] shows: all clients are one peer
+ * there, and whoever sends a message_3 with the C_R of a session that waits, by trying them all, ends that session.
+ *
  * Until message_3 is verified, nothing about the client is authenticated, so the state it can make the
  * server keep is bounded (RFC 9528 §9.7):
  * - A session waits for message_3 only from the peer that sent message_1. A message_3, an error message
@@ -99,7 +105,8 @@ import kotlin.time.TimeSource
  * kept with [config] for every later session (docs/adr/0001-crypto-capabilities.md).
  *
  * @param contexts where the OSCORE context of every completed session goes, and where C_R is checked
- *   against the Recipient IDs in use.
+ *   against the Recipient IDs in use. A context outlives the credential that the client authenticated with, unless
+ *   [ExpiringContexts] is around the repository.
  * @param pendingSessionLifetime how long a session waits for message_3: by default MAX_TRANSMIT_WAIT
  *   (93 s, RFC 7252 §4.8.2), about as long as a client retransmits message_3 and waits for its answer.
  * @param pendingSessionGracePeriod how long a session waiting for message_3 is safe from eviction: by
@@ -414,33 +421,53 @@ public class EdhocServer(
             isServerError = e is EdhocServerFailure,
         )
 
-    /**
-     * RFC 9668 §4.1.2: a C_R that is not C_I, not reserved by another session and not the Recipient ID of a
-     * context. The reservation comes first and the repository is asked outside the lock: a session keeps its
-     * C_R reserved until its context is in [contexts], so no context of this server can appear under a C_R
-     * between the two steps.
-     */
+    /** A C_R that is [free][reserve]: from the provider of [config], or random and as short as possible. */
     private suspend fun allocate(
         session: PendingSessions.Session,
         backend: CryptoBackend,
         initiatorId: ConnectionIdentifier?,
     ): ConnectionIdentifier {
-        for (length in 1..MAX_IDENTIFIER_LENGTH) {
-            repeat(ATTEMPTS_PER_LENGTH) {
-                val candidate = ConnectionIdentifier(backend.randomBytes(length))
-                if (candidate != initiatorId && pending.reserve(session, candidate)) {
-                    if (contexts.find(candidate.bytes, null) == null) return candidate
-                    pending.unreserve(session)
+        val provider = config.connectionIdentifiers
+        if (provider !== ConnectionIdentifierProvider.Random) {
+            repeat(MAX_ATTEMPTS) {
+                val candidate = provider.choose(backend, initiatorId)
+                if (reserve(session, candidate, initiatorId)) return candidate
+            }
+        } else {
+            for (length in 1..MAX_IDENTIFIER_LENGTH) {
+                repeat(ATTEMPTS_PER_LENGTH) {
+                    val candidate = ConnectionIdentifier(backend.randomBytes(length))
+                    if (reserve(session, candidate, initiatorId)) return candidate
                 }
             }
         }
         throw EdhocException(EdhocError.unspecified("No free connection identifier"))
     }
 
+    /**
+     * RFC 9668 §4.1.2: a C_R that is not C_I, not reserved by another session and not the Recipient ID of a
+     * context. The reservation comes first and the repository is asked outside the lock: a session keeps its
+     * C_R reserved until its context is in [contexts], so no context of this server can appear under a C_R
+     * between the two steps.
+     */
+    private suspend fun reserve(
+        session: PendingSessions.Session,
+        candidate: ConnectionIdentifier,
+        initiatorId: ConnectionIdentifier?,
+    ): Boolean {
+        if (candidate == initiatorId || !pending.reserve(session, candidate)) return false
+        if (contexts.find(candidate.bytes, null) == null) return true
+        pending.unreserve(session)
+        return false
+    }
+
     private companion object {
         const val DEFAULT_MAX_REQUEST_BODY_SIZE = 32 * 1024
         const val MAX_IDENTIFIER_LENGTH = 7
         const val ATTEMPTS_PER_LENGTH = 8
+
+        /** How often a provider of the application is asked for a C_R that is free. */
+        const val MAX_ATTEMPTS = 16
         const val MESSAGE_4_REQUIRED = "This EDHOC profile requires message_4"
         const val IDENTIFIER_IN_USE = "Connection identifier in use"
         const val NOT_ESTABLISHED = "The OSCORE context was not established"

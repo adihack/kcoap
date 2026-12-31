@@ -4,8 +4,10 @@ import dev.kcoap.common.hexToBytes
 import dev.kcoap.cose.CoseCurve
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
+import dev.kcoap.cose.Cwt
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.edhoc.AuthenticationCredential
@@ -13,16 +15,23 @@ import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CredentialIdentifier
 import dev.kcoap.edhoc.LocalCredential
 import java.security.MessageDigest
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 /**
  * One side of an EDHOC handshake with a foreign peer: a fresh key pair and a credential for it, as kcoap uses it
  * ([local]) and with the raw private key ([secret]) that goes into the peer's configuration. The credential is a CCS
- * (RFC 9528 §3.5.2) or an X.509 certificate.
+ * (RFC 9528 §3.5.2), an X.509 certificate, or a CWT of the issuer that has the public key [issuer].
  */
-internal class PeerIdentity private constructor(val local: LocalCredential, val key: CoseKey, val secret: ByteArray) {
+internal class PeerIdentity private constructor(
+    val local: LocalCredential,
+    val key: CoseKey,
+    val secret: ByteArray,
+    val issuer: CoseKey?,
+) {
     val credential: AuthenticationCredential get() = local.credential
 
-    /** ID_CRED_x that names the credential: `{ 4 : kid }` of a CCS, `{ 34 : x5t }` of a certificate. */
+    /** ID_CRED_x that names the credential: `{ 4 : kid }` of a CCS or CWT, `{ 34 : x5t }` of a certificate. */
     private val byReference: CredentialIdentifier
         get() {
             val certificate = credential.certificate?.encoded
@@ -32,9 +41,10 @@ internal class PeerIdentity private constructor(val local: LocalCredential, val 
             return CredentialIdentifier.X509Thumbprint(-15, hash)
         }
 
-    /** ID_CRED_x that carries the credential (RFC 9528 §3.5.3): `{ 14 : CCS }` or `{ 33 : x5chain }`. */
+    /** ID_CRED_x that carries the credential (RFC 9528 §3.5.3): `{ 14 : CCS }`, `{ 13 : CWT }` or `{ 33 : x5chain }`. */
     private val byContent: CredentialIdentifier
         get() = credential.certificate?.let { CredentialIdentifier.X509Chain(listOf(it.encoded)) }
+            ?: issuer?.let { CredentialIdentifier.Kcwt(credential.encoded) }
             ?: CredentialIdentifier.Kccs(checkNotNull(credential.claimsSet))
 
     /** Every ID_CRED_x by which a peer may name this identity, the one [local] uses first. */
@@ -45,10 +55,14 @@ internal class PeerIdentity private constructor(val local: LocalCredential, val 
     val byValue: PeerIdentity
         get() {
             val sent = LocalCredential(credential, byContent, local.privateKey, local.authentication)
-            return PeerIdentity(sent, key, secret)
+            return PeerIdentity(sent, key, secret, issuer)
         }
 
     companion object {
+        const val ISSUER = "issuer.example"
+        const val AUDIENCE = "peers.example"
+
+        /** With an [issuer], a key pair on P-256, the credential is a CWT that it signs. */
         suspend fun create(
             crypto: CryptoBackend,
             name: String,
@@ -56,24 +70,39 @@ internal class PeerIdentity private constructor(val local: LocalCredential, val 
             kind: AuthenticationKind = AuthenticationKind.STATIC_DH,
             type: KeyType = KeyType.P256,
             isX509: Boolean = false,
+            issuer: KeyPair? = null,
         ): PeerIdentity {
             val pair = crypto.generateKeyPair(type)
             val public = pair.publicKey
             val key = if (type == KeyType.P256) {
-                CoseKey(CoseKeyType.EC2, CoseCurve.P_256, public.copyOfRange(1, 33), public.copyOfRange(33, 65), kid)
+                ec2(public, kid)
             } else {
                 CoseKey(CoseKeyType.OKP, CoseCurve.entries.single { it.keyType == type }, public, kid = kid)
             }
-            val credential = if (isX509) {
-                AuthenticationCredential.x509(Certificate.of(type, public, name))
-            } else {
-                AuthenticationCredential.ccs(CwtClaimsSet(name, key))
+            val credential = when {
+                isX509 -> AuthenticationCredential.x509(Certificate.of(type, public, name))
+                issuer != null -> AuthenticationCredential.cwt(tokenFor(name, key, issuer, crypto))
+                else -> AuthenticationCredential.ccs(CwtClaimsSet(name, key))
             }
             val secret = (pair.privateKey as SoftwarePrivateKey).encoded()
             // The identifier is a placeholder, which byReference does not read.
             val local = LocalCredential(credential, CredentialIdentifier.KeyId(kid), pair.privateKey, kind)
-            val draft = PeerIdentity(local, key, secret)
-            return PeerIdentity(LocalCredential(credential, draft.byReference, pair.privateKey, kind), key, secret)
+            val issuerKey = issuer?.let { ec2(it.publicKey) }
+            val named = PeerIdentity(local, key, secret, issuerKey).byReference
+            val own = LocalCredential(credential, named, pair.privateKey, kind)
+            return PeerIdentity(own, key, secret, issuerKey)
+        }
+
+        /** [point] is `04 || x || y` on P-256. */
+        private fun ec2(point: ByteArray, kid: ByteArray? = null) = CoseKey(
+            CoseKeyType.EC2, CoseCurve.P_256, point.copyOfRange(1, 33), point.copyOfRange(33, 65), kid,
+        )
+
+        private suspend fun tokenFor(name: String, key: CoseKey, issuer: KeyPair, crypto: CryptoBackend): ByteArray {
+            val now = Clock.System.now()
+            val claims =
+                CwtClaimsSet(name, key, ISSUER, listOf(AUDIENCE), expirationTime = now + 1.hours, issuedAt = now)
+            return Cwt.sign(claims, issuer.privateKey, crypto).encode()
         }
     }
 

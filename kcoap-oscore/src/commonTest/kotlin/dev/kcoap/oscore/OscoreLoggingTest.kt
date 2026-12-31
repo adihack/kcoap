@@ -117,6 +117,7 @@ class OscoreLoggingTest {
 
     private suspend fun TestScope.setup(
         isRestarted: Boolean = false,
+        repository: SecurityContextRepository? = null,
         policy: AccessPolicy = AccessPolicy.MessageSecurityRequired,
         onServerSend: (CoapMessage) -> CoapMessage = { it },
         decorate: (ServerMessageSecurity) -> ServerMessageSecurity = { it },
@@ -134,7 +135,7 @@ class OscoreLoggingTest {
             })
         }
         val context = if (isRestarted) restoredContext(serverParameters, crypto) else ephemeralContext(serverParameters, crypto)
-        val contexts = InMemoryContextRepository().apply { add(context) }
+        val contexts = repository ?: InMemoryContextRepository().apply { add(context) }
         val lock = Lock()
         CoapServer(CoapEndpoint(transport, backgroundScope, config), CoapServerConfig(security = decorate(OscoreServer(contexts, loggers)))) {
             access = policy
@@ -297,6 +298,25 @@ class OscoreLoggingTest {
 
         assertEquals(LogLevel.DEBUG, records.single { it.message.startsWith("Challenging ") }.level)
         assertEquals(emptyList(), loud())
+    }
+
+    /** RFC 8613 Appendix B.2: anybody who recorded a first request can have the server answer it with an R2. */
+    @Test
+    fun rfc8613AppendixB2ANewContextIsLoggedAtDebug() = runTest {
+        val setup = setup(repository = ServerRederivation(listOf(serverParameters), crypto))
+        val client = setup.client(OscoreClient(ClientRederivation(clientParameters, crypto), loggers))
+
+        assertEquals(RESPONSE_BODY, client.get(setup.uri).payloadAsText())
+        val replay = setup.sent.first().toBuilder().apply { messageId = 0x4000 }.build()
+        val elsewhere = Endpoint.Udp("192.0.2.66", 5683)
+        setup.network.spoof(elsewhere, setup.transport.localEndpoint, UdpMessageCodec.encode(replay))
+        delay(1.seconds)
+
+        val new = records.filter { it.message.startsWith("New context for ") }
+        assertEquals(List(2) { LogLevel.DEBUG }, new.map { it.level })
+        assertEquals(LogLevel.DEBUG, records.single { "does not know SecurityContext" in it.message }.level)
+        assertEquals(emptyList(), loud())
+        assertEquals(emptyList(), leaks())
     }
 
     /** RFC 8613 §8.4: a response that does not verify is dropped, and so is one in clear that is no OSCORE error. */

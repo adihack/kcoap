@@ -30,8 +30,12 @@ implemented. New records take the next number.
 | [0022](0022-outer-blocks.md) | OSCORE messages that a proxy cut into Outer Blocks are put together in the CoAP stack, below message security, in places of their own | Accepted |
 | [0023](0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins | Accepted |
 | [0024](0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, which Maven Central's limits ask for and which needs Kotlin 2.5 | Accepted |
+| [0025](0025-post-quantum-in-common-kotlin.md) | ML-KEM and ML-DSA in common Kotlin in a module of their own, tested against Bouncy Castle, which stays the advice for the JVM and Android | Accepted |
+| [0026](0026-forward-proxy.md) | The forward proxy is kcoap's own server and client, and what it may reach is the application's decision | Accepted |
+| [0027](0027-oscore-rederivation.md) | OSCORE without stored state: new keys after a restart (RFC 8613 Appendix B.2), for clients that the application names; signaling messages stay unprotected | Accepted |
+| [0029](0029-cwt-credentials.md) | Tokens (CWT) and COSE messages: the receiver's keys decide on the algorithm, and only the claims that a validator accepted authorize | Accepted |
 
-The full design these come from, with the review findings behind each, is in
+No record has the number 0028. The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds
 a record (§4.1); 0011 to 0015 write down decisions that work packages A1 to D2 settled in code, and 0016 the BOM of
 WP-C3. 0017 to 0021 come from the 0.2.0 review.

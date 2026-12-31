@@ -36,6 +36,7 @@ import kotlinx.coroutines.test.TestScope
  *
  * @param mutates whether the network changes messages, or only loses, repeats, delays and replays them; without, every
  *   answer a client gets is checked. With [protect], both.
+ * @param isProxied whether a proxy (RFC 7252 §5.7.2) is between them, that clients and attackers ask for the server.
  */
 class DatagramRound(
     test: TestScope,
@@ -44,6 +45,7 @@ class DatagramRound(
     private val attackers: Int,
     private val mutates: Boolean,
     private val protect: (suspend (FuzzWorld) -> Security)? = null,
+    private val isProxied: Boolean = false,
 ) {
     /** Message security for the server and each client (RFC 8613), and what else a server with it offers. */
     interface Security {
@@ -78,6 +80,7 @@ class DatagramRound(
     private var security: Security? = null
     private lateinit var server: CoapServer
     private lateinit var address: Endpoint.Udp
+    private var proxy: FuzzedProxy? = null
 
     /** Bodies the clients got and checked, to see that the rounds do more than fail. */
     var successes = 0
@@ -97,10 +100,13 @@ class DatagramRound(
             resources.routes(this)
             security?.routes(this)
         }
+        if (isProxied) proxy = proxy()
 
         val legitimate = List(clients) { index -> client(index) }
         val raw = List(attackers) { network.attach() }
-        val villains = raw.map { Attacker(world, resources, DatagramWire(it), security?.special) }
+        // Between the proxy and the server somebody may change what is for an attacker, too.
+        val isStrict = !isProxied || !mutates
+        val villains = raw.map { Attacker(world, resources, DatagramWire(it), security?.special, isStrict) }
         val readers = raw.zip(villains) { from, attacker -> world.scope.launch { read(from, attacker) } }
         val attack = legitimate.map { client ->
             world.scope.launch {
@@ -114,6 +120,7 @@ class DatagramRound(
                 delay(random.nextInt(100, 6_000).milliseconds)
                 resources.kinds.random(random).change()
                 world.checkBounds(server)
+                proxy?.checkBounds()
                 security?.checkBounds()
                 legitimate.forEach { world.checkBounds(it.client.endpoint) }
             }
@@ -129,7 +136,10 @@ class DatagramRound(
         // MAX_TRANSMIT_WAIT, handlers still running have ended, and somebody new asks.
         hostile.isActive = false
         delay(PAUSE)
+        // Somebody who spoke for the server to the proxy left Message IDs there that the server has yet to use.
+        if (isProxied && mutates) delay(server.endpoint.parameters.exchangeLifetime)
         world.checkBounds(server)
+        proxy?.checkBounds()
         villains.forEach { it.checkAnswered() }
         raw.forEach { it.close() }
         readers.joinAll()
@@ -158,8 +168,10 @@ class DatagramRound(
         if (held.observers + uploads + held.qBlock1Bodies + held.qBlock2Bodies != 0) world.violation("the server still holds $held")
         world.checkEmpty("the server", server.endpoint)
         world.checkEmpty("the late client", late.client.endpoint)
+        proxy?.checkEmpty(mutates)
         security?.checkAfterwards()
         (legitimate + late).forEach { it.client.close(); it.client.endpoint.close() }
+        proxy?.close()
         server.close()
         server.endpoint.close()
         world.end()
@@ -188,15 +200,34 @@ class DatagramRound(
         null
     }
 
+    /** A proxy that has the same bad network on both sides. */
+    private suspend fun proxy(): FuzzedProxy {
+        val outside = network.attach()
+        val inside = network.attach()
+        hostile.victims += inside.localEndpoint
+        val upstream = CoapEndpoint(inside, world.scope, world.endpointConfig())
+        val endpoint = CoapEndpoint(outside, world.scope, serverEndpointConfig())
+        val proxy = FuzzedProxy(world, endpoint, upstream, outside.localEndpoint, address)
+        if (!mutates && protect == null && proxy.verifiesClients) {
+            // It asks for the attackers too, whose requests have another query than those of the clients.
+            resources.isTrusted = {
+                it.peer == inside.localEndpoint && it.query.firstOrNull()?.startsWith("q=") == true
+            }
+        }
+        return proxy
+    }
+
     private inner class DatagramWire(private val transport: InMemoryTransport) : Attacker.Wire {
         private val random = Random(this@DatagramRound.random.nextLong())
         override val hasMessageIds: Boolean get() = true
 
         override suspend fun send(message: CoapMessage, isBroken: Boolean): List<CoapMessage> {
-            var bytes = UdpMessageCodec.encode(message)
+            // One in four is for the proxy itself, or nonsense to it.
+            val proxied = proxy?.takeIf { message.isRequest && random.nextInt(4) > 0 }?.addressed(message) ?: message
+            var bytes = UdpMessageCodec.encode(proxied)
             if (isBroken) bytes = ByteMutator.mutate(bytes, random)
             if (bytes.isEmpty() || bytes.size > transport.maxDatagramSize) return emptyList()
-            transport.send(address, bytes)
+            transport.send(proxy?.address ?: address, bytes)
             return listOfNotNull(decode(bytes))
         }
     }
@@ -207,6 +238,7 @@ class DatagramRound(
         if (!mutates || index == clients) resources.honest += transport.localEndpoint
         val protection = security?.client(index, clients)
         val config = world.clientConfig(usesQBlock && (index < clients || random.nextBoolean()), protection)
+            .toBuilder().apply { proxy = this@DatagramRound.proxy?.uri }.build()
         val client = CoapClient(CoapEndpoint(transport, world.scope, world.endpointConfig()), config)
         val uri = "coap://${address.host}:${address.port}"
         val isStrict = !mutates || security != null || index == clients

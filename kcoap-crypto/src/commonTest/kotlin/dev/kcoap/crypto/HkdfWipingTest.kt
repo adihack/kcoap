@@ -9,9 +9,9 @@ import kotlin.test.assertTrue
 
 /**
  * What HKDF leaves in memory: nothing but the key it returns. RFC 5869's own test vectors run on real backends, in
- * kcoap-crypto-default.
+ * kcoap-crypto-default's HkdfTest.
  */
-class HkdfTest {
+class HkdfWipingTest {
     private val prk = ByteArray(32) { 7 }
     private val info = byteArrayOf(1, 2, 3)
 
