@@ -56,7 +56,7 @@ with `./gradlew linkReleaseExecutableLinuxArm64`, and copies one file to the dev
 
 | | Needs | How that is known |
 |---|---|---|
-| System | a 64-bit one with glibc 2.25 or newer, such as Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS (`dpkg --print-architecture` says `arm64`) | the symbols that the program asks for: `getentropy`, for OpenSSL, is of 2.25. kcoap's tests ran with the glibc of 2.25, 2.27 and 2.39, and do not start with 2.23. Not musl, so not Alpine or OpenWrt |
+| System | a 64-bit one with glibc 2.25 or newer, such as Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS (`dpkg --print-architecture` says `arm64`) | the symbols that the program asks for: `getentropy`, for OpenSSL, is of 2.25. kcoap's tests ran with the glibc of 2.25, 2.27 and 2.39; with 2.23 those that link OpenSSL do not start. Not musl, so not Alpine or OpenWrt |
 | Libraries | glibc's own, `libgcc_s.so.1` and `libcrypt.so.1`, as on x64 | Debian and Ubuntu have them installed. Some other systems have `libcrypt.so.1` in a package of its own |
 | OpenSSL | nothing | 3.6.0 is linked in |
 | Kernel | Linux 4.9 or newer | what Kotlin's toolchain is made for; the program says so itself. Not tried on an older one |
