@@ -97,13 +97,14 @@ make it keep (RFC 9528 §9.7):
 
 So a flood of message_1 from spoofed addresses costs the cryptography of 32 handshakes per 93 s with the defaults, and
 an HMAC per message beyond that; the other 32 places stay free for clients that answer. A threshold of 0 asks every
-client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never
-asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it, and choose C_R of 6
-random bytes, or anybody there ends the handshakes of the others by trying all 256
-([operating](../docs/operating.md#a-coap-proxy-for-devices)); the Echo passes through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
-of your own does the same, or its clients cannot get in while the server is busy. A message_1 sent block-wise, which a large
-EAD_1 or a small block size needs, is asked for once the server has all of it; kcoap's client then sends all its blocks
-again with the value. A client that repeats only the last one gets a 4.08.
+client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never asks.
+Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it, and choose C_R of 6 random
+bytes, or anybody there ends the handshakes of the others by trying all 256
+([operating](../docs/operating.md#a-coap-proxy-for-devices)); the Echo passes through a proxy. `EdhocResource` hands
+the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource of your own does the same, or its
+clients cannot get in while the server is busy. A message_1 sent block-wise, which a large EAD_1 or a small block size
+needs, is asked for once the server has all of it; kcoap's client then sends all its blocks again with the value. A
+client that repeats only the last one gets a 4.08.
 
 Both `EdhocServer` and `EdhocClientHandshake` take a `sequenceStore` for the contexts they derive. By
 default each context gets its own `EphemeralSequenceNumberStore`, which fits keys that are new with every
