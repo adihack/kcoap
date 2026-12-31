@@ -47,8 +47,8 @@ import dev.kcoap.coap.stack.CoapEndpoint
  * @property addresses how clients reach this proxy: each scheme, host and port that they may use for it, by name and
  *   by address, without a path or a query. A request that names one of these is for the server's own resources (RFC
  *   7252 §5.7.2 MUST), and the port that a request leaves out is the one of the entry for the client's transport
- *   (§6.5). Leave out one and a request to it is refused or, where [policy] permits it, goes round in a circle until
- *   its Hop-Limit is used up.
+ *   (§6.5). Leave out one and a request to it is refused or, where [policy] permits it, forwarded to this very server,
+ *   which then takes the proxy for the client.
  * @property policy which servers clients may reach. There is no default.
  * @property upstream the endpoint the requests go out on, which needs a datagram transport. One of its own, not the
  *   server's, keeps the traffic and the limits of the two sides apart. It is the application's: closing the server

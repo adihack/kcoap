@@ -407,6 +407,63 @@ class ProxyObserveTest {
         )
     }
 
+    /** One that throws permits nothing, also here, and the client hears that it is over. */
+    @Test
+    fun aPolicyThatFailsMeanwhileEndsTheObservation() = runTest {
+        var fails = false
+        val network = ProxyTargets { network("10.20.0.0/16") }
+        val setup = proxied(
+            object : ProxyPolicy by network {
+                override suspend fun permitsAddress(request: ProxyRequest, address: Endpoint.Udp): Boolean {
+                    check(!fails) { "broken" }
+                    return network.permitsAddress(request, address)
+                }
+            },
+        )
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        fails = true
+        counter.change(1)
+        delay(1.seconds)
+        assertEquals(listOf(CoapCode.CONTENT, CoapCode.INTERNAL_SERVER_ERROR), watched.received.map { it.code })
+        assertTrue(watched.received.last().payloadSize == 0, "nothing of the cause")
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /** Nobody would hear what comes of it, so it is a request like any other that wants no response (RFC 7967 §2). */
+    @Test
+    fun aRegistrationThatWantsNoResponseRegistersNothing() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        setup.raw().send { options { proxyUri("coap://10.20.0.7/counter").observe(0).noResponse(26) } }
+        delay(1.seconds)
+        val sent = setup.forwarded.single().options
+        assertEquals(null to 26, sent.observe to sent.noResponse)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /** Who asks for a later block wants the rest of a state, so that registers nothing at the server. */
+    @Test
+    fun aRequestForALaterBlockRegistersNothing() = runTest {
+        val setup = proxied()
+        val big = object : ObservableResource("big") {
+            override suspend fun handle(context: RequestContext) = CoapResponse.content("0123456789".repeat(20))
+        }
+        setup.origin { add(big) }
+        val block = setup.raw().ask {
+            options { proxyUri("coap://10.20.0.7/big").observe(0).block2(BlockOption(1, false, 2)) }
+        }
+        assertEquals("0123456789".repeat(20).substring(64, 128), block.payload.decodeToString())
+        assertNull(block.options.observe)
+        assertEquals(emptyList(), setup.registrations)
+        setup.assertIdle()
+    }
+
     /** The server's body comes in blocks, and goes on in blocks: a notification has the first (RFC 7959 §3.4). */
     @Test
     fun largeStatesGoOnInBlocks() = runTest {
@@ -602,6 +659,69 @@ class ProxyObserveTest {
         setup.assertIdle()
     }
 
+    /**
+     * RFC 8613 §4.1.3.1: the Max-Age outside a protected message says nothing of the state in it, so it goes on as
+     * the server wrote it, however long the notification waited. For others it counts down
+     * ([rfc7641Section5MaxAgeCountsDown]).
+     */
+    @Test
+    fun rfc8613Section4_1_3_1TheOuterMaxAgeStays() = runTest {
+        val setup = proxied()
+        lateinit var registration: CoapMessage
+        fun protectedState(number: Long) = CoapMessage.response(registration, CoapCode.CONTENT) {
+            options { oscore(byteArrayOf()).observe(number).maxAge(100) }
+            payload = "$number".encodeToByteArray()
+        }
+        val origin = setup.scriptedOrigin {
+            registration = it
+            protectedState(1)
+        }
+        val raw = setup.raw()
+        assertEquals(100, raw.askProtected(observe = 0, "first").options.maxAge)
+        for (number in 2..3) {
+            val notification = protectedState(number.toLong()).toBuilder().apply {
+                type = CoapMessageType.NON
+                messageId = number
+            }.build()
+            origin.send(INSIDE, UdpMessageCodec.encode(notification))
+            delay(1.milliseconds)
+        }
+        val first = raw.receive()
+        assertEquals("2" to 100L, first.payload.decodeToString() to first.options.maxAge)
+        assertEquals(CoapMessageType.CON, first.type)
+        delay(1500.milliseconds)
+        val ack = CoapMessage.empty(CoapMessageType.ACK, first.messageId)
+        raw.transport.send(ProxyFixture.PROXY, UdpMessageCodec.encode(ack))
+        val second = raw.receive()
+        assertEquals("3" to 100L, second.payload.decodeToString() to second.options.maxAge)
+    }
+
+    /**
+     * RFC 8613 §10: the proxy "SHALL bypass caching". Somebody who recorded a registration sends it from another
+     * address: the server has to see it, and refuse it as a replay, and nothing the client was told goes there.
+     */
+    @Test
+    fun aCopiedRegistrationSharesNothingWithTheOneItCopies() = runTest {
+        val setup = proxied()
+        var registrations = 0
+        setup.scriptedOrigin { request ->
+            if (request.isObservation && registrations++ > 0) {
+                CoapMessage.response(request, CoapCode.UNAUTHORIZED) { payload = "Replay detected".encodeToByteArray() }
+            } else {
+                CoapMessage.response(request, CoapCode.CONTENT) {
+                    options { oscore(byteArrayOf()).observe(1) }
+                    payload = "for the client".encodeToByteArray()
+                }
+            }
+        }
+        val client = setup.raw()
+        assertEquals("for the client", client.askProtected(observe = 0, "registration").payload.decodeToString())
+        val copy = setup.raw().askProtected(observe = 0, "registration")
+        assertEquals("Replay detected", copy.payload.decodeToString())
+        assertEquals(2, registrations)
+        assertEquals(1, setup.proxy.stats().proxiedObservations)
+    }
+
     /** RFC 8613 §4.1.3.5.1: whoever does not protect it ends the observation here and not at the server. */
     @Test
     fun aPlainDeregistrationDoesNotGoToAServerThatWouldRefuseIt() = runTest {
@@ -649,11 +769,11 @@ class ProxyObserveTest {
         }
         assertEquals(1, setup.proxy.stats().observers)
         assertEquals(1, setup.proxy.stats().proxiedObservations)
-        // The same token for another request: the old observation ends (RFC 7641 §3.3.1, §4.1).
         raw.ask {
             token = byteArrayOf(5)
             options { proxyUri("coap://10.20.0.7/nothing") }
         }
+        assertEquals(1, setup.proxy.stats().observers, "another request on the token without Observe ends nothing")
         val end = raw.ask {
             token = byteArrayOf(5)
             options { proxyUri("coap://10.20.0.7/counter").observe(1) }
@@ -662,6 +782,28 @@ class ProxyObserveTest {
         delay(1.seconds)
         assertEquals(0, counter.observerCount)
         setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §4.4: what a client gets on one token has increasing values, also when it takes that token for another
+     * server next. With a counter for each, it would take the new answer for an old one.
+     */
+    @Test
+    fun rfc7641Section4_4ValuesIncreaseAcrossServers() = runTest {
+        val setup = proxied()
+        val servers = (7..9).map { "10.20.0.$it" }
+        for (server in servers) setup.origin(Endpoint.Udp(server, 5683)) { add(Counter()) }
+        val raw = setup.raw()
+        val values = servers.map { server ->
+            val answer = raw.ask {
+                token = byteArrayOf(5)
+                options { proxyUri("coap://$server/counter").observe(0) }
+            }
+            delay(1.seconds)
+            assertNotNull(answer.options.observe)
+        }
+        assertEquals(values.distinct().sorted(), values)
+        assertEquals(1, setup.proxy.stats().observers)
     }
 
     @Test

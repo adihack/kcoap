@@ -7,11 +7,18 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.ForwardProxyConfig
+import dev.kcoap.coap.server.ProxyPolicy
+import dev.kcoap.coap.server.ProxyRequest
 import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.TokenGenerator
+import dev.kcoap.log.LogConfig
+import dev.kcoap.log.LogLevel
+import dev.kcoap.log.LogRecord
+import dev.kcoap.log.LogSink
+import dev.kcoap.log.LoggerFactory
 import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
@@ -191,6 +198,90 @@ class ForwardProxyTest {
         assertTrue(setup.reached.isEmpty())
     }
 
+    /**
+     * What `ForwardProxy.addresses` warns of: to a policy that permits it, an address of the proxy that is not listed is
+     * one like any other. So the proxy asks itself, and its own resources see it in place of the client.
+     */
+    @Test
+    fun anAddressOfTheProxyThatIsNotListedIsAskedAsAnyOther() = runTest {
+        val setup = proxied(
+            ProxyTargets { server(PROXY_URI) },
+            listOf("coap://gateway.example.org"),
+            routes = { resource("who") { get { CoapResponse.content("$peer") } } },
+        )
+        val asked = setup.raw().ask { options { proxyUri("$PROXY_URI/who") } }
+        assertEquals("${ProxyFixture.INSIDE}", asked.payloadAsText())
+        val listed = setup.client(Endpoint.Udp("198.51.100.4", 4000)).get("coap://gateway.example.org/who")
+        assertEquals("${Endpoint.Udp("198.51.100.4", 4000)}", listed.payloadAsText())
+    }
+
+    /**
+     * RFC 8613 §10: what is protected for another server is not opened here, although this server has a context for the
+     * same client; and what guards the server's own resources does not guard the others'.
+     */
+    @Test
+    fun aServerWithMessageSecurityOpensOnlyWhatIsForItself() = runTest {
+        val own = ServerSide()
+        val setup = proxied(
+            serverConfig = { CoapServerConfig(security = own, proxy = it) },
+            routes = { resource("r") { get { CoapResponse.content("the proxy's") } } },
+        )
+        val behind = ServerSide()
+        setup.origin(config = CoapServerConfig(security = behind)) {
+            resource("r") { get { CoapResponse.content("the server's") } }
+        }
+        setup.origin(Endpoint.Udp("10.20.0.8", 5683)) { resource("r") { get { CoapResponse.content("open") } } }
+
+        val protected = setup.client { security = ClientSide() }
+        assertEquals("the server's", protected.get("coap://10.20.0.7/r").payloadAsText())
+        assertEquals(0 to 1, own.protects to behind.protects)
+        assertEquals("the proxy's", protected.get("$PROXY_URI/r").payloadAsText())
+        assertEquals(1 to 1, own.protects to behind.protects)
+
+        val plain = setup.client()
+        assertEquals("open", plain.get("coap://10.20.0.8/r").payloadAsText())
+        assertEquals(CoapCode.UNAUTHORIZED, plain.get("$PROXY_URI/r").code)
+        setup.assertIdle()
+    }
+
+    /** RFC 7252 §5.10.4: 4.06 is the server's to say. The proxy passes on whatever that answered instead. */
+    @Test
+    fun theFormatOfAnAnswerIsBetweenTheClientAndTheServer() = runTest {
+        val setup = proxied()
+        setup.scriptedOrigin {
+            CoapMessage.response(it, CoapCode.CONTENT) {
+                options { contentFormat(ContentFormat.TEXT_PLAIN) }
+                payload = "21.5".encodeToByteArray()
+            }
+        }
+        val request = CoapRequest.Builder(CoapCode.GET, CoapUri.parse("coap://10.20.0.7/r")).accept(ContentFormat.CBOR)
+        assertEquals("21.5", setup.client().request(request.build()).payloadAsText())
+    }
+
+    /** The reason that a client is not told is in the log, with the server and not with what was asked of it. */
+    @Test
+    fun theLogSaysWhyWithoutThePath() = runTest {
+        val records = mutableListOf<LogRecord>()
+        val stack = StackFixture(this)
+        val logged = stack.endpointConfig().toBuilder().apply {
+            loggerFactory = LoggerFactory(
+                LogConfig.build {
+                    level = LogLevel.DEBUG
+                    sink = LogSink { records += it }
+                },
+            )
+        }.build()
+        val setup = proxied(stack = stack, endpointConfig = logged)
+        val client = setup.client { requestTimeout = LONG }
+        for (host in listOf("10.20.0.9", "192.0.2.77")) client.get("coap://$host/private?secret=1")
+
+        val reasons = records.map { it.message }.filter { "Not forwarded" in it || "coap://10.20.0.9:5683:" in it }
+        assertEquals(2, reasons.size, "$records")
+        assertTrue("5.04" in reasons[0] && "192.0.2.77:5683" in reasons[1], "$reasons")
+        assertTrue(reasons.none { "private" in it || "secret" in it }, "$reasons")
+        assertTrue(records.none { it.level >= LogLevel.WARN }, "a client chooses what is refused: $records")
+    }
+
     @Test
     fun requestsWithoutProxyOptionsAreTheServersOwn() = runTest {
         val setup = proxied(routes = { resource("own") { get { CoapResponse.content("mine") } } })
@@ -243,6 +334,41 @@ class ForwardProxyTest {
             assertContentEquals(answers.first().second.payload, answer.payload, target)
             assertEquals(answers.first().second.options, answer.options, target)
         }
+        assertTrue(setup.reached.isEmpty(), "${setup.reached}")
+        setup.assertIdle()
+    }
+
+    /**
+     * What [ProxyPolicy] promises "whatever it says": a policy that permits everything is not even asked about these
+     * addresses, and a name that leads to one is not forwarded either.
+     */
+    @Test
+    fun someAddressesNoPolicyOpens() = runTest {
+        val asked = mutableListOf<String>()
+        val everything = object : ProxyPolicy {
+            override suspend fun permitsTarget(request: ProxyRequest): Boolean = asked.add(request.target.host)
+            override suspend fun permitsAddress(request: ProxyRequest, address: Endpoint.Udp): Boolean = true
+        }
+        val never = listOf(
+            "0.0.0.0", "0.1.2.3", "224.0.1.187", "240.0.0.1", "255.255.255.255", "::", "ff02::fd", "::7f00:1",
+            "2002:7f00:1::1", "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "2001::80ff:fffe",
+        )
+        val setup = proxied(everything) {
+            verifiesClientAddresses = false
+            resolver = { uri -> Endpoint.Udp(never[uri.host.substringBefore('.').toInt()], uri.port) }
+        }
+        val raw = setup.raw()
+        for (address in never + "fe80::1%25eth0") {
+            val host = if (':' in address) "[$address]" else address
+            val answer = raw.ask { options { proxyUri("coap://$host/") } }
+            assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, answer.code, address)
+        }
+        assertEquals(emptyList(), asked)
+        for (index in never.indices) {
+            val answer = raw.ask { options { proxyUri("coap://$index.example.org/") } }
+            assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, answer.code, never[index])
+        }
+        assertEquals(never.size, asked.size, "a name may lead anywhere, so the policy is asked")
         assertTrue(setup.reached.isEmpty(), "${setup.reached}")
         setup.assertIdle()
     }
@@ -462,17 +588,31 @@ class ForwardProxyTest {
         setup.assertIdle()
     }
 
+    /** The time for one message, which ends before the one for all of them does. */
+    @Test
+    fun aServerHasTheRequestTimeoutForEachMessage() = runTest {
+        val setup = proxied {
+            verifiesClientAddresses = false
+            requestTimeout = 10.seconds
+        }
+        setup.origin { resource("never") { get { awaitCancellation() } } }
+        val started = testScheduler.currentTime
+        assertEquals(CoapCode.GATEWAY_TIMEOUT, setup.client().get("coap://10.20.0.7/never").code)
+        assertTrue(testScheduler.currentTime - started in 10_000L..11_000L)
+        setup.assertIdle()
+    }
+
     /** A policy that fails permits nothing, and says so as a failing handler does. */
     @Test
     fun aFailingPolicyPermitsNothing() = runTest {
         for (failsForTarget in listOf(true, false)) {
             val setup = proxied(
-                object : dev.kcoap.coap.server.ProxyPolicy {
-                    override suspend fun permitsTarget(request: dev.kcoap.coap.server.ProxyRequest) =
+                object : ProxyPolicy {
+                    override suspend fun permitsTarget(request: ProxyRequest) =
                         if (failsForTarget) error("broken") else true
 
                     override suspend fun permitsAddress(
-                        request: dev.kcoap.coap.server.ProxyRequest, address: Endpoint.Udp,
+                        request: ProxyRequest, address: Endpoint.Udp,
                     ): Boolean =
                         error("broken")
                 },

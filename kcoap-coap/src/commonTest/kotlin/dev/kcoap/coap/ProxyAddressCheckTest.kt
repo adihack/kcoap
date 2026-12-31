@@ -3,6 +3,7 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.stack.EndpointEvent
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -26,6 +27,8 @@ class ProxyAddressCheckTest {
         assertEquals(CoapCode.UNAUTHORIZED, challenge.code)
         assertEquals(0, challenge.options.maxAge)
         assertTrue(setup.reached.isEmpty())
+        val reported = setup.stack.events.filterIsInstance<EndpointEvent.LimitReached>().map { it.limit }
+        assertEquals(listOf(EndpointEvent.LimitReached.Limit.AMPLIFICATION_FACTOR), reported)
         val echo = assertNotNull(challenge.options.echo)
 
         // A value for another address opens nothing (§2.3).
@@ -108,6 +111,24 @@ class ProxyAddressCheckTest {
         assertEquals("ok", client.get("coap://10.20.0.7/r").payloadAsText())
         assertTrue(setup.stack.traffic.none { it.message?.options?.echo != null })
         assertEquals(CoapCode.POST, setup.forwarded.single().code)
+    }
+
+    /**
+     * Nor is the answer to a protected message held back for one: it is protected too, or an error of a few bytes, and
+     * the client could do nothing with an unprotected 4.01 (RFC 8613 §8.2).
+     */
+    @Test
+    fun aLargeAnswerToAProtectedMessageIsNotHeldBack() = runTest {
+        val setup = proxied(
+            serverConfig = {
+                CoapServerConfig(amplification = AmplificationPolicy.ALL_RESPONSES, amplificationFactor = 1, proxy = it)
+            },
+        ) { }
+        setup.origin(config = CoapServerConfig(security = ServerSide())) {
+            resource("big") { get { CoapResponse.content(ByteArray(900)) } }
+        }
+        assertEquals(900, setup.client { security = ClientSide() }.get("coap://10.20.0.7/big").payloadSize)
+        assertTrue(setup.stack.traffic.none { it.message?.code == CoapCode.UNAUTHORIZED })
     }
 
     /** With a server's own amplification check on as well, a client is asked once and not twice. */

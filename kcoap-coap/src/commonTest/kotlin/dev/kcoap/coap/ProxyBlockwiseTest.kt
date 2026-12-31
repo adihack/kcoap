@@ -170,6 +170,63 @@ class ProxyBlockwiseTest {
         setup.assertIdle()
     }
 
+    /** RFC 7959 §2.2: over UDP the size exponent 7 is reserved, so such a request ends at the proxy. */
+    @Test
+    fun rfc7959Section2_2TheReservedBlockSizeIsRefused() = runTest {
+        val setup = proxied()
+        setup.origin { resource("r") { put { CoapResponse.content(body(3000)) } } }
+        val raw = setup.raw()
+        val blocks = listOf<OptionSet.Builder.() -> Unit>(
+            { block1(BlockOption(0, false, 7)) },
+            { block2(BlockOption(0, false, 7)) },
+        )
+        for (block in blocks) {
+            val answer = raw.ask(CoapCode.PUT) {
+                options {
+                    proxyUri("coap://10.20.0.7/r")
+                    block()
+                }
+                payload = body(1024)
+            }
+            assertEquals(CoapCode.BAD_REQUEST, answer.code)
+        }
+        assertTrue(setup.reached.isEmpty())
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 8613 §7.4: the server takes a protected message once. When the outer blocks of its answer do not belong
+     * together, the proxy cannot ask for all of them again, as it does for a GET or FETCH that nothing protects.
+     */
+    @Test
+    fun rfc8613Section7_4AProtectedRequestIsNotSentAgainForItsBody() = runTest {
+        for (isProtected in listOf(true, false)) {
+            val setup = proxied()
+            setup.scriptedOrigin { request ->
+                val number = request.options.block2?.number ?: 0
+                CoapMessage.response(request, CoapCode.CONTENT) {
+                    options {
+                        if (isProtected) oscore(byteArrayOf())
+                        // Another one each time.
+                        etag(byteArrayOf(setup.forwarded.size.toByte())).block2(BlockOption(number, true, 2))
+                    }
+                    payload = body(64)
+                }
+            }
+            val answer = setup.raw().ask(CoapCode.FETCH) {
+                options {
+                    proxyUri("coap://10.20.0.7/")
+                    if (isProtected) oscore(byteArrayOf(9, 0, 1))
+                }
+                payload = body(20)
+            }
+            assertEquals(CoapCode.BAD_GATEWAY, answer.code)
+            val starts = setup.forwarded.count { (it.options.block2?.number ?: 0) == 0L }
+            if (isProtected) assertEquals(1, starts) else assertTrue(starts > 1, "$starts")
+            setup.assertIdle()
+        }
+    }
+
     /** Another client, or the same with another target, gets nothing of a body that is not its own. */
     @Test
     fun theBlocksOfOneRequestAreNotThoseOfAnother() = runTest {
@@ -234,14 +291,19 @@ class ProxyBlockwiseTest {
 
         // What the proxy no longer has cannot be asked for again: the server would take it for a replay.
         delay(30.minutes)
-        val late = raw.ask(CoapCode.POST) {
-            options {
-                proxyUri("coap://10.20.0.7/")
-                addAll(outer.options)
-                block2(BlockOption(1, false, 4))
+        val forwarded = setup.forwarded.size
+        for (code in listOf(CoapCode.POST, CoapCode.FETCH)) {
+            val late = raw.ask(code) {
+                options {
+                    proxyUri("coap://10.20.0.7/")
+                    addAll(outer.options)
+                    block2(BlockOption(1, false, 4))
+                }
+                payload = outer.payload.copyOf(256)
             }
+            assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, late.code, "$code")
         }
-        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, late.code)
+        assertEquals(forwarded, setup.forwarded.size)
         assertEquals(1, security.protects)
     }
 }
