@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
@@ -8,6 +9,7 @@ import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.security.proxiedOrigin
 import dev.kcoap.common.KcoapException
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.SecurityContext
@@ -30,9 +32,13 @@ import kotlinx.coroutines.sync.withLock
  * client.get("coap://192.0.2.1/lights")
  * ```
  *
- * Protections are kept per transport [Endpoint], the peer the client's requests go to, which is also all the
- * [ClientMessageSecurity] SPI sees of a request's destination. [install] with a [CoapUri] finds that endpoint
- * with the client's own resolver, as the client does for its requests.
+ * Protections are kept per transport [Endpoint], the peer the client's requests go to. [install] with a [CoapUri] finds
+ * that endpoint with the client's own resolver, as the client does for its requests.
+ *
+ * **Behind a proxy** ([dev.kcoap.coap.client.CoapClientConfig.proxy]) that peer is the proxy for every server, so there
+ * they are kept per server as well, by what each request says of it ([proxiedOrigin]). Use the functions that take the
+ * client and a [CoapUri]; the ones with an [Endpoint] are for requests that go to no proxy. A request for a server without
+ * a protection never gets the one of another, nor one installed for the proxy itself.
  *
  * A request to a server without a protection fails with [MessageSecurityException] before anything is sent,
  * which the client reports as `CoapException.Reason.SECURITY` with it as cause, also after [remove], so a
@@ -75,10 +81,15 @@ public class PeerSecurity(
      * out may be the one another is installing. Requests do not wait for it.
      */
     private val changes = Mutex()
-    private val protections = mutableMapOf<Endpoint, ClientMessageSecurity>()
+    private val protections = mutableMapOf<Server, ClientMessageSecurity>()
+
+    /** A server as its requests show it: the [peer] they go to and, where that is a proxy, whom they are for behind it. */
+    private data class Server(val peer: Endpoint, val origin: CoapUri?) {
+        override fun toString(): String = if (origin == null) "$peer" else "$origin behind $peer"
+    }
 
     /**
-     * Protects every request to [peer] with [security] from now on, replacing what was installed for it.
+     * Protects every request to [peer] itself with [security] from now on, replacing what was installed for it.
      *
      * A call or an observation under way ends in the context it began in: the server takes the rest of a body from no
      * other. If it does not have that context any more, as with [OneContextPerCredential], a call that takes several
@@ -90,9 +101,12 @@ public class PeerSecurity(
      * [OscoreClient] with one context or a [CombinedRequestSecurity]; the context inside any other
      * [ClientMessageSecurity] is the application's to add and remove.
      */
-    public suspend fun install(peer: Endpoint, security: ClientMessageSecurity) {
+    public suspend fun install(peer: Endpoint, security: ClientMessageSecurity): Unit =
+        install(Server(peer, origin = null), security)
+
+    private suspend fun install(server: Server, security: ClientMessageSecurity) {
         changes.withLock {
-            retireUnused(lock.withLock { protections.put(peer, security) })
+            retireUnused(lock.withLock { protections.put(server, security) })
             // After the old one, which has the same Recipient ID when the keys were updated (RFC 9528 Appendix H).
             contextOf(security)?.let { contexts.repository.addIfAbsent(it) }
         }
@@ -102,7 +116,8 @@ public class PeerSecurity(
      * Protects every request that [client] sends to the server of [server] with [security] from now on: the
      * endpoint of [server]'s scheme, host and port, which the client's own resolver
      * ([dev.kcoap.coap.client.CoapClientConfig.resolver]) finds, as for the client's requests. A resolver that
-     * maps one name to different addresses over time needs [install] again for each.
+     * maps one name to different addresses over time needs [install] again for each. Behind the client's proxy it is this
+     * server alone, by the host as [server] names it: a protection for a name does not cover the address of the name.
      *
      * The resolver's failures reach the caller as they reach the client's requests
      * ([dev.kcoap.coap.client.EndpointResolver]): a host that cannot be resolved, whatever the resolver threw for
@@ -110,14 +125,27 @@ public class PeerSecurity(
      * with `UNRESOLVED_HOST` and that failure as cause, which Swift catches as an `NSError`. Nothing is installed
      * then.
      *
-     * @return the endpoint the protection was installed for.
+     * @return the endpoint the requests go to, which is the proxy's for a client that has one.
      * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host of [server] cannot be resolved.
      */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun install(client: CoapClient, server: CoapUri, security: ClientMessageSecurity): Endpoint {
+        val found = find(client, server)
+        install(found, security)
+        return found.peer
+    }
+
+    /** How the requests of [client] for [server] look to [protectionFor]. */
+    private suspend fun find(client: CoapClient, server: CoapUri): Server {
         val peer = client.resolvePeer(server)
-        install(peer, security)
-        return peer
+        if (client.config.proxy == null) return Server(peer, origin = null)
+        val named = CoapMessage.request(CoapCode.GET) {
+            options {
+                proxyScheme(server.scheme.scheme)
+                addAll(server.toOptions(destinationHost = "", destinationPort = 0))
+            }
+        }
+        return Server(peer, named.proxiedOrigin(peer))
     }
 
     /**
@@ -125,8 +153,19 @@ public class PeerSecurity(
      * unless [allowUnprotected]. Also with that, a call or an observation that began under the protection sends nothing
      * without it: it fails with `CoapException.Reason.SECURITY` when it needs a further block.
      */
-    public suspend fun remove(peer: Endpoint) {
-        changes.withLock { retireUnused(lock.withLock { protections.remove(peer) }) }
+    public suspend fun remove(peer: Endpoint): Unit = remove(Server(peer, origin = null))
+
+    /**
+     * Removes the protection that [install] put in place for the requests of [client] to [server], as [remove] with an
+     * endpoint does.
+     *
+     * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host cannot be resolved.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun remove(client: CoapClient, server: CoapUri): Unit = remove(find(client, server))
+
+    private suspend fun remove(server: Server) {
+        changes.withLock { retireUnused(lock.withLock { protections.remove(server) }) }
     }
 
     /** Takes the context of [old] out of [contexts] when no protection has it any more; under [changes]. */
@@ -142,8 +181,18 @@ public class PeerSecurity(
         else -> null
     }
 
-    /** Whether a protection is installed for [peer]. */
-    public suspend fun isProtected(peer: Endpoint): Boolean = lock.withLock { peer in protections }
+    /** Whether a protection is installed for the requests that go to [peer] and no further. */
+    public suspend fun isProtected(peer: Endpoint): Boolean = isProtected(Server(peer, origin = null))
+
+    /**
+     * Whether a protection is installed for the requests of [client] to [server].
+     *
+     * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host cannot be resolved.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun isProtected(client: CoapClient, server: CoapUri): Boolean = isProtected(find(client, server))
+
+    private suspend fun isProtected(server: Server): Boolean = lock.withLock { server in protections }
 
     /**
      * The installed protection's answer for [peer]; null for [unprotectedPaths], and for a server without a
@@ -179,8 +228,14 @@ public class PeerSecurity(
     /** The protection [request] goes through, or null when it goes unprotected on purpose. */
     private suspend fun protectionFor(request: CoapMessage, peer: Endpoint): ClientMessageSecurity? {
         if (request.options.path in unprotectedPaths) return null
-        val security = lock.withLock { protections[peer] }
-        if (security == null && !allowUnprotected) throw MessageSecurityException("No message security installed for $peer")
+        val origin = try {
+            request.proxiedOrigin(peer)
+        } catch (e: IllegalArgumentException) {
+            throw MessageSecurityException("The request does not say which server behind $peer it is for", cause = e)
+        }
+        val server = Server(peer, origin)
+        val security = lock.withLock { protections[server] }
+        if (security == null && !allowUnprotected) throw MessageSecurityException("No message security installed for $server")
         return security
     }
 }

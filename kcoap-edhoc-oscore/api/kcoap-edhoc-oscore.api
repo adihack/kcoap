@@ -178,9 +178,11 @@ public final class dev/kcoap/edhoc/oscore/PeerSecurity : dev/kcoap/coap/security
 	public final fun getContexts ()Ldev/kcoap/edhoc/oscore/ClientContexts;
 	public final fun install (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun install (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/security/ClientMessageSecurity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun isProtected (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isProtected (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun prepareBody (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun protectRequest (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun remove (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapUri;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun remove (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

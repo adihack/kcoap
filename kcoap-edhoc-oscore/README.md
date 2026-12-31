@@ -236,7 +236,9 @@ PRK_exporter stay in the `EdhocSession`; whoever got it calls `destroy()` once n
 
 `PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go
 to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. After a new handshake,
-`install` replaces the old protection and drops its context, whose C_I is free again. A request to a
+`install` replaces the old protection and drops its context, whose C_I is free again. Behind a proxy
+(`CoapClientConfig.proxy`) all servers have the proxy's endpoint, so there it keeps one per server, by the host and port
+that the request names; `remove(client, uri)` and `isProtected(client, uri)` go with it. A request to a
 server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
 of `PeerSecurity`) instead of going out in plaintext, except
 for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain CoAP
