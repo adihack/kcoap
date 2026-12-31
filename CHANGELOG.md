@@ -357,6 +357,9 @@ Everything else:
 - **A response cache in the client** (RFC 7252 §5.6), with `responseCache = ResponseCacheConfig()` in
   `CoapClientConfig`. Each security context has its own responses. Call `CoapClient.clearCache()` when a user signs
   out ([guide](docs/guide-client-server.md#caching-responses)). `bypassesCache` in a request goes past it.
+- **Requests through a CoAP proxy** (RFC 7252 §5.7.2), with `proxy = CoapUri.parse("coaps+ws://gateway.example.org")` in
+  `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
+  cache work as without one. The proxy reads everything that OSCORE does not protect.
 - **`CoapClient.send`** for a request whose answer nobody needs (No-Response, RFC 7967), such as a measurement that the
   next one replaces. It returns when the request was acknowledged, or went out where nothing acknowledges it.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so

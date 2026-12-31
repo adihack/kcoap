@@ -27,6 +27,33 @@ public class CoapClientConfig private constructor(builder: Builder) {
     public val security: ClientMessageSecurity? = builder.messageSecurity
 
     /**
+     * The forward-proxy that every request of the client goes to (RFC 7252 §5.7.2), or null, the default, to send each to
+     * the server its URI names. It has a scheme, a host and a port, and nothing else; the scheme says how to reach the
+     * proxy, whatever the one of the request's URI is:
+     *
+     * ```
+     * val client = CoapClient(listOf(KtorWebSocketConnector()), scope, CoapClientConfig {
+     *     proxy = CoapUri.parse("coaps+ws://gateway.example.org")
+     * })
+     * client.get("coap://[2001:db8::7]/lights") // the gateway asks the device, over UDP
+     * ```
+     *
+     * A request then has Proxy-Scheme and says in Uri-Host and Uri-Port where they differ from the proxy's (§6.4). The
+     * proxy looks the host up, so a name needs no [resolver] here. A request with a Proxy-Uri or Proxy-Scheme of its own
+     * is an [IllegalArgumentException]. One to a `coaps`, `coaps+tcp` or `coaps+ws` URI needs a proxy that is reached
+     * over TLS, and fails with [CoapException.Reason.TRANSPORT_UNAVAILABLE] otherwise.
+     *
+     * **The proxy reads and can change everything** unless [security] protects it end to end: OSCORE leaves the proxy the
+     * host and port only (RFC 8613 §4.1.3.3). The context is the one of the server, never of the proxy, so choose it by
+     * [dev.kcoap.coap.security.proxiedOrigin].
+     *
+     * [CoapClient.ping] asks the proxy, since a ping goes no further. [qBlock] stays off, since a proxy that does not know
+     * those options must refuse them (RFC 9177 §4.1). For servers with and without a proxy, make two clients on one
+     * [dev.kcoap.coap.stack.CoapEndpoint].
+     */
+    public val proxy: CoapUri? = builder.nextHop
+
+    /**
      * How long to wait for the response to one request (one block), measured from sending; null waits
      * EXCHANGE_LIFETIME. A Confirmable request without ACK fails earlier, after MAX_TRANSMIT_WAIT. Over UDP and DTLS a
      * request also waits, within this time, for earlier ones to the same peer, of which only NSTART (RFC 7252 §4.7) are
@@ -80,7 +107,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
     public val securityReserve: Int = builder.securityReserve
 
     /**
-     * Whether and how requests use Q-Block (RFC 9177) instead of RFC 7959; off by default.
+     * Whether and how requests use Q-Block (RFC 9177) instead of RFC 7959; off by default, and always off with a [proxy].
      * [preferredBlockSize] and [maxResponseBodySize] apply to Q-Block bodies too.
      */
     public val qBlock: QBlockClientConfig = builder.qBlock
@@ -99,6 +126,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
         }
         require(maxResponseBodySize > 0) { "Maximum response body size must be positive" }
         require(securityReserve >= 0) { "Security reserve must not be negative" }
+        require(proxy == null || (proxy.pathSegments + proxy.querySegments).isEmpty()) {
+            "A proxy has a scheme, a host and a port, but no path or query: $proxy"
+        }
     }
 
     /** A [Builder] holding this configuration's values, to build a changed copy. */
@@ -130,6 +160,26 @@ public class CoapClientConfig private constructor(builder: Builder) {
         internal var messageSecurity: ClientMessageSecurity? = null
             private set
 
+        /**
+         * See [CoapClientConfig.proxy]. Default: null, no proxy.
+         *
+         * Write only, as [security] is: `proxy = proxy` in this block would send everything past the proxy. Name your
+         * value: `proxy = this@YourClass.proxy`.
+         */
+        public var proxy: CoapUri?
+            @Deprecated(
+                "Write only: `proxy` is the option itself here. Name your value: this@YourClass.proxy",
+                level = DeprecationLevel.ERROR,
+            )
+            get() = nextHop
+            set(value) {
+                nextHop = value
+            }
+
+        /** What [proxy] was set to, for [CoapClientConfig]. */
+        internal var nextHop: CoapUri? = null
+            private set
+
         /** See [CoapClientConfig.requestTimeout]. Default: null, EXCHANGE_LIFETIME. */
         public var requestTimeout: Duration? = null
 
@@ -159,6 +209,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
 
         internal constructor(config: CoapClientConfig) : this() {
             security = config.security
+            proxy = config.proxy
             requestTimeout = config.requestTimeout
             preferredBlockSize = config.preferredBlockSize
             maxResponseBodySize = config.maxResponseBodySize
@@ -176,7 +227,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
          *
          * @throws IllegalArgumentException when a value is out of range: a [requestTimeout] that is not
          *   positive, a [preferredBlockSize] that is not a power of two in 16..1024, a [maxResponseBodySize]
-         *   below 1 or a negative [securityReserve].
+         *   below 1, a negative [securityReserve] or a [proxy] with a path or a query.
          */
         public fun build(): CoapClientConfig = CoapClientConfig(this)
     }
@@ -190,7 +241,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
     }
 
     override fun toString(): String =
-        "CoapClientConfig(security=${security != null}, requestTimeout=$requestTimeout, " +
+        "CoapClientConfig(security=${security != null}, proxy=$proxy, requestTimeout=$requestTimeout, " +
             "preferredBlockSize=$preferredBlockSize, qBlock=${qBlock.mode}, responseCache=$responseCache)"
 }
 

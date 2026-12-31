@@ -888,3 +888,5 @@ final object dev.kcoap.coap/SignalingOptions { // dev.kcoap.coap/SignalingOption
 
     final fun byNumber(dev.kcoap.coap/CoapCode, kotlin/Int): dev.kcoap.coap/SignalingOptionDefinition? // dev.kcoap.coap/SignalingOptions.byNumber|byNumber(dev.kcoap.coap.CoapCode;kotlin.Int){}[0]
 }
+
+final fun (dev.kcoap.coap/CoapMessage).dev.kcoap.coap.security/proxiedOrigin(dev.kcoap.transport/Endpoint): dev.kcoap.coap/CoapUri? // dev.kcoap.coap.security/proxiedOrigin|proxiedOrigin@dev.kcoap.coap.CoapMessage(dev.kcoap.transport.Endpoint){}[0]

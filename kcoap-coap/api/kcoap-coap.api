@@ -61,6 +61,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig {
 	public final fun getMaxResponseBodySize ()I
 	public final fun getObserveCancellation ()Ldev/kcoap/coap/client/ObserveCancellation;
 	public final fun getPreferredBlockSize ()Ljava/lang/Integer;
+	public final fun getProxy ()Ldev/kcoap/coap/CoapUri;
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
@@ -78,6 +79,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun getMaxResponseBodySize ()I
 	public final fun getObserveCancellation ()Ldev/kcoap/coap/client/ObserveCancellation;
 	public final fun getPreferredBlockSize ()Ljava/lang/Integer;
+	public final fun getProxy ()Ldev/kcoap/coap/CoapUri;
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
@@ -88,6 +90,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun setMaxResponseBodySize (I)V
 	public final fun setObserveCancellation (Ldev/kcoap/coap/client/ObserveCancellation;)V
 	public final fun setPreferredBlockSize (Ljava/lang/Integer;)V
+	public final fun setProxy (Ldev/kcoap/coap/CoapUri;)V
 	public final fun setQBlock (Ldev/kcoap/coap/client/QBlockClientConfig;)V
 	public final fun setRequestTimeout-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setResolver (Ldev/kcoap/coap/client/EndpointResolver;)V

@@ -95,7 +95,7 @@ internal class ClientExchange(
 
     /** The Echo value of [response], which this exchange handed on, for requests over the same security association. */
     fun echoOf(response: CoapMessage): BoundEcho? =
-        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope) }
+        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope, request?.proxyTarget.orEmpty()) }
 
     /** The request is protected by [protected], or goes unprotected on purpose when null; called before it is sent. */
     fun install(protected: ProtectedRequest?) {

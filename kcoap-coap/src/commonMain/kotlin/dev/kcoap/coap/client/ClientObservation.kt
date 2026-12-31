@@ -355,7 +355,7 @@ internal class ClientObservation(
         // UDP the next notification to that token gets a Reset. Without one the client takes the token over, which
         // updates that entry (RFC 7641 §4.1) instead of leaving it for as long as the connection lasts (RFC 8323 §7.4).
         val token = registering?.token?.takeUnless { capabilities.hasReset }
-        var echo = client.keptEcho(peer)
+        var echo = client.keptEcho(peer, request)
         var repeats = 0
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
