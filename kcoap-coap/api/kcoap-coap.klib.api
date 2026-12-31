@@ -98,6 +98,11 @@ abstract fun interface dev.kcoap.coap.stack/TokenGenerator { // dev.kcoap.coap.s
     }
 }
 
+abstract interface dev.kcoap.coap.server/ProxyPolicy { // dev.kcoap.coap.server/ProxyPolicy|null[0]
+    abstract suspend fun permitsAddress(dev.kcoap.coap.server/ProxyRequest, dev.kcoap.transport/Endpoint.Udp): kotlin/Boolean // dev.kcoap.coap.server/ProxyPolicy.permitsAddress|permitsAddress(dev.kcoap.coap.server.ProxyRequest;dev.kcoap.transport.Endpoint.Udp){}[0]
+    abstract suspend fun permitsTarget(dev.kcoap.coap.server/ProxyRequest): kotlin/Boolean // dev.kcoap.coap.server/ProxyPolicy.permitsTarget|permitsTarget(dev.kcoap.coap.server.ProxyRequest){}[0]
+}
+
 abstract interface dev.kcoap.coap.stack/MessageInterceptor { // dev.kcoap.coap.stack/MessageInterceptor|null[0]
     open fun onReceive(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.stack/MessageInterceptor.onReceive|onReceive(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapMessage){}[0]
     open fun onSend(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.stack/MessageInterceptor.onSend|onSend(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapMessage){}[0]
@@ -774,6 +779,38 @@ final class dev.kcoap.coap.server/CoapServerConfig { // dev.kcoap.coap.server/Co
     }
 }
 
+final class dev.kcoap.coap.server/ProxyRequest { // dev.kcoap.coap.server/ProxyRequest|null[0]
+    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.transport/Endpoint, dev.kcoap.transport/PeerIdentity, kotlin/Boolean) // dev.kcoap.coap.server/ProxyRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.transport.Endpoint;dev.kcoap.transport.PeerIdentity;kotlin.Boolean){}[0]
+
+    final val hasOscore // dev.kcoap.coap.server/ProxyRequest.hasOscore|{}hasOscore[0]
+        final fun <get-hasOscore>(): kotlin/Boolean // dev.kcoap.coap.server/ProxyRequest.hasOscore.<get-hasOscore>|<get-hasOscore>(){}[0]
+    final val method // dev.kcoap.coap.server/ProxyRequest.method|{}method[0]
+        final fun <get-method>(): dev.kcoap.coap/CoapCode // dev.kcoap.coap.server/ProxyRequest.method.<get-method>|<get-method>(){}[0]
+    final val peer // dev.kcoap.coap.server/ProxyRequest.peer|{}peer[0]
+        final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.server/ProxyRequest.peer.<get-peer>|<get-peer>(){}[0]
+    final val peerIdentity // dev.kcoap.coap.server/ProxyRequest.peerIdentity|{}peerIdentity[0]
+        final fun <get-peerIdentity>(): dev.kcoap.transport/PeerIdentity // dev.kcoap.coap.server/ProxyRequest.peerIdentity.<get-peerIdentity>|<get-peerIdentity>(){}[0]
+    final val target // dev.kcoap.coap.server/ProxyRequest.target|{}target[0]
+        final fun <get-target>(): dev.kcoap.coap/CoapUri // dev.kcoap.coap.server/ProxyRequest.target.<get-target>|<get-target>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ProxyRequest.toString|toString(){}[0]
+}
+
+final class dev.kcoap.coap.server/ProxyTargets : dev.kcoap.coap.server/ProxyPolicy { // dev.kcoap.coap.server/ProxyTargets|null[0]
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ProxyTargets.toString|toString(){}[0]
+    final suspend fun permitsAddress(dev.kcoap.coap.server/ProxyRequest, dev.kcoap.transport/Endpoint.Udp): kotlin/Boolean // dev.kcoap.coap.server/ProxyTargets.permitsAddress|permitsAddress(dev.kcoap.coap.server.ProxyRequest;dev.kcoap.transport.Endpoint.Udp){}[0]
+    final suspend fun permitsTarget(dev.kcoap.coap.server/ProxyRequest): kotlin/Boolean // dev.kcoap.coap.server/ProxyTargets.permitsTarget|permitsTarget(dev.kcoap.coap.server.ProxyRequest){}[0]
+
+    final class Builder { // dev.kcoap.coap.server/ProxyTargets.Builder|null[0]
+        constructor <init>() // dev.kcoap.coap.server/ProxyTargets.Builder.<init>|<init>(){}[0]
+
+        final fun build(): dev.kcoap.coap.server/ProxyTargets // dev.kcoap.coap.server/ProxyTargets.Builder.build|build(){}[0]
+        final fun except(kotlin/String): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.except|except(kotlin.String){}[0]
+        final fun network(kotlin/String, kotlin.ranges/IntRange = ...): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.network|network(kotlin.String;kotlin.ranges.IntRange){}[0]
+        final fun server(kotlin/String, kotlin/String? = ...): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.server|server(kotlin.String;kotlin.String?){}[0]
+    }
+}
+
 final class dev.kcoap.coap.server/QBlockServerConfig { // dev.kcoap.coap.server/QBlockServerConfig|null[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kcoap.coap.server/QBlockServerConfig.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
@@ -1210,4 +1247,5 @@ final class dev.kcoap.coap.stack/TransmissionParameters { // dev.kcoap.coap.stac
 
 final fun (dev.kcoap.coap.stack/EndpointEventListener).dev.kcoap.coap.stack/plus(dev.kcoap.coap.stack/EndpointEventListener): dev.kcoap.coap.stack/EndpointEventListener // dev.kcoap.coap.stack/plus|plus@dev.kcoap.coap.stack.EndpointEventListener(dev.kcoap.coap.stack.EndpointEventListener){}[0]
 final fun dev.kcoap.coap.client/CoapClientConfig(kotlin/Function1<dev.kcoap.coap.client/CoapClientConfig.Builder, kotlin/Unit>): dev.kcoap.coap.client/CoapClientConfig // dev.kcoap.coap.client/CoapClientConfig|CoapClientConfig(kotlin.Function1<dev.kcoap.coap.client.CoapClientConfig.Builder,kotlin.Unit>){}[0]
+final fun dev.kcoap.coap.server/ProxyTargets(kotlin/Function1<dev.kcoap.coap.server/ProxyTargets.Builder, kotlin/Unit>): dev.kcoap.coap.server/ProxyTargets // dev.kcoap.coap.server/ProxyTargets|ProxyTargets(kotlin.Function1<dev.kcoap.coap.server.ProxyTargets.Builder,kotlin.Unit>){}[0]
 final fun dev.kcoap.coap.stack/CoapEndpointConfig(kotlin/Function1<dev.kcoap.coap.stack/CoapEndpointConfig.Builder, kotlin/Unit>): dev.kcoap.coap.stack/CoapEndpointConfig // dev.kcoap.coap.stack/CoapEndpointConfig|CoapEndpointConfig(kotlin.Function1<dev.kcoap.coap.stack.CoapEndpointConfig.Builder,kotlin.Unit>){}[0]

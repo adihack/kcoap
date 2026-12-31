@@ -318,6 +318,41 @@ public abstract class dev/kcoap/coap/server/ObservableResource : dev/kcoap/coap/
 	public final fun notifyObservers ()V
 }
 
+public abstract interface class dev/kcoap/coap/server/ProxyPolicy {
+	public abstract fun permitsAddress (Ldev/kcoap/coap/server/ProxyRequest;Ldev/kcoap/transport/Endpoint$Udp;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun permitsTarget (Ldev/kcoap/coap/server/ProxyRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/coap/server/ProxyRequest {
+	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/transport/Endpoint;Ldev/kcoap/transport/PeerIdentity;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getHasOscore ()Z
+	public final fun getMethod-xRAr_a8 ()I
+	public final fun getPeer ()Ldev/kcoap/transport/Endpoint;
+	public final fun getPeerIdentity ()Ldev/kcoap/transport/PeerIdentity;
+	public final fun getTarget ()Ldev/kcoap/coap/CoapUri;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/coap/server/ProxyTargets : dev/kcoap/coap/server/ProxyPolicy {
+	public fun permitsAddress (Ldev/kcoap/coap/server/ProxyRequest;Ldev/kcoap/transport/Endpoint$Udp;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun permitsTarget (Ldev/kcoap/coap/server/ProxyRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/coap/server/ProxyTargets$Builder {
+	public fun <init> ()V
+	public final fun build ()Ldev/kcoap/coap/server/ProxyTargets;
+	public final fun except (Ljava/lang/String;)Ldev/kcoap/coap/server/ProxyTargets$Builder;
+	public final fun network (Ljava/lang/String;Lkotlin/ranges/IntRange;)Ldev/kcoap/coap/server/ProxyTargets$Builder;
+	public static synthetic fun network$default (Ldev/kcoap/coap/server/ProxyTargets$Builder;Ljava/lang/String;Lkotlin/ranges/IntRange;ILjava/lang/Object;)Ldev/kcoap/coap/server/ProxyTargets$Builder;
+	public final fun server (Ljava/lang/String;Ljava/lang/String;)Ldev/kcoap/coap/server/ProxyTargets$Builder;
+	public static synthetic fun server$default (Ldev/kcoap/coap/server/ProxyTargets$Builder;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/kcoap/coap/server/ProxyTargets$Builder;
+}
+
+public final class dev/kcoap/coap/server/ProxyTargetsKt {
+	public static final fun ProxyTargets (Lkotlin/jvm/functions/Function1;)Ldev/kcoap/coap/server/ProxyTargets;
+}
+
 public final class dev/kcoap/coap/server/QBlockServerConfig {
 	public static final field Companion Ldev/kcoap/coap/server/QBlockServerConfig$Companion;
 	public static final field DEFAULT_MAX_BODIES I
