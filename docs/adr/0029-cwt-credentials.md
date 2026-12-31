@@ -34,7 +34,8 @@ application: which algorithms are fine, whether `alg` has to be protected, wheth
   not find a context whose peer's credential has expired. `OscoreServer` asks for the context at each request and before
   each notification already (0019), so nothing else had to change.
 - **A renewed token is a new credential.** Its bytes are CRED_x. Which tokens belong to one device is the application's to
-  say, in `OneContextPerCredential(clientOf)`.
+  say, in `OneContextPerCredential(clientOf)`. That goes by the claims an issuer signed and not by the bytes, since the
+  bearer can write into the unprotected headers and would be another client each time.
 - **A subject belongs to its issuer.** With issuers of several names, `ExpectedSubject.named` has to say which one it
   means. Otherwise one issuer could name a device like the gateway of another.
 - **An EDHOC client refuses its own key.** A node that is client and server and trusts its whole fleet would accept its own

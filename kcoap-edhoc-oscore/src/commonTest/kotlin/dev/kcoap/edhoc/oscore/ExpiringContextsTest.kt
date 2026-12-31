@@ -1,8 +1,13 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.cbor.Cbor
+import dev.kcoap.cbor.CborArray
+import dev.kcoap.cbor.CborMap
+import dev.kcoap.cbor.toCbor
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseCurve
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
@@ -168,12 +173,17 @@ class ExpiringContextsTest {
     /** An issuer, and a server with a pinned credential of its own that trusts the devices of that issuer. */
     private inner class Fleet(private val issuer: KeyPair, private val device: KeyPair, private val peers: Peers) {
         /** What the device sends: a token of its issuer until [expirationTime], always with the same key. */
-        suspend fun device(expirationTime: Instant): EdhocInitiatorConfig {
+        suspend fun device(expirationTime: Instant): EdhocInitiatorConfig = deviceWith(token(expirationTime))
+
+        suspend fun token(expirationTime: Instant): ByteArray {
             val claims = CwtClaimsSet(
                 "device-17", keyOf(device), "fleet.example", listOf("gateway.example"), expirationTime,
                 issuedAt = start,
             )
-            val token = Cwt.sign(claims, issuer.privateKey, crypto).encode()
+            return Cwt.sign(claims, issuer.privateKey, crypto).encode()
+        }
+
+        fun deviceWith(token: ByteArray): EdhocInitiatorConfig {
             val credential = LocalCredential.signature(
                 AuthenticationCredential.cwt(token), CredentialIdentifier.Kcwt(token), device.privateKey,
             )
@@ -266,6 +276,37 @@ class ExpiringContextsTest {
             assertEquals(if (isBySubject) 1 else 3, inUse)
             assertEquals(if (isBySubject) 1 else 3, alarm.observerCount)
             stack.close()
+        }
+    }
+
+    /**
+     * Whoever has a token can add to its unprotected headers, and has other bytes that verify as well. That is no other
+     * client, also when `clientOf` answers with the credential because the token lacks the claim it goes by.
+     */
+    @Test
+    fun aTokenWithAnotherHeaderIsOfTheSameClient() = runTest {
+        fun id(value: Int) = ConnectionIdentifierProvider.fixed(ConnectionIdentifier.ofInt(value))
+        val clientsOf = listOf<(AuthenticationCredential) -> Any>({ it }, { it.verifiedClaims?.cwtId?.toHex() ?: it })
+        for (clientOf in clientsOf) {
+            val fleet = fleet()
+            val storage = InMemoryContextRepository()
+            val listener = OneContextPerCredential(storage, clientOf)
+            val message = Cbor.decode(Cwt.untagged(fleet.token(start + 1.hours))) as CborArray
+            val contexts = List(5) { index ->
+                val header = CborMap((1000 + index).toCbor() to index.toCbor())
+                val token = CborArray(message.items.toMutableList().also { it[1] = header }).encode()
+                val initiator = EdhocInitiator(fleet.deviceWith(token), crypto)
+                val responder = EdhocResponder(fleet.gateway(clock()).withConnectionIdentifiers(id(index)), crypto)
+                responder.processMessage1(initiator.createMessage1())
+                initiator.processMessage2(responder.createMessage2())
+                val session = responder.processMessage3(initiator.createMessage3().bytes)
+                session.oscoreContext(crypto).also {
+                    storage.add(it)
+                    listener.onEstablished(session, it)
+                }
+            }
+            assertEquals(listOf(contexts.last()), contexts.filter { storage.find(it.recipientId, null) === it })
+            assertEquals(1, listener.size())
         }
     }
 }

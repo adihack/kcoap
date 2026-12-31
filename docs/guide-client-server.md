@@ -835,7 +835,8 @@ suspend fun tokenServer(
 - **An observation ends when it is asked for**, at the next change of its resource. `recheckObservations()` asks at once,
   so a resource that seldom changes does not keep the observers of old tokens.
 - **A renewed token is a new credential**, so without `clientOf` a device has a context and its observations once for each
-  token. If several issuers name their devices as they like, use the issuer and the subject together.
+  token. What the device itself can change in a token, the unprotected headers, makes no new one. If several issuers name
+  their devices as they like, use the issuer and the subject together.
 - `ExpiringContexts` also goes by the `exp` of a CCS and by the last day of a certificate, and by those of pinned
   credentials. With a `clockTolerance` in `TrustedIssuers`, give it the same one.
 - **To revoke a token before it expires**, refuse it in the `ExpectedSubject` of `TrustedIssuers`, by its subject, or by
