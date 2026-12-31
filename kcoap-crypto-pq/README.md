@@ -125,19 +125,24 @@ Where that is not enough, keep the key in hardware or use an implementation made
 ### Machine code
 
 On 2026-12-31 every instruction of single operations was recorded in a release program for Linux on x86-64, built with
-Kotlin 2.5.0, with new random keys each time:
+Kotlin 2.5.0, with new random keys each time. A first recording showed that LLVM had made a branch of the choice between
+the shared secret and the rejection secret, although the source had none. The mask is read from a volatile field since.
+The code as it is now was recorded again, with the address in memory that each instruction used:
 
-- ML-KEM-512 and ML-KEM-1024: ten operations of key generation and encapsulation and ten decapsulations, half of these of
-  a changed ciphertext. For one parameter set each operation ran the same sequence of instructions every time, but for
-  the sampling of the matrix, which is public.
-- ML-DSA-44: four key generations and five signatures, compared by how many instructions each function ran. They
-  differed in the number of rounds, in the sampling of the public matrix, in the two places above, and in writing
-  the hint, which is part of the signature.
+- **ML-KEM, all three sets**: at least four key generations, four encapsulations and six decapsulations of each, half of
+  the latter of a changed ciphertext. For one parameter set each operation ran the same instructions with the same
+  addresses every time.
+- **ML-DSA**: five signatures with ML-DSA-44, two with ML-DSA-65 and two with ML-DSA-87, of one to seven rounds, and three
+  key generations with ML-DSA-44. All rejected rounds of a parameter set ran the same instructions with the same
+  addresses. The signatures differed in the number of rounds, in the rejection sampling of the key, and in writing the
+  hint, which is part of the signature.
+- The only divisions in the module's machine code are in the expansion of the public matrix and in the verification of a
+  signature.
 
-It showed that LLVM had made a branch of the choice between the shared secret and the rejection secret, although the
-source had none. The mask is read from a volatile field since. The recording shows branches, not the addresses in memory
-that the code uses: that no index depends on a secret was checked by reading the source. No test repeats it, so another
-compiler version can undo it unnoticed.
+Left out of the comparison were the sampling of the matrix, which is public, and `SampleInBall`. The threads of the
+garbage collector were stopped, and reading the system's clock took a few instructions more or less. Every rejected
+round had failed the check of line 23 of Algorithm 7. One that fails the check of the hint after it is rare, runs
+longer, and was not recorded. No test repeats any of this, so another compiler version can undo it unnoticed.
 
 ## Speed
 
