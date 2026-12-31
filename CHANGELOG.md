@@ -331,6 +331,9 @@ Security:
   the expected peer's (RFC 5280 §6, in the profile of RFC 7925 §4.4). **No revocation, no RSA**, and what it does not
   know, it refuses ([certificates](kcoap-crypto/README.md#certificates)). `X509Certificate` exposes serial number,
   validity, names and uses, and `TrustedCredentials(certificateChains = ...)` finds chains by `x5t`.
+- **COSE messages** (RFC 9052) for one signer or recipient: `CoseSign1`, `CoseMac0` and `CoseEncrypt0`. The key decides
+  on the algorithm, never the message, and a message whose algorithm is not protected is refused
+  ([messages](kcoap-cose/README.md#messages)).
 - **`KtorTlsListener`**, a `coaps+tcp` server on the JVM and Android, with optional or required client certificates that
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).

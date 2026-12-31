@@ -108,6 +108,17 @@ public class CoseKey(
     public fun permitsAlgorithm(signature: SignatureAlgorithm): Boolean =
         algorithm == null || algorithm == signature.coseId || algorithm == signature.fullySpecifiedCoseId
 
+    /**
+     * The one algorithm that this key verifies signatures with, or null when its type, `alg` or `key_ops` allow none.
+     */
+    internal val verificationAlgorithm: SignatureAlgorithm?
+        get() {
+            val signature = SignatureAlgorithm.entries.firstOrNull {
+                if (keyType == CoseKeyType.AKP) it.coseId == algorithm else it.keyType == curve?.keyType
+            }
+            return signature?.takeIf { permitsVerification && permitsAlgorithm(it) }
+        }
+
     /** The public key in the raw encoding [dev.kcoap.crypto.CryptoBackend] expects. */
     public fun rawPublicKey(): ByteArray = when (keyType) {
         CoseKeyType.EC2 -> byteArrayOf(0x04) + xBytes + yBytes!!
@@ -236,7 +247,7 @@ public class CoseKey(
 }
 
 /** The identifier that names the curve too (RFC 9864 §4.2.1). Those of ML-DSA have always named the parameter set. */
-private val SignatureAlgorithm.fullySpecifiedCoseId: Int
+internal val SignatureAlgorithm.fullySpecifiedCoseId: Int
     get() = when (this) {
         SignatureAlgorithm.ES256 -> -9 // ESP256
         SignatureAlgorithm.ES384 -> -51 // ESP384

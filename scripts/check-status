@@ -65,6 +65,7 @@ README = {
 # the entries with the same rows are taken together.
 RFC_COMPLIANCE = [
     ("Foundations", r"RFC (8949|8742)", rows("foundations", 1)),
+    ("Foundations", r"RFC 9052 §3", rows("foundations", "x1")),
     ("Foundations", r"RFC (9052|9053)", rows("foundations", 2)),
     ("Foundations", r"RFC 8392", rows("foundations", 2, "x2")),
     ("Foundations", r"RFC 9360", rows("foundations", 2, "x3")),

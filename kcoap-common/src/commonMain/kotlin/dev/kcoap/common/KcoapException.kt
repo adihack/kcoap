@@ -12,7 +12,8 @@ package dev.kcoap.common
  * | kcoap-oscore | `OscoreException`, with its `OscoreError` (RFC 8613 §8.2, §7.4) |
  * | kcoap-edhoc | `EdhocException`, with its `EdhocError` (RFC 9528 §6), and `EdhocPeerErrorException` |
  * | kcoap-edhoc-oscore | `EdhocTransferException`, an `EdhocException` (RFC 9528 Appendix A.2) |
- * | kcoap-cbor | `CborException` (RFC 8949), also for COSE structures (RFC 9052) |
+ * | kcoap-cbor | `CborException` (RFC 8949), also for malformed COSE structures (RFC 9052) |
+ * | kcoap-cose | `CoseException`, with its `Reason`, for a COSE message that does not verify (RFC 9052) |
  * | kcoap-crypto | `CertificateFormatException` (RFC 5280 §4.1) |
  *
  * Catching `KcoapException` handles every such failure of any kcoap call at once; catching the subtype handles
