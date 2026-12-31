@@ -93,6 +93,16 @@ public class SecurityContextParameters(
 
     internal fun checkNotDestroyed(): Unit = check(!isDestroyed) { "The parameters $name are destroyed" }
 
+    /** The same with [idContext], for a derivation of Appendix B.2; the caller destroys it. */
+    internal fun withIdContext(idContext: ByteArray, includeIdContext: Boolean): SecurityContextParameters {
+        val copy = SecurityContextParameters(
+            secret, sender, recipient, salt, idContext, aeadAlgorithm, hkdfAlgorithm, includeIdContext,
+            replayWindowSize,
+        )
+        checkNotDestroyed()
+        return copy
+    }
+
     /** Asks after copying, so that a [destroy] at the same time never lets out zeros as a secret. */
     private fun copyOf(value: ByteArray): ByteArray = value.copyOf().also { checkNotDestroyed() }
 

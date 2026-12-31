@@ -60,12 +60,12 @@ public class SecurityContext private constructor(
 
     /**
      * Whether every Sender Sequence Number is used. RFC 8613 §7.2.1: from then on the endpoint processes no more
-     * messages with this context, a response that would reuse its request's nonce included. Read without
-     * [senderLock], which is held while [sequenceStore] writes, so that no request waits for storage.
+     * messages with this context, a response that would reuse its request's nonce included. Read without [senderLock],
+     * which is held while [sequenceStore] writes, so that no request waits for storage. Only a test sets it from
+     * outside.
      */
     @Volatile
     internal var isExhausted: Boolean = nextSequenceNumber > MAX_SEQUENCE_NUMBER
-        private set
 
     /** How many observations of the peer a server holds that were registered under this context. */
     private val observations = AtomicInt(0)
@@ -96,6 +96,20 @@ public class SecurityContext private constructor(
         observations.addAndFetch(-1)
     }
 
+    /**
+     * Whether Appendix B.2 put another context in the place of this one, so that nothing new is protected with it: on a
+     * client no further request, on a server no further notification.
+     */
+    @Volatile
+    internal var isGivenUp: Boolean = false
+
+    /** For a context that [ServerRederivation] made for one request: what comes next once that verified. */
+    @Volatile
+    internal var onVerified: (suspend () -> ServerRederivation.Step)? = null
+
+    /** What this context is to the [ClientRederivation] that derived it; null for any other. */
+    internal var clientRun: ClientRederivation.Run? = null
+
     /** The name the context is persisted and logged under: its identifiers, never a secret. */
     public val name: String = parameters.name
 
@@ -107,8 +121,7 @@ public class SecurityContext private constructor(
     private val recipient = parameters.recipientId
     private val contextId = parameters.idContext
 
-    /** Whether requests carry the ID Context ([SecurityContextParameters.includeIdContext]). */
-    internal val includeIdContext: Boolean = parameters.includeIdContext
+    private val includeIdContext: Boolean = parameters.includeIdContext
 
     /** [SecurityContextParameters.replayWindowSize]. */
     internal val replayWindowSize: Int = parameters.replayWindowSize
@@ -138,6 +151,16 @@ public class SecurityContext private constructor(
      * which on a client names the server, so that two contexts with one server, allowed different things there, share it.
      */
     internal val cacheScope: CacheScope = CacheScope()
+
+    /**
+     * The 'kid context' of requests: the ID Context where they carry it ([SecurityContextParameters.includeIdContext]).
+     * Appendix B.2 wraps it in a CBOR byte string, which is over once a response verified.
+     */
+    internal fun kidContext(): ByteArray? = when {
+        !includeIdContext || contextId == null -> null
+        clientRun?.isConfirmed == false -> Rederivation.wrap(contextId)
+        else -> contextId
+    }
 
     /** The next Sender Sequence Number this context will use. */
     public suspend fun peekSequenceNumber(): Long = senderLock.withLock { nextSequenceNumber }
@@ -261,6 +284,8 @@ public class SecurityContext private constructor(
          *   reuses AEAD nonces, which breaks the confidentiality and integrity of AES-CCM.
          * - Keys that are new in this process run, such as EDHOC output, use
          *   [EphemeralSequenceNumberStore].
+         *
+         * A provisioned Master Secret without a store is what [ClientRederivation] and [ServerRederivation] are for.
          *
          * At most one live context may exist per store and context [name][SecurityContextParameters.name]. The name is
          * made of the IDs alone, so a client whose servers all gave it the same ones needs a store, such as a directory,

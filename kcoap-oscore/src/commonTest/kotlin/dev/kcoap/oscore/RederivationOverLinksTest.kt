@@ -1,0 +1,422 @@
+package dev.kcoap.oscore
+
+import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapRequest
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.OptionSet
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.server.RequestFreshness
+import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved
+import dev.kcoap.coap.stack.EndpointEventListener
+import dev.kcoap.coap.stack.MessageInterceptor
+import dev.kcoap.coap.stack.ReliableTransportConfig
+import dev.kcoap.common.hexToBytes
+import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.testkit.InMemoryConnections
+import dev.kcoap.testkit.InMemoryLink
+import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.transport.Endpoint
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+
+/**
+ * RFC 8613 Appendix B.2 through kcoap's client and server: what an application sees of it, which is nothing where that
+ * is safe. Over datagrams and on connections, in virtual time, on every target. `RederivationTest` has the messages.
+ */
+abstract class RederivationOverLinksTest {
+    protected abstract fun link(network: InMemoryNetwork, connections: InMemoryConnections): InMemoryLink
+
+    private val crypto = InstantCrypto(DefaultCryptoBackend())
+    private val secret = "0102030405060708090a0b0c0d0e0f10".hexToBytes()
+    private val clientParameters = SecurityContextParameters(secret, byteArrayOf(10), byteArrayOf(11))
+    private val serverParameters = SecurityContextParameters(secret, byteArrayOf(11), byteArrayOf(10))
+
+    private class Counter : ObservableResource("counter") {
+        private var value = 0
+
+        override suspend fun handleGet(context: RequestContext): CoapResponse = CoapResponse.content("$value")
+
+        fun change() {
+            value++
+            notifyObservers()
+        }
+    }
+
+    private inner class Setup(private val test: TestScope, private val link: InMemoryLink) {
+        /** Every message the clients sent and received. */
+        val wire = mutableListOf<CoapMessage>()
+        val events = mutableListOf<EndpointEvent>()
+        val counter = Counter()
+        val stored = mutableListOf<ByteArray>()
+        var pressed = 0
+
+        /** What a client gets instead of a message to it. */
+        var arrival: (CoapMessage) -> CoapMessage = { it }
+
+        private var security = OscoreServer(ServerRederivation(listOf(serverParameters), crypto))
+
+        /** The contexts are gone, as after a restart. */
+        fun restartServer() {
+            security = OscoreServer(ServerRederivation(listOf(serverParameters), crypto))
+        }
+
+        /** Restarts the server after [count] more responses to a client. */
+        fun restartServerAfter(count: Int) {
+            var responses = 0
+            arrival = { message -> message.also { if (it.isResponse && ++responses == count) restartServer() } }
+        }
+
+        suspend fun start() {
+            val side = link.server()
+            val config = CoapEndpointConfig {
+                timeSource = test.testScheduler.timeSource
+                random = Random(1)
+                reliable = SMALL_MESSAGES
+                eventListener = EndpointEventListener { events += it }
+            }
+            val endpoint = CoapEndpoint(test.backgroundScope, config, side.transport, side.connectors, side.listeners)
+            val current = object : ServerMessageSecurity {
+                override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint): UnprotectedRequest? =
+                    security.unprotectRequest(request, peer)
+            }
+            val qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)
+            CoapServer(endpoint, CoapServerConfig(security = current, qBlock = qBlock)) {
+                add(counter)
+                resource("button") {
+                    post {
+                        pressed++
+                        CoapResponse.changed()
+                    }
+                }
+                resource("door") {
+                    freshness = RequestFreshness(within = 30.seconds)
+                    post {
+                        pressed++
+                        CoapResponse.changed()
+                    }
+                }
+                resource("body") {
+                    get { CoapResponse.content(stored.last(), ContentFormat.OCTET_STREAM) }
+                    put {
+                        stored += payload
+                        CoapResponse.changed()
+                    }
+                    post {
+                        stored += payload
+                        CoapResponse.changed()
+                    }
+                }
+            }
+        }
+
+        suspend fun client(
+            association: ClientRederivation = association(),
+            echoRetry: Boolean = true,
+            qBlock: QBlockMode = QBlockMode.OFF,
+        ): CoapClient {
+            val side = link.client()
+            val recorder = object : MessageInterceptor {
+                override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
+
+                override fun onReceive(from: Endpoint, message: CoapMessage): CoapMessage =
+                    arrival(message).also { wire += it }
+            }
+            val config = CoapEndpointConfig {
+                timeSource = test.testScheduler.timeSource
+                random = Random(2)
+                reliable = SMALL_MESSAGES
+                interceptors = listOf(recorder)
+            }
+            val endpoint = CoapEndpoint(test.backgroundScope, config, side.transport, side.connectors, side.listeners)
+            val resolver = EndpointResolver { uri -> side.peer(EndpointResolver.Default.resolve(uri)) }
+            return CoapClient(endpoint, CoapClientConfig {
+                security = OscoreClient(association)
+                this.resolver = resolver
+                this.echoRetry = echoRetry
+                this.qBlock = QBlockClientConfig(qBlock, withMessageSecurity = true, onReliableTransports = true)
+            })
+        }
+
+        fun uri(path: String): String = link.uri + path
+
+        /** How many requests a client sent since the last call. */
+        fun newRequests(): Int = wire.count { it.isRequest }.also { wire.clear() }
+    }
+
+    private fun association() = ClientRederivation(clientParameters, crypto)
+
+    private fun test(body: suspend TestScope.(Setup) -> Unit) = runTest {
+        val setup = Setup(this, link(InMemoryNetwork(backgroundScope, Random(1)), InMemoryConnections(chunkSize = 7)))
+        setup.start()
+        body(setup)
+    }
+
+    private fun body(size: Int): ByteArray = ByteArray(size) { (it * 7 + it / 253).toByte() }
+
+    private suspend fun unverified(request: suspend () -> Unit) = assertFailsWith<CoapException> { request() }.also {
+        assertEquals(CoapException.Reason.UNVERIFIED_RESPONSE, it.reason)
+        assertEquals(CoapCode.UNAUTHORIZED, assertNotNull(it.response).code)
+    }
+
+    @Test
+    fun rfc8613AppendixB2ARequestWithoutStoredStateIsAnsweredAfterOneMoreRoundTrip() = test { setup ->
+        val client = setup.client()
+
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code)
+        assertEquals(2, setup.newRequests())
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code)
+        assertEquals(1, setup.newRequests())
+
+        assertEquals(2, setup.pressed, "each POST once")
+    }
+
+    @Test
+    fun rfc8613AppendixB2ARestartOfEitherSideCostsARoundTrip() = test { setup ->
+        setup.stored += body(10)
+        val client = setup.client()
+        client.get(setup.uri("/body"))
+        setup.restartServer()
+        setup.newRequests()
+
+        assertContentEquals(body(10), client.get(setup.uri("/body")).payload)
+        assertEquals(2, setup.newRequests())
+        val restarted = setup.client()
+        assertContentEquals(body(10), restarted.get(setup.uri("/body")).payload)
+        assertEquals(2, setup.newRequests())
+        // One process for each Sender ID: the client that was there before finds its context replaced.
+        assertContentEquals(body(10), client.get(setup.uri("/body")).payload)
+        assertEquals(2, setup.newRequests())
+    }
+
+    /**
+     * The answer to a POST says that the server lost the context. It would say so too if somebody had held the response
+     * of the server's earlier run back, and sent it a copy of the request now. So the application has to decide.
+     */
+    @Test
+    fun rfc8613AppendixB2APostIsNotRunTwiceByAServerThatRestarted() = test { setup ->
+        val client = setup.client()
+        client.post(setup.uri("/button"))
+        setup.restartServer()
+
+        unverified { client.post(setup.uri("/button")) }
+        assertEquals(1, setup.pressed)
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code, "the next one works")
+        assertEquals(2, setup.pressed)
+    }
+
+    @Test
+    fun rfc8613AppendixB2RequestsAtTheSameTimeAllGetTheirAnswers() = test { setup ->
+        val client = setup.client()
+
+        val codes = List(6) { async { client.post(setup.uri("/button")).code } }.awaitAll()
+
+        assertEquals(List(6) { CoapCode.CHANGED }, codes)
+        assertEquals(6, setup.pressed)
+    }
+
+    /** RFC 7959 §2.5: a server that restarts keeps nothing of an upload, so it begins again in the new context. */
+    @Test
+    fun rfc8613AppendixB2AnUploadInBlocksBeginsAgainAfterARestart() = test { setup ->
+        val client = setup.client()
+        val big = body(5_000)
+        val uploads = listOf<suspend () -> CoapResponse>(
+            { client.put(setup.uri("/body"), big) },
+            { client.post(setup.uri("/body"), big) },
+        )
+        for (upload in uploads) {
+            assertEquals(CoapCode.CHANGED, upload().code)
+            val requests = setup.newRequests()
+
+            setup.restartServerAfter(2)
+            assertEquals(CoapCode.CHANGED, upload().code, "with a restart after the second block")
+
+            assertTrue(setup.newRequests() in requests + 1..requests + 4, "not much more than the $requests without")
+        }
+        assertEquals(4, setup.stored.size)
+        setup.stored.forEach { assertContentEquals(big, it) }
+
+        setup.restartServerAfter(2)
+        assertContentEquals(big, client.get(setup.uri("/body")).payload, "a download as well")
+    }
+
+    /** RFC 7641: the first request may be a registration. It lasts as long as the context, and ends without a word. */
+    @Test
+    fun rfc8613AppendixB2AnObservationLastsAsLongAsItsContext() = test { setup ->
+        val association = association()
+        val client = setup.client(association)
+        val values = mutableListOf<String>()
+        backgroundScope.launch { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } }
+        delay(1.seconds)
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("0", "1"), values)
+
+        association.renew()
+        setup.stored += body(10)
+        client.get(setup.uri("/body"))
+        setup.wire.clear()
+        setup.counter.change()
+        delay(1.seconds)
+
+        assertEquals(0, setup.counter.observerCount)
+        val removed = setup.events.filterIsInstance<ObserverRemoved>().single()
+        assertEquals(ObserverRemoved.Reason.SECURITY_CONTEXT_GONE, removed.reason)
+        assertEquals(emptyList(), setup.wire, "the client is not told")
+        assertEquals(listOf("0", "1"), values)
+    }
+
+    /** RFC 9175 §2.3: a resource that wants fresh requests asks once more, and the client answers both. */
+    @Test
+    fun rfc8613AppendixB2AResourceMayAskForFreshnessAsWell() = test { setup ->
+        assertEquals(CoapCode.CHANGED, setup.client().post(setup.uri("/door")).code)
+
+        assertEquals(3, setup.newRequests())
+        assertEquals(1, setup.pressed)
+    }
+
+    /** An application that repeats requests itself sees the 4.01, and its next request is request #2. */
+    @Test
+    fun rfc8613AppendixB2WithoutEchoRetryTheApplicationRepeatsTheRequest() = test { setup ->
+        val client = setup.client(echoRetry = false)
+
+        assertEquals(CoapCode.UNAUTHORIZED, client.post(setup.uri("/button")).code)
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code)
+
+        assertEquals(1, setup.pressed)
+        assertEquals(2, setup.newRequests())
+    }
+
+    /** RFC 7967: nobody would hear that the server does not know the context. */
+    @Test
+    fun rfc7967ASilentRequestFailsUntilThereIsAContext() = test { setup ->
+        val client = setup.client()
+        val silent = CoapRequest.Builder(CoapCode.POST, CoapUri.parse(setup.uri("/button"))).nonConfirmable().build()
+
+        val refused = assertFailsWith<CoapException> { client.send(silent) }
+        assertEquals(CoapException.Reason.SECURITY, refused.reason)
+        assertTrue("wants a response first" in refused.message.orEmpty(), refused.message)
+        assertEquals(0, setup.newRequests())
+
+        client.post(setup.uri("/button"))
+        client.send(silent)
+        delay(1.seconds)
+        assertEquals(2, setup.pressed)
+    }
+
+    /**
+     * RFC 9177 §4.3: the blocks of a body do not wait for each other, so none of them can be request #1. Any other
+     * request brings the context: one before, one that is under way, or the probe that asks whether the server has
+     * Q-Block.
+     */
+    @Test
+    fun rfc9177Section4_3AQBlockBodyNeedsAContextFirst() = test { setup ->
+        val big = body(5_000)
+        val association = association()
+        val client = setup.client(association, qBlock = QBlockMode.ASSUME_SUPPORTED)
+        val refused = assertFailsWith<CoapException> { client.put(setup.uri("/body"), big) }
+        assertEquals(CoapException.Reason.SECURITY, refused.reason)
+        assertTrue("send a request of one message first" in refused.message.orEmpty(), refused.message)
+        assertEquals(0, setup.newRequests())
+
+        client.post(setup.uri("/button"))
+        assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), big).code)
+        assertContentEquals(big, client.get(setup.uri("/body")).payload)
+
+        association.renew()
+        assertContentEquals(big, client.get(setup.uri("/body")).payload, "a request for a body is one message")
+        association.renew()
+        setup.newRequests()
+        val underWay = async { client.post(setup.uri("/button")).code }
+        while (setup.wire.none { it.isRequest }) yield()
+        assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), big).code)
+        assertEquals(CoapCode.CHANGED, underWay.await())
+
+        assertEquals(CoapCode.CHANGED, setup.client(qBlock = QBlockMode.PROBE).put(setup.uri("/body"), big).code)
+        assertEquals(3, setup.stored.size)
+        setup.stored.forEach { assertContentEquals(big, it) }
+    }
+
+    /** The server has none of the blocks any more, and the client does not begin again with a Q-Block body. */
+    @Test
+    fun rfc9177Section4_3ARestartEndsAQBlockUpload() = test { setup ->
+        val client = setup.client(qBlock = QBlockMode.ASSUME_SUPPORTED)
+        client.post(setup.uri("/button"))
+        setup.restartServerAfter(1)
+        client.post(setup.uri("/button"))
+
+        val failure = assertFailsWith<CoapException> { client.put(setup.uri("/body"), body(20_000)) }
+
+        assertEquals(CoapException.Reason.SECURITY, failure.reason, failure.message)
+        assertEquals(emptyList(), setup.stored)
+        assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), body(20_000)).code)
+    }
+
+    /** RFC 8613 §8.2: what came without protection may be anybody's, so the client keeps its context. */
+    @Test
+    fun rfc8613AppendixB2AnUnprotectedErrorStartsNothing() = test { setup ->
+        val client = setup.client()
+        client.post(setup.uri("/button"))
+        setup.newRequests()
+        setup.arrival = { response ->
+            response.toBuilder().apply {
+                code = CoapCode.UNAUTHORIZED
+                replaceOptions(OptionSet.EMPTY)
+                payload = ByteArray(0)
+            }.build()
+        }
+        unverified { client.post(setup.uri("/button")) }
+        assertEquals(1, setup.newRequests())
+        setup.arrival = { it }
+
+        assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code)
+        assertEquals(1, setup.newRequests(), "in the same context")
+    }
+
+    private companion object {
+        /** So that a body goes in blocks on a connection, too. */
+        val SMALL_MESSAGES = ReliableTransportConfig(maxMessageSize = 1152)
+    }
+}
+
+/** [RederivationOverLinksTest] over datagrams (RFC 7252). */
+class RederivationOverDatagramsTest : RederivationOverLinksTest() {
+    override fun link(network: InMemoryNetwork, connections: InMemoryConnections): InMemoryLink =
+        InMemoryLink.Datagrams(network)
+}
+
+/** [RederivationOverLinksTest] on connections (RFC 8323). */
+class RederivationOverConnectionsTest : RederivationOverLinksTest() {
+    override fun link(network: InMemoryNetwork, connections: InMemoryConnections): InMemoryLink =
+        InMemoryLink.Connections(connections)
+}

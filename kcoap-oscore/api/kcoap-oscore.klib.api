@@ -58,6 +58,14 @@ abstract interface dev.kcoap.oscore/SequenceNumberStore { // dev.kcoap.oscore/Se
     abstract suspend fun store(kotlin/String, kotlin/Long) // dev.kcoap.oscore/SequenceNumberStore.store|store(kotlin.String;kotlin.Long){}[0]
 }
 
+final class dev.kcoap.oscore/ClientRederivation : dev.kcoap.oscore/ClientContextResolver { // dev.kcoap.oscore/ClientRederivation|null[0]
+    constructor <init>(dev.kcoap.oscore/SecurityContextParameters, dev.kcoap.crypto/CryptoBackend) // dev.kcoap.oscore/ClientRederivation.<init>|<init>(dev.kcoap.oscore.SecurityContextParameters;dev.kcoap.crypto.CryptoBackend){}[0]
+
+    final fun renew() // dev.kcoap.oscore/ClientRederivation.renew|renew(){}[0]
+    final fun toString(): kotlin/String // dev.kcoap.oscore/ClientRederivation.toString|toString(){}[0]
+    final suspend fun contextFor(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapMessage): dev.kcoap.oscore/SecurityContext // dev.kcoap.oscore/ClientRederivation.contextFor|contextFor(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapMessage){}[0]
+}
+
 final class dev.kcoap.oscore/EphemeralSequenceNumberStore : dev.kcoap.oscore/SequenceNumberStore { // dev.kcoap.oscore/EphemeralSequenceNumberStore|null[0]
     constructor <init>() // dev.kcoap.oscore/EphemeralSequenceNumberStore.<init>|<init>(){}[0]
 
@@ -188,4 +196,13 @@ final class dev.kcoap.oscore/SecurityContextParameters { // dev.kcoap.oscore/Sec
     final fun masterSalt(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSalt|masterSalt(){}[0]
     final fun masterSecret(): kotlin/ByteArray // dev.kcoap.oscore/SecurityContextParameters.masterSecret|masterSecret(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.oscore/SecurityContextParameters.toString|toString(){}[0]
+}
+
+final class dev.kcoap.oscore/ServerRederivation : dev.kcoap.oscore/SecurityContextRepository { // dev.kcoap.oscore/ServerRederivation|null[0]
+    constructor <init>(kotlin.collections/List<dev.kcoap.oscore/SecurityContextParameters>, dev.kcoap.crypto/CryptoBackend, kotlin.time/TimeSource = ...) // dev.kcoap.oscore/ServerRederivation.<init>|<init>(kotlin.collections.List<dev.kcoap.oscore.SecurityContextParameters>;dev.kcoap.crypto.CryptoBackend;kotlin.time.TimeSource){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.oscore/ServerRederivation.toString|toString(){}[0]
+    final suspend fun add(dev.kcoap.oscore/SecurityContextParameters) // dev.kcoap.oscore/ServerRederivation.add|add(dev.kcoap.oscore.SecurityContextParameters){}[0]
+    final suspend fun find(kotlin/ByteArray, kotlin/ByteArray?): dev.kcoap.oscore/SecurityContext? // dev.kcoap.oscore/ServerRederivation.find|find(kotlin.ByteArray;kotlin.ByteArray?){}[0]
+    final suspend fun remove(kotlin/ByteArray): kotlin/Boolean // dev.kcoap.oscore/ServerRederivation.remove|remove(kotlin.ByteArray){}[0]
 }
