@@ -77,7 +77,7 @@ as dependencies of these. Every artifact below is in `kcoap-bom`.
 | OSCORE without kcoap's stack (a proxy, another CoAP stack) | `kcoap-oscore`, `kcoap-crypto-default` | On `kcoap-coap-message` only; the caller takes over the duties the [kcoap-oscore README](../kcoap-oscore/README.md) lists |
 | EDHOC, then OSCORE, over CoAP | `kcoap-edhoc-oscore`, `kcoap-crypto-default` | `EdhocServer`, `EdhocResource`, `EdhocClientHandshake`, `PeerSecurity`; brings `kcoap-edhoc`, `kcoap-oscore` and `kcoap-coap` |
 | EDHOC over another carrier | `kcoap-edhoc`, `kcoap-crypto-default` | The sans-IO `EdhocInitiator` and `EdhocResponder`, independent of CoAP |
-| Post-quantum EDHOC (suite -24: ML-KEM-512, ML-DSA-44) | add `kcoap-crypto-bc` | JVM and Android only; compose `BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())`. Other targets do not run suite -24 yet (roadmap E3) |
+| Post-quantum EDHOC (suite -24: ML-KEM-512, ML-DSA-44) | add `kcoap-crypto-pq`, or on the JVM and Android `kcoap-crypto-bc` | `PostQuantumCryptoBackend(classical = DefaultCryptoBackend())` runs on every target, `BouncyCastleCryptoBackend` is the better choice where it runs ([which when](../kcoap-crypto-pq/README.md#which-module-when)) |
 | Tests without a network | `kcoap-testkit` (test scope) | A lossy in-memory network and in-memory TCP and WebSocket connections on virtual time |
 | A crypto backend of your own (key store, HSM) | `kcoap-crypto`; `kcoap-crypto-testsuite` (test scope) | The `CryptoBackend` SPI and the conformance suite every backend's tests extend ([key stores](../kcoap-crypto/README.md#keys-in-a-key-store)) |
 
@@ -329,14 +329,21 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
 
 ## Post-quantum EDHOC
 
-On the JVM and Android, `kcoap-crypto-bc` adds ML-KEM and ML-DSA to the platform's classical cryptography (and on
-Android the X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks), and
-EDHOC then also runs suite -24 (ML-KEM-512, ML-DSA-44; libedhoc's private suite of draft-ietf-lake-pqsuites):
+With a backend that adds ML-KEM and ML-DSA to the platform's classical cryptography, EDHOC also runs suite -24
+(ML-KEM-512, ML-DSA-44; libedhoc's private suite of draft-ietf-lake-pqsuites). There are two, and an application takes
+one of them:
 
 ```kotlin
-// JVM and Android: ML-KEM and ML-DSA from Bouncy Castle, everything else from the platform.
-val postQuantum = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
+// Every target: ML-KEM and ML-DSA in common Kotlin, everything else from the platform.
+val postQuantum = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())
+
+// JVM and Android: the same algorithms from Bouncy Castle, several times faster.
+val postQuantumOnTheJvm = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 ```
+
+The first is `kcoap-crypto-pq`, kcoap's own code, which nobody outside the project has audited
+([what it cannot promise](../kcoap-crypto-pq/README.md#side-channels)). The second is `kcoap-crypto-bc`, which on
+Android also adds the X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks.
 
 Pass `postQuantum` wherever `crypto` goes above, list `CipherSuite.SUITE_PQC_1` in the configurations, and give each
 side an ML-DSA-44 credential (a `CoseKey` of type `AKP` with `SignatureAlgorithm.ML_DSA_44`). Its message_2 and

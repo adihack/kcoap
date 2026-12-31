@@ -268,7 +268,6 @@
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocEndpointFuzzTest.kt
 5 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocProtection.kt
 3 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt
-4 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/PostQuantumCombinedFlowTest.kt
 7 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/ThrowsDeclarationsTest.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocInitiator.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocResponder.kt

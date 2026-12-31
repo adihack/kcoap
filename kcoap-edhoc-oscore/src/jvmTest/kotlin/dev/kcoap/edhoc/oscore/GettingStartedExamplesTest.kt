@@ -25,6 +25,7 @@ import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CipherSuite
@@ -208,8 +209,11 @@ class GettingStartedExamplesTest {
         client.close()
     }
 
-    // JVM and Android: ML-KEM and ML-DSA from Bouncy Castle, everything else from the platform.
-    val postQuantum = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
+    // Every target: ML-KEM and ML-DSA in common Kotlin, everything else from the platform.
+    val postQuantum = PostQuantumCryptoBackend(classical = DefaultCryptoBackend())
+
+    // JVM and Android: the same algorithms from Bouncy Castle, several times faster.
+    val postQuantumOnTheJvm = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())
 
     fun reliableClient(scope: CoroutineScope): CoapClient =
         CoapClient(listOf(KtorTcpConnector(), KtorTlsConnector(), KtorWebSocketConnector()), scope)

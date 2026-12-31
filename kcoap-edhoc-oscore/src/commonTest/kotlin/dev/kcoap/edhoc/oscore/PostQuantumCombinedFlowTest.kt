@@ -7,7 +7,7 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CipherSuite
@@ -34,13 +34,12 @@ import kotlin.time.Duration.Companion.seconds
  * fits no datagram, so it always takes the sequential flow (RFC 9668 §3.2.2 step 3.1).
  */
 class PostQuantumCombinedFlowTest {
-    private val crypto = InstantCrypto(BouncyCastleCryptoBackend(classical = DefaultCryptoBackend()))
+    private val crypto = InstantCrypto(PostQuantumCryptoBackend(classical = DefaultCryptoBackend()))
 
     private suspend fun credential(subject: String, kid: Byte): LocalCredential {
         val keys = crypto.generateKeyPair(KeyType.ML_DSA_44)
-        val key = CoseKey(
-            CoseKeyType.AKP, null, keys.publicKey, kid = byteArrayOf(kid), algorithm = SignatureAlgorithm.ML_DSA_44.coseId,
-        )
+        val algorithm = SignatureAlgorithm.ML_DSA_44.coseId
+        val key = CoseKey(CoseKeyType.AKP, null, keys.publicKey, kid = byteArrayOf(kid), algorithm = algorithm)
         return LocalCredential(
             AuthenticationCredential.ccs(CwtClaimsSet(subject, key)),
             CredentialIdentifier.KeyId(byteArrayOf(kid)),
@@ -55,7 +54,8 @@ class PostQuantumCombinedFlowTest {
         val server = credential("server", 0x05)
         val network = InMemoryNetwork(backgroundScope, Random(5))
         network.conditions = LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = 20.milliseconds)
-        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), Peers.of(client, server, crypto)) { _, contexts ->
+        val peers = Peers.of(client, server, crypto)
+        val stack = edhocStack(crypto, InMemoryLink.Datagrams(network), peers) { _, contexts ->
             EdhocServer(responder(crypto, server, client), crypto, contexts, timeSource = testScheduler.timeSource)
         }
         val protection = stack.startCombined(initiator(crypto, client, server))
@@ -93,17 +93,19 @@ class PostQuantumCombinedFlowTest {
         stack.close()
     }
 
-    private fun initiator(crypto: CryptoBackend, client: LocalCredential, server: LocalCredential) = EdhocInitiatorConfig(
-        method = EdhocMethod.SIGNATURE_SIGNATURE,
-        cipherSuites = listOf(CipherSuite.SUITE_PQC_1),
-        credentials = listOf(client),
-        credentialResolver = TrustedCredentials(crypto, listOf(server.credential)),
-    )
+    private fun initiator(crypto: CryptoBackend, client: LocalCredential, server: LocalCredential) =
+        EdhocInitiatorConfig(
+            method = EdhocMethod.SIGNATURE_SIGNATURE,
+            cipherSuites = listOf(CipherSuite.SUITE_PQC_1),
+            credentials = listOf(client),
+            credentialResolver = TrustedCredentials(crypto, listOf(server.credential)),
+        )
 
-    private fun responder(crypto: CryptoBackend, server: LocalCredential, client: LocalCredential) = EdhocResponderConfig(
-        methods = setOf(EdhocMethod.SIGNATURE_SIGNATURE),
-        cipherSuites = listOf(CipherSuite.SUITE_PQC_1),
-        credentials = listOf(server),
-        credentialResolver = TrustedCredentials(crypto, listOf(client.credential)),
-    )
+    private fun responder(crypto: CryptoBackend, server: LocalCredential, client: LocalCredential) =
+        EdhocResponderConfig(
+            methods = setOf(EdhocMethod.SIGNATURE_SIGNATURE),
+            cipherSuites = listOf(CipherSuite.SUITE_PQC_1),
+            credentials = listOf(server),
+            credentialResolver = TrustedCredentials(crypto, listOf(client.credential)),
+        )
 }
