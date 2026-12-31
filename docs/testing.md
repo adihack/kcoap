@@ -322,7 +322,8 @@ libraries, without building them.
 JavaScript and Python of the website, the samples and the tools, on every push to `main`, every pull request and once a
 week. It compiles the JVM main source sets for that, since Kotlin is analysed while it compiles; code that only the
 native and web targets have is not seen. A new Kotlin version needs a CodeQL that knows it: the job says so when it does
-not. Findings are in the repository's Security tab and as comments on the pull request.
+not. Until CodeQL supports Kotlin 2.5, this job compiles with 2.4.21, so kcoap's JVM code has to compile with both.
+Findings are in the repository's Security tab and as comments on the pull request.
 
 Three more workflows do not need a build either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
 ([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
