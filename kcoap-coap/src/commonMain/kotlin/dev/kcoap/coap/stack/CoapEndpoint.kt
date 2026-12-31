@@ -16,6 +16,8 @@ import dev.kcoap.transport.Connector
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -70,6 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * val client = CoapClient(endpoint)
  * ```
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class CoapEndpoint private constructor(
     datagramTransport: DatagramTransport?,
     connectors: List<Connector>,
@@ -158,8 +161,16 @@ public class CoapEndpoint private constructor(
     /** RFC 8323 connections: a [ConnectionLink] per peer, opened through [connectors] or accepted from [listeners]. */
     private val connections = ReliableConnections(this, connectors, listeners, this.scope, config)
 
-    @Volatile
-    internal var requestHandler: RequestHandler? = null
+    /** The server of this endpoint, which has one at most ([serveWith], [stopServing]). */
+    private val requestHandler = AtomicReference<RequestHandler?>(null)
+
+    /** Hands requests to [handler] from now on. False if they go to another one already. */
+    internal fun serveWith(handler: RequestHandler): Boolean = requestHandler.compareAndSet(null, handler)
+
+    /** Requests are rejected from now on, unless they go to another one than [handler]. */
+    internal fun stopServing(handler: RequestHandler) {
+        requestHandler.compareAndSet(handler, null)
+    }
 
     /**
      * Whether the peers support Q-Block (RFC 9177 §4.1), as the clients of this endpoint found out; shared by
@@ -751,7 +762,7 @@ public class CoapEndpoint private constructor(
         datagram?.close(cause)
         open.forEach { it.fail(cause) }
         // Each step runs even when one before it failed, so the endpoint always ends.
-        closingStep("stop the server") { requestHandler?.onEndpointClosed() }
+        closingStep("stop the server") { requestHandler.load()?.onEndpointClosed() }
         closingStep("close the connections") { connections.close() }
         datagram?.closeTransport()
         // Not joined: this may run on one of the endpoint's own coroutines, such as a handler.
@@ -794,7 +805,7 @@ public class CoapEndpoint private constructor(
      */
     internal suspend fun onRequest(link: PeerLink, message: CoapMessage, sequence: Long = -1) {
         val request = InboundRequest(link, message, sequence)
-        val handler = requestHandler
+        val handler = requestHandler.load()
         if (handler == null) {
             if (link.capabilities.hasReset) {
                 request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
@@ -983,7 +994,7 @@ public class CoapEndpoint private constructor(
         }
         forgetPeer(peer)
         bound.forEach { it.fail(cause) }
-        requestHandler?.onSessionEnded(peer)
+        requestHandler.load()?.onSessionEnded(peer)
     }
 
     private fun emit(event: EndpointEvent) {

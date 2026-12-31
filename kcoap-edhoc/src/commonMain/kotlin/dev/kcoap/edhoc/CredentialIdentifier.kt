@@ -9,6 +9,7 @@ import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborTag
 import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.CborWriter
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseHeader
 import dev.kcoap.cose.Cwt
@@ -93,7 +94,12 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
 
         override val isByValue: Boolean get() = true
 
-        /** The end-entity certificate as a credential; CRED_x is the end-entity certificate only (RFC 9528 §3.5.2). */
+        /**
+         * The end-entity certificate as a credential; CRED_x is the end-entity certificate only (RFC 9528 §3.5.2).
+         *
+         * @throws dev.kcoap.crypto.x509.CertificateFormatException as [AuthenticationCredential.x509] does.
+         */
+        @Throws(KcoapException::class)
         public fun endEntityCredential(): AuthenticationCredential = AuthenticationCredential.x509(chain[0])
 
         override fun toString(): String = "X509Chain(${chain.size} certificates)"
@@ -106,7 +112,13 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
 
         override val isByValue: Boolean get() = true
 
-        /** The carried credential; CRED_x is the CCS. */
+        /**
+         * The carried credential; CRED_x is the CCS.
+         *
+         * @throws IllegalArgumentException as [AuthenticationCredential.ccs] does, also for a key that a peer sent and
+         *   kcoap does not support.
+         */
+        @Throws(IllegalArgumentException::class)
         public fun credential(): AuthenticationCredential = AuthenticationCredential.ccs(claimsSet)
 
         override fun toString(): String = "Kccs($claimsSet)"
@@ -123,6 +135,7 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
          *
          * @throws CborException when [token] does not begin like a CWT.
          */
+        @Throws(KcoapException::class)
         public constructor(token: ByteArray) : this(map(CoseHeader.KCWT, Cwt.untagged(token)), Cwt.untagged(token))
 
         /** The token without tags, which is CRED_x (RFC 9528 §3.5.2). */
@@ -132,8 +145,12 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
 
         /**
          * The carried credential. **Nobody has checked who issued it**; [TrustedCredentials] does that with a
-         * [dev.kcoap.cose.CwtValidator]. Throws what [AuthenticationCredential.cwt] throws.
+         * [dev.kcoap.cose.CwtValidator].
+         *
+         * @throws CborException as [AuthenticationCredential.cwt] does.
+         * @throws IllegalArgumentException as that does, also for a key that a peer sent and kcoap does not support.
          */
+        @Throws(KcoapException::class, IllegalArgumentException::class)
         public fun credential(): AuthenticationCredential = AuthenticationCredential.cwt(untagged)
 
         override fun toString(): String = "Kcwt(${untagged.size} bytes)"

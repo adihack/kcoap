@@ -302,9 +302,10 @@ fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
   in memory in plaintext until it is evicted, so call `clearCache()` when a user signs out.
 - **Bounds.** `maxEntries` (256) and `maxBytes` (4 MiB, with options and bookkeeping counted) bound it; the response used
   longest ago goes first, and a larger one is not kept.
-- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), with a block or an observation of their
-  own, or to a proxy. A body that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so
-  validating it brings the whole body again.
+- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), or with a block, an observation, a
+  Proxy-Scheme or a Proxy-Uri of their own. Those of a client with `proxy` are cached, for each server apart. A body
+  that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so validating it brings the
+  whole body again.
 
 ## Client and server on one port
 
@@ -346,10 +347,10 @@ class DeviceApi(private val security: ClientMessageSecurity) {
 ```
 
 `requestTimeout = requestTimeout` with a property of your class compiles and sets nothing. Where that would weaken
-security it does not compile: `security` of the client's configuration, `access` and `freshness` of a resource and
-`payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is nearer than
-the option, so with one of those `this.security = security` sets the option.) Values are checked when the configuration
-is built, which throws `IllegalArgumentException` for one out of range.
+security it does not compile: `security` and `proxy` of the client's configuration, `access` and `freshness` of a
+resource and `payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is
+nearer than the option, so with one of those `this.security = security` sets the option.) Values are checked when the
+configuration is built, which throws `IllegalArgumentException` for one out of range.
 
 `TransmissionParameters` holds RFC 7252 §4.8's ACK_TIMEOUT, ACK_RANDOM_FACTOR, MAX_RETRANSMIT, NSTART,
 PROBING_RATE and MAX_LATENCY and derives EXCHANGE_LIFETIME and the other §4.8.2 values. Interceptors see

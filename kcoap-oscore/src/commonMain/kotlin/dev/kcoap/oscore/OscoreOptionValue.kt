@@ -1,6 +1,7 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.common.ByteArrayBuilder
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 
 /**
@@ -60,6 +61,7 @@ public class OscoreOptionValue(
         private const val RESERVED_FLAGS = 0xE0
 
         /** @throws OscoreException with [OscoreError.DECODE_FAILED] for malformed values. */
+        @Throws(KcoapException::class)
         public fun decode(value: ByteArray): OscoreOptionValue {
             if (value.isEmpty()) return OscoreOptionValue()
             val flags = value[0].toInt() and 0xFF

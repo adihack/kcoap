@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * The COSE Working Group's examples of messages for one signer or recipient, among them those of RFC 9052 Appendix C
@@ -44,6 +45,9 @@ class CoseVectorsTest {
     /** Keys on P-521 and Ed448, which no COSE_Key of kcoap's has. */
     private val unsupportedKey = listOf("ecdsa-examples/ecdsa-sig-03", "eddsa-examples/eddsa-sig-02")
 
+    /** Android 8, for one, has no ChaCha20-Poly1305, and Chrome's WebCrypto has no AES with a key of 192 bits. */
+    private val missingSomewhere = listOf(AeadAlgorithm.CHACHA20_POLY1305, AeadAlgorithm.A192GCM)
+
     private fun List<CoseExample>.accepted() =
         filter { !it.mustFail && it.name !in unprotectedAlgorithm + unsupportedAlgorithm + unsupportedKey }
 
@@ -69,14 +73,20 @@ class CoseVectorsTest {
         }
     }
 
-    /** Ed25519 has one signature for a key and a message (RFC 8032 §5.1.6), so the example can be made again. */
+    /**
+     * Ed25519 has one signature for a key and a message (RFC 8032 §5.1.6), so the example can be made again. A backend
+     * may add randomness all the same, as Apple's CryptoKit does, and then its own message must verify.
+     */
     @Test
     fun rfc9053Section2_2TheEdDsaExampleIsRecreated() = runTest {
         val example = SIGN1_EXAMPLES.single { it.name == "eddsa-examples/eddsa-sig-01" }
         val key = publicKeyOf(example)
         val pair = crypto.importKeyPair(key.curve!!.keyType, example.privateKey.hexToBytes(), key.rawPublicKey())
         val headers = CoseSign1.decode(example.message.hexToBytes()).headers
-        assertEquals(example.message, CoseSign1.sign(content, pair.privateKey, crypto, headers).encode().toHex())
+        val own = CoseSign1.sign(content, pair.privateKey, crypto, headers)
+        assertEquals(EXAMPLE_CONTENT, own.verify(key, crypto).decodeToString())
+        val again = CoseSign1.sign(content, pair.privateKey, crypto, headers)
+        if (own.encode() contentEquals again.encode()) assertEquals(example.message, own.encode().toHex())
     }
 
     @Test
@@ -104,7 +114,7 @@ class CoseVectorsTest {
             val message = CoseEncrypt0.decode(example.message.hexToBytes())
             val algorithm = checkNotNull(AeadAlgorithm.fromCoseId(message.headers.algorithm!!.asInt()))
             if (!crypto.supports(algorithm)) {
-                assertEquals(AeadAlgorithm.CHACHA20_POLY1305, algorithm, "the only one that a platform may lack")
+                assertTrue(algorithm in missingSomewhere, "$algorithm is there on every platform")
                 assertRefused(Reason.ALGORITHM, example, algorithm)
                 continue
             }

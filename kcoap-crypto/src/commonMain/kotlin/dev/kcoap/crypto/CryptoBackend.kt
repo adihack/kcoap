@@ -1,6 +1,7 @@
 package dev.kcoap.crypto
 
 import dev.kcoap.common.wipe
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The single seam between protocol code and cryptography, in the spirit of libedhoc's crypto vtable:
@@ -12,7 +13,7 @@ import dev.kcoap.common.wipe
  *
  * Only the symmetric primitives are required. Asymmetric operations default to throwing
  * [UnsupportedAlgorithmException], so an OSCORE-only deployment can use a minimal backend. Backends
- * override what they support; see `DefaultCryptoBackend` and `BouncyCastleCryptoBackend`.
+ * override what they support; see `DefaultCryptoBackend`, `PostQuantumCryptoBackend` and `BouncyCastleCryptoBackend`.
  *
  * **Threads.** One backend serves a whole endpoint, so every operation may run many times at once and on any thread.
  * The same holds for the [Aead]s and [AesBlockCipher]s it makes: an OSCORE context has one for each direction and uses
@@ -40,7 +41,7 @@ import dev.kcoap.common.wipe
  * and [aesBlockCipher], which the backend owns.
  *
  * A decorator (`CryptoBackend by delegate`) forwards `supports` to its delegate, so one that adds
- * algorithms, as `BouncyCastleCryptoBackend` adds ML-KEM and ML-DSA, must also override the matching
+ * algorithms, as `PostQuantumCryptoBackend` adds ML-KEM and ML-DSA, must also override the matching
  * `supports` members.
  */
 public interface CryptoBackend {
@@ -247,6 +248,7 @@ public interface Aead {
     public suspend fun encrypt(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray
 
     /** @throws AeadAuthenticationException when the tag does not verify; no plaintext is released. */
+    @Throws(AeadAuthenticationException::class, CancellationException::class)
     public suspend fun decrypt(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray): ByteArray
 }
 

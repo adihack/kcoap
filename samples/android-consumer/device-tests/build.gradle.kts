@@ -50,7 +50,7 @@ android {
     }
 }
 
-/** All tests in one jar: kcoap-oscore and kcoap-edhoc-oscore compile the fuzz tests of the modules below them again. */
+/** All tests in one jar. Helpers that several modules compile, such as those of the fuzz tests, are in it once. */
 val mergeTestJars = tasks.register<Jar>("mergeTestJars") {
     archiveBaseName = "kcoap-tests"
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -62,6 +62,12 @@ val mergeTestJars = tasks.register<Jar>("mergeTestJars") {
         if (!missing.isEmpty) {
             val names = missing.joinToString { it.name }
             throw GradleException("Run ./gradlew jvmTestJar in the repository's root first. Missing: $names")
+        }
+        val classes = jars.flatMap { jar -> ZipFile(jar).use { zip -> zip.entries().toList().map { it.name } } }
+            .filter { it.endsWith("Test.class") }
+        val twice = classes.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        if (twice.isNotEmpty()) {
+            throw GradleException("Two modules have these test classes, and only one of each would run: $twice")
         }
     }
 }

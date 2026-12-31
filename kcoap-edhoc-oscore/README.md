@@ -198,12 +198,15 @@ handshake as `contexts`, and removes the contexts it no longer uses from its `re
 **New keys without a handshake.** `EdhocSession.keyUpdate(context)` (RFC 9528 Appendix H) replaces the keys of a session
 that both sides kept, and `oscoreContext` derives the next OSCORE context from them, with the same identifiers. Both need
 the same `context`, which kcoap leaves to the application: here the client chooses it and sends it under the old keys.
+Handlers run at the same time, so the server takes one update of a session after the other, with a `Mutex` per session.
 Make the `EdhocServer` and the handshake with `keepsSessionKeys = true` for this, or the sessions have no keys to update.
 
 ```kotlin
 // Server: the handler of a resource "rekey", with the session its EdhocSessionListener kept for this client.
-session.keyUpdate(payload)
-val fresh = session.oscoreContext(crypto)
+val fresh = updating.withLock {
+    session.keyUpdate(payload)
+    session.oscoreContext(crypto)
+}
 contexts.remove(old)
 contexts.addIfAbsent(fresh)
 CoapResponse.changed() // goes out under the old context, as the request came
@@ -270,8 +273,8 @@ after it probes.
   responses that are not EDHOC as `EdhocTransferException` (`EdhocOscoreTest`). A client run that fails while
   waiting for message_2 (the exchange throws, a 4.04, cancellation) or after message_3 (rejected, a sequence
   number store failing) aborts its Initiator, wipes X and destroys its session
-  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds leaves the session to its
-  owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
+  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds wipes the keys of the session
+  too, unless it was told to keep them (`aCompletedHandshakeWipesTheSessionsKeysUnlessToldToKeepThem`).
 - The sequential flow through a real client and server in virtual time, over datagrams and connections
   (`EdhocOverLinksTest`): with and without message_4, at the path discovery found, with messages that go block-wise,
   over a network that loses, repeats and delays messages, a message_3 sent twice, and the errors of each side as the

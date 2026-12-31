@@ -185,4 +185,15 @@ class InMemoryConnectionsTest {
         assertEquals("InMemoryConnectionListener(Tcp(host=::1, port=5684, usesTls=true))", secure.toString())
         assertEquals("InMemoryConnections.connector", connections.connector.toString())
     }
+
+    /** Whoever comes first, no side stays open that nobody has: the client would wait for an answer. */
+    @Test
+    fun aListenerThatClosesWhileAClientConnectsLeavesNothingOpen() = runTest {
+        Stress.run(iterations = 200) {
+            val connections = InMemoryConnections()
+            val listener = connections.listen(5683)
+            Stress.race<Any>({ connections.connector.connect(Endpoint.Tcp("127.0.0.1", 5683)) }, { listener.close() })
+            assertTrue(connections.connections().all { it.isClosed })
+        }
+    }
 }

@@ -4,13 +4,17 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.common.hexToBytes
@@ -18,11 +22,15 @@ import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.ConnectionIdentifierProvider
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
+import dev.kcoap.oscore.ClientRederivation
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
 import dev.kcoap.oscore.OscoreOptionValue
+import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.oscore.SecurityContext
+import dev.kcoap.oscore.SecurityContextParameters
+import dev.kcoap.oscore.ServerRederivation
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
@@ -62,13 +70,14 @@ class EdhocThroughProxyTest {
         front: InMemoryLink.Connections? = null,
         repository: MutableSecurityContextRepository = InMemoryContextRepository(),
         identifiers: ConnectionIdentifierProvider = ConnectionIdentifierProvider.Random,
+        others: List<String> = emptyList(),
     ): Behind {
         val network = InMemoryNetwork(backgroundScope, Random(1))
         lateinit var gateway: Gateway
         val stack = edhocStack(
             crypto, udp = network, front = front, repository = repository,
             proxy = { server ->
-                gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server, front)
+                gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server, front, others)
                 gateway.uri
             },
             edhoc = { them, contexts ->
@@ -212,6 +221,35 @@ class EdhocThroughProxyTest {
         assertEquals(4, stack.contexts.added, "one session for each handshake")
         assertEquals(4, stack.stored.size)
         assertEquals(0, behind.proxy.server.stats().proxiedExchanges)
+        stack.close()
+    }
+
+    /** One `PeerSecurity` has both kinds of servers, and nothing is sent to one in the context of the other. */
+    @Test
+    fun aServerWithAPreSharedKeyMayBeBehindTheSameProxy() = runTest {
+        val other = CoapUri.parse("coap://192.0.2.77")
+        val behind = behindAProxy(others = listOf("$other"))
+        val stack = behind.stack
+        val secret = ByteArray(16) { 7 }
+        val clients = ServerRederivation(
+            listOf(SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(0))), crypto,
+        )
+        CoapServer(
+            CoapEndpoint(
+                behind.network.attach(Endpoint.Udp(other.host, other.port)), backgroundScope,
+                CoapEndpointConfig { timeSource = testScheduler.timeSource },
+            ),
+            CoapServerConfig(security = OscoreServer(clients)),
+        ) { resource("lights") { get { CoapResponse.content("off") } } }
+        val association = ClientRederivation(SecurityContextParameters(secret, byteArrayOf(0), byteArrayOf(1)), crypto)
+
+        stack.security.install(stack.client, stack.base, OscoreClient(stack.handshake().run().oscore))
+        stack.security.install(stack.client, other, OscoreClient(association))
+
+        repeat(2) {
+            assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+            assertEquals("off", stack.client.get("coap://192.0.2.77/lights").payloadAsText())
+        }
         stack.close()
     }
 

@@ -11,7 +11,9 @@ import dev.kcoap.coap.security.ResponseVerification
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
+import dev.kcoap.coap.security.proxiedOrigin
 import dev.kcoap.common.InternalKcoapApi
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.readUnsigned
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
@@ -20,6 +22,7 @@ import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -32,14 +35,20 @@ import kotlinx.coroutines.sync.withLock
  * with the same IDs (RFC 8613 §4.1.3.2: "Different servers SHALL have different security contexts"). OSCORE does not
  * protect the address, Uri-Host, Uri-Port and Proxy-Scheme of a request. Somebody on the path can therefore send a
  * request meant for one server to another, and whatever has the same context there runs it. So choose by [peer][contextFor],
- * and have an unknown one answered with null. A forward-proxy is one peer for many servers; choose by the Uri-Host of the
- * request then.
+ * and have an unknown one answered with null. A forward-proxy is one peer for many servers, so there choose by
+ * [request.proxiedOrigin(peer)][proxiedOrigin]. Not by the Uri-Host: two servers on two ports of a host have the same, and
+ * one on the proxy's own host has none.
  *
  * A client with a response cache (kcoap-coap's `CoapClientConfig.responseCache`) asks once more for each GET and FETCH,
  * before it looks for a response, so an answer should be quick and change nothing.
  */
 public fun interface ClientContextResolver {
-    /** The context for [request] to [peer], or null for none. */
+    /**
+     * The context for [request] to [peer], or null for none.
+     *
+     * @throws OscoreException when there should be one and it cannot be derived, as in [ClientRederivation].
+     */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext?
 }
 
@@ -223,12 +232,6 @@ public class OscoreClient(
         /** What the context is to a [ClientRederivation], if one derived it. */
         private val run = binding.context.clientRun
 
-        /** What [run] had for [ClientRederivation.Run.answers] when the request went out. */
-        private val answersBefore = run?.answers ?: 0
-
-        /** And for [ClientRederivation.Run.isWrapped]. */
-        private val wasWrapped = run?.isWrapped == true
-
         /** The association that counts this request as one that may bring a context, until the exchange ends. */
         private val counting = AtomicReference(run?.takeIf { it.isUseless }?.association?.also { it.started() })
 
@@ -320,7 +323,7 @@ public class OscoreClient(
 
         /** Every request has a Partial IV of its own, so only a body that needs a context waits for this. */
         override suspend fun onExchangeEnded() {
-            if (!isSilent) run?.ended(answersBefore, wasWrapped)
+            if (!isSilent) binding.form?.let { run?.ended(it) }
             counting.exchange(null)?.ended()
         }
 

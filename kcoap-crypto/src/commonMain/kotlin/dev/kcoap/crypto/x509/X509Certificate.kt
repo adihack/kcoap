@@ -1,5 +1,6 @@
 package dev.kcoap.crypto.x509
 
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
@@ -122,6 +123,7 @@ public class X509Certificate private constructor(
          * @throws CertificateFormatException for malformed DER, a structure that is not a certificate, or a
          *   subject public key [SubjectPublicKeyInfo.decode] rejects. Nothing else, whatever the input.
          */
+        @Throws(KcoapException::class)
         public fun parse(der: ByteArray): X509Certificate {
             val outer = DerReader(der)
             val certificate = outer.read(DerReader.SEQUENCE).reader()

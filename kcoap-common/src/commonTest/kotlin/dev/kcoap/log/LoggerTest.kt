@@ -137,6 +137,18 @@ class LoggerTest {
         assertEquals(1, records.size)
     }
 
+    /** Another thread that configures at the same time is simulated by a change from inside the first one. */
+    @Test
+    fun aChangeAtTheSameTimeIsNotLost() {
+        var other: (() -> Unit)? = { KcoapLogging.configure { level(LogTags.EDHOC, LogLevel.TRACE) } }
+        KcoapLogging.configure {
+            other?.also { other = null }?.invoke()
+            level(LogTags.OSCORE, LogLevel.DEBUG)
+        }
+        assertEquals(LogLevel.TRACE, KcoapLogging.config.levelFor(LogTags.EDHOC))
+        assertEquals(LogLevel.DEBUG, KcoapLogging.config.levelFor(LogTags.OSCORE))
+    }
+
     @Test
     fun clearedLevelInheritsAgain() {
         val config = LogConfig.build {

@@ -117,7 +117,8 @@ when (val answer = validator.validate(chain)) {
   Ed25519, and ML-DSA where the backend has it; validity on a `Clock` you can inject; basicConstraints with
   pathLenConstraint; keyUsage; extendedKeyUsage; names from the device up to the anchor.
 - **What it does not understand, it refuses**: unknown critical extensions, and name constraints, policy constraints
-  and inhibitAnyPolicy even when they are not critical. It also refuses ECDSA with the hash of another curve:
+  and inhibitAnyPolicy even when they are not critical. It also refuses an Ed25519 key of low order, for which anybody
+  can sign, and ECDSA with the hash of another curve:
   OpenSSL signs with SHA-256 by default, so pass it `-sha384` for an authority with a P-384 key. A chain must be
   complete, in order and without extra certificates; the trust anchor may come along at its end.
 - **The identity cannot be forgotten.** A valid chain only says that an authority knows the peer, not that it is the

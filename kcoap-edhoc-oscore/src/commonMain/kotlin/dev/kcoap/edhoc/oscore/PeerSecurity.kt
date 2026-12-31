@@ -59,8 +59,9 @@ import kotlinx.coroutines.sync.withLock
  * Thread safe: [install] and [remove] may run while requests are sent. A request takes the protection that is there
  * when it is protected, and keeps it for its response.
  *
- * An application that uses OSCORE without EDHOC routes its contexts per peer with kcoap-oscore's
- * `OscoreClient(ClientContextResolver)` instead.
+ * A server with a pre-shared key instead of EDHOC has its place here too: [install] an [OscoreClient] with the context, or
+ * with the `ClientRederivation`, of that server. An application without EDHOC needs only kcoap-oscore, whose
+ * `OscoreClient(ClientContextResolver)` chooses the context for each request.
  *
  * @param unprotectedPaths Uri-Paths always sent unprotected, by default the EDHOC resource.
  * @param allowUnprotected whether requests to a server without a protection go out unprotected; false by

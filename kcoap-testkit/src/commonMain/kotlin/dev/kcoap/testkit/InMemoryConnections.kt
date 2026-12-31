@@ -109,7 +109,8 @@ public class InMemoryConnections(private val chunkSize: Int = Int.MAX_VALUE) {
             opened += sides.second
             Triple(sides.first, sides.second, listener)
         }
-        listener.offer(accepted)
+        // The listener may have closed since: then nobody is there to close this side.
+        if (!listener.offer(accepted)) accepted.close()
         return client
     }
 
@@ -159,7 +160,7 @@ public class InMemoryConnectionListener internal constructor(
     internal val clientIdentity: PeerIdentity,
     internal val serverIdentity: PeerIdentity,
 ) : ConnectionListener {
-    private val pending = Channel<Connection>(Channel.UNLIMITED)
+    private val pending = Channel<Connection>(Channel.UNLIMITED) { (it as InMemoryConnection).reset() }
 
     override suspend fun accept(): Connection? = pending.receiveCatching().getOrNull()
 
@@ -170,9 +171,8 @@ public class InMemoryConnectionListener internal constructor(
         connections.unbind(this)
     }
 
-    internal fun offer(connection: Connection) {
-        pending.trySend(connection)
-    }
+    /** Whether the listener takes [connection]; not once it is closed. */
+    internal fun offer(connection: Connection): Boolean = pending.trySend(connection).isSuccess
 
     override fun toString(): String = "InMemoryConnectionListener($localEndpoint)"
 }

@@ -18,7 +18,6 @@ import dev.kcoap.common.asException
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
@@ -120,7 +119,9 @@ internal class ClientObservation(
     val holders = ArrayList<Any>()
 
     private var job: Job? = null
-    private val terminated = AtomicBoolean(false)
+
+    /** What ended the observation, once something did. */
+    private val terminal = AtomicReference<Event?>(null)
 
     @Volatile
     private var exchange: ClientExchange? = null
@@ -218,7 +219,12 @@ internal class ClientObservation(
         job = launched
         // A coroutine launched into a closed endpoint never runs, and one the closing endpoint cancels
         // stops midway; either way the collectors get the endpoint's failure instead of waiting forever.
-        launched.invokeOnCompletion { terminate(Event.Failure(client.endpoint.closedError())) }
+        launched.invokeOnCompletion {
+            terminate(Event.Failure(client.endpoint.closedError()))
+            // After [giveWay] a notification that was under way may have come last, which later collectors would get.
+            val last = terminal.load()
+            if (last != null && mutableEvents.replayCache.lastOrNull() !== last) mutableEvents.tryEmit(last)
+        }
     }
 
     private suspend fun run() {
@@ -535,7 +541,7 @@ internal class ClientObservation(
 
     /** Emits the terminal event, once; the buffer drops the oldest events, so this never suspends or fails. */
     private fun terminate(event: Event) {
-        if (terminated.compareAndSet(false, true)) mutableEvents.tryEmit(event)
+        if (terminal.compareAndSet(null, event)) mutableEvents.tryEmit(event)
     }
 
     /**
@@ -592,34 +598,33 @@ internal class ClientObservation(
     private fun end() {
         val job = job
         job?.cancel()
-        val qBlockRegistered = qBlockRegistered
-        if (qBlockRegistered != null) {
-            client.endpoint.launchGuarded("deregister an observation") {
-                withContext(NonCancellable) {
-                    // Its transfer forgets every token as it ends; the deregistration then takes the token over.
-                    job?.join()
-                    val forget = (client.config.observeCancellation == ObserveCancellation.FORGET || forgetsToken) && capabilities.hasReset
-                    if (!forget && !qBlockEnded) deregister(qBlockRegistered)
-                }
-            }
-            return
-        }
-        val current = exchange ?: return
         client.endpoint.launchGuarded("deregister an observation") {
             withContext(NonCancellable) {
-                // Only who protected a registration can make a deregistration that the server takes (RFC 8613
-                // §4.1.3.5.1).
-                val isForwarded = CoapOptions.OSCORE.number in registration.options
-                val forget = capabilities.hasReset &&
-                    (isForwarded || client.config.observeCancellation == ObserveCancellation.FORGET)
-                // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
-                val isUnanswered = capabilities.hasReset && phase.load() != Phase.ANSWERED
-                if (isUnanswered || forget || !current.isOpen) {
-                    current.cancel()
+                // It may be opening an exchange at this moment, which only it can tell. With Q-Block its transfer forgets
+                // every token as it ends; the deregistration then takes the token over.
+                job?.join()
+                val qBlockRegistered = qBlockRegistered
+                if (qBlockRegistered == null) {
+                    exchange?.let { end(it) }
                     return@withContext
                 }
-                deregister(Registered(current.token, current.protectedRequest))
+                val forget = (client.config.observeCancellation == ObserveCancellation.FORGET || forgetsToken) && capabilities.hasReset
+                if (!forget && !qBlockEnded) deregister(qBlockRegistered)
             }
+        }
+    }
+
+    private suspend fun end(current: ClientExchange) {
+        // Only who protected a registration can make a deregistration that the server takes (RFC 8613 §4.1.3.5.1).
+        val isForwarded = CoapOptions.OSCORE.number in registration.options
+        val forget = capabilities.hasReset &&
+            (isForwarded || client.config.observeCancellation == ObserveCancellation.FORGET)
+        // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
+        val isUnanswered = capabilities.hasReset && phase.load() != Phase.ANSWERED
+        if (isUnanswered || forget || !current.isOpen) {
+            current.cancel()
+        } else {
+            deregister(Registered(current.token, current.protectedRequest))
         }
     }
 

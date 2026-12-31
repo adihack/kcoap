@@ -8,7 +8,8 @@ kotlin {
         commonMain.dependencies {
             api(project(":kcoap-cbor"))
             api(project(":kcoap-crypto"))
-            implementation(project(":kcoap-common"))
+            // CoseException extends KcoapException.
+            api(project(":kcoap-common"))
         }
         commonTest.dependencies {
             implementation(project(":kcoap-testkit"))

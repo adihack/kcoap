@@ -93,10 +93,9 @@ fun Project.configureKcoapLibrary(targets: KcoapTargets) {
                 nodejs {
                     testTask {
                         useMocha {
-                            // Mocha's default of 2 s per test is too short for the full-stack test: EDHOC,
-                            // OSCORE and block-wise transfers on a lossy simulated network, where every
-                            // WebCrypto call is a real asynchronous round trip.
-                            timeout = "60s"
+                            // Above what any test gives runTest, which ends it by itself: after a minute, or
+                            // after the up to 5 minutes that a slow test asks for. Mocha's default is 2 s.
+                            timeout = "6m"
                         }
                     }
                 }

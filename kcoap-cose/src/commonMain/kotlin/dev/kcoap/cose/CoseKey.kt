@@ -10,6 +10,7 @@ import dev.kcoap.cbor.asArray
 import dev.kcoap.cbor.asBytes
 import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
@@ -171,6 +172,10 @@ public class CoseKey(
         /** The public key of an AKP key; it shares label -1 with crv of the other key types. */
         public const val LABEL_AKP_PUB: Int = -1
 
+        // The private part of an EC2 or OKP key (RFC 9053 §7.1.1, §7.2) and of an AKP key (RFC 9964 §3).
+        private const val LABEL_D = -4
+        private const val LABEL_AKP_PRIV = -2
+
         // RFC 9052 §7.1, Table 5.
         private const val OPERATION_VERIFY = 2
         private const val OPERATION_DERIVE_KEY = 7
@@ -189,6 +194,8 @@ public class CoseKey(
          *
          * @throws CborException for a map that is not a COSE_Key kcoap supports, among them
          *   - a map with the same label twice (RFC 9052 §9), since two implementations could read two keys in it;
+         *   - a key with its private part (`d`, or `priv` of an ML-DSA key, RFC 9964 §3): a credential keeps the bytes
+         *     that it was read from, so the peers of an endpoint would get its private key;
          *   - a curve that does not belong to the key type, which RFC 9053 §7.1 says to reject;
          *   - a coordinate, or the `pub` of an ML-DSA key, that does not have the length of its curve or algorithm
          *     (RFC 9053 §7.1.1: leading zeros are kept);
@@ -197,10 +204,14 @@ public class CoseKey(
          *   - an `alg` or a `key_ops` value that is not an integer in the Int range: kcoap knows none given as text,
          *     and dropping one would lift the restriction it puts on the key.
          */
+        @Throws(KcoapException::class)
         public fun fromCbor(map: CborMap): CoseKey {
             if (map.hasDuplicateKeys()) throw CborException("COSE_Key with the same label twice")
             val type = map[LABEL_KTY]?.asInt()?.let(CoseKeyType::fromValue)
                 ?: throw CborException("COSE_Key has a missing or unsupported kty")
+            if (map[if (type == CoseKeyType.AKP) LABEL_AKP_PRIV else LABEL_D] != null) {
+                throw CborException("COSE_Key with its private part, where a public key belongs")
+            }
             val kid = map[LABEL_KID]?.asBytes()
             val algorithm = map[LABEL_ALG]?.asInt()
             val operations = map[LABEL_KEY_OPS]?.asArray()?.items?.map(CborValue::asInt)?.toSet()

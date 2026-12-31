@@ -14,12 +14,14 @@ import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -265,6 +267,29 @@ class TrustedIssuersTest {
         val other = CwtIssuer("fleet.example", coseKeyOf(crypto.generateKeyPair(KeyType.P256), CoseCurve.P_256))
         for (issuers in listOf(arrayOf(issuer(old), other), arrayOf(other, issuer(old)))) {
             assertRefused(CwtRefusal.SIGNATURE, trusting(*issuers), signedBy(new, kid = null))
+        }
+    }
+
+    /**
+     * An issuer on its way from ES256 to ML-DSA has both keys here. What helps the operator is that the backend lacks
+     * ML-DSA, not that the token is under another key than the old one.
+     */
+    @Test
+    fun anAlgorithmThatTheBackendLacksIsNamedWhicheverKeyIsFirst() = runTest {
+        val postQuantum = PostQuantumCryptoBackend(crypto)
+        val new = postQuantum.generateKeyPair(KeyType.ML_DSA_44)
+        val token = Cwt.sign(claims, new.privateKey, postQuantum).encode()
+        val algorithm = SignatureAlgorithm.ML_DSA_44.coseId
+        val keys = listOf(
+            CwtIssuer("fleet.example", coseKeyOf(crypto.generateKeyPair(KeyType.P256), CoseCurve.P_256)),
+            CwtIssuer("fleet.example", CoseKey(CoseKeyType.AKP, null, new.publicKey, algorithm = algorithm)),
+        )
+        for (issuers in listOf(keys, keys.reversed())) {
+            val answer = trusting(*issuers.toTypedArray()).validate(token)
+            assertIs<CwtValidation.Refused>(answer)
+            assertEquals(CwtRefusal.UNSUPPORTED, answer.reason)
+            assertTrue("does not have ML_DSA_44" in answer.detail, answer.detail)
+            trusting(*issuers.toTypedArray(), backend = postQuantum).trustedClaims(token)
         }
     }
 

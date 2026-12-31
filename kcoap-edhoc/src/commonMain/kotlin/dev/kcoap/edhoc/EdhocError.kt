@@ -80,6 +80,7 @@ public class EdhocError(
          *
          * @throws EdhocException when [bytes] is not an error message.
          */
+        @Throws(KcoapException::class)
         public fun decode(bytes: ByteArray): EdhocError {
             val reader = MessageReader(bytes, "error message")
             val code = reader.readInt()

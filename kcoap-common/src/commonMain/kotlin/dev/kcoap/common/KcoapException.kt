@@ -23,8 +23,9 @@ package dev.kcoap.common
  *
  * **Swift and Objective-C.** The public suspend entry points (the `CoapClient` requests, `discover` and `ping`,
  * the EDHOC steps, `SecurityContext.derive` and the others) list this class and `CancellationException` in
- * `@Throws`, so on Apple platforms such a failure reaches Swift as an `NSError` that a `do`/`catch` handles, with
- * the Kotlin exception in its `userInfo` under the key `"KotlinException"`. An exception of a type the function
+ * `@Throws`, and the functions that read bytes, such as `CoseSign1.decode`, list this class. So on Apple platforms
+ * such a failure reaches Swift as an `NSError` that a `do`/`catch` handles, with the Kotlin exception in its
+ * `userInfo` under the key `"KotlinException"`. An exception of a type the function
  * does not list, such as the `IllegalArgumentException` of a mistake of the caller, still ends the process there,
  * as a failed precondition does in Swift. `CoapUri.parse`, whose input is often typed in, lists
  * `IllegalArgumentException` so that Swift can catch a malformed URI.

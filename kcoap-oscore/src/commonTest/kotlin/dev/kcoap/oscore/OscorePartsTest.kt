@@ -13,6 +13,7 @@ import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.UnsupportedAlgorithmException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.testkit.Stress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -414,6 +415,35 @@ class OscorePartsTest {
             SecurityContext.derive(ofClient, crypto, store)
         }
         assertEquals("The parameters sid=01,rid=02,idc=03 are destroyed", error.message, "the store was not asked")
+    }
+
+    /**
+     * A client revoked while a request of it arrives: what is read of parameters that another thread destroys is whole,
+     * or nothing. Zeros would be a Master Secret that everybody knows.
+     */
+    @Test
+    fun parametersDestroyedWhileTheyAreReadAreNeverReadAsZeros() = runTest {
+        val secret = ByteArray(32) { (it + 1).toByte() }
+        val salt = ByteArray(8) { (it + 1).toByte() }
+        Stress.run(iterations = 200) {
+            val parameters = SecurityContextParameters(secret, byteArrayOf(1), byteArrayOf(2), salt)
+            // The Master Secret followed by the Master Salt, as each reader saw them until they were destroyed.
+            fun reader(read: () -> ByteArray?) = suspend {
+                val reads = mutableListOf<ByteArray>()
+                try {
+                    repeat(50) { read()?.let { reads += it } }
+                } catch (_: IllegalStateException) {
+                }
+                reads
+            }
+            val results = Stress.race(
+                reader { parameters.masterSecret() + parameters.masterSalt() },
+                reader { parameters.withIdContext(byteArrayOf(3), true)?.run { masterSecret() + masterSalt() } },
+                suspend { mutableListOf<ByteArray>().also { parameters.destroy() } },
+            )
+            for (read in results.flatMap { it.getOrThrow() }) assertContentEquals(secret + salt, read)
+            assertNull(parameters.withIdContext(byteArrayOf(3), true))
+        }
     }
 
     /**

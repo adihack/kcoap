@@ -318,7 +318,7 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
    under the lock that `openExchange` and `ping` check it under.
 2. Read-mostly registries are copy-on-write `AtomicReference`s: the resource tree, and the observers of
    each resource, which the registry replaces under its lock. `@Volatile` is only for values read outside
-   any lock where a stale read is harmless.
+   any lock where a stale read is harmless, not as a flag that guards other data ([code-style.md](code-style.md)).
 3. Effects and events run after the lock is released, each behind a boundary of its own: the effects of one
    datagram, read or timer tick belong to different exchanges and peers, and the state machine does not
    repeat one that was skipped, such as the close of a connection.
@@ -547,14 +547,22 @@ says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into 
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
-`CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
-EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
-`EdhocServer.completeCombined`, both `PeerSecurity.install`, `SecurityContext.derive`, `EdhocSession.oscoreContext`,
-the functions of `CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`.
+`CancellationException`: the requests, `send`, `ping` and `discover` of `CoapClient`, `RetryAfter.request`,
+`CoapEndpoint.ping`, the eight EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and
+`runCombined`, `EdhocServer.completeCombined`, both `PeerSecurity.install`, `remove` and `isProtected` of
+`PeerSecurity` for a client and a server's URI, `SecurityContext.derive`, `EdhocSession.oscoreContext`, the functions of
+`CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`. So do
+`CredentialResolver.resolve`, `EndpointResolver.resolve`, `ClientContextResolver.contextFor`, and `find` and
+`addIfAbsent` of the repositories for contexts, since an application calls kcoap's own from one that it writes.
+**A function that reads bytes, which may be a peer's, lists `KcoapException`**, suspending or not, or anybody could end
+the process with a malformed message: those of `Cbor` and `CborReader`, `CoseSign1.decode`, `X509Certificate.parse`,
+`AuthenticationCredential.cwt` and the others that `ThrowsDeclarationsTest` names. Those that make a credential of a CCS
+or a CWT list `IllegalArgumentException` too, for one whose key EDHOC cannot use. The codecs of CoAP messages list their
+`CoapFormatException`, and `Aead.decrypt` its `AeadAuthenticationException`.
 `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
 typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
 functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
-The five operations of the message-security SPI, OSCORE's protection and verification among them, list
+The operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
@@ -562,7 +570,8 @@ listed, so they end a Swift process as a failed precondition does. A Swift calle
 `"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
 host without a resolver, a malformed URI, a port that is taken and a sequence-number store that fails this way. On
 the JVM the same annotation adds a `throws` clause, which only Java callers see and which kcoap-edhoc-oscore's
-`ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
+`ThrowsDeclarationsTest` reads back to check every list above. It also fails for a list that it does not know, and for
+a public function without one whose KDoc says that it throws an exception of kcoap's. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
 sequence-number store's or crypto backend's through `SecurityContext.derive` and `EdhocSession.oscoreContext` as

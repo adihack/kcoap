@@ -3,6 +3,7 @@ package dev.kcoap.edhoc
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
@@ -11,6 +12,7 @@ import dev.kcoap.log.LogConfig
 import dev.kcoap.log.LogLevel
 import dev.kcoap.log.LoggerFactory
 import dev.kcoap.log.RingBufferSink
+import dev.kcoap.testkit.Stress
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -255,6 +257,66 @@ class RoundTripTest {
         assertFailsWith<IllegalArgumentException> { initiator.exporter(-1, ByteArray(0), 16) }
         assertFailsWith<IllegalArgumentException> { initiator.exporter(0, ByteArray(0), 0) }
         assertNull(EdhocInitiator(configs.first, backend).session)
+    }
+
+    /** Calls [meanwhile] once, in the middle of the next key derivation. */
+    private class Interrupted(private val delegate: CryptoBackend) : CryptoBackend by delegate {
+        var meanwhile: (suspend () -> Unit)? = null
+
+        override suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray {
+            meanwhile?.also { meanwhile = null }?.invoke()
+            return delegate.hmac(algorithm, key, data)
+        }
+    }
+
+    /** RFC 9528 §9.8: an update under way does not bring the keys of a session back that was destroyed meanwhile. */
+    @Test
+    fun aSessionDestroyedDuringAKeyUpdateStaysDestroyed() = runTest {
+        val interrupted = Interrupted(backend)
+        val configs = Fixtures.configs(interrupted, EdhocMethod.SIGNATURE_SIGNATURE, CipherSuite.SUITE_24)
+        val session = Fixtures.handshake(interrupted, configs).initiatorSession
+        interrupted.meanwhile = { session.destroy() }
+        assertFailsWith<IllegalStateException> { session.keyUpdate(byteArrayOf(9)) }
+        assertFailsWith<IllegalStateException> { session.prkOut() }
+        assertFailsWith<IllegalStateException> { session.oscoreMasterSecret() }
+    }
+
+    /** RFC 9528 Appendix H: of two updates at the same time one fails, and the peer that makes the other has its keys. */
+    @Test
+    fun ofTwoKeyUpdatesAtTheSameTimeOneFails() = runTest {
+        val interrupted = Interrupted(backend)
+        val configs = Fixtures.configs(interrupted, EdhocMethod.SIGNATURE_SIGNATURE, CipherSuite.SUITE_24)
+        val handshake = Fixtures.handshake(interrupted, configs)
+        val session = handshake.initiatorSession
+        interrupted.meanwhile = { session.keyUpdate(byteArrayOf(1)) }
+        assertFailsWith<IllegalStateException> { session.keyUpdate(byteArrayOf(2)) }
+
+        handshake.responderSession.keyUpdate(byteArrayOf(1))
+        assertContentEquals(handshake.responderSession.prkOut(), session.prkOut())
+        assertContentEquals(handshake.responderSession.oscoreMasterSecret(), session.oscoreMasterSecret())
+    }
+
+    /** Whoever reads the keys while they are updated gets whole ones, old or new, and no wiped ones. */
+    @Test
+    fun keysReadDuringUpdatesAreWhole() = runTest {
+        Stress.run(iterations = 10) {
+            val configs = Fixtures.configs(backend, EdhocMethod.SIGNATURE_SIGNATURE, CipherSuite.SUITE_24)
+            val handshake = Fixtures.handshake(backend, configs)
+            val session = handshake.initiatorSession
+            val peer = handshake.responderSession
+            val updates = 1..20
+            val keys = mutableSetOf(peer.prkOut().toHex())
+            for (update in updates) {
+                peer.keyUpdate(byteArrayOf(update.toByte()))
+                keys += peer.prkOut().toHex()
+            }
+            val reads: suspend () -> Unit = {
+                repeat(500) { assertTrue(session.prkOut().toHex() in keys) }
+            }
+            Stress.race<Any>({ for (update in updates) session.keyUpdate(byteArrayOf(update.toByte())) }, reads, reads)
+                .forEach { it.getOrThrow() }
+            assertEquals(keys.last(), session.prkOut().toHex())
+        }
     }
 
     /** The wiped keys would derive predictable OSCORE secrets, so a destroyed session fails closed. */

@@ -5,6 +5,7 @@ import dev.kcoap.cbor.CborException
 import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.asBytes
 import dev.kcoap.cbor.asMap
+import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.vectors.Rfc8392Vectors
@@ -34,7 +35,9 @@ class Rfc8392VectorsTest {
     private val key128 = keyOf(Rfc8392Vectors.KEY_128)
     private val key256 = keyOf(Rfc8392Vectors.KEY_256)
     private val ecdsaKey = keyOf(Rfc8392Vectors.KEY_ECDSA)
-    private val issuerKey = CoseKey.fromCbor(ecdsaKey)
+
+    /** The key of the vector without its private part, which [CoseKey] refuses. */
+    private val issuerKey = CoseKey.fromCbor(CborMap(ecdsaKey.entries.filter { it.first != (-4).toCbor() }))
 
     /** The tokens are of October 2015, and valid for 33 hours. */
     private val clock = clockAt(1_444_000_000)

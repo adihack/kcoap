@@ -423,6 +423,33 @@ class RevocationTest {
     }
 
     /**
+     * The context goes while the handler answers the registration, before anybody observes: the client gets its answer,
+     * as to a plain GET, and no observer stays that would hear nothing until the resource next changes.
+     */
+    @Test
+    fun aContextThatGoesWhileTheRegistrationIsAnsweredLeavesNoObserver() = runTest {
+        val security = Toy()
+        val counter = Counter(
+            reply = {
+                security.withdrawn += 1
+                CoapResponse.content("state")
+            },
+        )
+        val f = fixture(CoapServerConfig(security = security)) { add(counter) }
+
+        val answer = f.register(kid = 1)
+
+        assertEquals(CoapCode.CONTENT, answer.code)
+        assertNull(answer.options.observe)
+        assertEquals(0, counter.observerCount)
+        assertEquals(0, security.observations)
+        assertEquals(1, security.announced, "asked once the context counted as observed")
+        counter.change()
+        assertEquals(emptyList(), f.settle())
+        assertEquals(emptyList(), f.errors)
+    }
+
+    /**
      * RFC 9177 §4.5: a notification body on its way stops with the context: each further block would be protected with
      * it.
      */

@@ -10,6 +10,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.OptionSet
+import dev.kcoap.common.KcoapException
 import dev.kcoap.edhoc.ConnectionIdentifier
 import dev.kcoap.edhoc.EdhocError
 import dev.kcoap.edhoc.EdhocException
@@ -65,6 +66,7 @@ public object EdhocOverCoap {
      * @throws EdhocException when the payload does not start with `true` or a connection identifier in the
      *   representation of RFC 9528 §3.3.2, or nothing follows it.
      */
+    @Throws(KcoapException::class)
     public fun parseRequest(payload: ByteArray): ServerRequest {
         if (payload.isEmpty()) throw malformed("empty payload")
         if (payload[0] == CBOR_TRUE) {
