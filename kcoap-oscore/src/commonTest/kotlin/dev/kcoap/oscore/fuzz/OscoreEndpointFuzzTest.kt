@@ -16,6 +16,11 @@ class OscoreEndpointFuzzTest {
         fuzz("oscore", 1L..ROUNDS) { oscoreRound(it) }
     }
 
+    @Test
+    fun rfc8613AppendixB2LosingContextsRepeatsNoEffect() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("rederivation", 1L..ROUNDS) { rederivationRound(it) }
+    }
+
     private companion object {
         const val ROUNDS = 6L
     }

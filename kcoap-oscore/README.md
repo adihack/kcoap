@@ -416,7 +416,8 @@ error.
 - The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
   above DEBUG (`OscoreLoggingTest`).
 - The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
-  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers.
+  [testing.md](../docs/testing.md#fuzzing-a-running-client-and-server)): changed and replayed messages, restarted servers,
+  and contexts that are lost and derived anew all the time (Appendix B.2).
 - The OSCORE interop test specification of the CoRE WG, cases 0 to 17 in both roles against libcoap
   (`OscoreTestSpecInteropTest`): the exchanges, an ID Context, and the errors of §8.2 and §8.4.
 - Interop with libcoap v4.3.5b in both directions, raw and through the CoAP stack, including B.1.2 challenges both ways,
