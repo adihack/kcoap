@@ -45,6 +45,8 @@ include(
     ":kcoap-crypto-default",
     // Adapter, JVM_LIBRARY. Post-quantum backend on Bouncy Castle: ML-KEM (FIPS 203) and ML-DSA (FIPS 204).
     ":kcoap-crypto-bc",
+    // Core. Post-quantum backend in common Kotlin: ML-KEM (FIPS 203) on every target.
+    ":kcoap-crypto-pq",
     // Support, UNIVERSAL, common code only (kcoap.core). The conformance suites every CryptoBackend's tests
     // extend: the supports invariant, NIST's ACVP ML-KEM and ML-DSA vectors, a capability report per target.
     ":kcoap-crypto-testsuite",
