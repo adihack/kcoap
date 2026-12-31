@@ -66,6 +66,22 @@ class CoseTest {
         assertNotEquals(okp, akp)
     }
 
+    /**
+     * RFC 9053 §7.1: "Applications MUST check that the curve and the key type are consistent". The whole point of a P-256
+     * key would fit into the x of an OKP key, which then verified ES256 signatures.
+     */
+    @Test
+    fun rfc9053Section7_1AKeyIsOnACurveOfItsType() {
+        for (curve in CoseCurve.entries) {
+            val raw = ByteArray(curve.keyType.publicKeyLength) { 9 }
+            val isEc2 = curve == CoseCurve.P_256 || curve == CoseCurve.P_384
+            val failure = assertFailsWith<IllegalArgumentException>("$curve") {
+                if (isEc2) CoseKey(CoseKeyType.OKP, curve, raw) else CoseKey(CoseKeyType.EC2, curve, raw, raw)
+            }
+            assertTrue("$curve" in failure.message!!, failure.message)
+        }
+    }
+
     @Test
     fun invalidKeys() {
         assertFailsWith<IllegalArgumentException> { CoseKey(CoseKeyType.EC2, CoseCurve.P_256, ByteArray(32)) }

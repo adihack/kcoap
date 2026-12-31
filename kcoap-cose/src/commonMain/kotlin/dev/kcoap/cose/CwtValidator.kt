@@ -53,7 +53,10 @@ public sealed class CwtValidation {
 
 /** Why a token is not trusted ([CwtValidation.Refused.reason]). More may follow, so keep an `else`. */
 public enum class CwtRefusal {
-    /** It cannot be read: no CWT, malformed CBOR, a claim of the wrong type, a time with a fraction, or too large. */
+    /**
+     * It cannot be read: no CWT, malformed CBOR, a claim of the wrong type, too large, or with something that kcoap's CBOR
+     * does not read, such as a time with a fraction ([CwtClaimsSet.decode]).
+     */
     UNREADABLE,
 
     /**

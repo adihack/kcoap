@@ -302,7 +302,7 @@ Certificates and keys:
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
-  valid. *Migration:* catch the exceptions there.
+  valid, and `CoseKey` a curve that does not belong to the key type. *Migration:* catch the exceptions there.
 - **`SecurityContext.derive` and `EdhocSession.oscoreContext` throw an `OscoreException` with `CONTEXT_NOT_DERIVED`**
   when the sequence number store or the crypto backend fails, or the platform lacks the AEAD. *Migration:* catch that,
   and look at its `cause`.

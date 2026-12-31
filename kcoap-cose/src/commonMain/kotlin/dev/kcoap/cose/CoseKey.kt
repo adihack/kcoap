@@ -55,6 +55,9 @@ public enum class CoseCurve(public val value: Int, public val keyType: KeyType) 
  * carry their public key as `pub` under label -1 instead. The order of [encode] follows the
  * examples in RFC 9529 (kty, kid, crv, x, y), so credentials built from this class match the traces byte
  * for byte.
+ *
+ * @throws IllegalArgumentException when the parts do not make a key of [keyType]: a curve of another type (RFC 9053
+ *   §7.1), a missing curve, y or algorithm, or one of them too many.
  */
 public class CoseKey(
     public val keyType: CoseKeyType,
@@ -76,6 +79,8 @@ public class CoseKey(
             CoseKeyType.OKP -> require(curve != null && yBytes == null) { "OKP keys have a curve and no y" }
             CoseKeyType.AKP -> require(curve == null && algorithm != null) { "AKP keys have an algorithm and no curve" }
         }
+        // RFC 9053 §2.1, §2.2: the type decides which algorithms a key is for, and what its raw form is.
+        require(curve == null || keyType == keyTypeOf(curve)) { "$keyType keys are not on $curve (RFC 9053 §7.1)" }
     }
 
     /** x for EC2 and OKP; the public key `pub` for AKP. */
