@@ -198,7 +198,7 @@ no longer knows, and when either side has used up its sequence numbers.
 | Random numbers | Both sides depend on them. Without a good source, use a store |
 | Observations | They end with the keys, and no message says so. A client that restarts or gets new keys observes again |
 | A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
-| No-Response for everything, Q-Block | A request that wants no response fails until a response has verified. A Q-Block body waits for a request under way, or fails, and a restart of the server ends one that is under way |
+| No-Response for everything, Q-Block | A request that wants no response fails until a response has verified. A Q-Block body waits for a request under way, for 93 seconds at most, or fails, and a restart of the server ends one that is under way |
 | Two processes with one Sender ID | They take the context away from each other with every request |
 | On the wire | 25 bytes in each request, and one more round trip for the first request after a restart |
 

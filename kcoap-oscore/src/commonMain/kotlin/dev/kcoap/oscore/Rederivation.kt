@@ -6,6 +6,8 @@ import dev.kcoap.cbor.CborType
 import dev.kcoap.cbor.CborWriter
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.crypto.CryptoBackend
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * What [ClientRederivation] and [ServerRederivation] share of RFC 8613 Appendix B.2: the lengths of the random strings,
@@ -24,6 +26,9 @@ internal object Rederivation {
      * kcoap-coap).
      */
     const val MAX_R2_LENGTH: Int = 32
+
+    /** RFC 7252 §4.8.2: nobody waits longer for a response, so an R2 counts that long, and a request under way too. */
+    val MAX_TRANSMIT_WAIT: Duration = 93.seconds
 
     /** [id] as 'kid context' while a run of the protocol is under way: "wrapped in a CBOR bstr". */
     fun wrap(id: ByteArray): ByteArray = CborWriter().writeBytes(id).toByteArray()

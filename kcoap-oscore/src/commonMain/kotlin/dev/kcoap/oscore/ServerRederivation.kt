@@ -4,8 +4,6 @@ import dev.kcoap.common.constantTimeEquals
 import dev.kcoap.common.toHex
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.CryptoBackend
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
@@ -46,10 +44,10 @@ import kotlinx.coroutines.sync.withLock
  * - Both sides need a good source of random numbers. Without one, keep the sequence numbers in a [SequenceNumberStore].
  *
  * **What this server keeps** for each client that was added, whatever arrives: one context, and one key to recognize
- * its own R2 (K_HMAC of Appendix B.2.1), which is erased with the first request #2 or after 93 seconds. So nobody makes
- * it grow, and only a request that proves the Master Secret and answers this server's R2 replaces a context. A forged
- * request with a known 'kid' costs one derivation and one failed decryption, one that was recorded two derivations and
- * an encryption. How many run at once is limited by `CoapEndpointConfig.maxConcurrentRequests`.
+ * its own R2 (K_HMAC of Appendix B.2.1), which is erased with the first request #2 and counts for 93 seconds at most. So
+ * nobody makes it grow, and only a request that proves the Master Secret and answers this server's R2 replaces a context.
+ * A forged request with a known 'kid' costs one derivation and one failed decryption, one that was recorded two
+ * derivations and an encryption. How many run at once is limited by `CoapEndpointConfig.maxConcurrentRequests`.
  *
  * The [parameters][SecurityContextParameters] are needed for every run, so do not
  * [destroy][SecurityContextParameters.destroy] them while their client is here; one whose parameters are destroyed
@@ -116,8 +114,12 @@ public class ServerRederivation(
     /** Nothing more is protected for [client]. Under [lock]. */
     private fun giveUp(client: Client) {
         client.context?.isGivenUp = true
-        client.runKey?.let { it.bytes.wipe() }
-        client.runKey = null
+        client.eraseKey()
+    }
+
+    private fun Client.eraseKey() {
+        runKey?.bytes?.wipe()
+        runKey = null
     }
 
     /**
@@ -176,15 +178,18 @@ public class ServerRederivation(
         return answer(client, id)
     }
 
-    /** What R2 are made with and recognized by, while it lasts. Under [lock]. */
-    private fun Client.liveKey(): RunKey? = runKey?.takeUnless { it.expires.hasPassedNow() }
+    /** What R2 are made with and recognized by, while it lasts; erased when it is found expired. Under [lock]. */
+    private fun Client.liveKey(): RunKey? {
+        if (runKey?.expires?.hasPassedNow() == true) eraseKey()
+        return runKey
+    }
 
     /**
      * Step 2 for a request in the context of [id1]: an R2 that this server sends once, and the second context, of R2 ||
      * ID1. Or no more of it, when that is the client's context by now.
      */
     private suspend fun answer(client: Client, id1: ByteArray): Step {
-        val fresh = RunKey(crypto.randomBytes(KEY_LENGTH), timeSource.markNow() + RUN_LIFETIME)
+        val fresh = RunKey(crypto.randomBytes(KEY_LENGTH), timeSource.markNow() + Rederivation.MAX_TRANSMIT_WAIT)
         val key = lock.withLock {
             if (clients[client.recipientId] !== client) throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "revoked")
             client.usable()?.let { if (id1.contentEquals(it.idContext)) return Step.Known(it) }
@@ -215,9 +220,6 @@ public class ServerRederivation(
     override fun toString(): String = "ServerRederivation"
 
     private companion object {
-        /** MAX_TRANSMIT_WAIT (RFC 7252 §4.8.2): no client waits longer for response #1. */
-        val RUN_LIFETIME: Duration = 93.seconds
-
         const val KEY_LENGTH = 32
 
         /** The bits of a CBOR head that say what follows, and what they are for a byte string (RFC 8949 §3.1). */

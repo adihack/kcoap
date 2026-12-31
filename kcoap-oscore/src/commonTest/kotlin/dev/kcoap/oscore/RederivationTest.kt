@@ -28,6 +28,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -37,7 +38,7 @@ import kotlinx.coroutines.yield
  * against a second, plain implementation of the text, in which this test derives every context itself.
  */
 class RederivationTest {
-    private val crypto = NonceRecorder(DefaultCryptoBackend())
+    private val crypto = NonceRecorder(InstantCrypto(DefaultCryptoBackend()))
     private val peer = Endpoint.Udp("192.0.2.1", 5683)
     private val secret = "0102030405060708090a0b0c0d0e0f10".hexToBytes()
     private val salt = "9e7ca92223786340".hexToBytes()
@@ -599,6 +600,20 @@ class RederivationTest {
         }
     }
 
+    /** A decorator that does not pass onExchangeEnded on holds a body for a bounded time ([ProtectedRequest]). */
+    @Test
+    fun aRequestNeverReportedAsEndedHoldsABodyForMaxTransmitWaitAtMost() = runTest {
+        val client = OscoreClient(association())
+        client.protect()
+        val body = async { runCatching { client.prepareBody(request(CoapCode.PUT), peer, mayWait = true) } }
+        delay(92.seconds)
+        assertTrue(body.isActive)
+        delay(2.seconds)
+
+        assertTrue(body.isCompleted)
+        assertIs<MessageSecurityException>(body.await().exceptionOrNull())
+    }
+
     @Test
     fun rfc8613AppendixB2ABodyDoesNotWaitForAContextThatWasGivenUp() = runTest {
         val association = association()
@@ -682,6 +697,35 @@ class RederivationTest {
 
             assertEquals(isTaken, server.unprotect(client.protect()).challenge == null, "after $wait s")
         }
+    }
+
+    /** "After which K_HMAC is erased": once a run completed, once it expired, and with the client. */
+    @Test
+    fun rfc8613AppendixB2_1TheKeyOfR2IsErased() = runTest {
+        val keys = mutableListOf<ByteArray>()
+        val recording = object : CryptoBackend by crypto {
+            override suspend fun randomBytes(size: Int): ByteArray =
+                crypto.randomBytes(size).also { if (size == 32) keys += it }
+        }
+        fun erased() = keys.count { key -> key.all { it == 0.toByte() } }
+        val clients = repository(recording)
+        val server = OscoreServer(clients)
+        val recorded = OscoreClient(association()).protect()
+        repeat(2) { server.unprotect(recorded) }
+        assertEquals(0, erased())
+
+        exchange(OscoreClient(association()), server)
+        assertEquals(1, erased(), "the run completed")
+        server.unprotect(recorded)
+        assertEquals(1, erased())
+        clock += 94.seconds
+        server.unprotect(recorded)
+        assertEquals(2, erased(), "the key before expired")
+        clients.add(serverParameters)
+        assertEquals(3, erased(), "the client was replaced")
+        server.unprotect(recorded)
+        clients.remove(byteArrayOf(0x0a))
+        assertEquals(4, erased(), "the client is gone")
     }
 
     @Test

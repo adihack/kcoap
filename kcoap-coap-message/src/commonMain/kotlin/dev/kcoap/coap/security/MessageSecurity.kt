@@ -181,8 +181,9 @@ public interface ProtectedRequest {
      * failed or timed out, its caller was cancelled, or it was never sent. The stack calls it whatever ended the
      * exchange, also when the caller is cancelled, which does not interrupt it; a second call must change nothing.
      * It is for a layer whose other requests wait for the answer to this one, as EDHOC + OSCORE's do (RFC 9668
-     * §3.2.1); any other does nothing. A decorator passes the call on: without it those requests wait until the layer
-     * gives up on this one, after MAX_TRANSMIT_WAIT (93 s). An exception is logged and changes nothing.
+     * §3.2.1), and a Q-Block body while two sides derive new keys (RFC 8613 Appendix B.2); any other does nothing. A
+     * decorator passes the call on: without it those requests wait until the layer gives up on this one, after
+     * MAX_TRANSMIT_WAIT (93 s). An exception is logged and changes nothing.
      */
     public suspend fun onExchangeEnded()
 }

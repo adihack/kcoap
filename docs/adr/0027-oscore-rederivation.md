@@ -20,8 +20,8 @@ RFC 8613 §4.3 lets the signaling messages of CoAP over TCP and WebSockets be pr
   and one key K_HMAC for each. So whatever arrives, its state is bounded by what the application added. Nothing is
   evicted, and the 5.03 of Appendix B.2.1 is not needed. Clients that are looked up in a database are not supported.
 - **R2 with an HMAC** (Appendix B.2.1): S2 and a tag of 8 bytes each, made with one K_HMAC for all runs of a client. It
-  is erased with the first request #2 that verifies, or after 93 seconds (MAX_TRANSMIT_WAIT). A copy of request #1 costs
-  the server two derivations and an encryption and leaves nothing behind.
+  is erased with the first request #2 that verifies, and counts for 93 seconds (MAX_TRANSMIT_WAIT) at most. A copy of
+  request #1 costs the server two derivations and an encryption and leaves nothing else behind.
 - **Only a verified request changes anything.** The client's context is replaced by a request #2 with an R2 of this
   server. Several of them may arrive at once, so after a request verified, the server looks under its lock whether the
   client has that context by now. If so, the request goes through its replay window.
@@ -38,7 +38,7 @@ RFC 8613 §4.3 lets the signaling messages of CoAP over TCP and WebSockets be pr
 - **The client gives a context up only for a verified 4.01.** Anybody can send an unprotected one. For a server that
   does nothing else, the application calls `renew()`.
 - **What cannot be request #1 is refused**: a request that wants no response, and a Q-Block body, whose messages do not
-  wait for each other. The body waits for a request under way.
+  wait for each other. The body waits for a request under way, for 93 seconds at most.
 - **IDs on the wire** as the RFC has them: 'kid context' is a CBOR byte string until a response verified, and the ID
   itself from then on. An R2 of kcoap's server never begins like a CBOR byte string, so the two cannot be confused. The
   client takes an R2 of 1 to 32 bytes.

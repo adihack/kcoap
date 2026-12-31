@@ -7,6 +7,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The client side of RFC 8613 Appendix B.2: a client that shares a Master Secret with one server and stores nothing.
@@ -52,7 +53,8 @@ import kotlinx.coroutines.flow.update
  * - A request that wants no response (No-Response, RFC 7967) fails with a `MessageSecurityException` until a response
  *   verified. Such a request does not notice either when the server lost the context later, so a client that sends
  *   mostly those asks for a response from time to time.
- * - A Q-Block body waits for a request under way that brings the first context, and fails when there is none.
+ * - A Q-Block body waits for a request under way that brings the first context, for 93 seconds at most, and fails when
+ *   there is none.
  *
  * **When to call [renew].** A kcoap server that lost the context begins with step 2 by itself. Another one may answer
  * nothing, or an unprotected 4.01, which ends the request with `UNVERIFIED_RESPONSE` as well. Anybody can send that, or
@@ -139,13 +141,17 @@ public class ClientRederivation(
 
     /**
      * Whether the server can verify a body whose messages do not wait for each other. Any of them may be request #2,
-     * but none may be request #1. With [mayWait] it waits for a request under way that will bring the context.
+     * but none may be request #1. With [mayWait] it waits for a request under way that will bring the context, but not
+     * for ever: a decorator may not pass on that it [ended].
      */
     internal suspend fun isReadyForBody(mayWait: Boolean): Boolean {
         fun State.isReady() = context?.clientRun?.isUseless == false
         if (state.value.isReady()) return true
         if (!mayWait) return false
-        if (state.first { it.isReady() || it.underWay == 0 }.isReady()) return true
+        val decided = withTimeoutOrNull(Rederivation.MAX_TRANSMIT_WAIT) {
+            state.first { it.isReady() || it.underWay == 0 }
+        }
+        if (decided?.isReady() == true) return true
         throw OscoreException(
             OscoreError.CONTEXT_NOT_FOUND,
             "a Q-Block body cannot be the first message to a server (RFC 8613 Appendix B.2); " +
