@@ -84,10 +84,10 @@ weight and its gzip size, so the numbers show in CI and in the Cloudflare build 
 The budget counts the stylesheets and scripts, not only the HTML and its images, because a first visit
 downloads all of them before the page looks and works as it should: a stylesheet that every page links is
 part of every page's weight. It is not about hosting limits. Cloudflare compresses text, and gzip brings the
-heaviest page, `/features/`, to about 33 KB plus the favicon, whose PNG images are compressed already (36 KB
-before the stylesheets were split); the home page, whose four sheets compress one by one, comes to 2 KB more
-than with one sheet. It is about discipline and headroom: hand-written pages grow a little with every change,
-and a fixed budget shows each addition before they add up.
+heaviest page, `/features/`, to about 34 KB plus the favicon, whose PNG images are compressed already. It is
+about discipline and headroom: hand-written pages grow a little with every change, and a fixed budget shows
+each addition before they add up. `/features/` and `/` are close to the limit, so what is added there takes
+the place of something: a detail that the documents have already, or one that a visitor can miss.
 
 So the styles are split by the pages that use them, and each page links only the sheets it uses:
 
@@ -99,12 +99,12 @@ So the styles are split by the pages that use them, and each page links only the
 | `guide.css` | the guide layout: contents list, long-form text, questions and answers, pager, matrix | `/start/` and its guides |
 | `home.css` | the home page's sections | `/` |
 
-`/features/` sets the shape: it has the most HTML (91 KB, 37 KB of it the inline SVG of eight diagrams and the
+`/features/` sets the shape: it has the most HTML (93 KB, 32 KB of it the inline SVG of seven diagrams and the
 icons), so `site.css` holds what it needs, and the components it does not use, a few small ones aside, sit in
 the sheets it does not link. The line icons take their stroke from the `icon` class instead of five attributes
-each ([TEMPLATE.md](TEMPLATE.md#icons)), which saves 3.2 KB on `/features/` and 3.8 KB on `/`. On 6 November
-2026, the favicon included, `/features/` weighs 148 KB, `/` 146 KB and the guides 85 to 99 KB; with the one
-stylesheet and the icons' attributes they weighed 172 KB, 152 KB and 99 to 113 KB.
+each ([TEMPLATE.md](TEMPLATE.md#icons)), which saves about 3 KB on `/features/` and 4 KB on `/`. On 31 December
+2026, the favicon included, `/features/` weighs 149 KB, `/` 145 KB and the guides 84 to 97 KB. The split itself
+took 24 KB off `/features/` and 14 KB off the guides.
 
 Pages link the sheets in a fixed order, `site.css` first ([TEMPLATE.md](TEMPLATE.md#1-the-head)); each sheet
 keeps its rules in the order they had when `site.css` was the only stylesheet, so the markup the pages have
@@ -280,49 +280,56 @@ Pull request #1 brought `feat/protocol-core` into `main` on 6 November 2026. Dev
 
 ## With each release
 
-The site deploys when `main` changes, not when a tag is pushed, so it names a new version only once the
-Central Portal deployment is published and the artifacts are on Maven Central
-([releasing](../docs/releasing.md#after-the-release)). Then, with the version from
-[getting started](../docs/getting-started.md#add-kcoap-to-a-build):
+The site deploys when `main` changes, not when a tag is pushed, so it names a new version only once its artifacts can be
+installed: a release candidate when the release workflow has passed, a final release when the Central Portal deployment
+is published and the artifacts are on Maven Central ([releasing](../docs/releasing.md#after-the-release)). Then, with the
+version from [getting started](../docs/getting-started.md#add-kcoap-to-a-build):
+
+- **Where the artifacts are.** A release candidate is on GitHub Packages only, a final release also on Maven Central,
+  with no token. So the final 0.2.0 takes these out again: the `maven("https://maven.pkg.github.com/…")` block in every
+  `repositories` of `/`, `/start/` and the guides, the step "Get a token for GitHub Packages" and its troubleshooting
+  entry on `/start/`, and the last bullet under "Prerequisites" in each guide.
+  `grep -rn -e 'GitHub Packages' -e '#token' web/public` lists them.
 
 - The install steps on `/` and `/start/` and in the six platform guides: the BOM in the Kotlin DSL and the
   version in the version catalogs, and the troubleshooting entries that name the version.
 - The footer's status line on every page, and its copy in TEMPLATE.md.
-- `/releases/`: the lede, the fact tiles, the static note about the latest release, and the badges of the
-  Maven Central and GitHub Packages cards. A release with a checklist of its own gets a record like "What
-  0.1.0 needed".
-- On the home page, the hero's status line and the release card.
-- The red boxes "Do not use 0.1.0 in production" on `/`, `/start/`, `/releases/` and in the six guides, and the two links
-  "to try out only" that lead to them. They go when the site names 0.2.0.
+- `/releases/`: the lede, the fact tiles, the sentence on what is new, the static note about the latest release, the
+  sentence on "Unreleased", and the badges of the Maven Central, GitHub Packages and API reference cards. The list from
+  GitHub replaces the static note, so nothing that a visitor has to read is in it. A release with a checklist of its
+  own gets a record like "What 0.1.0 needed".
+- On the home page, the hero's status line and the release card with its list of what is new.
+- The day of the release: on `/start/` and `/releases/`. It is also in the heading of the version in
+  [CHANGELOG.md](../CHANGELOG.md), which is written before the tag.
+- The versions of kcoap's libraries that an application names itself: `io.ktor:ktor-server-cio` in the guides for the
+  JVM, Linux and browsers, Bouncy Castle and kotlinx-coroutines-test in the JVM guide
+  ([libs.versions.toml](../gradle/libs.versions.toml)).
 - The meta descriptions of `/start/`, `/start/jvm/` and `/releases/`, and the `lastmod` dates in
   `sitemap.xml`.
+- What the guides say about the code: the "Changed (breaking)" entries of the [changelog](../CHANGELOG.md), and the
+  exceptions that "Troubleshooting" quotes.
 
-For 0.2.0 also, which the search below does not find:
-
-- `/start/apple/` and the module table on `/start/` say that `kcoap-transport-ktor` runs on ktor-network's sockets.
-  On Apple and Linux native the sockets are kcoap's own, and only the selector is ktor's.
-- The answers to "configure an EndpointResolver" on `/start/jvm/` and `/start/linux/` can name
-  `CoapClientConfig { resolver = DnsEndpointResolver() }`.
-- The first server on `/start/browser/` has to list the page of the Gradle plugin's development server, or it answers it
-  with 403: `KtorWebSocketListener.start(CIO, "127.0.0.1", 8080, allowedOrigins = listOf("http://localhost:8081"))`,
-  with the port that the development server prints (8081 while the CoAP server has 8080).
-
-`grep -rn -e '0\.1\.0' -e SNAPSHOT web/public web/TEMPLATE.md` lists the places. Run `scripts/check-site` and
-commit. This was done for 0.1.0 on 7 November 2026.
+`grep -rn -F -e '<last version>' -e '<its day>' web/public web/TEMPLATE.md` lists most of the places; the records of
+0.1.0 stay. Run `scripts/check-site` and commit.
 
 ## Facts with a date
 
 Some pages state the project's state on a given day. Update them when it changes:
 
-- The release: 0.1.0, released on 6 November 2026, on Maven Central and GitHub Packages
-  ([with each release](#with-each-release)).
+- The release: 0.2.0-rc1, on GitHub Packages, of 31 December 2026 ([with each release](#with-each-release)).
+- **What CI has run.** The pages say that CI runs the tests on an ARM server and those of `kcoap-crypto-pq` on every
+  target, and that it builds and runs a sample library from the published packages. Every one of these jobs passed on
+  `main` at `518201d0`, on 31 December 2026.
+- ES384 on Linux, whose timing leak is not fixed yet: the OpenSSL note in the Linux guide, for as long as
+  [SECURITY.md](../SECURITY.md#not-fixed-es384-signatures-on-linux-native) has it.
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
   `/releases/`, the JVM guide's next steps and the rule in TEMPLATE.md link it.
-- The release-freeze meter on the home page and on `/releases/`, with its legend, the table of work packages
-  on `/releases/` and the date beside them: the record of what 0.1.0 waited for, all 13 merged by
-  6 November 2026 (TEMPLATE.md, section 7).
-- The state of the work packages that the pages describe: TLS, the browser topology through libcoap's proxy,
-  the Swift smoke test (passing in CI since its first run on 6 November 2026), the runs on Android
-  (emulators, no physical phone).
-- The `lastmod` dates in `sitemap.xml`: 7 November 2026 for every page.
+- The release-freeze meter on `/releases/`, with its legend, the table of work packages and the date beside them:
+  the record of what 0.1.0 waited for, all 13 merged by 6 November 2026 (TEMPLATE.md, section 7).
+- What nobody has tested or read yet, which several pages say: a run on a physical phone or on a Raspberry Pi,
+  Safari, a real browser through the proxy, `coaps+ws` against a TLS server on Apple's targets, in browsers and on
+  Node.js, an audit of kcoap.
+  `grep -rn -i -e raspberry -e physical -e safari -e 'TLS server' -e audit web/public` lists most of the places.
+- The Swift smoke test, which passes in CI since its first run on 6 November 2026.
+- The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.

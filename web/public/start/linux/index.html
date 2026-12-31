@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Linux gateways · kcoap</title>
-<meta name="description" content="Build a native Linux program with kcoap for x86-64 gateways: no JVM and no system OpenSSL needed. The Gradle setup, a first server and client, and the notes for gateways.">
+<meta name="description" content="Build a native Linux program with kcoap for gateways on x86-64 or 64-bit ARM, such as a Raspberry Pi: no JVM and no system OpenSSL needed. The Gradle setup, a first server, and the notes for gateways.">
 <link rel="canonical" href="https://kcoap.dev/start/linux/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="Linux gateways · kcoap">
-<meta property="og:description" content="Build a native Linux program with kcoap for x86-64 gateways: no JVM and no system OpenSSL needed. The Gradle setup, a first server and client, and the notes for gateways.">
+<meta property="og:description" content="Build a native Linux program with kcoap for gateways on x86-64 or 64-bit ARM, such as a Raspberry Pi: no JVM and no system OpenSSL needed. The Gradle setup, a first server, and the notes for gateways.">
 <meta property="og:url" content="https://kcoap.dev/start/linux/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Linux gateways · kcoap">
-<meta name="twitter:description" content="Build a native Linux program with kcoap for x86-64 gateways: no JVM and no system OpenSSL needed. The Gradle setup, a first server and client, and the notes for gateways.">
+<meta name="twitter:description" content="Build a native Linux program with kcoap for gateways on x86-64 or 64-bit ARM, such as a Raspberry Pi: no JVM and no system OpenSSL needed. The Gradle setup, a first server, and the notes for gateways.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -67,60 +67,55 @@
       </ol></nav>
       <p class="eyebrow">Get started · Linux</p>
       <h1>Linux gateways</h1>
-      <p class="lede">kcoap compiles to a native Linux executable for x86-64, with OpenSSL 3 linked in: the gateway needs neither a JVM nor a system OpenSSL. The same common code as everywhere else, with UDP, TCP and WebSockets.</p>
+      <p class="lede">A program with kcoap compiles to one native file for x86-64 or 64-bit ARM Linux, with OpenSSL 3 linked in: the gateway needs neither a JVM nor a system OpenSSL. The same common code as everywhere else, with UDP, TCP and WebSockets. CI runs every common test as native code on x64 and on an ARM server, over real UDP and TCP sockets too.</p>
       <ul class="fact-tiles" aria-label="Linux at a glance">
-        <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>linuxX64</code></span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Targets</span><span class="fact-tile-value"><code>linuxX64</code>, <code>linuxArm64</code></span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, WebSocket client and server</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Cryptography</span><span class="fact-tile-value">OpenSSL 3, linked in</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">ARM gateways</span><span class="fact-tile-value"><code>linuxArm64</code>, from 0.2.0 on</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Tested on</span><span class="fact-tile-value">x64 and ARM servers; no Raspberry Pi yet</span></li>
       </ul>
     </div>
   </section>
 
   <section class="section">
     <div class="container doc-layout">
-      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#status">Install status</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-client-and-server">First client and server</a></li><li><a href="#security">Keys and state on a gateway</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
+      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-server">A first server</a></li><li><a href="#security">Keys and state on a gateway</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
-          <li>An x86-64 Linux machine to build on, with a JDK 17 or newer for Gradle. The Kotlin/Native toolchain downloads itself.</li>
-          <li>Kotlin 2.3 or newer; the samples use 2.4.21, the version kcoap is built with.</li>
-          <li>An x86-64 gateway to run on. The executable needs no JVM and no system OpenSSL.</li>
+          <li>An x86-64 Linux machine or a Mac with Apple silicon to build on, with a JDK 17 or newer for Gradle. The Kotlin/Native toolchain downloads itself. It does not run on ARM Linux, so a program for a Raspberry Pi is built on another machine.</li>
+          <li>Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
+          <li>A gateway to run on: x86-64, or <a href="#arm">64-bit ARM with a 64-bit system</a>.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
-
-        <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
-        <div class="callout callout-status">
-          <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.1.0 is on Maven Central, its <code>linuxX64</code> artifacts included. CI runs every common test as native Linux code, those over real UDP and TCP sockets and the WebSocket loopback test included.</p>
-        </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
           <li>
             <h3>Create the build file</h3>
-            <p>The bill of materials, <code>kcoap-bom</code>, sets one version for every kcoap module, so the modules name none.</p>
+            <p>The bill of materials, <code>kcoap-bom</code>, sets one version for every kcoap module, so the modules name none. Leave out the target you do not need.</p>
             <div class="tabs" data-tabs data-tab-group="gradle" data-tabs-label="Build file format">
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.5.0"</span>
 }
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
-    <span class="tok-f">linuxX64</span> {
-        binaries.<span class="tok-f">executable</span>()
-    }
+    <span class="tok-f">linuxX64</span> { binaries.<span class="tok-f">executable</span>() }
+    <span class="tok-f">linuxArm64</span> { binaries.<span class="tok-f">executable</span>() }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
@@ -134,8 +129,8 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -162,12 +157,16 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
-    <span class="tok-f">linuxX64</span> {
-        binaries.<span class="tok-f">executable</span>()
-    }
+    <span class="tok-f">linuxX64</span> { binaries.<span class="tok-f">executable</span>() }
+    <span class="tok-f">linuxArm64</span> { binaries.<span class="tok-f">executable</span>() }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(libs.kcoap.bom))
@@ -181,80 +180,59 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
           </li>
         </ol>
 
-        <h2 id="first-client-and-server">First client and server</h2>
-        <p>The same server and client as in the JVM guide, as a native program. On Kotlin/Native, <code>Dispatchers.Default</code> runs the coroutines.</p>
-<div class="code-block"><p class="code-block-label">src/linuxX64Main/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
-<span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">ContentFormat</span>
-<span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
+        <h2 id="first-server">A first server</h2>
+        <p>A server that answers on UDP port 5683 of every interface until you stop it. <code>src/linuxMain</code> holds the code for both targets.</p>
+<div class="code-block"><p class="code-block-label">src/linuxMain/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
 <span class="tok-k">import</span> dev.kcoap.coap.server.<span class="tok-t">CoapServer</span>
 <span class="tok-k">import</span> dev.kcoap.transport.ktor.<span class="tok-t">KtorUdpTransport</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">CoroutineScope</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">Dispatchers</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">SupervisorJob</span>
-<span class="tok-k">import</span> kotlinx.coroutines.cancel
+<span class="tok-k">import</span> kotlinx.coroutines.awaitCancellation
 <span class="tok-k">import</span> kotlinx.coroutines.runBlocking
 
-<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span> {
-    <span class="tok-k">val</span> scope = <span class="tok-t">CoroutineScope</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">Default</span> + <span class="tok-t">SupervisorJob</span>())
-    <span class="tok-k">try</span> {
-        <span class="tok-k">var</span> stored = <span class="tok-s">"nothing yet"</span>
-        <span class="tok-k">val</span> transport = <span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">5683</span>)
-        <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(transport, scope) {
-            <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello, $peer"</span>) } }
-            <span class="tok-f">resource</span>(<span class="tok-s">"store"</span>) {
-                <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(stored) }
-                <span class="tok-f">put</span> {
-                    stored = <span class="tok-f">payloadAsText</span>()
-                    <span class="tok-t">CoapResponse</span>.<span class="tok-f">changed</span>()
-                }
-            }
-        }
-
-        <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>), scope)
-        <span class="tok-k">val</span> uri = <span class="tok-s">"coap://127.0.0.1:5683"</span>
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/hello"</span>).<span class="tok-f">payloadAsText</span>())
-        <span class="tok-k">val</span> body = <span class="tok-s">"on"</span>.<span class="tok-f">encodeToByteArray</span>()
-        client.<span class="tok-f">put</span>(<span class="tok-s">"$uri/store"</span>, body, <span class="tok-t">ContentFormat</span>.<span class="tok-t">TEXT_PLAIN</span>)
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/store"</span>).<span class="tok-f">payloadAsText</span>())
-
-        client.<span class="tok-f">close</span>()
-        server.<span class="tok-f">close</span>()
-    } <span class="tok-f">finally</span> {
-        scope.<span class="tok-f">cancel</span>()
+<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span>&lt;<span class="tok-t">Unit</span>&gt; {
+    <span class="tok-t">CoapServer</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"0.0.0.0"</span>, <span class="tok-n">5683</span>), <span class="tok-k">this</span>) {
+        <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello"</span>) } }
     }
+    <span class="tok-f">awaitCancellation</span>()  <span class="tok-c">// until somebody stops the program</span>
 }</code></pre></div>
-        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The kcoap lines are the guide’s, which CI compiles and runs on the JVM; the same common code runs natively in CI’s Linux tests. This program as a whole is not compiled in CI.</span></p>
-        <p>Build the executable and run it:</p>
-<div class="code-block"><p class="code-block-label">Terminal</p><pre tabindex="0"><code><span class="tok-f">./gradlew</span> linkReleaseExecutableLinuxX64
-<span class="tok-c"># the .kexe file to copy to the gateway</span>
-<span class="tok-f">ls</span> build/bin/linuxX64/releaseExecutable/</code></pre></div>
-        <p>A gateway that serves browsers adds the WebSocket listener: <code>kcoap-transport-ktor-websocket-server</code> with <code>io.ktor:ktor-server-cio:3.6.1</code>, whose CIO engine runs natively on Linux. The <a href="/start/jvm/#tcp-and-websockets">TCP and WebSocket example</a> is the same code.</p>
-
+        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>CI compiles and runs the same server calls in <code>GettingStartedExamplesTest</code>, on the JVM, and the same common code natively. It does not compile this file.</span></p>
+        <p>Build the program and copy it to the gateway. The file has the project’s name, here <code>gateway</code>:</p>
+<div class="code-block"><p class="code-block-label">Terminal</p><pre tabindex="0"><code><span class="tok-c"># for x86-64: linkReleaseExecutableLinuxX64, build/bin/linuxX64</span>
+./gradlew linkReleaseExecutableLinuxArm64
+scp build/bin/linuxArm64/releaseExecutable/gateway.kexe pi@raspberrypi:
+ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre></div>
+        <p>Ask it from another machine with <code>client.get("coap://&lt;address&gt;/hello")</code>, as in the <a href="/start/jvm/#first-client-and-server">JVM guide</a>.</p>
+        <h3 id="browsers">For browsers, and as a proxy</h3>
+        <p>A gateway that serves browsers adds the WebSocket listener: <code>kcoap-transport-ktor-websocket-server</code> with <code>io.ktor:ktor-server-cio:3.6.3</code>, whose CIO engine runs natively on Linux. List the origins of the web pages in <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a>, or the listener refuses them. The <a href="/start/jvm/#tcp-and-websockets">TCP and WebSocket example</a> is the same code. With a <a href="/features/#proxy"><code>ForwardProxy</code></a> the gateway also passes requests on to the UDP devices behind it. They need no kcoap, which does not run on microcontrollers: any CoAP server over UDP will do, such as libcoap’s. Each needs OSCORE, with EDHOC or a pre-shared key, since the gateway asks for everybody who may use it.</p>
+        <p>A page served over HTTPS may open only <code>wss://</code>, and kcoap’s listener has no TLS on Linux. Put an HTTPS reverse proxy that forwards WebSockets <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of it</a>.</p>
         <h2 id="security">Keys and state on a gateway</h2>
         <ul>
-          <li><strong>Pre-shared OSCORE keys</strong> need a durable <code>SequenceNumberStore</code>. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The Linux recipe</a> uses POSIX calls with <code>fsync</code> on the file and its directory. It is not compiled or tested on Linux yet. From 0.2.0 on <code>ClientRederivation</code> and <code>ServerRederivation</code> need no store, if both sides have Appendix B.2 of OSCORE (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
-          <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Bound the security contexts on a long-running gateway: in 0.1.0 <code>InMemoryContextRepository</code> never evicts, and from 0.2.0 on it keeps at most 20&nbsp;000 of them unless you set another bound.</li>
-          <li><strong>Post-quantum EDHOC</strong> comes with 0.2.0, as <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
+          <li><strong>EDHOC</strong> makes new keys for each session and stores nothing. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 security contexts from EDHOC; lower <code>maxEstablishedContexts</code> on a gateway with little memory.</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, if both sides have Appendix B.2 of OSCORE and good random numbers. Whoever learns the key can read what was recorded. Otherwise it needs a durable <code>SequenceNumberStore</code>: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the POSIX recipe</a> writes with <code>fsync</code>, and CI runs it on real files. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them.</li>
+          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code. <a href="/features/#audit">Like the rest of kcoap</a> it was not audited from outside.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
         <h3>OpenSSL</h3>
-        <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updates of that OpenSSL come with kcoap’s cryptography-kotlin version.</p>
-        <h3>ARM gateways</h3>
-        <p>From 0.2.0 on kcoap has the target <code>linuxArm64</code>, for 64-bit ARM such as a Raspberry Pi with a 64-bit system (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#a-device-with-arm-linux">what the board needs</a>). CI runs the tests on an ARM server, and nobody has on such a board. With 0.1.0 the JVM artifacts are the way, on a Java 17 runtime.</p>
+        <p>Signing with a P-384 key (ES384) has a small timing leak in this OpenSSL, CVE-2026-54872, that is <strong>not fixed yet</strong>. Give the gateway a P-256 or Ed25519 key if somebody could time its signatures very exactly: <a href="https://github.com/adihack/kcoap/blob/main/SECURITY.md#not-fixed-es384-signatures-on-linux-native">who is affected</a>.</p>
+        <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updating the system does not update it: a fixed OpenSSL comes with a newer cryptography-kotlin, which you can ask for in your own build too, and with a new build of your program. <a href="https://github.com/adihack/kcoap/blob/main/SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses">SECURITY.md</a> says which version is linked in, and what the vulnerabilities known in it mean for kcoap.</p>
+        <h3 id="arm">What an ARM device needs</h3>
+        <p>A 64-bit system with glibc 2.25 or newer: Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS, where <code>dpkg --print-architecture</code> says <code>arm64</code>. Not a 32-bit system, and not one on musl, such as Alpine or OpenWrt.</p>
+        <p>By that it should run on every Raspberry Pi with a 64-bit system, from the 3 on. <strong>No such board was tested:</strong> the tests run on an ARM server in CI and in an emulator. The Raspberry Pi 4 and older ones have no instructions for AES, so encryption is slower there. <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#a-device-with-arm-linux">A device with ARM Linux</a> has the details.</p>
         <h3>TLS</h3>
-        <p>There is no TLS on Linux native: ktor has none there, so neither a <code>coaps+tcp</code> client nor <code>coaps+ws</code> runs on the gateway. Terminate TLS in a proxy in front of it, such as stunnel or nginx’s <code>stream</code> module, as <a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a> recommends for native gateways. DTLS for <code>coaps://</code> comes last.</p>
+        <p>There is no TLS on Linux native: ktor has none there, so neither a <code>coaps+tcp</code> client nor <code>coaps+ws</code> runs on the gateway. Terminate TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of it</a>, for TCP with stunnel or nginx’s <code>stream</code> module, for WebSockets with an HTTPS reverse proxy, as <a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a> recommends for native gateways. DTLS for <code>coaps://</code> comes last.</p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:…-linuxx64</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in your repositories, and that the target is <code>linuxX64</code>: 0.1.0 has no other Linux target, and 0.2.0 adds <code>linuxArm64</code>.</dd>
+          <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
+          <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
+          <dt>Could not find <code>dev.kcoap:…</code></dt>
+          <dd>Check that GitHub Packages is in your repositories.</dd>
           <dt><code>Dispatchers.IO</code> does not resolve</dt>
           <dd>On Kotlin/Native it needs <code>import kotlinx.coroutines.IO</code>. <code>Dispatchers.Default</code> works without it.</dd>
-          <dt><code>Cannot resolve '…': configure an EndpointResolver</code></dt>
-          <dd>The default resolver knows no DNS for <code>coap://</code>. Use an IP address, or set a resolver in <code>CoapClientConfig</code>.</dd>
-          <dt>The program will not start on an ARM board</dt>
-          <dd>An executable of the target <code>linuxX64</code> is for x86-64 only. From 0.2.0 on add the target <code>linuxArm64</code>; with 0.1.0 use the JVM artifacts on a Java 17 runtime there.</dd>
+          <dt><code>Cannot resolve '…': the default resolver takes IP literals and localhost only</code></dt>
+          <dd>The default resolver knows no DNS for <code>coap://</code>. Use an IP address, or set <code>CoapClientConfig { resolver = DnsEndpointResolver() }</code>, which <code>kcoap-transport-ktor</code> has.</dd>
+          <dt><code>Exec format error</code>, or <code>No such file or directory</code> although the file is there</dt>
+          <dd>The program is for the other processor, or the device has a 32-bit system or one on musl. See <a href="#arm">what an ARM device needs</a>.</dd>
         </dl>
 
         <h2 id="next-steps">Next steps</h2>
@@ -278,7 +256,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

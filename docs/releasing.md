@@ -112,8 +112,9 @@ re-run the job.
 *Re-run all jobs* works too, but uploads a second Central deployment: publish one and drop the other. Once a version is
 published in the Central Portal it is final; what is wrong with it is fixed in the next version.
 
-The workflow in this form (since 0.2.0) runs for the first time with 0.2.0-rc1. When it has passed, use *Re-run all jobs*
-once, and check that `publish-github-packages` skips every artifact (`SKIPPED` in its log) and that `docs` deploys again.
+The workflow in this form (since 0.2.0) ran for the first time with 0.2.0-rc1, and passed (run 52994351113). *Re-run all
+jobs* has not been tried with it yet: do it once, and check that `publish-github-packages` skips every artifact (`SKIPPED`
+in its log) and that `docs` deploys again.
 
 GitHub re-runs a run for 30 days. After that, or when a tag's run never started, start the workflow by hand (Actions →
 Release → *Run workflow*): choose the tag, not a branch, under *Use workflow from*, and give the version without the

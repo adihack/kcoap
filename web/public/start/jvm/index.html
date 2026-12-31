@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JVM servers and desktop · kcoap</title>
-<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <link rel="canonical" href="https://kcoap.dev/start/jvm/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="JVM servers and desktop · kcoap">
-<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta property="og:url" content="https://kcoap.dev/start/jvm/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="JVM servers and desktop · kcoap">
-<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.1.0 from Maven Central, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -72,30 +72,21 @@
         <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>jvm</code>, Java 17 bytecode</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, TLS, WebSocket; client and server</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Cryptography</span><span class="fact-tile-value">JCA; Bouncy Castle for post-quantum</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">Java 17, Kotlin 2.3</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">Minimum</span><span class="fact-tile-value">Java 17, Kotlin 2.4</span></li>
       </ul>
     </div>
   </section>
 
   <section class="section">
     <div class="container doc-layout">
-      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#status">Install status</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-client-and-server">First client and server</a></li><li><a href="#security">Securing it</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
+      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-client-and-server">First client and server</a></li><li><a href="#security">Securing it</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>A JDK 17 or newer, to build and run your application.</li>
-          <li>Kotlin 2.3 or newer in your project. The samples use 2.4.21, the version kcoap is built with.</li>
+          <li>Kotlin 2.4 or newer in your project. The samples use 2.5.0, the version kcoap is built with.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
-
-        <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
-        <div class="callout callout-status">
-          <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.1.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
-        </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
@@ -106,16 +97,21 @@
               <div class="tab-panel" data-tab-label="Kotlin DSL">
                 <p class="tab-panel-title">Kotlin DSL</p>
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"jvm"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"jvm"</span>) version <span class="tok-s">"2.5.0"</span>
     application
 }
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -131,8 +127,8 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -161,6 +157,11 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">dependencies</span> {
@@ -182,8 +183,8 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
                 <thead><tr><th scope="col">For</th><th scope="col">Add</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">WebSocket client</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket</code></td></tr>
-                  <tr><th scope="row">WebSocket server</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket-server</code> and a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.1</code>, the ktor version kcoap is built with</td></tr>
-                  <tr><th scope="row">Post-quantum EDHOC</th><td><code>dev.kcoap:kcoap-crypto-bc</code> (ML-KEM and ML-DSA on Bouncy Castle 1.86), next to <code>kcoap-crypto-default</code></td></tr>
+                  <tr><th scope="row">WebSocket server</th><td><code>dev.kcoap:kcoap-transport-ktor-websocket-server</code> and a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.3</code>, the ktor version kcoap is built with</td></tr>
+                  <tr><th scope="row">Post-quantum EDHOC</th><td><code>dev.kcoap:kcoap-crypto-bc</code> (ML-KEM and ML-DSA on Bouncy Castle 1.87), next to <code>kcoap-crypto-default</code></td></tr>
                   <tr><th scope="row">Tests on virtual time</th><td><code>dev.kcoap:kcoap-testkit</code> and <code>org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0</code></td></tr>
                 </tbody>
               </table>
@@ -192,54 +193,32 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
         </ol>
 
         <h2 id="first-client-and-server">First client and server</h2>
-        <p>A server with two resources on UDP port 5683 of the loopback interface, and a client in the same process that reads one, writes the other and reads it back. Requests are <code>suspend</code> functions; <code>scope</code> owns the coroutines of both.</p>
+        <p>A server with one resource on UDP port 5683 of the loopback interface, and a client in the same process that reads it. Requests are <code>suspend</code> functions, and a client or server lives as long as the scope you give it.</p>
 <div class="code-block"><p class="code-block-label">src/main/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
-<span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">ContentFormat</span>
 <span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.coap.server.<span class="tok-t">CoapServer</span>
 <span class="tok-k">import</span> dev.kcoap.transport.ktor.<span class="tok-t">KtorUdpTransport</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">CoroutineScope</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">Dispatchers</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">SupervisorJob</span>
-<span class="tok-k">import</span> kotlinx.coroutines.cancel
 <span class="tok-k">import</span> kotlinx.coroutines.runBlocking
 
-<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">IO</span>) {
-    <span class="tok-k">val</span> scope = <span class="tok-t">CoroutineScope</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">IO</span> + <span class="tok-t">SupervisorJob</span>())
-    <span class="tok-k">try</span> {
-        <span class="tok-k">var</span> stored = <span class="tok-s">"nothing yet"</span>
-        <span class="tok-k">val</span> transport = <span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">5683</span>)
-        <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(transport, scope) {
-            <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello, $peer"</span>) } }
-            <span class="tok-f">resource</span>(<span class="tok-s">"store"</span>) {
-                <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(stored) }
-                <span class="tok-f">put</span> {
-                    stored = <span class="tok-f">payloadAsText</span>()
-                    <span class="tok-t">CoapResponse</span>.<span class="tok-f">changed</span>()
-                }
-            }
-        }
-
-        <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>), scope)
-        <span class="tok-k">val</span> uri = <span class="tok-s">"coap://127.0.0.1:5683"</span>
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/hello"</span>).<span class="tok-f">payloadAsText</span>())
-        <span class="tok-k">val</span> body = <span class="tok-s">"on"</span>.<span class="tok-f">encodeToByteArray</span>()
-        client.<span class="tok-f">put</span>(<span class="tok-s">"$uri/store"</span>, body, <span class="tok-t">ContentFormat</span>.<span class="tok-t">TEXT_PLAIN</span>)
-        <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"$uri/store"</span>).<span class="tok-f">payloadAsText</span>())
-
-        client.<span class="tok-f">close</span>()
-        server.<span class="tok-f">close</span>()
-    } <span class="tok-f">finally</span> {
-        scope.<span class="tok-f">cancel</span>()
+<span class="tok-k">fun</span> <span class="tok-f">main</span>() = <span class="tok-f">runBlocking</span> {
+    <span class="tok-k">val</span> transport = <span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(<span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">5683</span>)
+    <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(transport, scope = <span class="tok-k">this</span>) {
+        <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) { <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello, $peer"</span>) } }
     }
+
+    <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-t">KtorUdpTransport</span>.<span class="tok-f">bind</span>(), scope = <span class="tok-k">this</span>)
+    <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coap://127.0.0.1/hello"</span>).<span class="tok-f">payloadAsText</span>())
+
+    <span class="tok-c">// runBlocking waits for both, so without this main would not end</span>
+    client.<span class="tok-f">close</span>()
+    server.<span class="tok-f">close</span>()
 }</code></pre></div>
-        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The server and client lines, with two long ones split, are those of the <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md">client and server guide</a>, which <code>GuideExamplesTest</code> compiles and runs in CI. The <code>main</code> function around them is not compiled there.</span></p>
-        <p>Run it with <code>./gradlew run</code>. The client binds port 0, so the system picks a free port, and the server greets it by its address:</p>
-        <div class="code-block code-block-output" data-no-copy><p class="code-block-label">Output</p><pre tabindex="0"><code>Hello, Udp(host=127.0.0.1, port=51234)
-on</code></pre></div>
+        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The README’s quick start, with the client’s address in the answer. CI compiles and runs the same calls in <code>GettingStartedExamplesTest</code>, but not this file. The <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md">client and server guide</a> goes on with uploads, Observe and discovery.</span></p>
+        <p>Run it with <code>./gradlew run</code>. The system picks a free port for the client, and the server greets it by its address:</p>
+        <div class="code-block code-block-output" data-no-copy><p class="code-block-label">Output</p><pre tabindex="0"><code>Hello, Udp(host=127.0.0.1, port=51234)</code></pre></div>
 
         <h3 id="tcp-and-websockets">Over TCP and WebSockets</h3>
-        <p>The same server can listen on TCP (<code>coap+tcp</code>) and WebSockets (<code>coap+ws</code>) instead of UDP. Add <code>kcoap-transport-ktor-websocket</code>, <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.1</code>; the WebSocket listener serves the path <code>/.well-known/coap</code> with the subprotocol <code>coap</code>.</p>
+        <p>The same server can listen on TCP (<code>coap+tcp</code>) and WebSockets (<code>coap+ws</code>) instead of UDP. Add <code>kcoap-transport-ktor-websocket</code>, <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.3</code>; the WebSocket listener serves the path <code>/.well-known/coap</code> with the subprotocol <code>coap</code>. It refuses web pages of other origins unless <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a> lists them.</p>
 <div class="code-block"><p class="code-block-label">src/main/kotlin/Reliable.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
 <span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.coap.server.<span class="tok-t">CoapServer</span>
@@ -286,6 +265,8 @@ on</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The code of <code>GuideExamplesTest.theTcpAndWebSocketExamplesWork</code>, which compiles and runs it in CI and checks the three lines of output; here its long lines are split, with the URIs in variables.</span></p>
         <p>To serve CoAP from a ktor application you already run, mount the listener instead: create <code>KtorWebSocketListener()</code>, install ktor’s <code>WebSockets</code> without a ping period but with a <code>maxFrameSize</code> and short <code>channels</code>, which ktor does not limit by itself, and add <code>routing { coapOverWebSockets(listener) }</code>.</p>
 
+        <h3 id="proxy">A proxy for browsers</h3>
+        <p>Browsers have no UDP. A server with a <code>ForwardProxy</code> in its <code>CoapServerConfig</code> takes their requests from WebSockets and asks the devices you list over UDP; EDHOC and OSCORE run through it to the device. To the devices every request comes from the proxy, so each needs message security of its own. <a href="/features/#proxy">Features</a> has a sample and the limits, the <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#a-proxy-for-other-servers">guide</a> every rule.</p>
         <h3 id="tests">A test without a network</h3>
         <p><code>kcoap-testkit</code> runs a server and a client on an in-memory network that loses and duplicates datagrams, on the test’s virtual time, so a test of a 93-second give-up takes milliseconds.</p>
 <div class="code-block"><p class="code-block-label">src/test/kotlin/GreetingTest.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.<span class="tok-t">CoapResponse</span>
@@ -323,13 +304,13 @@ on</code></pre></div>
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The test is <code>GuideExamplesTest.greets</code>, which runs in CI, with its lines wrapped and its last assertion split in two here. It needs <code>kotlinx-coroutines-test</code> and <code>kotlin("test")</code> as test dependencies.</span></p>
 
         <h2 id="security">Securing it</h2>
-        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows an OSCORE server and client, then EDHOC with the combined request, two round trips in all. On a JVM server, three things matter more than elsewhere:</p>
+        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows both. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them. Nobody outside the project has <a href="/features/#audit">audited kcoap</a>.</p>
         <ul>
-          <li><strong>Sequence numbers must survive restarts.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>; kcoap ships none on purpose. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The JVM recipe</a> writes a temporary file, forces it to disk and moves it into place. From 0.2.0 on <code>ServerRederivation</code> needs no store, if the clients have Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
-          <li><strong>Bound the contexts.</strong> In 0.1.0 <code>InMemoryContextRepository</code> never evicts, so a production server that runs EDHOC supplies a bounded <code>MutableSecurityContextRepository</code>. From 0.2.0 on it keeps at most 20&nbsp;000 contexts from EDHOC unless you set another bound.</li>
-          <li><strong>Post-quantum EDHOC</strong> runs here. <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> adds ML-KEM and ML-DSA to the classical backend you pass, here the one of <code>kcoap-crypto-default</code>; configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
+          <li><strong>EDHOC, when you can.</strong> Each side has a key of its own, and each handshake makes new OSCORE keys. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 contexts from EDHOC and drops the one not used for longest, but never one with an observation; <code>maxEstablishedContexts</code> sets another bound.</li>
+          <li><strong>Many devices:</strong> trust the issuer of their tokens instead of a list of keys, with <code>TrustedIssuers</code>. A token is checked at the handshake only, so wrap the repository in <code>ExpiringContexts</code>, which ends the access with the token (<a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#clients-with-a-token">clients with a token</a>).</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, which derive new keys after a restart. Both sides need Appendix B.2 of OSCORE for that, and good random numbers. Whoever learns the key can read what was recorded. For a client that lacks one of the two, keep the sequence numbers in a durable store: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM recipe</a> forces a file to disk and moves it into place.</li>
+          <li><strong>Post-quantum EDHOC:</strong> pass <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> and configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
-
         <h2 id="notes">Platform notes</h2>
         <h3>Transports</h3>
         <p><code>KtorUdpTransport</code> (<code>coap</code>), <code>KtorTcpConnector</code> and <code>KtorTcpListener</code> (<code>coap+tcp</code>) run on ktor-network’s NIO sockets. <code>KtorWebSocketConnector</code> uses the CIO client engine by default. <code>KtorWebSocketListener</code> brings no server engine: you pass one, and CIO is the one kcoap’s tests use. CI tests UDP and TCP on real sockets, over IPv4 and IPv6 loopback.</p>
@@ -351,16 +332,16 @@ on</code></pre></div>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.1.0</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in your repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
+          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.2.0-rc1</code></dt>
+          <dd>Check that GitHub Packages is in your repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>An error about inlining bytecode built with JVM target 17</dt>
           <dd>Your project compiles for an older JVM. Build it with a JDK 17 or newer, or set the Kotlin <code>jvmTarget</code> to 17 or newer.</dd>
-          <dt><code>Cannot resolve '…': configure an EndpointResolver</code></dt>
-          <dd>The default resolver turns IP addresses and <code>localhost</code> into <code>coap://</code> endpoints but knows no DNS. Use an IP address, or set <code>CoapClientConfig { resolver = EndpointResolver { … } }</code>. TCP and WebSocket connectors resolve host names themselves.</dd>
+          <dt><code>Cannot resolve '…': the default resolver takes IP literals and localhost only</code></dt>
+          <dd>The default resolver turns IP addresses and <code>localhost</code> into <code>coap://</code> endpoints but knows no DNS. Use an IP address, or set <code>CoapClientConfig { resolver = DnsEndpointResolver() }</code>, which <code>kcoap-transport-ktor</code> has. TCP and WebSocket connectors resolve host names themselves.</dd>
           <dt>The server cannot bind port 5683</dt>
           <dd>Another CoAP server, such as libcoap’s <code>coap-server</code>, has it. Pick another port, or pass <code>0</code> and read <code>transport.localEndpoint.port</code>.</dd>
           <dt>The WebSocket listener does not start</dt>
-          <dd>Add a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.1</code>. kcoap’s WebSocket server module brings none on purpose.</dd>
+          <dd>Add a ktor server engine, such as <code>io.ktor:ktor-server-cio:3.6.3</code>. kcoap’s WebSocket server module brings none on purpose.</dd>
         </dl>
 
         <h2 id="next-steps">Next steps</h2>
@@ -385,7 +366,7 @@ on</code></pre></div>
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

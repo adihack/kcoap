@@ -182,7 +182,7 @@ Copy it as is, followed by `</body></html>`.
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>
@@ -352,8 +352,8 @@ Steps and the meter are in `components.css`, facts and checks in `site.css`.
   open item. The state is also text, for screen readers and forced colours: every item starts with
   `<span class="visually-hidden">Done: </span>` or, when open, `<span class="visually-hidden">Open: </span>`.
 - `<ol class="meter">` of `<li class="meter-block is-done">` (merged) or `<li class="meter-block">` (not
-  started): progress drawn as blocks, with a `.meter-legend` list under it (the home page's release-freeze
-  meter). Each block ends with its state in text, `A1<span class="visually-hidden">, merged</span>` (or
+  started): progress drawn as blocks, with a `.meter-legend` list under it (the release-freeze meter on
+  `/releases/`). Each block ends with its state in text, `A1<span class="visually-hidden">, merged</span>` (or
   `, not started`); no `title`.
 
 ### Platform links (`components.css`)
@@ -391,8 +391,8 @@ the home page's strip; copy them from there.
   `d-accent-text`, `d-lost-text`; fills `d-fill-accent`, `d-fill-amber`, `d-fill-on-accent`, `d-row-alt`;
   icons `d-icon-accent`, `d-icon-on-accent`; marks `d-check`, `d-stroke-lost`.
 - Prefix every id inside an SVG with `fig-<name>-` (titles, descriptions, markers) so ids stay unique on the
-  page. The five home-page diagrams (`fig-stack`, `fig-edhoc`, `fig-qblock`, `fig-platforms`,
-  `fig-interop`) can be copied as they are to `/features/`; rename their ids if two copies share a page.
+  page. The home page has `fig-stack`, `fig-edhoc`, `fig-qblock`, `fig-platforms` and `fig-interop`;
+  `fig-qblock` and `fig-interop` are on `/features/` too, so change both copies.
 - Each figure gets a text alternative twice: the `<desc>`, which `aria-describedby` reads out (the name is the
   title alone), and a visible `<details class="diagram-text">` with the same text, or a table where the
   diagram is one, as for the interop matrix.
@@ -425,22 +425,24 @@ glyph from the header.
 | `[data-release-feed]`, `.release-list`, `.release-item`, `.release-meta`, `.release-notes`, `.release-status`, `.block-loader` | the GitHub releases on `/releases/`, rendered by `releases.js` | `components.css` |
 | `.notfound`, `.notfound-code`, `.diagram-lost` | the 404 page | `figures.css` |
 
-Diagrams added for these pages: `fig-vectors`, `fig-failclosed`, `fig-sansio`, `fig-crypto` (on `/features/`)
-and `fig-release` (on `/releases/`); `d-head-lost` colours an arrow head in the “lost” red.
+Diagrams added for these pages: `fig-vectors`, `fig-failclosed`, `fig-proxy`, `fig-sansio`, `fig-crypto` (on
+`/features/`) and `fig-release` (on `/releases/`); `d-head-lost` colours an arrow head in the “lost” red.
 
-## 6. Anchors the home page links to
+## 6. Anchors the other pages link to
 
-`/features/` must have these ids, one per highlight card: `vectors`, `interop`, `post-quantum`, `q-block`,
-`fail-closed`, `sans-io`, `platforms`, `crypto`, `build`.
+`/features/` must have these ids, most of them for a highlight card on the home page: `vectors`, `interop`,
+`post-quantum`, `keys`, `q-block`, `fail-closed`, `proxy`, `sans-io`, `platforms`, `crypto`, and `audit`, the
+sentence that nobody outside the project has audited kcoap: a guide links it instead of saying so of one module only.
+`/` must have `status`, which its hero and `/start/` link.
 
 ## 7. Dated facts to update
 
-The release-freeze meter on the home page and on `/releases/` records what 0.1.0 waited for: all 13 work
-packages, merged by 6 November 2026, C3 last (`docs/releasing.md` "Release freeze"). It stays as that record,
-together with the table of work packages and the fact tile “13 of 13 merged” on `/releases/`.
+The release-freeze meter on `/releases/` records what 0.1.0 waited for: all 13 work packages, merged by
+6 November 2026, C3 last (`docs/releasing.md` "Release freeze"). It stays as that record at the end of the
+page, together with the table of work packages below it.
 
 The release itself is a dated fact on several pages: the footer’s status line on every page (section 4), the
-hero’s status line and the release card on the home page, the install steps on `/start/` and in the platform
-guides, and on `/releases/` the fact tiles, the static note about the latest release, the “What 0.1.0 needed”
-list and the badges of the channels. Update them with each release. `web/README.md` lists the same places and
-the other states the pages describe.
+hero’s status line and the release card with its list of what is new on the home page, the install steps on
+`/start/` and in the platform guides, and on `/releases/` the fact tiles, the sentence on what is new, the static
+note about the latest release, the “What 0.1.0 needed” list and the badges of the channels. Update them with each
+release. `web/README.md` lists the same places and the other states the pages describe.

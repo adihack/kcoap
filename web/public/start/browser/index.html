@@ -83,20 +83,17 @@
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
-          <li>A Kotlin Multiplatform project with a <code>js</code> or <code>wasmJs</code> target, on Kotlin 2.3 or newer; the samples use 2.4.21, the version kcoap is built with.</li>
+          <li>A Kotlin Multiplatform project with a <code>js</code> or <code>wasmJs</code> target, on Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
-          <li>A CoAP server that speaks WebSockets: a kcoap server on the JVM or Linux, as below, or a proxy such as libcoap’s <code>coap-server</code> in front of UDP devices.</li>
+          <li>A CoAP server that speaks WebSockets: a kcoap server on the JVM or Linux, as below. It can be <a href="/features/#proxy">the proxy</a> in front of UDP devices too.</li>
           <li>The build sets no minimum browser version. Kotlin/Wasm needs a browser with WebAssembly garbage collection.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
-          <p>kcoap 0.1.0 is on Maven Central, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox and on Node.js, and the js WebSocket client in Chrome against a JVM server. Safari has not been tried. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
+          <p>kcoap 0.2.0-rc1 is on GitHub Packages, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox and on Node.js, and the js WebSocket client in Chrome against a JVM server. Safari has not been tried. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -110,11 +107,16 @@
 <div class="code-block"><p class="code-block-label">build.gradle.kts</p><pre tabindex="0"><code><span class="tok-k">import</span> org.jetbrains.kotlin.gradle.<span class="tok-t">ExperimentalWasmDsl</span>
 
 <span class="tok-f">plugins</span> {
-    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.4.21"</span>
+    <span class="tok-f">kotlin</span>(<span class="tok-s">"multiplatform"</span>) version <span class="tok-s">"2.5.0"</span>
 }
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -129,7 +131,7 @@
     }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor-websocket"</span>)
@@ -144,8 +146,8 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kotlin = <span class="tok-s">"2.4.21"</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kotlin = <span class="tok-s">"2.5.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -172,6 +174,11 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 
 <span class="tok-f">repositories</span> {
     <span class="tok-f">mavenCentral</span>()
+    <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+        name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+        <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+        <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+    }
 }
 
 <span class="tok-f">kotlin</span> {
@@ -193,29 +200,33 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
 }</code></pre></div>
               </div>
             </div>
-            <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>A standard Kotlin Multiplatform build file, with the <code>wasmJs</code> opt-in kcoap’s own build uses; kcoap’s coordinates are checked. kcoap’s repository has no browser application that builds this file.</span></p>
+            <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>A standard Kotlin Multiplatform build file, with the <code>wasmJs</code> opt-in kcoap’s own build uses; kcoap’s coordinates are checked. The page in <a href="https://github.com/adihack/kcoap/blob/main/samples/js-consumer/README.md">samples/js-consumer</a> has a build like it for <code>js</code>, which CI builds and runs in Chrome.</span></p>
           </li>
         </ol>
 
         <h2 id="first-client-and-server">First client and server</h2>
-        <p>A browser cannot accept connections, so the server runs elsewhere. For a first try, run a kcoap server with a WebSocket listener on the JVM or Linux on your machine. It needs <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.1</code>:</p>
-<div class="code-block"><p class="code-block-label">Server.kt (on the JVM)</p><pre tabindex="0"><code><span class="tok-k">val</span> listener = <span class="tok-t">KtorWebSocketListener</span>.<span class="tok-f">start</span>(<span class="tok-t">CIO</span>, <span class="tok-s">"127.0.0.1"</span>, <span class="tok-n">8080</span>)
+        <p>A browser cannot accept connections, so the server runs elsewhere. For a first try, run a kcoap server with a WebSocket listener on the JVM or Linux on your machine. It needs <code>kcoap-transport-ktor-websocket-server</code> and <code>io.ktor:ktor-server-cio:3.6.3</code>:</p>
+<div class="code-block"><p class="code-block-label">Server.kt (on the JVM)</p><pre tabindex="0"><code><span class="tok-k">val</span> listener = <span class="tok-t">KtorWebSocketListener</span>.<span class="tok-f">start</span>(
+    <span class="tok-t">CIO</span>,
+    <span class="tok-s">"127.0.0.1"</span>,
+    <span class="tok-n">8080</span>,
+    <span class="tok-c">// the page, on the Gradle plugin's development server</span>
+    allowedOrigins = <span class="tok-f">listOf</span>(<span class="tok-s">"http://localhost:8081"</span>),
+)
 <span class="tok-k">val</span> server = <span class="tok-t">CoapServer</span>(<span class="tok-f">listOf</span>(listener), scope) {
     <span class="tok-f">resource</span>(<span class="tok-s">"hello"</span>) {
         <span class="tok-f">get</span> { <span class="tok-t">CoapResponse</span>.<span class="tok-f">content</span>(<span class="tok-s">"Hello over ${peer::class.simpleName}"</span>) }
     }
 }</code></pre></div>
-        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The WebSocket half of the <a href="/start/jvm/#tcp-and-websockets">JVM guide’s TCP and WebSocket server</a>, which CI compiles and runs.</span></p>
+        <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The WebSocket half of the <a href="/start/jvm/#tcp-and-websockets">JVM guide’s TCP and WebSocket server</a>, which CI compiles and runs, with the origin of the page added.</span></p>
         <p>The browser client opens a WebSocket to <code>/.well-known/coap</code> with the subprotocol <code>coap</code> and asks for the resource:</p>
 <div class="code-block"><p class="code-block-label">src/commonMain/kotlin/Main.kt</p><pre tabindex="0"><code><span class="tok-k">import</span> dev.kcoap.coap.client.<span class="tok-t">CoapClient</span>
 <span class="tok-k">import</span> dev.kcoap.transport.ktor.websocket.<span class="tok-t">KtorWebSocketConnector</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">CoroutineScope</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">Dispatchers</span>
-<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">SupervisorJob</span>
+<span class="tok-k">import</span> kotlinx.coroutines.<span class="tok-t">MainScope</span>
 <span class="tok-k">import</span> kotlinx.coroutines.launch
 
 <span class="tok-k">fun</span> <span class="tok-f">main</span>() {
-    <span class="tok-k">val</span> scope = <span class="tok-t">CoroutineScope</span>(<span class="tok-t">Dispatchers</span>.<span class="tok-t">Default</span> + <span class="tok-t">SupervisorJob</span>())
+    <span class="tok-k">val</span> scope = <span class="tok-t">MainScope</span>()
     scope.<span class="tok-f">launch</span> {
         <span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-f">listOf</span>(<span class="tok-t">KtorWebSocketConnector</span>()), scope)
         <span class="tok-c">// Hello over WebSocket</span>
@@ -223,55 +234,59 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         client.<span class="tok-f">close</span>()
     }
 }</code></pre></div>
-        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The kcoap names are checked against the sources, and the client calls are the guide’s. The browser entry point, a scope launched from a plain <code>main</code>, is not exercised by kcoap’s repository.</span></p>
-        <p>Run it with the Kotlin Gradle plugin’s development server, <code>./gradlew jsBrowserDevelopmentRun</code> or <code>wasmJsBrowserDevelopmentRun</code>, and open the browser console. A page served over HTTPS can open only <code>wss://</code> WebSockets, so a deployed page uses <code>coaps+ws://</code> URIs, with TLS from the browser.</p>
+        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The client calls are the guide’s, and the scope is that of <a href="https://github.com/adihack/kcoap/blob/main/samples/js-consumer/README.md">samples/js-consumer</a>, a page that reads a resource with OSCORE over a WebSocket. This file itself is not compiled in CI.</span></p>
+        <p>Run it with the Kotlin Gradle plugin’s development server, <code>./gradlew jsBrowserDevelopmentRun</code> or <code>wasmJsBrowserDevelopmentRun</code>, and open the browser console. The development server takes port 8081 while the CoAP server has 8080; if it prints another address, put that one into <code>allowedOrigins</code>. A page served over HTTPS can open only <code>wss://</code> WebSockets, so a deployed page uses <code>coaps+ws://</code> URIs, with TLS from the browser. On the server’s side an HTTPS reverse proxy that forwards WebSockets ends the TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of the listener</a>.</p>
         <p>To observe a resource, collect the cold <code>Flow</code> that <code>client.observe(uri)</code> returns; it registers when collected and deregisters when the collector stops, for example after <code>take(3)</code>.</p>
 
         <h2 id="security">EDHOC and OSCORE in the page</h2>
-        <p>The client half of EDHOC, then OSCORE, is the same as on any platform; the client uses <code>KtorWebSocketConnector()</code> and a <code>coaps+ws://</code> URI. Use cipher suite 2 (P-256): it needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so every browser runs it.</p>
-<div class="code-block"><p class="code-block-label">Secure.kt</p><pre tabindex="0"><code><span class="tok-k">val</span> security = <span class="tok-t">PeerSecurity</span>()
-<span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(
-    <span class="tok-f">listOf</span>(<span class="tok-t">KtorWebSocketConnector</span>()),
-    scope,
-    <span class="tok-t">CoapClientConfig</span> { <span class="tok-k">this</span>.security = security },
-)
-<span class="tok-k">val</span> gateway = <span class="tok-t">CoapUri</span>.<span class="tok-f">parse</span>(<span class="tok-s">"coaps+ws://gateway.example"</span>)
-<span class="tok-k">val</span> (_, protection) =
-    <span class="tok-t">EdhocClientHandshake</span>.<span class="tok-f">over</span>(client, gateway, initiatorConfig, crypto)
-        .<span class="tok-f">runCombined</span>()
-security.<span class="tok-f">install</span>(client, gateway, protection)
-<span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coaps+ws://gateway.example/lights"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
-        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The README’s quick start with the WebSocket connector; names checked. EDHOC over a real WebSocket in a browser has not run anywhere yet: the full-stack EDHOC test runs in Chrome and Firefox, on js and wasmJs, over the in-memory network.</span></p>
-        <ul>
-          <li><strong>Prefer EDHOC to pre-shared keys in a browser.</strong> Pre-shared OSCORE keys need durable sequence numbers, and a user can clear a site’s storage at any time. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">The IndexedDB recipe</a> exists, but is not compiled or tested. From 0.2.0 on <code>ClientRederivation</code> needs no storage, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
-          <li><strong>Through a proxy</strong>, such as libcoap’s <code>coap-server</code> forwarding to UDP devices, OSCORE and EDHOC stay end to end; TLS ends at the proxy. CI runs this path with a WebSocket-only kcoap client on the JVM through libcoap 4.3.5b’s forward-proxy to a UDP device, with OSCORE, EDHOC and the combined request; not yet from a real browser. From 0.2.0 on <code>CoapClientConfig.proxy</code> names the proxy, and a kcoap server can be one (<a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#a-proxy-for-other-servers">a proxy for other servers</a>); 0.1.0 has neither.</li>
-          <li><strong>Limits of libcoap’s proxy</strong> (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0009-browser-topology-interop.md">ADR 0009</a>): devices must listen on port 5683; request bodies must fit one message on each side, so post-quantum EDHOC does not cross it; and every browser behind it is one peer to the device, so EDHOC’s per-peer limits cover the whole gateway.</li>
-        </ul>
+        <p>The page can be the client of a device that speaks only UDP. Name a kcoap server that <a href="/features/#proxy">forwards requests</a> as <code>proxy</code>, and ask for the device’s own URI: the handshake and every protected request go through the gateway to the device. Without a proxy, leave that line out and use the server’s <code>coaps+ws://</code> URI.</p>
+<div class="code-block"><p class="code-block-label">Secure.kt</p><pre tabindex="0"><code><span class="tok-k">val</span> peers = <span class="tok-t">PeerSecurity</span>()  <span class="tok-c">// keeps the keys of each device apart</span>
+<span class="tok-k">val</span> throughGateway = <span class="tok-t">CoapClientConfig</span> {
+    proxy = <span class="tok-t">CoapUri</span>.<span class="tok-f">parse</span>(<span class="tok-s">"coaps+ws://gateway.example"</span>)
+    security = peers
+}
+<span class="tok-k">val</span> client = <span class="tok-t">CoapClient</span>(<span class="tok-f">listOf</span>(<span class="tok-t">KtorWebSocketConnector</span>()), scope, throughGateway)
 
+<span class="tok-k">val</span> device = <span class="tok-t">CoapUri</span>.<span class="tok-f">parse</span>(<span class="tok-s">"coap://10.20.0.7"</span>)
+<span class="tok-k">val</span> (_, protection) =
+    <span class="tok-t">EdhocClientHandshake</span>.<span class="tok-f">over</span>(client, device, initiatorConfig, crypto)
+        .<span class="tok-f">runCombined</span>()
+peers.<span class="tok-f">install</span>(client, device, protection)
+<span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coap://10.20.0.7/lights"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
+        <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>Names checked. <code>EdhocThroughProxyTest</code> runs these calls on js and wasmJs, in Chrome and Firefox too, but over an in-memory network. Nobody has run EDHOC over a real WebSocket in a browser, or a real browser through the proxy.</span></p>
+        <ul>
+          <li><strong>What the gateway sees:</strong> which device you ask, how much and when. It cannot read what OSCORE protects, but it can drop it. The device needs OSCORE, with EDHOC or a pre-shared key, since the gateway forwards for everybody who may use it. It needs no kcoap: any CoAP server over UDP will do.</li>
+          <li><strong>Suite 2</strong> (P-256) needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so it should run in every current browser. kcoap’s tests run in Chrome and Firefox, not in Safari.</li>
+          <li><strong>Prefer EDHOC to pre-shared keys.</strong> A user can clear a site’s storage at any time, so a browser is a bad place for the sequence numbers of a pre-shared key. If you have one, <code>ClientRederivation</code> stores nothing. Its server needs Appendix B.2 of OSCORE too, and good random numbers, and whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
+          <li><strong>libcoap’s proxy</strong> works too, within limits: devices on port 5683, and request bodies of one message, which keeps post-quantum EDHOC out (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0009-browser-topology-interop.md">ADR 0009</a>).</li>
+        </ul>
         <h2 id="notes">Platform notes</h2>
         <h3>What WebCrypto lacks</h3>
         <ul>
           <li>ChaCha20-Poly1305, so EDHOC suites 4 and 5 are neither offered nor accepted in a browser.</li>
           <li>AES-ECB: the AES block under CCM comes from AES-CTR, one asynchronous call per block.</li>
           <li>192-bit AES keys in Chromium, and X25519 and Ed25519 in browsers that predate them.</li>
-          <li>ML-KEM and ML-DSA. From 0.2.0 on <code>kcoap-crypto-pq</code> brings them, and with them post-quantum EDHOC.</li>
+          <li>ML-KEM and ML-DSA. <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code> adds them, and with them post-quantum EDHOC. It is kcoap’s own code, <a href="/features/#audit">like the rest of kcoap</a> not audited from outside, and a signature <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-pq/README.md#speed">blocks the page</a> for some milliseconds.</li>
         </ul>
         <p>kcoap asks the backend before it offers anything: <code>crypto.supports(...)</code> and <code>CipherSuite.isSupportedBy(crypto, method)</code> answer the same question on every platform. <a href="/features/#crypto">How capability checks work</a>.</p>
         <h3>Not done yet in browsers</h3>
         <ul>
           <li>An npm package, <code>@JsExport</code> and TypeScript declarations, for use from JavaScript.</li>
-          <li>The proxy cross-test from a real browser, and the <code>wasmJs</code> WebSocket engine against a real server.</li>
+          <li>A test of the proxy from a real browser, and of the <code>wasmJs</code> WebSocket engine against a real server.</li>
+          <li>A test of <code>coaps+ws</code> against a TLS server.</li>
           <li>OSCORE over HTTP.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
+          <dt><code>Unsupported Kotlin Archive (.kar) used</code></dt>
+          <dd>Your project’s Kotlin is older than 2.5. Update it.</dd>
           <dt><code>kcoap-transport-ktor</code> has no variant for <code>js</code></dt>
           <dd>Browsers have no UDP or TCP sockets. Use <code>kcoap-transport-ktor-websocket</code> instead.</dd>
           <dt>The WebSocket connection fails</dt>
-          <dd>The server must accept the subprotocol <code>coap</code> at <code>/.well-known/coap</code> (RFC 8323). kcoap’s listener and libcoap’s WebSocket server do.</dd>
+          <dd>The server must accept the subprotocol <code>coap</code> at <code>/.well-known/coap</code> (RFC 8323). kcoap’s listener and libcoap’s WebSocket server do. kcoap’s listener also answers 403 to a page whose origin <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a> does not list; its log names the origin.</dd>
           <dt>The browser refuses a <code>ws://</code> connection</dt>
-          <dd>A page served over HTTPS may open only <code>wss://</code>. Use a <code>coaps+ws://</code> URI with a server behind TLS.</dd>
+          <dd>A page served over HTTPS may open only <code>wss://</code>. Use a <code>coaps+ws://</code> URI, and end TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of the server</a>.</dd>
           <dt>EDHOC finds no common cipher suite</dt>
           <dd>Offer suite 2. Suites 4 and 5 never run in a browser, and 0 and 1 need X25519 and Ed25519.</dd>
         </dl>
@@ -297,7 +312,7 @@ security.<span class="tok-f">install</span>(client, gateway, protection)
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

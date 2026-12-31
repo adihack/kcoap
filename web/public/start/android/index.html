@@ -84,29 +84,31 @@
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>An app with <code>minSdk</code> 26 or higher, built with the Android Gradle plugin. The sample uses AGP 9.4.1 with compileSdk and targetSdk 36.</li>
-          <li>Kotlin 2.3 or newer. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build’s classpath; the sample puts 2.4.21 there, the version kcoap is built with.</li>
+          <li>Kotlin 2.4 or newer. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build’s classpath; the sample puts 2.5.0 there, the version kcoap is built with.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
+          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
-        <div class="callout callout-warning">
-          <span class="callout-title">Do not use 0.1.0 in production</span>
-          <p>0.2.0, which is not out yet, closes more than 40 weaknesses in it, which the <a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">changelog</a> lists. Use 0.1.0 to try kcoap out, not in production.</p>
-        </div>
         <div class="callout callout-status">
           <span class="callout-title">On emulators, not on a phone</span>
-          <p>kcoap 0.1.0 is on Maven Central. The tests of the next version run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
+          <p>The tests of kcoap 0.2.0-rc1 run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
           <li>
-            <h3>Check the repositories</h3>
-            <p>kcoap comes from Maven Central, which the <code>settings.gradle.kts</code> of a new Android project already lists.</p>
+            <h3>Add the repository</h3>
+            <p>The <code>settings.gradle.kts</code> of a new Android project lists <code>google()</code> and <code>mavenCentral()</code>. Add GitHub Packages, where kcoap is; the <a href="/start/#token">token</a> stays in <code>~/.gradle/gradle.properties</code>.</p>
 <div class="code-block"><p class="code-block-label">settings.gradle.kts</p><pre tabindex="0"><code><span class="tok-f">dependencyResolutionManagement</span> {
     <span class="tok-f">repositories</span> {
         <span class="tok-f">google</span>()
-        <span class="tok-f">mavenCentral</span>()  <span class="tok-c">// kcoap</span>
+        <span class="tok-f">mavenCentral</span>()
+        <span class="tok-f">maven</span>(<span class="tok-s">"https://maven.pkg.github.com/adihack/kcoap"</span>) {
+            name = <span class="tok-s">"kcoap"</span>  <span class="tok-c">// kcoapUsername, kcoapPassword</span>
+            <span class="tok-f">credentials</span>(<span class="tok-t">PasswordCredentials</span>::<span class="tok-k">class</span>)
+            <span class="tok-f">content</span> { <span class="tok-f">includeGroup</span>(<span class="tok-s">"dev.kcoap"</span>) }
+        }
     }
 }</code></pre></div>
           </li>
@@ -127,7 +129,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.1.0"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -139,7 +141,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.1.0"</span>
+kcoap = <span class="tok-s">"0.2.0-rc1"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -244,9 +246,9 @@ kcoap = [
         <h2 id="security">Keys and state in an app</h2>
         <ul>
           <li><strong>One set of OSCORE contexts per process.</strong> Derive each context once, in the <code>Application</code> or a singleton, never per Activity. Android can run two Activities of an app at once, and two live contexts under one name hand out the same sequence numbers, which reuses nonces.</li>
-          <li><strong>Sequence numbers outside Auto Backup.</strong> Pre-shared OSCORE keys need a durable <code>SequenceNumberStore</code>. The sample’s <code>FileSequenceNumberStore</code> follows <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM and Android recipe</a> with API 26 calls only, and keeps its files in <code>noBackupFilesDir</code>: a sequence number restored from a backup reuses nonces. From 0.2.0 on <code>ClientRederivation</code> needs no store, if the server has Appendix B.2 of OSCORE too (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
-          <li><strong>EDHOC needs no durable store.</strong> Its keys are new for each session. Cipher suite 2 (P-256) is the one every platform runs.</li>
-          <li><strong>EDHOC suites.</strong> Every Android version from 8.0 on has 2, 3 and 24, and Android 10 and newer also 5. For peers with X25519 or Ed25519 keys, take <code>kcoap-crypto-bc</code>, which supplies both from 0.2.0 on (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">by API level</a>).</li>
+          <li><strong>EDHOC stores nothing.</strong> Its keys are new for each session. Cipher suite 2 (P-256) is the one every platform runs.</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ClientRederivation</code>, if the server has Appendix B.2 of OSCORE too and both have good random numbers. Whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>). Otherwise it needs a durable <code>SequenceNumberStore</code> outside Auto Backup, since a number restored from a backup reuses nonces: the sample’s <code>FileSequenceNumberStore</code> follows <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the recipe</a> and keeps its files in <code>noBackupFilesDir</code>.</li>
+          <li><strong>EDHOC suites.</strong> Every Android version from 8.0 on has 2, 3 and 24, and Android 10 and newer also 5. For peers with X25519 or Ed25519 keys, take <code>kcoap-crypto-bc</code>, which supplies both (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#algorithms-and-edhoc-suites-per-target">by API level</a>).</li>
           <li><strong>Post-quantum EDHOC</strong> comes from <code>kcoap-crypto-bc</code>, as <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code>. The sample’s <code>postQuantum</code> flavor has it, and kcoap’s post-quantum handshakes are tested on emulators.</li>
         </ul>
 
@@ -260,20 +262,20 @@ kcoap = [
     }
 }</code></pre></div>
         <h3>TLS</h3>
-        <p><code>KtorTlsConnector</code>, the <code>coaps+tcp</code> client of the JVM guide, is in the same jar. On Android it checks the server’s chain with the host through the platform, so your network security configuration applies per domain. Below Android 10 there is no ALPN, so it reaches port 5684 only, unless you set <code>TlsClientConfig.allowsAnyPortWithoutAlpn</code>. In 0.1.0, <code>coap+tcp</code> and <code>coaps+tcp</code> connections cannot be opened from the main thread; 0.2.0 mends that.</p>
+        <p><code>KtorTlsConnector</code>, the <code>coaps+tcp</code> client of the JVM guide, is in the same jar. On Android it checks the server’s chain with the host through the platform, so your network security configuration applies per domain. Below Android 10 there is no ALPN, so it reaches port 5684 only, unless you set <code>TlsClientConfig.allowsAnyPortWithoutAlpn</code>.</p>
         <h3>What holds API level 26</h3>
         <p><code>checkAndroidApi</code> checks every kcoap jvm jar against the API 26 signature, and <code>checkAndroidApiDependencies</code> checks the libraries behind them against a triaged baseline. No core library desugaring is needed at minSdk 26. <a href="https://github.com/adihack/kcoap/blob/main/samples/android-consumer/README.md#api-level-findings">The findings, library by library</a>.</p>
         <h3>Not done yet on Android</h3>
         <ul>
-          <li>No run on a physical phone.</li>
+          <li>No run on a physical phone, and <a href="/features/#audit">no audit</a> of kcoap from outside.</li>
           <li>No Android Keystore backend; keys are opaque handles, so one can hold them later.</li>
-          <li>No lifecycle handling beyond what your scope does, and no Android guide.</li>
+          <li>No lifecycle handling beyond what your scope does. <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#mobile-lifecycle">Mobile lifecycle</a> says what your app has to do when the network changes or the phone sleeps.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:…:0.1.0</code></dt>
-          <dd>Check that the repositories in <code>settings.gradle.kts</code> include <code>mavenCentral()</code>. With <code>RepositoriesMode.FAIL_ON_PROJECT_REPOS</code>, repositories in a module’s build file are refused.</dd>
+          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+          <dd>Check that the repositories in <code>settings.gradle.kts</code> include GitHub Packages. With <code>RepositoriesMode.FAIL_ON_PROJECT_REPOS</code>, repositories in a module’s build file are refused.</dd>
           <dt>R8 fails the release build on missing Bouncy Castle classes</dt>
           <dd>Check that <code>kcoap-crypto-default</code> is on the classpath: its jar carries the rules.</dd>
           <dt>Binding the socket fails with a permission error</dt>
@@ -305,7 +307,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.1.0</code>, on Maven Central.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

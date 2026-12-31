@@ -1,7 +1,7 @@
 /*
  * kcoap.dev /releases/: lists kcoap's latest releases from the GitHub REST API.
  *
- * Progressive enhancement: without this script the page shows its static note on 0.1.0, the first release.
+ * Progressive enhancement: without this script the page shows its static note on the latest release.
  * With it, a status line under that note says GitHub is being asked, then that GitHub listed no release
  * (wrong since 0.1.0, so the line points at the releases page), or why GitHub could not be asked (network,
  * the rate limit of 60 requests an hour per visitor, a timeout, an unexpected answer). Only when GitHub
