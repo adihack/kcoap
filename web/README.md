@@ -84,10 +84,10 @@ weight and its gzip size, so the numbers show in CI and in the Cloudflare build 
 The budget counts the stylesheets and scripts, not only the HTML and its images, because a first visit
 downloads all of them before the page looks and works as it should: a stylesheet that every page links is
 part of every page's weight. It is not about hosting limits. Cloudflare compresses text, and gzip brings the
-heaviest page, `/features/`, to about 33 KB plus the favicon, whose PNG images are compressed already (36 KB
-before the stylesheets were split); the home page, whose four sheets compress one by one, comes to 2 KB more
-than with one sheet. It is about discipline and headroom: hand-written pages grow a little with every change,
-and a fixed budget shows each addition before they add up.
+heaviest page, `/features/`, to about 34 KB plus the favicon, whose PNG images are compressed already. It is
+about discipline and headroom: hand-written pages grow a little with every change, and a fixed budget shows
+each addition before they add up. `/features/` and `/` are close to the limit, so what is added there takes
+the place of something: a detail that the documents have already, or one that a visitor can miss.
 
 So the styles are split by the pages that use them, and each page links only the sheets it uses:
 
@@ -99,12 +99,12 @@ So the styles are split by the pages that use them, and each page links only the
 | `guide.css` | the guide layout: contents list, long-form text, questions and answers, pager, matrix | `/start/` and its guides |
 | `home.css` | the home page's sections | `/` |
 
-`/features/` sets the shape: it has the most HTML (91 KB, 37 KB of it the inline SVG of eight diagrams and the
+`/features/` sets the shape: it has the most HTML (92 KB, 32 KB of it the inline SVG of seven diagrams and the
 icons), so `site.css` holds what it needs, and the components it does not use, a few small ones aside, sit in
 the sheets it does not link. The line icons take their stroke from the `icon` class instead of five attributes
-each ([TEMPLATE.md](TEMPLATE.md#icons)), which saves 3.2 KB on `/features/` and 3.8 KB on `/`. On 6 November
-2026, the favicon included, `/features/` weighs 148 KB, `/` 146 KB and the guides 85 to 99 KB; with the one
-stylesheet and the icons' attributes they weighed 172 KB, 152 KB and 99 to 113 KB.
+each ([TEMPLATE.md](TEMPLATE.md#icons)), which saves about 3 KB on `/features/` and 4 KB on `/`. On 31 December
+2026, the favicon included, `/features/` weighs 148 KB, `/` 145 KB and the guides 84 to 98 KB. The split itself
+took 24 KB off `/features/` and 14 KB off the guides.
 
 Pages link the sheets in a fixed order, `site.css` first ([TEMPLATE.md](TEMPLATE.md#1-the-head)); each sheet
 keeps its rules in the order they had when `site.css` was the only stylesheet, so the markup the pages have
@@ -291,8 +291,9 @@ Central Portal deployment is published and the artifacts are on Maven Central
 - `/releases/`: the lede, the fact tiles, the static note about the latest release, the sentence on "Unreleased", and
   the badges of the Maven Central, GitHub Packages and API reference cards. A release with a checklist of its own gets
   a record like "What 0.1.0 needed".
-- On the home page, the hero's status line and the release card.
-- The day of the release: on `/`, `/start/` and `/releases/`.
+- On the home page, the hero's status line and the release card with its list of what is new.
+- The day of the release: on `/start/` and `/releases/`. It is also in the heading of the version in
+  [CHANGELOG.md](../CHANGELOG.md), which is written before the tag.
 - The versions of kcoap's libraries that an application names itself: `io.ktor:ktor-server-cio` in the guides for the
   JVM, Linux and browsers, Bouncy Castle and kotlinx-coroutines-test in the JVM guide
   ([libs.versions.toml](../gradle/libs.versions.toml)).
@@ -310,14 +311,15 @@ Some pages state the project's state on a given day. Update them when it changes
 
 - The release: 0.2.0, on Maven Central and GitHub Packages. Its date is not set yet: write it in the *Released* tile
   of `/releases/` and `/start/` before this branch goes to `main`
-  ([with each release](#with-each-release)).
+  ([with each release](#with-each-release)). The changelog's heading says 25 December 2026, a day that passed
+  without the release.
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
   `/releases/`, the JVM guide's next steps and the rule in TEMPLATE.md link it.
-- The release-freeze meter on the home page and on `/releases/`, with its legend, the table of work packages
-  on `/releases/` and the date beside them: the record of what 0.1.0 waited for, all 13 merged by
-  6 November 2026 (TEMPLATE.md, section 7).
-- The state of the work packages that the pages describe: TLS, the browser topology through libcoap's proxy,
-  the Swift smoke test (passing in CI since its first run on 6 November 2026), the runs on Android
-  (emulators, no physical phone).
+- The release-freeze meter on `/releases/`, with its legend, the table of work packages and the date beside them:
+  the record of what 0.1.0 waited for, all 13 merged by 6 November 2026 (TEMPLATE.md, section 7).
+- What nobody has tested or read yet, which several pages say: a run on a physical phone or on a Raspberry Pi,
+  a real browser through the proxy, an audit of kcoap or of `kcoap-crypto-pq`.
+  `grep -rn -i -e raspberry -e physical -e audited web/public` lists most of the places.
+- The Swift smoke test, which passes in CI since its first run on 6 November 2026.
 - The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.
