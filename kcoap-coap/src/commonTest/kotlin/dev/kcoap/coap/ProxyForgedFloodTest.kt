@@ -93,13 +93,16 @@ class ProxyForgedFloodTest {
             }
         }
 
-    /** Does [transfer] while two blocks of [forgedBlock] come from as many addresses as there are places. */
+    /**
+     * Does [transfer] while two blocks of [forgedBlock] come from as many addresses as there are places. All of them
+     * come between two blocks of the transfer, so that a few of those are enough.
+     */
     private suspend fun TestScope.during(
         setup: ProxyFixture,
         forgedBlock: suspend (Int, Int) -> Unit,
         transfer: suspend () -> Unit,
     ) {
-        setup.stack.network.conditions = LinkConditions(latency = 50.milliseconds)
+        setup.stack.network.conditions = LinkConditions(latency = 40.milliseconds)
         val flood = launch {
             while (true) {
                 for (index in 0 until 70) {
@@ -131,7 +134,7 @@ class ProxyForgedFloodTest {
                     }
                 }
                 val client = setup.verifiedClient()
-                val body = ByteArray(20_000) { it.toByte() }
+                val body = ByteArray(5_000) { it.toByte() }
                 during(setup, { index, number ->
                     setup.forge(forged(index), payload = ByteArray(16), token = index) {
                         block1(BlockOption(number.toLong(), true, 0))

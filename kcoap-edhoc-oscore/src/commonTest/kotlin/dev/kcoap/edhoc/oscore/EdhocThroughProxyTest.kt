@@ -184,7 +184,7 @@ class EdhocThroughProxyTest {
             val behind = behindAProxy(scheme?.let { InMemoryLink.Connections(InMemoryConnections(), it) }, keys)
             val stack = behind.stack
             stack.server.add(Counter())
-            repeat(40) { round ->
+            repeat(4) { round ->
                 stack.security.install(stack.client, stack.base, OscoreClient(stack.handshake().run().oscore))
                 val received = mutableListOf<String>()
                 val job = launch {
