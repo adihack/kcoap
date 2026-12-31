@@ -3,8 +3,8 @@
 #
 # For Kotlin, CodeQL watches the compiler, so that job compiles the main code for the JVM, which holds all common code;
 # what is only for Apple, Linux or the web is not seen. It supports Kotlin up to a certain version (2.4.2x with CodeQL
-# 2.27.7), and ends with an error for a newer one: then wait with the update of Kotlin, or leave java-kotlin out until
-# CodeQL has caught up.
+# 2.27.7) and ends with an error for a newer one. Until it supports 2.5, this job alone compiles the same code with the
+# newest Kotlin that CodeQL knows: remove that step, and the version in it, when the job passes without.
 name: CodeQL
 
 on:
@@ -58,6 +58,11 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+      - if: matrix.build-mode == 'manual'
+        name: Use a Kotlin version that CodeQL supports
+        run: |
+          sed -i 's/^kotlin = ".*"$/kotlin = "2.4.21"/' gradle/libs.versions.toml
+          grep -x 'kotlin = "2.4.21"' gradle/libs.versions.toml
       # Compiled anew and in processes that CodeQL starts, since it sees nothing of a result from the build cache or of
       # a daemon that ran before.
       - if: matrix.build-mode == 'manual'
