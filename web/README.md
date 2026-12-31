@@ -308,7 +308,8 @@ Central Portal deployment is published and the artifacts are on Maven Central
 
 Some pages state the project's state on a given day. Update them when it changes:
 
-- The release: 0.2.0, released on 25 December 2026, on Maven Central and GitHub Packages
+- The release: 0.2.0, on Maven Central and GitHub Packages. Its date is not set yet: write it in the *Released* tile
+  of `/releases/` and `/start/` before this branch goes to `main`
   ([with each release](#with-each-release)).
 - The API reference is online (https://adihack.github.io/kcoap/) since the 0.1.0 release's `docs` job ran
   again, once the `github-pages` environment allowed `v*` tags. The API reference card and the "API reference" step on
