@@ -288,7 +288,8 @@ Names and parameters:
 Certificates and keys:
 
 - **EDHOC credentials are read strictly.** A CWT Claims Set with lengths in a longer form than needed, a repeated
-  label or two keys is refused. *Migration:* encode it again, on both sides, since EDHOC hashes its bytes.
+  label, one that is no integer and no text, or two keys is refused. *Migration:* encode it again, on both sides, since
+  EDHOC hashes its bytes.
 - **`key_ops` and `alg` of a key and `keyUsage` of a certificate are respected**: a key authenticates only with what
   they allow (RFC 9052 §7.1). For `alg` that is the signature algorithm, by its old or new name, such as EdDSA or
   Ed25519 (RFC 9864); a key for static Diffie-Hellman has none. *Migration:* name the right use. Exchange the bytes of

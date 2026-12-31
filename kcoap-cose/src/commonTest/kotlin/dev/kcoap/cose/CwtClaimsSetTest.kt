@@ -117,6 +117,37 @@ class CwtClaimsSetTest {
         assertFailsWith<IllegalArgumentException> { with(byteArrayOf(9).toCbor() to 1.toCbor()) }
     }
 
+    /**
+     * A `cnf` claim among the others is one that kcoap does not read. One that it does read would make the bytes say
+     * something else than the object, and a malformed one would make a token that nobody can read.
+     */
+    @Test
+    fun otherClaimsHaveNoConfirmationThatIsRead() {
+        val confirmations = mapOf(
+            "a COSE_Key" to CborMap(1.toCbor() to key.toCbor()),
+            "a key ID" to CborMap(3.toCbor() to byteArrayOf(1).toCbor()),
+            "both, and one more" to CborMap(99.toCbor() to 1.toCbor(), 1.toCbor() to key.toCbor()),
+            "no map" to 5.toCbor(),
+        )
+        for ((name, confirmation) in confirmations) {
+            assertFailsWith<IllegalArgumentException>(name) {
+                CwtClaimsSet("s", otherClaims = CborMap(CwtClaimsSet.CLAIM_CNF.toCbor() to confirmation))
+            }
+        }
+    }
+
+    /** Only such labels are read too, so the other claims of a peer's token can always go into a claims set again. */
+    @Test
+    fun rfc8392Section3AClaimKeyIsAnIntegerOrAText() {
+        for (label in listOf("4100", "80", "a0", "f5", "f6", "c101")) {
+            assertFailsWith<CborException>(label) { CwtClaimsSet.decode("a2026173${label}01".hexToBytes()) }
+        }
+        for (claims in listOf("a302617338630161780c", "a108a10241ff", "a108a0", "a0")) {
+            val others = CwtClaimsSet.decode(claims.hexToBytes()).otherClaims
+            assertEquals(others, CwtClaimsSet("t", otherClaims = others).otherClaims, claims)
+        }
+    }
+
     /** A name in a token is chosen by whoever wrote it, so a line of a log must not be. */
     @Test
     fun namesAreMadeHarmlessForALog() {

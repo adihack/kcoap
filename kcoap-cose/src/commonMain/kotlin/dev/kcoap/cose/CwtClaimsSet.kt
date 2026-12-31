@@ -93,9 +93,10 @@ public class CwtClaimsSet private constructor(
      * Times are cut to whole seconds, which is what the encoding has (ADR 0017), so this object says what its bytes
      * say.
      *
-     * @param otherClaims further claims, by an integer or text as their label.
+     * @param otherClaims further claims, by an integer or text as their label. A `cnf` claim may be among them only to
+     *   name a key in a way that has no parameter here.
      * @throws IllegalArgumentException when [otherClaims] has a label twice, of another type, or one that is a
-     *   parameter here.
+     *   parameter here; or a `cnf` that is no map, or that has a COSE_Key or a key ID.
      */
     public constructor(
         subject: String?,
@@ -114,11 +115,16 @@ public class CwtClaimsSet private constructor(
         cwtId, confirmationKeyId, CborMap(otherClaims.entries.toList()), originalEncoding = null,
     ) {
         val labels = this.otherClaims.entries.map { it.first }
-        require(labels.all { it is CborInt || it is CborText }) { "A claim's label is an integer or a text" }
+        require(labels.all(::isClaimKey)) { "A claim's label is an integer or a text" }
         require(labels.toSet().size == labels.size) { "otherClaims has a claim twice" }
         val hasConfirmation = confirmationKey != null || confirmationKeyId != null
         require(labels.none { it in OWN_CLAIMS || (it == CNF && hasConfirmation) }) {
             "otherClaims has a claim that is a parameter of its own"
+        }
+        // What decode() leaves there, so that the object and its bytes say the same.
+        val otherConfirmation = this.otherClaims[CNF]
+        require(otherConfirmation == null || (otherConfirmation is CborMap && !isReadable(otherConfirmation))) {
+            "The cnf in otherClaims is no map, or has a COSE_Key or a key ID, which are parameters of their own"
         }
     }
 
@@ -181,6 +187,13 @@ public class CwtClaimsSet private constructor(
         /** The claims of RFC 8392 §3.1, each a parameter of the constructor. */
         private val OWN_CLAIMS: Set<CborValue> = (CLAIM_ISSUER..CLAIM_CWT_ID).mapTo(HashSet()) { it.toCbor() }
 
+        /** RFC 8392 §3: claim keys are "integers or text strings". */
+        private fun isClaimKey(label: CborValue): Boolean = label is CborInt || label is CborText
+
+        /** Whether the `cnf` claim [confirmation] names a key in a way that has a property here. */
+        private fun isReadable(confirmation: CborMap): Boolean =
+            confirmation[CNF_COSE_KEY] != null || confirmation[CNF_KEY_ID] != null
+
         /** Far more items than a credential has, and few enough that decoding hostile input costs little. */
         private const val MAX_ITEMS = 1024
 
@@ -200,6 +213,9 @@ public class CwtClaimsSet private constructor(
          */
         public fun decode(bytes: ByteArray): CwtClaimsSet {
             val claims = Cbor.decode(bytes, CborStrictness.STRICT, MAX_ITEMS).asMap()
+            if (!claims.entries.all { isClaimKey(it.first) }) {
+                throw CborException("A claim's label is no integer and no text")
+            }
             val cnf = claims[CNF]?.asMap()
             val key = cnf?.get(CNF_COSE_KEY)?.asMap()
             // RFC 8747 §3.1: cnf represents a single key, so at most one of the two forms is present.
@@ -207,7 +223,7 @@ public class CwtClaimsSet private constructor(
                 throw CborException("cnf claim with more than one key")
             }
             val keyId = cnf?.get(CNF_KEY_ID)?.asBytes()
-            val hasConfirmation = key != null || keyId != null
+            val hasConfirmation = cnf != null && isReadable(cnf)
             return CwtClaimsSet(
                 subject = claims[CLAIM_SUBJECT]?.asText(),
                 confirmationKey = key?.let(CoseKey::fromCbor),
