@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 /**
  * The limits for requests in progress (`ProxySlots`): what is refused, who gives way, and that every place comes back.
@@ -104,6 +105,20 @@ class ProxyLimitsTest {
         }
     }
 
+    /** Sends a protected request for the server at [origin] in the name of a client that knows nothing of it. */
+    private suspend fun ProxyFixture.forge(host: Int, origin: String) = stack.network.spoof(
+        Endpoint.Udp("203.0.113.$host", 5000), ProxyFixture.PROXY,
+        UdpMessageCodec.encode(
+            CoapMessage.request(CoapCode.POST) {
+                type = CoapMessageType.CON
+                messageId = host
+                token = byteArrayOf(host.toByte())
+                options { proxyUri("coap://$origin").oscore(byteArrayOf(9, 0, 1)) }
+                payload = ByteArray(20)
+            },
+        ),
+    )
+
     /** Who has shown its address gets a place from those who have not, which one attacker can be in any number. */
     @Test
     fun unverifiedClientsGiveWay() = runTest {
@@ -112,25 +127,13 @@ class ProxyLimitsTest {
             maxExchanges = 4
             maxUnverifiedExchanges = 3
         }
-        suspend fun forged(host: Int) = setup.stack.network.spoof(
-            Endpoint.Udp("203.0.113.$host", 5000), ProxyFixture.PROXY,
-            UdpMessageCodec.encode(
-                CoapMessage.request(CoapCode.POST) {
-                    type = CoapMessageType.CON
-                    messageId = host
-                    token = byteArrayOf(host.toByte())
-                    options { proxyUri("coap://10.20.1.${host % 4 + 1}/never").oscore(byteArrayOf(9, 0, 1)) }
-                    payload = ByteArray(20)
-                },
-            ),
-        )
         for (host in 1..3) {
             setup.origin(Endpoint.Udp("10.20.2.$host", 5683)) { resource("never") { get { awaitCancellation() } } }
         }
         // Servers that never answer an OSCORE message, so that the places stay taken.
         setup.stack.network.filter =
             { it.from != ProxyFixture.INSIDE || it.to !in (1..4).map { host -> Endpoint.Udp("10.20.1.$host", 5683) } }
-        for (host in 1..20) forged(host)
+        for (host in 1..20) setup.forge(host, "10.20.1.${host % 4 + 1}")
         delay(1.seconds)
         assertEquals(3, setup.proxy.stats().proxiedExchanges, "forged addresses have a share of their own")
         assertTrue(Limit.PROXIED_EXCHANGES in setup.limits)
@@ -142,6 +145,66 @@ class ProxyLimitsTest {
         held.forEach { it.await() }
         delay(5.minutes)
         setup.assertIdle()
+    }
+
+    /**
+     * And not the other way round: each forged address is a client without a single place, but that gives it no claim to
+     * one of a client that has shown its address, neither in all nor at one server.
+     */
+    @Test
+    fun unverifiedClientsTakeNoPlaceOfAVerifiedOne() = runTest {
+        for (isPerOrigin in listOf(true, false)) {
+            val setup = setup {
+                verifiesClientAddresses = true
+                if (isPerOrigin) maxExchangesPerOrigin = 4 else maxExchanges = 4
+            }
+            val client = setup.clientAt(1)
+            val held = List(4) { hold(client, origin = if (isPerOrigin) 1 else it + 1) }
+            for (host in 1..20) setup.forge(host, "10.20.1.1")
+            delay(1.seconds)
+            assertTrue(held.none { it.isCompleted }, "$isPerOrigin")
+            assertEquals(4, setup.proxy.stats().proxiedExchanges)
+            assertEquals(List(4) { CoapCode.GATEWAY_TIMEOUT }, held.map { it.await().code })
+            setup.assertIdle()
+        }
+    }
+
+    /** What somebody sends in the name of a client takes nothing of what that client may have in progress. */
+    @Test
+    fun aForgedAddressDoesNotCountForItsOwner() = runTest {
+        val setup = setup {
+            verifiesClientAddresses = true
+            maxExchangesPerClient = 1
+        }
+        setup.scriptedOrigin { null }
+        setup.forge(1, "10.20.0.7")
+        delay(1.seconds)
+        assertEquals(1, setup.proxy.stats().proxiedExchanges)
+        val owner = setup.client(Endpoint.Udp("203.0.113.1", 4000))
+        assertEquals("now", owner.get("coap://10.20.1.1/now").payloadAsText())
+        delay(5.minutes)
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7252 §4.5: nothing acted on a request that the proxy refuses, so remembering it takes no room from others,
+     * whatever its method.
+     */
+    @Test
+    fun refusedRequestsLeaveRoomForOthers() = runTest {
+        val stack = StackFixture(this)
+        val bounded = stack.endpointConfig().toBuilder().apply { maxDeduplicationEntries = 40 }.build()
+        val setup = proxied(stack = stack, endpointConfig = bounded)
+        setup.origin { resource("r") { post { CoapResponse.changed() } } }
+        val raw = setup.raw()
+        withTimeout(1.minutes) {
+            repeat(200) {
+                val refused = raw.ask(CoapCode.POST) { options { proxyUri("coap://192.0.2.99/r") } }
+                assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, refused.code)
+            }
+        }
+        assertEquals(CoapCode.CHANGED, setup.client().post("coap://10.20.0.7/r", ByteArray(1)).code)
+        assertEquals(emptyList(), setup.limits)
     }
 
     /** A flood of requests that nobody answers leaves nothing behind. */

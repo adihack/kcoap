@@ -119,7 +119,8 @@ internal suspend fun TestScope.proxied(
     addresses: List<String> = listOf(ProxyFixture.PROXY_URI),
     serverConfig: (ForwardProxy) -> CoapServerConfig = { CoapServerConfig(proxy = it) },
     stack: StackFixture = StackFixture(this),
-    upstreamConfig: CoapEndpointConfig = stack.endpointConfig(),
+    endpointConfig: CoapEndpointConfig = stack.endpointConfig(),
+    upstreamConfig: CoapEndpointConfig = endpointConfig,
     upstreamDatagramSize: Int = InMemoryNetwork.DEFAULT_MAX_DATAGRAM_SIZE,
     routes: ResourceBuilder.() -> Unit = {},
     configure: ForwardProxyConfig.Builder.() -> Unit = { verifiesClientAddresses = false },
@@ -133,7 +134,6 @@ internal suspend fun TestScope.proxied(
     }
     val proxy = ForwardProxy(addresses.map(CoapUri::parse), policy, upstream, config)
     val transport = stack.network.attach(ProxyFixture.PROXY)
-    fixture.proxy =
-        CoapServer(CoapEndpoint(transport, backgroundScope, stack.endpointConfig()), serverConfig(proxy), routes)
+    fixture.proxy = CoapServer(CoapEndpoint(transport, backgroundScope, endpointConfig), serverConfig(proxy), routes)
     return fixture
 }

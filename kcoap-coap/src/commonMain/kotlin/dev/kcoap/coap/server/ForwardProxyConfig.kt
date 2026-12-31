@@ -74,7 +74,8 @@ public class ForwardProxyConfig private constructor(builder: Builder) {
 
     /**
      * The most of them for clients whose address nobody verified: those that send OSCORE messages over UDP without
-     * DTLS. They can come from forged addresses, so when places are short they give way to the others.
+     * DTLS, and every client over UDP without [verifiesClientAddresses]. They can come from forged addresses, so when
+     * places are short they give way to the others.
      */
     public val maxUnverifiedExchanges: Int = builder.maxUnverifiedExchanges
 

@@ -13,7 +13,8 @@ import kotlinx.coroutines.sync.withLock
  *
  * One client must not keep out the others by taking every place, so at a limit that clients share the oldest request
  * of the client with the most places gives way, if that client has more of them than the newcomer would have. Those
- * whose address nobody verified give way to every other client first, since one party can send with many addresses.
+ * whose address nobody verified give way to every other client first, and never take the place of one, since one party
+ * can send with many addresses.
  *
  * There are only as many places as requests may be under way, so looking through all of them is quick. One [Mutex],
  * never held across a suspension; what has to make room is cancelled after it.
@@ -98,8 +99,10 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
 
     /** Which of [taken] makes room for [newcomer]; null when nobody has more than their share. */
     private fun gives(taken: List<Slot>, newcomer: Slot): Slot? {
-        if (!newcomer.isUnverified) taken.firstOrNull { it.isUnverified }?.let { return it }
-        val byClient = taken.groupBy { it.client }
+        val unverified = taken.filter { it.isUnverified }
+        if (!newcomer.isUnverified) unverified.firstOrNull()?.let { return it }
+        // A forged address costs nothing and has no places yet, so among all clients it would always be next.
+        val byClient = (if (newcomer.isUnverified) unverified else taken).groupBy { it.client }
         val most = byClient.values.maxByOrNull { it.size } ?: return null
         val own = byClient[newcomer.client]?.size ?: 0
         return if (most.size > own + 1) most.first() else null
