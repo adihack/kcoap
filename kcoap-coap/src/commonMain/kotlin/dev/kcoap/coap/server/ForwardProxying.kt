@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,31 +265,74 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     private fun isObserveMethod(request: CoapMessage) = request.code == CoapCode.GET || request.code == CoapCode.FETCH
 
     /**
-     * The server's answer to the request of [context] when that deregisters, under OSCORE, what its client observes on
-     * the token; else null, and the request is one like any other. Nobody but the client can make a deregistration that
-     * the server takes (RFC 8613 §4.1.3.5.1), and it has to come on the token that the server knows. That is the
-     * token of the observation, so the request goes there only if it names the server that is observed, and its
-     * policy was asked about that one. The observation ends once the server says so.
+     * The observation that [request], which is for [resource], ends under OSCORE as far as the proxy can see: the one
+     * that its client has on the same token (RFC 7641 §3.6), at the same server. Null when there is none, and the
+     * request is one like any other.
+     */
+    suspend fun deregisteredBy(request: CoapMessage, resource: ProxiedResource): ServerObservation? {
+        if (!resource.request.hasOscore || request.options.observe != OBSERVE_DEREGISTER) return null
+        // The last block of a body, or the first of an answer, stands for the whole.
+        val isPart = request.options.block1?.more == true || (request.options.block2?.number ?: 0L) != 0L
+        if (isPart || !isObserveMethod(request)) return null
+        val observer = server.observations.of(resource.request.peer, request.token) ?: return null
+        val observed = (observer.resource as? ProxiedResource)?.request ?: return null
+        val isSame = observed.hasOscore && observed.target.authorityText == resource.request.target.authorityText
+        return if (isSame) observer else null
+    }
+
+    /**
+     * The server's answer to the request of [context] when that is a [deregistration][deregisteredBy], else null.
+     * Nobody but the client can make one that the server takes (RFC 8613 §4.1.3.5.1), and it has to come on the token
+     * that the server knows. That is the token of the observation, so the request goes there only if its policy was
+     * asked about the address that is observed. What becomes of the observation here is decided after the answer
+     * ([settle]).
      */
     private suspend fun deregistered(
         resource: ProxiedResource,
         context: RequestContext,
         message: (observe: Long?) -> CoapMessage,
     ): CoapResponse? {
-        val received = context.message
-        if (!resource.request.hasOscore || received.options.observe != OBSERVE_DEREGISTER) return null
-        if (!isObserveMethod(received)) return null
-        val observer = server.observations.of(context.peer, received.token) ?: return null
-        val observed = observer.resource as? ProxiedResource ?: return null
-        val isSame = observed.request.hasOscore && observed.destination == resource.destination &&
-            observed.request.target.authorityText == resource.request.target.authorityText
-        val observation = observed.observation?.takeIf { isSame } ?: return null
+        val observed = deregisteredBy(context.message, resource)?.resource as? ProxiedResource ?: return null
+        val observation = observed.observation?.takeIf { observed.destination == resource.destination } ?: return null
         val deregistration = message(OBSERVE_DEREGISTER)
         if (!fitsOneMessage(deregistration, observation.peer)) return null
         sending(resource)
-        return observation.endWith(deregistration) {
+        return observation.deregisterWith(deregistration)
+    }
+
+    /**
+     * Ends what [observer] observes under OSCORE if it was its client that sent the [deregistration][deregisteredBy],
+     * which is answered by now, or refused.
+     *
+     * The answer does not say so, whether it is protected or not. A server that lost its keys refuses the client's own
+     * deregistration without protection. And it protects its answer to anybody whose request it takes, or challenges
+     * (RFC 8613 Appendix B.2), and somebody may send one of those with the address and the token of the client.
+     *
+     * Where the link knows who sends, nobody else can have done that. Over UDP the client is asked: it gets the last
+     * notification once more, Confirmable. If it ended the observation it answers with a Reset (RFC 7641 §3.6), and if
+     * it is gone with nothing, both of which end it. If it still observes, it knows that notification and only
+     * acknowledges it.
+     *
+     * The answer may have been lost, or the question overtaken it, and then the client still waits and acknowledges
+     * too. So it is asked again when it has the answer for sure, or has given up (RFC 7252 §4.8.2, MAX_TRANSMIT_SPAN).
+     * Until then more deregistrations only put that off: whoever forges them has two messages sent to the client in
+     * that time, and not one for each.
+     */
+    suspend fun settle(observer: ServerObservation) {
+        if (observer.isFromClient) {
             server.observations.remove(observer, EndpointEvent.ObserverRemoved.Reason.DEREGISTERED)
+            return
         }
+        val observed = observer.resource as ProxiedResource
+        val question = scope.launch {
+            delay(server.endpoint.parameters.maxTransmitSpan)
+            observed.notifyObservers()
+        }
+        val earlier = observed.question.exchange(question)
+        if (earlier?.isActive != true) observed.notifyObservers()
+        earlier?.cancel()
+        // The observation may have ended before there was this question to cancel ([ProxiedResource.onUnobserved]).
+        if (!observer.isActive) question.cancel()
     }
 
     private suspend fun fitsOneMessage(request: CoapMessage, destination: Endpoint): Boolean =

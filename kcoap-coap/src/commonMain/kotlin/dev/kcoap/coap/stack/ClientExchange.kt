@@ -395,8 +395,8 @@ internal class ClientExchange(
      * Whether [response] is a notification that was on its way when this exchange, a deregistration, took over the
      * token of the observation (RFC 7641 §3.6). It is no answer to a request that is still queued or not acknowledged,
      * which has to go on, or the server keeps the observer until its next notification. A [ResponseMode.Stream] hands
-     * it on all the same: there the server may refuse to end the observation
-     * ([dev.kcoap.coap.client.ClientObservation.endWith]).
+     * it on all the same: there the observation goes on
+     * ([dev.kcoap.coap.client.ClientObservation.deregisterWith]).
      */
     private fun isOlderNotification(response: CoapMessage): Boolean {
         val isDeregistering = request?.options?.observe == 1L

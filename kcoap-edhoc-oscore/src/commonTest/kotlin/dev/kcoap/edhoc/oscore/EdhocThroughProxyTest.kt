@@ -2,13 +2,19 @@ package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
+import dev.kcoap.oscore.InMemoryContextRepository
+import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
@@ -21,8 +27,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
@@ -39,11 +48,14 @@ class EdhocThroughProxyTest {
     }
 
     /** The server is on datagrams, and so is the client, unless it is on the connections of [front]. */
-    private suspend fun TestScope.behindAProxy(front: InMemoryLink.Connections? = null): Behind {
+    private suspend fun TestScope.behindAProxy(
+        front: InMemoryLink.Connections? = null,
+        repository: MutableSecurityContextRepository = InMemoryContextRepository(),
+    ): Behind {
         val network = InMemoryNetwork(backgroundScope, Random(1))
         lateinit var gateway: Gateway
         val stack = edhocStack(
-            crypto, udp = network, front = front,
+            crypto, udp = network, front = front, repository = repository,
             proxy = { server ->
                 gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server, front)
                 gateway.uri
@@ -113,6 +125,55 @@ class EdhocThroughProxyTest {
             assertEquals(1, stack.contexts.added)
             assertEquals(if (isCombined) 1 else 0, behind.toServer.count { it.options.edhoc })
             assertSeesNoResource(behind.toServer)
+            stack.close()
+        }
+    }
+
+    private class Counter : ObservableResource("counter") {
+        private var value = 0
+
+        override suspend fun handle(context: RequestContext) = CoapResponse.content("${value++}")
+    }
+
+    /** Has its keys in memory, so that nothing is left of them [afterARestart]. */
+    private class Forgetful : MutableSecurityContextRepository {
+        private var contexts = InMemoryContextRepository()
+
+        fun afterARestart() {
+            contexts = InMemoryContextRepository()
+        }
+
+        override suspend fun find(recipientId: ByteArray, idContext: ByteArray?) = contexts.find(recipientId, idContext)
+        override suspend fun add(context: SecurityContext) = contexts.add(context)
+        override suspend fun addIfAbsent(context: SecurityContext) = contexts.addIfAbsent(context)
+        override suspend fun remove(context: SecurityContext) = contexts.remove(context)
+    }
+
+    /**
+     * A server that lost its keys refuses to end an observation, without protection. Nothing would tell the proxy that
+     * nobody observes any more, and after as many of them as one client may have it could never observe again.
+     */
+    @Test
+    fun observationsUnderLostKeysLeaveNothingBehind() = runTest {
+        for (scheme in listOf(null, CoapScheme.COAP_TCP, CoapScheme.COAP_WS)) {
+            val keys = Forgetful()
+            val behind = behindAProxy(scheme?.let { InMemoryLink.Connections(InMemoryConnections(), it) }, keys)
+            val stack = behind.stack
+            stack.server.add(Counter())
+            repeat(40) { round ->
+                stack.security.install(stack.client, stack.base, OscoreClient(stack.handshake().run().oscore))
+                val received = mutableListOf<String>()
+                val job = launch {
+                    stack.client.observe(stack.uri("/counter")).collect { received += it.payloadAsText() }
+                }
+                delay(1.seconds)
+                assertEquals(listOf("$round"), received, "$scheme")
+                keys.afterARestart()
+                job.cancel()
+                delay(1.seconds)
+                assertEquals(0, behind.proxy.server.stats().observers, "$scheme $round")
+                assertEquals(0, behind.proxy.server.stats().proxiedObservations, "$scheme $round")
+            }
             stack.close()
         }
     }

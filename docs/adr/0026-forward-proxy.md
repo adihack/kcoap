@@ -69,8 +69,18 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   (RFC 8613 §4.1.3.5.1). A GET with a body and a request with If-None-Match share none either, as the server may answer
   them differently.
 - **A deregistration under OSCORE goes on over the token of the observation**, if it names the same server and the
-  policy permits it now, and is else a request like any other. The proxy cannot read whether it is genuine, but the
-  server can: the observation ends when the answer is protected, and goes on when it is not.
+  policy permits it now, and is else a request like any other.
+- **The client says whether it was its own, not the answer.** A server that lost its keys refuses the client's own
+  deregistration without protection. It protects its answer to a request of any other client of its, and to one from
+  before a restart (RFC 8613 Appendix B.2), which somebody may send with the address and the token of the one that
+  observes. So on a connection, and in a DTLS session with an identity, where nobody else can send, the observation
+  ends here after the answer, whatever that is. Over UDP the client gets its last notification once more, Confirmable,
+  and again after MAX_TRANSMIT_SPAN (45 seconds): one that has ended the observation answers with a Reset (RFC 7641
+  §3.6), one that is gone not at all, and one that still observes knows the notification and acknowledges it. Forged
+  deregistrations cause no more than these two in that time, however many they are.
+- **What is not protected changes nothing that is**, over UDP: a plain deregistration or registration leaves an
+  observation under OSCORE on the same token alone, as [ADR 0008](0008-fail-closed-message-security.md) has it for the
+  server's own.
 - **An OSCORE registration without a place is refused with 5.03.** Forwarded without its outer Observe option it would
   still register at the server, as the option is also inside (RFC 8613 §4.1.3.5.1), and the client would wait for
   notifications that nobody passes on.
@@ -114,6 +124,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 - A notification of more than 64 KiB ends the observation with its representation, which has no Observe option.
 - An OSCORE message may come from a forged address, and what the server answers goes there. The proxy cuts off what is
   not protected and much larger than the request, but cannot tell a replayed request with a large protected answer.
+- A registration under OSCORE takes the place of the one on its token (RFC 7641 §4.1, a MUST). The server behind the
+  proxy could tell that it is from another of its clients, but the proxy cannot. So a client of that server that sees
+  the token of another one and forges its address can end that one's observation, which then only falls silent.
 - The proxy fetches a whole body before the client gets its first block, up to `maxResponseBodySize`, so a small request
   may cost a slow network much. Passing single blocks on would cost less there, but Block-wise is each side's own here,
   and a client that asks for a later block of a body that is not kept any more has it fetched again.

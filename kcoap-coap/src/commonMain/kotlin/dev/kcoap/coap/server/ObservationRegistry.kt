@@ -62,7 +62,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /**
          * Another message-security identity, or none, has an entry for the endpoint and token: RFC 7641 §4.1 allows
-         * one per pair, and only its own identity may replace it (ADR 0008).
+         * one per pair, and only its own identity may replace it (ADR 0008). What a proxy observes under OSCORE has an
+         * identity too, which only the server behind it knows ([mayChange]).
          */
         IDENTITY_CONFLICT,
 
@@ -174,7 +175,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
             if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             val share = shareOf(observation)
-            refusal(observation.key, observation.identity, share)?.let { return it }
+            refusal(observation.key, observation.identity, observation.resource, share)?.let { return it }
             if (previous?.resource !== observation.resource &&
                 observersOf(observation.resource).count { shareOf(it) === share } >= config.maxObserversPerResource
             ) {
@@ -206,12 +207,23 @@ internal class ObservationRegistry(private val server: CoapServer) {
         return Registration.ADDED
     }
 
-    /** What of a registration on [key] by [identity] is not the resource's: null when there is room; under [lock]. */
-    private fun refusal(key: ExchangeKey, identity: SecurityIdentity?, share: Share): Registration? {
+    /**
+     * What of a registration on [key] by [identity] for [resource] is not the resource's: null when there is room; under
+     * [lock].
+     */
+    private fun refusal(
+        key: ExchangeKey,
+        identity: SecurityIdentity?,
+        resource: ObservableResource,
+        share: Share,
+    ): Registration? {
         val previous = byKey[key]
         return when {
             // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
-            previous != null -> if (previous.identity == identity) null else Registration.IDENTITY_CONFLICT
+            previous != null -> {
+                val mayReplace = mayChange(previous, identity, resource.isProtectedForAnother)
+                if (mayReplace) null else Registration.IDENTITY_CONFLICT
+            }
             share.size >= server.config.maxObservers -> Registration.TOO_MANY_OBSERVERS
             share.of(key.peer) >= server.config.maxObserversPerPeer -> Registration.TOO_MANY_FOR_PEER
             else -> null
@@ -227,7 +239,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val share = shareOf(unprotected = null, link, resource)
         val key = ExchangeKey(link.peer, token.toHex())
         return lock.withLock {
-            if (isClosed) Registration.CLOSED else refusal(key, identity = null, share)
+            if (isClosed) Registration.CLOSED else refusal(key, identity = null, resource, share)
         }
     }
 
@@ -242,15 +254,15 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * RFC 7641 §3.6 deregistration, by a request of the registration's [identity] only: a GET with Observe 1
-     * from another identity, or none, cancels nothing (ADR 0008). It may overtake the registration, whose handler
-     * still runs, and then keeps it from being added: on a connection the client has no other way to end it, since
-     * there is no Reset (RFC 8323 §7.4).
+     * from another identity, or none, cancels nothing (ADR 0008), nor does one without protection cancel what a proxy
+     * observes under OSCORE ([mayChange]). It may overtake the registration, whose handler still runs, and then keeps it
+     * from being added: on a connection the client has no other way to end it, since there is no Reset (RFC 8323 §7.4).
      */
     suspend fun remove(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?, reason: ObserverRemoved.Reason) {
         val key = ExchangeKey(peer, token.toHex())
         val observation = lock.withLock {
             for (registration in pending) if (registration.key == key && registration.identity == identity) registration.isDeregistered = true
-            byKey[key]?.takeIf { it.identity == identity }
+            byKey[key]?.takeIf { mayChange(it, identity, isProtectedForAnother = false) }
         } ?: return
         remove(observation, reason)
     }
@@ -330,6 +342,24 @@ internal class ObservationRegistry(private val server: CoapServer) {
             it.announce { onObservationRemoved() }
         }
     }
+
+    /**
+     * Whether a request of [identity] may replace or end [observation] (ADR 0008). To a proxy all of its clients have
+     * none. It cannot check who sent what is [protected for another server][isProtectedForAnother], but it sees that
+     * something is and something else is not, which over UDP anybody may have sent.
+     */
+    private fun mayChange(
+        observation: ServerObservation,
+        identity: SecurityIdentity?,
+        isProtectedForAnother: Boolean,
+    ): Boolean {
+        val isSameProtection = isProtectedForAnother == observation.resource.isProtectedForAnother
+        return observation.identity == identity && (isSameProtection || observation.isFromClient)
+    }
+
+    /** Whether this is what a proxy observes under OSCORE, whose client only the server behind it knows. */
+    private val ObservableResource.isProtectedForAnother: Boolean
+        get() = (this as? ProxiedResource)?.request?.hasOscore == true
 
     private fun observersOf(resource: ObservableResource): List<ServerObservation> = byResource.load()[resource].orEmpty()
 
@@ -442,6 +472,12 @@ internal class ServerObservation(
 
     /** What channel security authenticated about the client: the DTLS session, or TLS on the connection. */
     val peerIdentity: PeerIdentity get() = link.peerIdentity
+
+    /**
+     * Whether what comes from [peer] is known to be from the client itself: on a connection, and in a DTLS session that
+     * says who it is. Over UDP anybody can write its address.
+     */
+    val isFromClient: Boolean get() = link.capabilities.verifiesAddress || peerIdentity != PeerIdentity.None
 
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())

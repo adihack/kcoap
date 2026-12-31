@@ -14,14 +14,17 @@ import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.testkit.InMemoryTransport
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Observing through the proxy under OSCORE (RFC 8613 §4.1.3.5, §10): only the two ends know what is said, so the proxy
@@ -67,6 +71,14 @@ class ProxyProtectedObserveTest {
         payload = text.encodeToByteArray()
     }
 
+    /** The next message, a notification that this client answers with an ACK, or with a Reset when it [has ended][isOver]. */
+    private suspend fun ProxyFixture.Raw.notified(isOver: Boolean): String {
+        val notification = receive()
+        assertEquals(CoapMessageType.CON, notification.type)
+        reply(if (isOver) CoapMessageType.RST else CoapMessageType.ACK, notification)
+        return notification.payload.decodeToString()
+    }
+
     /** What the server at [host] got, in order. */
     private fun ProxyFixture.bodiesAt(host: String): List<String> =
         stack.traffic.filter { it.from == INSIDE && it.to == Endpoint.Udp(host, 5683) }.mapNotNull { it.message }
@@ -97,6 +109,7 @@ class ProxyProtectedObserveTest {
         assertEquals(1, deregistration.options.observe)
         assertEquals("second", deregistration.payload.decodeToString())
         assertEquals(registration.tokenHex, deregistration.tokenHex)
+        assertEquals("answer to first", raw.notified(isOver = true))
         delay(1.seconds)
         setup.assertIdle()
     }
@@ -164,19 +177,89 @@ class ProxyProtectedObserveTest {
         assertEquals(1, setup.proxy.stats().proxiedObservations)
     }
 
-    /** RFC 8613 §4.1.3.5.1: whoever does not protect it ends the observation here and not at the server. */
+    /**
+     * RFC 8613 §4.1.3.5.1: whoever does not protect it ends the observation neither at the server nor here, where it may
+     * come from anybody.
+     */
     @Test
-    fun aPlainDeregistrationDoesNotGoToAServerThatWouldRefuseIt() = runTest {
+    fun aPlainDeregistrationEndsNothing() = runTest {
         val setup = proxied()
         setup.protectingOrigin()
         val raw = setup.raw()
         raw.askProtected(observe = 0, "first")
-        raw.ask {
+        val answer = raw.ask {
             token = byteArrayOf(5)
             options { proxyUri("coap://10.20.0.7").observe(1) }
         }
-        delay(1.seconds)
+        assertNull(answer.options.observe)
         assertEquals(emptyList(), setup.forwarded.filter { it.options.observe == 1L })
+        delay(1.minutes)
+        assertEquals(1 to 1, setup.held)
+        raw.askProtected(observe = 1, "the end")
+        assertEquals("answer to first", raw.notified(isOver = true), "the client is not asked before")
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /**
+     * On a connection nobody else can ask, so the client ends its observation however it does so, and whatever the
+     * server says, which may have lost its keys. It could not end it later: there is no Reset (RFC 8323 §7.4).
+     */
+    @Test
+    fun onAConnectionEveryDeregistrationIsTheClients() = runTest {
+        for (isProtected in listOf(true, false)) {
+            val setup = proxied()
+            setup.scriptedOrigin { request ->
+                if (request.isObservation) {
+                    CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+                } else {
+                    CoapMessage.response(request, CoapCode.UNAUTHORIZED)
+                }
+            }
+            val connections = ReliableFixture(this)
+            val targets = ProxyTargets { network("10.20.0.0/16") }
+            val proxy = ForwardProxy(listOf(CoapUri.parse("coap+tcp://127.0.0.1")), targets, setup.upstream)
+            val server = connections.server(5683, CoapScheme.COAP_TCP, CoapServerConfig(proxy = proxy)) {}
+            val client = connections.endpoint()
+            suspend fun ask(observe: Long, isProtected: Boolean): CoapMessage {
+                val request = CoapMessage.request(CoapCode.FETCH) {
+                    options {
+                        proxyUri("coap://10.20.0.7").observe(observe)
+                        if (isProtected) oscore(byteArrayOf(9, 1, 1))
+                    }
+                }
+                val at = Endpoint.Tcp("127.0.0.1", 5683)
+                val exchange = client.openExchange(
+                    at, request, confirmable = true, security = null, token = byteArrayOf(5), isRecognized = { true },
+                )
+                return client.awaitResponse(exchange, 1.minutes)
+            }
+            assertNotNull(ask(observe = 0, isProtected = true).options.observe)
+            assertEquals(1 to 1, server.stats().run { observers to proxiedObservations })
+            assertEquals(CoapCode.UNAUTHORIZED, ask(observe = 1, isProtected).code)
+            delay(1.seconds)
+            assertEquals(0 to 0, server.stats().run { observers to proxiedObservations })
+        }
+    }
+
+    /** ADR 0008: nor does a registration without protection take the place of one that has it. */
+    @Test
+    fun aPlainRegistrationReplacesNoProtectedOne() = runTest {
+        val setup = proxied()
+        setup.protectingOrigin()
+        setup.origin(OTHER) { add(StateResource("plain")) }
+        val raw = setup.raw()
+        raw.askProtected(observe = 0, "first")
+        val answer = raw.ask {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.8/plain").observe(0) }
+        }
+        assertEquals("state 0" to null, answer.payload.decodeToString() to answer.options.observe)
+        delay(1.seconds)
+        assertEquals(1 to 1, setup.held)
+        raw.askProtected(observe = 1, "the end")
+        assertEquals("answer to first", raw.notified(isOver = true))
+        delay(1.seconds)
         setup.assertIdle()
     }
 
@@ -195,6 +278,7 @@ class ProxyProtectedObserveTest {
         assertEquals(1 to 1, setup.held, "it ends nothing that another server has")
         raw.askProtected(observe = 1, "the end")
         assertEquals(listOf("for 7", "the end"), setup.bodiesAt(ORIGIN.host))
+        assertEquals("answer to for 7", raw.notified(isOver = true))
         delay(1.seconds)
         setup.assertIdle()
     }
@@ -254,95 +338,211 @@ class ProxyProtectedObserveTest {
             payload = "still observed".encodeToByteArray()
         }
         origin.send(INSIDE, UdpMessageCodec.encode(notification))
-        assertEquals("still observed", raw.receive().payload.decodeToString())
+        assertEquals("still observed", raw.notified(isOver = false))
         raw.askProtected(observe = 1, "the end")
+        assertEquals("still observed", raw.notified(isOver = true))
         delay(1.seconds)
         setup.assertIdle()
     }
 
     /**
-     * RFC 8613 §4.1.3.5.1: only the client can end the observation. The proxy cannot tell a deregistration of somebody
-     * else's, but the server can, and its answer to one that it does not take is not protected.
+     * RFC 8613 §4.1.3.5.1: only the client can end the observation. The proxy cannot tell somebody else's
+     * deregistration, and the answer of the server does not say so either: it protects that one too, for a request of
+     * another client of its own, or one from before it was restarted (Appendix B.2).
      */
     @Test
     fun aForgedDeregistrationEndsNothing() = runTest {
-        val setup = proxied()
-        lateinit var registration: CoapMessage
-        fun state(number: Long) = CoapMessage.response(registration, CoapCode.CONTENT) {
-            options { oscore(byteArrayOf()).observe(number) }
-            payload = "state $number".encodeToByteArray()
-        }
-
-        fun notification(number: Long) = UdpMessageCodec.encode(
-            state(number).toBuilder().apply {
-                type = CoapMessageType.NON
-                messageId = number.toInt()
-            }.build(),
-        )
-        lateinit var origin: InMemoryTransport
-        origin = setup.scriptedOrigin { request ->
-            if (request.options.observe == 0L) registration = request
-            when (request.payload.decodeToString()) {
-                "registration" -> state(1)
-                "forged" -> {
-                    // On its way before the answer, on the same token: it is no answer to the deregistration.
-                    origin.send(INSIDE, notification(2))
-                    CoapMessage.response(request, CoapCode.BAD_REQUEST) {
-                        payload = "Decryption failed".encodeToByteArray()
-                    }
-                }
-                else -> CoapMessage.response(request, CoapCode.CHANGED) { options { oscore(byteArrayOf()) } }
+        for (isProtected in listOf(false, true)) {
+            val setup = proxied()
+            lateinit var registration: CoapMessage
+            fun state(number: Long) = CoapMessage.response(registration, CoapCode.CONTENT) {
+                options { oscore(byteArrayOf()).observe(number) }
+                payload = "state $number".encodeToByteArray()
             }
+
+            fun notification(number: Long) = UdpMessageCodec.encode(
+                state(number).toBuilder().apply {
+                    type = CoapMessageType.NON
+                    messageId = number.toInt()
+                }.build(),
+            )
+            lateinit var origin: InMemoryTransport
+            origin = setup.scriptedOrigin { request ->
+                if (request.options.observe == 0L) registration = request
+                when (request.payload.decodeToString()) {
+                    "registration" -> state(1)
+                    "forged" -> {
+                        // On its way before the answer, on the same token: it is no answer to the deregistration.
+                        origin.send(INSIDE, notification(2))
+                        CoapMessage.response(request, CoapCode.UNAUTHORIZED) {
+                            if (isProtected) options { oscore(byteArrayOf()) }
+                            payload = "refused".encodeToByteArray()
+                        }
+                    }
+                    else -> CoapMessage.response(request, CoapCode.CHANGED) { options { oscore(byteArrayOf()) } }
+                }
+            }
+            val address = Endpoint.Udp("198.51.100.4", 4000)
+            val raw = setup.raw(address)
+            assertEquals("state 1", raw.askProtected(observe = 0, "registration").payload.decodeToString())
+            val received = mutableListOf<String>()
+            val client = launch {
+                while (true) {
+                    val message = raw.receive()
+                    received += message.payload.decodeToString()
+                    if (message.type == CoapMessageType.CON) raw.reply(CoapMessageType.ACK, message)
+                }
+            }
+            val forged = CoapMessage.request(CoapCode.FETCH) {
+                type = CoapMessageType.NON
+                messageId = 900
+                token = byteArrayOf(5)
+                options { proxyUri("coap://10.20.0.7").observe(1).oscore(byteArrayOf(9, 0, 7)) }
+                payload = "forged".encodeToByteArray()
+            }
+            setup.stack.network.spoof(address, PROXY, UdpMessageCodec.encode(forged))
+            delay(1.hours)
+            assertEquals(1 to 1, setup.held)
+            // The client is asked twice whether it still observes, with what it has.
+            assertEquals(setOf("state 2", "refused"), received.toSet())
+            assertTrue(received.count { it == "state 2" } in 2..3, "$received")
+            origin.send(INSIDE, notification(3))
+            delay(1.seconds)
+            assertEquals("state 3", received.last())
+            client.cancel()
+            delay(1.seconds)
+
+            assertEquals(CoapCode.CHANGED, raw.askProtected(observe = 1, "the client's").code)
+            assertEquals("state 3", raw.notified(isOver = true))
+            delay(1.seconds)
+            setup.assertIdle()
         }
+    }
+
+    /**
+     * Whoever knows the token may forge deregistrations as fast as they like. What the client is asked is a message to
+     * it each time, and a large one maybe, so it is not asked for each.
+     */
+    @Test
+    fun forgedDeregistrationsDoNotFloodTheClient() = runTest {
+        val setup = proxied()
+        setup.protectingOrigin()
         val address = Endpoint.Udp("198.51.100.4", 4000)
         val raw = setup.raw(address)
-        assertEquals("state 1", raw.askProtected(observe = 0, "registration").payload.decodeToString())
-        val forged = CoapMessage.request(CoapCode.FETCH) {
-            type = CoapMessageType.NON
-            messageId = 900
-            token = byteArrayOf(5)
-            options { proxyUri("coap://10.20.0.7").observe(1).oscore(byteArrayOf(9, 0, 7)) }
-            payload = "forged".encodeToByteArray()
-        }
-        setup.stack.network.spoof(address, PROXY, UdpMessageCodec.encode(forged))
-        delay(1.seconds)
-        assertEquals(1 to 1, setup.held)
-        origin.send(INSIDE, notification(3))
-        val received = List(3) {
-            val message = raw.receive()
-            if (message.type == CoapMessageType.CON) {
-                val ack = CoapMessage.empty(CoapMessageType.ACK, message.messageId)
-                raw.transport.send(PROXY, UdpMessageCodec.encode(ack))
+        raw.askProtected(observe = 0, "first")
+        var questions = 0
+        val client = launch {
+            while (true) {
+                val message = raw.receive()
+                if (message.type == CoapMessageType.CON) raw.reply(CoapMessageType.ACK, message)
+                if (message.options.observe != null) questions++
             }
-            message.payload.decodeToString()
         }
-        assertEquals(setOf("state 2", "Decryption failed", "state 3"), received.toSet())
-
-        val end = raw.askProtected(observe = 1, "the client's")
-        assertEquals(CoapCode.CHANGED, end.code)
+        repeat(600) { number ->
+            val forged = CoapMessage.request(CoapCode.FETCH) {
+                type = CoapMessageType.NON
+                messageId = 900 + number
+                token = byteArrayOf(5)
+                options { proxyUri("coap://10.20.0.7").observe(1).oscore(byteArrayOf(9, 0, 7)) }
+                payload = "forged $number".encodeToByteArray()
+            }
+            setup.stack.network.spoof(address, PROXY, UdpMessageCodec.encode(forged))
+            delay(1.seconds)
+        }
+        assertTrue(questions in 1..2 * 600 / 45, "$questions questions")
+        delay(1.hours)
+        assertEquals(1 to 1, setup.held)
+        client.cancel()
+        delay(1.seconds)
+        raw.askProtected(observe = 1, "the client's")
+        assertEquals("answer to first", raw.notified(isOver = true))
         delay(1.seconds)
         setup.assertIdle()
     }
 
-    /** A server that does not answer says nothing about the observation either. */
+    /** A server that does not answer says nothing about the observation either. The client does, now or by its silence. */
     @Test
-    fun aDeregistrationWithoutAnAnswerIsATimeout() = runTest {
+    fun aDeregistrationWithoutAnAnswerEndsTheObservationForItsClient() = runTest {
+        for (isGone in listOf(false, true)) {
+            val setup = proxied()
+            lateinit var origin: InMemoryTransport
+            origin = setup.scriptedOrigin { request ->
+                if (request.options.observe == 0L) {
+                    CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
+                } else {
+                    val ack = CoapMessage.empty(CoapMessageType.ACK, request.messageId)
+                    origin.send(INSIDE, UdpMessageCodec.encode(ack))
+                    null
+                }
+            }
+            val raw = setup.raw()
+            raw.askProtected(observe = 0, "registration")
+            assertEquals(CoapCode.GATEWAY_TIMEOUT, raw.askProtected(observe = 1, "the end").code)
+            assertEquals(1 to 1, setup.held)
+            if (isGone) delay(5.minutes) else raw.notified(isOver = true)
+            delay(1.seconds)
+            setup.assertIdle()
+        }
+    }
+
+    /** The answer may be lost, or come after the question: the client still waits for it then, and cannot say no. */
+    @Test
+    fun theClientIsAskedAgainWhenItHasTheAnswerForSure() = runTest {
         val setup = proxied()
-        lateinit var origin: InMemoryTransport
-        origin = setup.scriptedOrigin { request ->
-            if (request.options.observe == 0L) {
-                CoapMessage.response(request, CoapCode.CONTENT) { options { oscore(byteArrayOf()).observe(1) } }
-            } else {
-                origin.send(INSIDE, UdpMessageCodec.encode(CoapMessage.empty(CoapMessageType.ACK, request.messageId)))
-                null
+        setup.protectingOrigin()
+        val raw = setup.raw()
+        raw.askProtected(observe = 0, "first")
+        raw.askProtected(observe = 1, "the end")
+        assertEquals("answer to first", raw.notified(isOver = false))
+        assertEquals(1 to 1, setup.held)
+        assertEquals("answer to first", raw.notified(isOver = true))
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §4.1: a registration "MUST" replace the one on its token. Here too it goes to the server, which takes it,
+     * and only then is the older one over.
+     */
+    @Test
+    fun aRegistrationTakesThePlaceOfTheOneOnItsTokenOnceTheServerTookIt() = runTest {
+        val setup = proxied()
+        setup.scriptedOrigin { request ->
+            val text = request.payload.decodeToString()
+            CoapMessage.response(request, if (text == "bad") CoapCode.UNAUTHORIZED else CoapCode.CONTENT) {
+                if (text != "bad") options { oscore(byteArrayOf()).observe(1) }
+                payload = text.encodeToByteArray()
             }
         }
         val raw = setup.raw()
-        raw.askProtected(observe = 0, "registration")
-        assertEquals(CoapCode.GATEWAY_TIMEOUT, raw.askProtected(observe = 1, "the end").code)
-        assertEquals(1 to 1, setup.held)
-        setup.proxy.close()
+        raw.askProtected(observe = 0, "first")
+        assertEquals(CoapCode.UNAUTHORIZED, raw.askProtected(observe = 0, "bad").code)
+        raw.askProtected(observe = 1, "ends the first")
+        assertEquals("first", raw.notified(isOver = false))
+        raw.askProtected(observe = 0, "second")
+        raw.askProtected(observe = 1, "ends the second")
+        assertEquals("second", raw.notified(isOver = true))
         delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** What the client would be asked for is over when it registers anew on the token, and when the proxy closes. */
+    @Test
+    fun nobodyIsAskedAboutAnObservationThatIsOver() = runTest {
+        val setup = proxied()
+        setup.protectingOrigin()
+        val raw = setup.raw()
+        raw.askProtected(observe = 0, "first")
+        raw.askProtected(observe = 1, "the end")
+        assertEquals("answer to first", raw.notified(isOver = false))
+        raw.askProtected(observe = 0, "second")
+        assertNull(withTimeoutOrNull(5.minutes) { raw.receive() })
+        assertEquals(1 to 1, setup.held)
+
+        raw.askProtected(observe = 1, "the end again")
+        assertEquals("answer to second", raw.notified(isOver = false))
+        setup.proxy.close()
+        assertNull(withTimeoutOrNull(5.minutes) { raw.receive() })
         setup.assertIdle()
     }
 

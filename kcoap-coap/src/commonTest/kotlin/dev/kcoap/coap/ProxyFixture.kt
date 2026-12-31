@@ -89,7 +89,16 @@ internal class ProxyFixture(val stack: StackFixture, val upstream: CoapEndpoint)
         /** The answer to a request, after an Empty ACK if there is one. */
         suspend fun ask(code: CoapCode = CoapCode.GET, message: CoapMessage.Builder.() -> Unit): CoapMessage {
             send(code, message)
-            while (true) receive().takeIf { it.code != CoapCode.EMPTY }?.let { return it }
+            while (true) {
+                val answer = receive()
+                if (answer.type == CoapMessageType.CON) reply(CoapMessageType.ACK, answer)
+                if (answer.code != CoapCode.EMPTY) return answer
+            }
+        }
+
+        /** Answers [message] with an Empty one of [type]. */
+        suspend fun reply(type: CoapMessageType, message: CoapMessage) {
+            transport.send(PROXY, UdpMessageCodec.encode(CoapMessage.empty(type, message.messageId)))
         }
     }
 
