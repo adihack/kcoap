@@ -168,6 +168,8 @@ final class dev.kcoap.edhoc.oscore/EdhocTransferException : dev.kcoap.edhoc/Edho
 
     final val errorMessage // dev.kcoap.edhoc.oscore/EdhocTransferException.errorMessage|{}errorMessage[0]
         final fun <get-errorMessage>(): kotlin/ByteArray? // dev.kcoap.edhoc.oscore/EdhocTransferException.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    final val isTransient // dev.kcoap.edhoc.oscore/EdhocTransferException.isTransient|{}isTransient[0]
+        final fun <get-isTransient>(): kotlin/Boolean // dev.kcoap.edhoc.oscore/EdhocTransferException.isTransient.<get-isTransient>|<get-isTransient>(){}[0]
     final val response // dev.kcoap.edhoc.oscore/EdhocTransferException.response|{}response[0]
         final fun <get-response>(): dev.kcoap.coap/CoapResponse? // dev.kcoap.edhoc.oscore/EdhocTransferException.response.<get-response>|<get-response>(){}[0]
 }

@@ -166,7 +166,7 @@ class EffectIsolationTest {
 
     private suspend fun TestScope.assertDeliveryFailsAlone(fail: () -> Nothing) {
         val s = setup()
-        s.client.endpoint.requestHandler = Broken(fail)
+        s.client.endpoint.serveWith(Broken(fail))
         val even = async { s.client.get(s.fixture.uri("/even")) }
         runCurrent()
         val request = CoapMessage.request(CoapCode.GET) { token = byteArrayOf(9) }
@@ -222,7 +222,7 @@ class EffectIsolationTest {
         val parameters = TransmissionParameters(ackRandomFactor = 1.0)
         val config = fixture.endpointConfig(parameters = parameters).toBuilder().apply { loggerFactory = loggers }.build()
         return CoapEndpoint(sessions, backgroundScope, config).apply {
-            requestHandler = object : RequestHandler {
+            serveWith(object : RequestHandler {
                 override val context: CoroutineContext = EmptyCoroutineContext
 
                 override suspend fun handle(request: InboundRequest) = Unit
@@ -230,7 +230,7 @@ class EffectIsolationTest {
                 override suspend fun onSessionEnded(peer: Endpoint) = throw failure
 
                 override suspend fun onEndpointClosed() = Unit
-            }
+            })
         }
     }
 }

@@ -39,10 +39,19 @@ kotlin {
             // them. Post-quantum EDHOC cannot cross that proxy yet (docs/adr/0009-browser-topology-interop.md).
             implementation(project(":kcoap-transport-ktor"))
             implementation(project(":kcoap-transport-ktor-websocket"))
+            // ThrowsDeclarationsTest reads the lists of every module.
+            implementation(project(":kcoap-transport-ktor-websocket-server"))
             // docs/getting-started.md's post-quantum backend for the JVM, compiled by GettingStartedExamplesTest.
             implementation(project(":kcoap-crypto-bc"))
             // The metrics library of docs/operating.md's example, compiled by OperatingExamplesTest.
             implementation(libs.micrometer.core)
         }
     }
+}
+
+// ThrowsDeclarationsTest also reads the KDoc and the API dumps of every module.
+tasks.named<Test>("jvmTest") {
+    inputs.files(fileTree(rootDir) { include("kcoap-*/src/*Main/**/*.kt", "kcoap-*/api/*.api") })
+        .withPropertyName("documentedApi")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

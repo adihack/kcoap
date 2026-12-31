@@ -38,12 +38,12 @@ class CoseHeadersTest {
     fun parametersAreFoundInEitherBucket() {
         val headers = CoseHeaders(CborMap(alg), CborMap(kid, own))
         assertEquals((-7).toCbor(), headers.algorithm)
-        assertEquals("01", headers.keyId!!.toHex())
+        assertEquals("01", headers.kid!!.toHex())
         assertEquals(1.toCbor(), headers[99])
         assertNull(headers[CoseHeader.IV])
         assertEquals("CoseHeaders(protected=[1], unprotected=[4, 99])", headers.toString())
         assertNull(CoseHeaders(unprotected = CborMap(alg)).algorithm, "an unprotected algorithm is not one")
-        assertNull(CoseHeaders().keyId)
+        assertNull(CoseHeaders().kid)
     }
 
     @Test

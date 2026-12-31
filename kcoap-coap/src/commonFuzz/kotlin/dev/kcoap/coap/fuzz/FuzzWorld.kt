@@ -166,10 +166,12 @@ class FuzzWorld(private val test: TestScope, val seed: Long) {
         fun bound(what: String, count: Int, most: Int) {
             if (count > most) violation("$count $what, more than $most")
         }
-        // With message security, clients that nothing verified and protected messages in blocks have places apart.
+        // With message security, clients that nothing verified and protected messages in blocks have places apart. With a
+        // proxy so do its clients whose address nobody verified.
         val shares = if (config.security == null) 1 else 2
-        bound("observers", held.observers, shares * config.maxObservers)
-        val mostTransfers = config.maxConcurrentTransfers * if (config.security == null) 1 else 3
+        val proxied = if (config.proxy == null) 0 else 1
+        bound("observers", held.observers, (shares + proxied) * config.maxObservers)
+        val mostTransfers = config.maxConcurrentTransfers * ((if (config.security == null) 1 else 3) + proxied)
         bound("Block1 transfers", held.block1Transfers, mostTransfers)
         bound("Block2 transfers", held.block2Transfers, mostTransfers)
         bound("Q-Block1 bodies", held.qBlock1Bodies, shares * config.qBlock.maxPartialBodies)

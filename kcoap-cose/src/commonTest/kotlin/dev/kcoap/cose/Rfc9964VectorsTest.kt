@@ -25,7 +25,7 @@ class Rfc9964VectorsTest {
 
             val message = CoseSign1.decode(example.message.hexToBytes())
             assertEquals(example.algorithm, SignatureAlgorithm.fromCoseId(message.headers.algorithm!!.asInt()), name)
-            assertEquals(key.kid!!.toHex(), message.headers.keyId!!.toHex(), name)
+            assertEquals(key.kid!!.toHex(), message.headers.kid!!.toHex(), name)
             val payload = "hello post quantum signatures".encodeToByteArray()
             val structure = CoseStructures.sigStructure(message.headers.encodeProtected(), ByteArray(0), payload)
             assertEquals(example.structure, structure.toHex(), name)

@@ -154,11 +154,11 @@ public class SecurityContext private constructor(
 
     /**
      * The 'kid context' of requests: the ID Context where they carry it ([SecurityContextParameters.includeIdContext]).
-     * Appendix B.2 wraps it in a CBOR byte string while it runs ([ClientRederivation.Run.isWrapped]).
+     * Appendix B.2 wraps it in a CBOR byte string while it runs, as [form] says.
      */
-    internal fun kidContext(): ByteArray? = when {
+    internal fun kidContext(form: ClientRederivation.Run.Form?): ByteArray? = when {
         !includeIdContext || contextId == null -> null
-        clientRun?.isWrapped == true -> Rederivation.wrap(contextId)
+        form?.isWrapped == true -> Rederivation.wrap(contextId)
         else -> contextId
     }
 
@@ -414,12 +414,15 @@ public class SecurityContext private constructor(
         internal suspend fun deriveKeys(parameters: SecurityContextParameters, crypto: CryptoBackend): DerivedKeys {
             val hkdf = Hkdf(crypto, parameters.hkdfAlgorithm)
             val secret = parameters.masterSecret()
-            val salt = parameters.masterSalt()
             val prk = try {
-                hkdf.extract(salt, secret)
+                val salt = parameters.masterSalt()
+                try {
+                    hkdf.extract(salt, secret)
+                } finally {
+                    salt.wipe()
+                }
             } finally {
-                secret.fill(0)
-                salt.fill(0)
+                secret.wipe()
             }
             val expanded = mutableListOf<ByteArray>()
             suspend fun expand(id: ByteArray, type: String, length: Int): ByteArray =

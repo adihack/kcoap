@@ -59,8 +59,9 @@ import kotlinx.coroutines.sync.withLock
  * Thread safe: [install] and [remove] may run while requests are sent. A request takes the protection that is there
  * when it is protected, and keeps it for its response.
  *
- * An application that uses OSCORE without EDHOC routes its contexts per peer with kcoap-oscore's
- * `OscoreClient(ClientContextResolver)` instead.
+ * A server with a pre-shared key instead of EDHOC has its place here too: [install] an [OscoreClient] with the context, or
+ * with the `ClientRederivation`, of that server. An application without EDHOC needs only kcoap-oscore, whose
+ * `OscoreClient(ClientContextResolver)` chooses the context for each request.
  *
  * @param unprotectedPaths Uri-Paths always sent unprotected, by default the EDHOC resource.
  * @param allowUnprotected whether requests to a server without a protection go out unprotected; false by
@@ -139,8 +140,8 @@ public class PeerSecurity(
      * then.
      *
      * @return the endpoint the requests go to, which is the proxy's for a client that has one. Then it does not stand
-     * for
-     *   this protection: take [remove] and [isProtected] with [client] and [server], which are right in either case.
+     *   for this protection: take [remove] and [isProtected] with [client] and [server], which are right in either
+     *   case.
      * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host of [server] cannot be resolved.
      */
     @Throws(KcoapException::class, CancellationException::class)
@@ -219,8 +220,7 @@ public class PeerSecurity(
      * protection when [allowUnprotected] is set.
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
-     * has one
-     *   but the request goes on from there to a server without.
+     *   has one but the request goes on from there to a server without.
      */
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
         protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
@@ -231,8 +231,7 @@ public class PeerSecurity(
      * asked any more: the rest of the body goes out in the context it began in ([install]).
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
-     * has one
-     *   but the request goes on from there to a server without.
+     *   has one but the request goes on from there to a server without.
      */
     override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean =
         protectionFor(request, peer)?.prepareBody(request, peer, mayWait) ?: true
@@ -243,8 +242,7 @@ public class PeerSecurity(
      * installed, a client with a response cache serves nothing that came under the old one.
      *
      * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
-     * has one
-     *   but the request goes on from there to a server without.
+     *   has one but the request goes on from there to a server without.
      */
     override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
         val security = protectionFor(request, peer) ?: return CacheScope.Unprotected

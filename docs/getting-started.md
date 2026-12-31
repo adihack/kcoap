@@ -101,11 +101,11 @@ which DTLS and TLS cover hop by hop ([architecture](architecture.md#layers)).
 
 | Platform | Modules | What to know |
 |---|---|---|
-| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; supply durable sequence-number stores for keys that outlive the process ([sample application](../samples/jvm-consumer/README.md)) |
+| **JVM application server** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor`; `kcoap-transport-ktor-websocket-server` with a ktor engine (`io.ktor:ktor-server-cio` or Netty); `kcoap-crypto-bc` for post-quantum | Java 17 or newer. `coap`, `coap+tcp`, `coaps+tcp` and `coap+ws` servers; `coaps+ws` at a reverse proxy. `InMemoryContextRepository` holds the contexts of an `EdhocServer` within a bound; with pre-shared keys use `ServerRederivation`, or a durable store for the sequence numbers ([which way to take](#which-way-to-take); [sample application](../samples/jvm-consumer/README.md)) |
 | **Android app** | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket`; `kcoap-crypto-bc` for Ed25519, X25519 and post-quantum | The jvm artifacts, from API level 26; Kotlin 2.4 or newer and Java 17 bytecode in the app; no R8 rules of the app's own ([sample app](../samples/android-consumer/README.md)). **No Android has Ed25519, and X25519 is there for kcoap only on the newest**, so with `DefaultCryptoBackend` EDHOC runs suites 2, 3 and 24 (and 5 from Android 10 on) with P-256 and P-384 credentials. For the Ed25519 and X25519 keys of the examples below, pass `BouncyCastleCryptoBackend(DefaultCryptoBackend())` ([per API level](platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | **iPhone or Mac app** (a Kotlin Multiplatform shared module) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor` and/or `kcoap-transport-ktor-websocket` | CryptoKit and CommonCrypto underneath. The app's one framework `export()`s the kcoap types its Swift code uses; never combine it with a second Kotlin framework. Swift catches kcoap's failures as `NSError` (`@Throws`). The UDP and TCP sockets are BSD sockets; the WebSocket client runs on URLSession. `kcoap-crypto-pq` for post-quantum |
 | **Linux gateway** (linuxX64, linuxArm64) | as the JVM server, with `kcoap-crypto-pq` in the place of `kcoap-crypto-bc` | OpenSSL 3, linked into the binary. No TLS in the native socket stack: use a TLS-terminating proxy. For a Raspberry Pi or another ARM board with a 64-bit system, the program is one file, built elsewhere and copied there ([how, and what the board needs](platforms.md#a-device-with-arm-linux)) |
-| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there; `kcoap-crypto-pq` adds suite -24. A minimal client with OSCORE bundles to about 1.3 MB minified, 360 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
+| **Browser** (js, wasmJs) | `kcoap-edhoc-oscore`, `kcoap-crypto-default`, `kcoap-transport-ktor-websocket` | WebCrypto underneath; `coap+ws` and `coaps+ws` (the browser does the TLS) to a proxy that reaches the devices, with OSCORE and EDHOC end to end. A kcoap server accepts a page of another origin only if `allowedOrigins` has it ([web pages](guide-client-server.md#web-pages)). No UDP, TCP or DTLS. No ChaCha20-Poly1305, so EDHOC suites 4 and 5 are never offered there; `kcoap-crypto-pq` adds suite -24. A minimal client with OSCORE bundles to about 1.4 MB minified, 370 KB with gzip ([sample page and its size budget](../samples/js-consumer/README.md); [platforms](platforms.md#bundle-size)) |
 | **Node.js** (js, wasmJs) | as the browser | The WebSocket client only: kcoap ships no Node socket transport |
 
 [Platforms](platforms.md) has the minimum versions, the algorithms and EDHOC suites each target runs, the TLS per
@@ -213,7 +213,8 @@ suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
 - **With libcoap's server** the first request after a restart of the server fails, whatever its method, and the next one
   brings the new keys ([more](../kcoap-oscore/README.md#keys-that-are-new-after-each-restart)).
 - **One object for each server, and one process for each Sender ID.** Two processes that use the same one take the
-  context away from each other with every request.
+  context away from each other with every request. How a client chooses among several, also behind a proxy, is in
+  [kcoap-oscore](../kcoap-oscore/README.md).
 - **What it does not give:** whoever learns the Master Secret later can read everything recorded before, and somebody on
   the path can hold a request back and deliver it late. EDHOC solves the first, and
   [`RequestFreshness`](guide-client-server.md#fresh-requests) the second. Both sides need good random numbers, which the
@@ -385,7 +386,7 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   `keepsSessionKeys = true` to the handshake and destroy the session yourself.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
-  not answer with EDHOC at all.
+  not answer with EDHOC at all. With `isTransient` the server was busy, or a proxy did not reach it: try again later.
 - After `runCombined()` the server has not seen the client's credential yet: message_3 brings it with the first request.
   A client that the server refuses therefore fails there, with `CoapException(UNVERIFIED_RESPONSE)`. The EDHOC error is
   the body of `exception.response`, with Content-Format `EDHOC_CBOR_SEQ` (`EdhocError.decode`), and nothing has verified

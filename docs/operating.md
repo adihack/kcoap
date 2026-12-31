@@ -36,7 +36,7 @@ not the process. The whole list, with what happens at each, is in
 | `ReliableTransportConfig.maxConnections` | 900 | memory and file descriptors. TCP, TLS and WebSocket | the clients connected at once; the process needs as many open files. On native targets [1024 descriptors are the end](platforms.md#udp-and-tcp-sockets-per-target) |
 | `InMemoryContextRepository(maxEstablishedContexts)` | 20 000 | memory, against clients that run EDHOC again and again | the clients that keep a session. One evicted has to run EDHOC again |
 | `EdhocServer(maxPendingSessions)` | 64 | CPU: each handshake costs key operations | the clients that come at once after a restart ([below](#sessions-made-with-edhoc)) |
-| `CoapServerConfig.maxRequestBodySize`, `maxConcurrentTransfers` | 1 MiB, 64 | memory: up to 64 uploads of 1 MiB at a time, and as many answers kept for clients that fetch them in blocks, each until 247 seconds after its last block; with OSCORE, as many again for strangers at public resources, such as the one for EDHOC | the largest body you take. Lower it for a server that takes small ones |
+| `CoapServerConfig.maxRequestBodySize`, `maxConcurrentTransfers` | 1 MiB, 64 | memory: up to 64 uploads of 1 MiB at a time, and as many answers kept for clients that fetch them in blocks, each until 247 seconds after its last block; with OSCORE, as many again for strangers at public resources, such as the one for EDHOC; with a proxy, as many again for its unverified clients | the largest body you take. Lower it for a server that takes small ones |
 | `CoapEndpointConfig.maxUnfragmentedSize` | 65 535 bytes | memory, on a server with OSCORE: a protected request that a proxy cut into blocks is kept until it is whole, before anybody can tell who sent it, so strangers can fill `maxConcurrentTransfers` places of this size, about 4 MiB with the defaults | the largest protected message your clients send whole; a larger one that comes in a proxy's blocks gets 4.13 |
 
 **Duplicates decide how many requests a second a UDP server takes.** It remembers every Confirmable request for 247
@@ -354,7 +354,8 @@ inside your network. Before the first client comes:
 | `maxResponseBodySize` | 256 KiB | 5.02 |
 
 With these defaults the proxy keeps up to 32 MiB of answers and 32 MiB of notifications, besides the uploads that
-`maxRequestBodySize` and `maxConcurrentTransfers` bound for every server.
+`maxRequestBodySize` and `maxConcurrentTransfers` bound for every server. The clients of `maxUnverifiedExchanges` have
+transfers and observers of their own, as many again as those settings allow.
 
 **What to count:** `EndpointEvent.LimitReached` with `PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_CLIENT`,
 `PROXIED_EXCHANGES_PER_ORIGIN`, `PROXIED_OBSERVATIONS` and `PROXIED_MESSAGES_PER_CLIENT`; `EndpointEvent.ProxyLoop`,
@@ -375,6 +376,17 @@ kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handsh
 (`EdhocServer(maxPendingSessionsPerPeer)`), so one client can keep the others from observing or from getting keys. Raise
 both on devices behind a proxy. Clients that observe the same thing without OSCORE need only one place.
 
+Nor can a device tell who goes on with a handshake. It knows it by the identifier C_R alone, one random byte by default,
+and a wrong message ends it. So somebody who sends all 256 through the proxy, for which a forged address is enough, ends
+every handshake in progress. Give devices behind a proxy an `EdhocResponderConfig` with
+
+```kotlin
+connectionIdentifiers = ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }
+```
+
+which nobody guesses. Each request of the client under the new keys is 5 bytes longer then. Somebody who reads the
+messages between the client and the proxy sees the identifier, and can still end the handshake.
+
 **When a device was restarted**, it has forgotten its observers, and over UDP nobody is told. The proxy registers again
 when the next client asks for the same thing after the last notification's Max-Age. The clients that were waiting have to
 [start again](guide-client-server.md#observing-for-good) themselves, as without a proxy.
@@ -383,8 +395,10 @@ when the next client asks for the same thing after the last notification's Max-A
 
 ## Rotate and revoke keys
 
-kcoap has no expiry of its own for keys and does not renew them by itself (EDHOC_KeyUpdate is not used for OSCORE
-contexts yet). What to do for each kind:
+kcoap renews no key on a schedule (EDHOC_KeyUpdate is not used for OSCORE contexts yet). Keys from EDHOC end with the
+credential of the peer if the server has [`ExpiringContexts`](guide-client-server.md#clients-with-a-token), and
+otherwise not by themselves. Those of a `ServerRederivation` are new after each restart, from the same Master Secret.
+What to do for each kind:
 
 | Key | Change it | Without a restart |
 |---|---|---|
@@ -393,6 +407,8 @@ contexts yet). What to do for each kind:
 | **OSCORE, from EDHOC** | The client runs EDHOC again and gets new keys. `InMemoryContextRepository(maxEstablishedContexts, establishedLifetime)` sets how long a session may live at most | yes |
 | **The server's EDHOC credential** | Give the clients the new credential beside the old one first, then start the server with it. `EdhocResponderConfig` is fixed once it is built | no |
 | **What clients the server trusts** | Your `CredentialResolver` decides at each handshake, so it can read a list that changes. Sessions that exist go on: revoke them, too | yes |
+| **A device's token** | Issue a new one for the same subject before the old one expires, and let the device run EDHOC again with it. Without `ExpiringContexts` an old token's session goes on ([clients with a token](guide-client-server.md#clients-with-a-token)) | yes |
+| **The key of the tokens' issuer** | Give `TrustedIssuers` the new key beside the old one, as two `CwtIssuer`s with one name, before the issuer signs with it. Take the old key out when the last token under it has expired, and at once if somebody else has it: then remove the sessions, too. `TrustedIssuers` is fixed once it is built, so a change without a restart takes a `CwtValidator` of your own that asks the current one | no |
 | **The certificate for `coaps+tcp`** | Renew it in the key manager, as below. Connections that are open keep the one they have | yes |
 | **The authorities for client certificates** | `TlsServerConfig` is fixed once the listener is bound | no |
 

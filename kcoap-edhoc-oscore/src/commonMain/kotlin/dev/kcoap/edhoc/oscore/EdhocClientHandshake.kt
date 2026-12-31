@@ -275,12 +275,24 @@ public class EdhocClientHandshake(
         return exchange(request.toBuilder().options { echo(echo) }.build())
     }
 
-    /** A 2.04 or an EDHOC error response; the latter is handed to EDHOC, which raises the error. */
+    /**
+     * A 2.04 or an EDHOC error response; the latter is handed to EDHOC, which raises the error. But not one that the
+     * server blames on itself (RFC 9528 Appendix A.2.3): the code of the response, which EDHOC does not see, tells it
+     * from a refusal.
+     */
     private fun checkResponse(response: CoapResponse, after: String) {
-        if (isEdhocError(response)) return
-        if (response.code != CoapCode.CHANGED) {
+        if (isEdhocError(response)) {
+            val error = if (response.code.isServerError) errorIn(response) else null
+            if (error?.code == EdhocError.UNSPECIFIED_ERROR) throw EdhocPeerErrorException(error, isTransient = true)
+        } else if (response.code != CoapCode.CHANGED) {
             throw EdhocTransferException("Unexpected ${response.code} after $after", response)
         }
+    }
+
+    private fun errorIn(response: CoapResponse): EdhocError? = try {
+        EdhocError.decode(response.payload)
+    } catch (_: EdhocException) {
+        null
     }
 
     public companion object {

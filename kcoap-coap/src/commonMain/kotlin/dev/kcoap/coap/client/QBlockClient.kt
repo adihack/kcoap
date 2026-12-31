@@ -65,7 +65,7 @@ import kotlinx.coroutines.withContext
  * **Responses.** Every request of a body reports to one [ExchangeInbox], so a response counts on whichever
  * token of the body it comes (§4.3, §4.4). A Q-Block2 body, also one that answers an upload (§4.7), is
  * assembled by [QBlock2Receiver]; its Continues and requests for missing blocks repeat the request's method
- * and options without Observe, ETag, payload (a FETCH keeps its payload unless it was uploaded with Q-Block1)
+ * and options without Observe, ETag, payload (a FETCH or GET keeps its payload unless it was uploaded with Q-Block1)
  * or Q-Block1, with the Request-Tag of the upload. Tokens are kept until the body ends, except those the
  * cores release and, for a long download, the oldest of [MAX_OPEN_FOLLOW_UPS] follow-ups; the requests for a
  * notification body go when that body is delivered, given up or superseded, except the one whose answer starts
@@ -212,7 +212,9 @@ internal class QBlockClient(private val client: CoapClient) {
                 null
             }
             // The server answered with Block2: its other blocks are fetched with RFC 7959 only.
-            is Outcome.Rfc7959 -> client.blockwise.complete(peer, outcome.followUps, outcome.first, confirmable)
+            is Outcome.Rfc7959 -> client.blockwise.complete(
+                peer, outcome.followUps, outcome.first, confirmable, isWhole = outcome.isWhole,
+            )
             Outcome.NotReady -> null
         }
     }
@@ -249,8 +251,11 @@ internal class QBlockClient(private val client: CoapClient) {
          */
         class Fallback(val reason: String, val isVerified: Boolean) : Outcome
 
-        /** The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps]. */
-        class Rfc7959(val first: CoapMessage, val followUps: CoapMessage) : Outcome
+        /**
+         * The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps], which is
+         * not [isWhole] when it lacks a body that was uploaded in blocks.
+         */
+        class Rfc7959(val first: CoapMessage, val followUps: CoapMessage, val isWhole: Boolean) : Outcome
 
         /** Message security cannot get the peer ready for a body: nothing was sent, the request goes with RFC 7959. */
         data object NotReady : Outcome
@@ -528,7 +533,8 @@ internal class QBlockClient(private val client: CoapClient) {
                     startReceiver()
                     onBlock(message, isFollowUp = false)
                 }
-                message.options.block2?.more == true -> outcome = Outcome.Rfc7959(message, followUpBase)
+                message.options.block2?.more == true ->
+                    outcome = Outcome.Rfc7959(message, followUpBase, isWhole = carriesBody)
                 else -> done(message)
             }
             logger.debug { "Upload ended with ${message.code} on request $sequence" }
@@ -538,7 +544,7 @@ internal class QBlockClient(private val client: CoapClient) {
 
         private suspend fun startDownload() {
             followUpBase = request.toBuilder().apply {
-                if (method != CoapCode.FETCH) payload = ByteArray(0)
+                if (method != CoapCode.FETCH && method != CoapCode.GET) payload = ByteArray(0)
             }.build()
             sizeExponent = downloadSizeExponent()
             val message = request.toBuilder().options { qBlock2(BlockOption(0, true, sizeExponent)) }.build()
@@ -623,7 +629,7 @@ internal class QBlockClient(private val client: CoapClient) {
             }
             if (isRejection(message)) return
             if (message.options.block2?.more == true) {
-                outcome = Outcome.Rfc7959(message, followUpBase)
+                outcome = Outcome.Rfc7959(message, followUpBase, isWhole = carriesBody)
                 return
             }
             done(message)
@@ -665,8 +671,8 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         /**
-         * A Continue or a request for missing blocks (§4.4): the request without Observe, ETag, payload (but
-         * a FETCH's) or Q-Block1, with one Q-Block2 option per entry of [blocks].
+         * A Continue or a request for missing blocks (§4.4): the request without Observe, ETag, payload (but that
+         * of a FETCH or GET) or Q-Block1, with one Q-Block2 option per entry of [blocks].
          */
         private suspend fun sendFollowUp(blocks: List<BlockOption>, isEchoRetry: Boolean = false) {
             val message = followUpBase.toBuilder().options {

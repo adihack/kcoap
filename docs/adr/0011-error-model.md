@@ -84,3 +84,12 @@ caller that forgot the difference lost its process on Apple platforms and on And
   because they parse it. The overloads that take a `CoapUri` do not.
 - **The `bind` functions of kcoap-transport-ktor list `IOException`** next to `KcoapException` and
   `CancellationException`: a port that is taken is a failure of the platform's sockets, outside of any protocol.
+
+## Amendment: functions that read bytes
+
+The decision lists `KcoapException` on the suspend entry points only. A function that decodes a message or a
+certificate does not suspend, and a peer decides whether it fails: without a list, a malformed message ended a Swift
+process before the application could refuse it, and Java could not name the exception to catch. So every public function
+that fails with a kcoap exception lists it, those of kcoap that an application may call from its own `CredentialResolver`,
+`EndpointResolver` or context repository included. `ThrowsDeclarationsTest` finds one that does not, by the `@throws` in
+its KDoc.

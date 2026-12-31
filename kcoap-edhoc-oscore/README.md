@@ -62,7 +62,8 @@ make it keep (RFC 9528 §9.7):
   only if its Recipient ID is still free (`MutableSecurityContextRepository.addIfAbsent`), so when another writer
   of the repository took it meanwhile (a second `EdhocServer` for another application profile, RFC 9668
   §5, or the application), the handshake fails with "Connection identifier in use" and that writer's
-  context stays.
+  context stays. It is one random byte while there are free ones. A `ConnectionIdentifierProvider` of your own in
+  `EdhocResponderConfig.connectionIdentifiers` is asked up to 16 times for one that is free.
 - **Peer binding.** A session continues only for the peer that sent message_1 (for DTLS, the same
   session in any epoch). A message_3, an error message or a combined request from any other peer gets
   the answer for an unknown C_R, costs no cryptography and leaves the session waiting
@@ -96,12 +97,14 @@ make it keep (RFC 9528 §9.7):
 
 So a flood of message_1 from spoofed addresses costs the cryptography of 32 handshakes per 93 s with the defaults, and
 an HMAC per message beyond that; the other 32 places stay free for clients that answer. A threshold of 0 asks every
-client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never
-asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it; the Echo passes
-through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
-of your own does the same, or its clients cannot get in while the server is busy. A message_1 sent block-wise, which a large
-EAD_1 or a small block size needs, is asked for once the server has all of it; kcoap's client then sends all its blocks
-again with the value. A client that repeats only the last one gets a 4.08.
+client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never asks.
+Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it, and choose C_R of 6 random
+bytes, or anybody there ends the handshakes of the others by trying all 256
+([operating](../docs/operating.md#a-coap-proxy-for-devices)); the Echo passes through a proxy. `EdhocResource` hands
+the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource of your own does the same, or its
+clients cannot get in while the server is busy. A message_1 sent block-wise, which a large EAD_1 or a small block size
+needs, is asked for once the server has all of it; kcoap's client then sends all its blocks again with the value. A
+client that repeats only the last one gets a 4.08.
 
 Both `EdhocServer` and `EdhocClientHandshake` take a `sequenceStore` for the contexts they derive. By
 default each context gets its own `EphemeralSequenceNumberStore`, which fits keys that are new with every
@@ -195,12 +198,15 @@ handshake as `contexts`, and removes the contexts it no longer uses from its `re
 **New keys without a handshake.** `EdhocSession.keyUpdate(context)` (RFC 9528 Appendix H) replaces the keys of a session
 that both sides kept, and `oscoreContext` derives the next OSCORE context from them, with the same identifiers. Both need
 the same `context`, which kcoap leaves to the application: here the client chooses it and sends it under the old keys.
+Handlers run at the same time, so the server takes one update of a session after the other, with a `Mutex` per session.
 Make the `EdhocServer` and the handshake with `keepsSessionKeys = true` for this, or the sessions have no keys to update.
 
 ```kotlin
 // Server: the handler of a resource "rekey", with the session its EdhocSessionListener kept for this client.
-session.keyUpdate(payload)
-val fresh = session.oscoreContext(crypto)
+val fresh = updating.withLock {
+    session.keyUpdate(payload)
+    session.oscoreContext(crypto)
+}
 contexts.remove(old)
 contexts.addIfAbsent(fresh)
 CoapResponse.changed() // goes out under the old context, as the request came
@@ -219,6 +225,8 @@ the stronger guarantee: whoever has a session's PRK_out has all keys that later 
 which destructures into the session and the protection. A handshake fails with an `EdhocException`:
 `EdhocPeerErrorException` when the server sent an EDHOC error, `EdhocTransferException` (with the
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
+`isTransient` tells a server that is busy or failed itself, and a proxy that did not reach it, from a refusal: the same
+handshake may succeed later.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
 run fails with an `EdhocException` (error code 1), as `EdhocServer` does on its side: its cause is the
 `OscoreException` of `SecurityContext.derive`, whose own cause is that failure. It also fails so when a `withTimeout`
@@ -265,8 +273,8 @@ after it probes.
   responses that are not EDHOC as `EdhocTransferException` (`EdhocOscoreTest`). A client run that fails while
   waiting for message_2 (the exchange throws, a 4.04, cancellation) or after message_3 (rejected, a sequence
   number store failing) aborts its Initiator, wipes X and destroys its session
-  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds leaves the session to its
-  owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
+  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds wipes the keys of the session
+  too, unless it was told to keep them (`aCompletedHandshakeWipesTheSessionsKeysUnlessToldToKeepThem`).
 - The sequential flow through a real client and server in virtual time, over datagrams and connections
   (`EdhocOverLinksTest`): with and without message_4, at the path discovery found, with messages that go block-wise,
   over a network that loses, repeats and delays messages, a message_3 sent twice, and the errors of each side as the

@@ -99,16 +99,16 @@ first libcoap on all three hops, then kcoap at both ends. What it does:
   `OscoreIdentity`, or on the `EdhocIdentity` EDHOC established (a client EDHOC authenticated but the policy
   does not admit gets a protected 4.03), while every request comes from one address, the proxy's.
 - Through a proxy every client shares the proxy's address on the device's side, and libcoap's proxy shares one
-  upstream session among them (`coap_proxy_get_session`). `EdhocServer`'s protections against other peers
-  (WP-SEC1) then cover the whole gateway: one browser can take all `maxPendingSessionsPerPeer` places (8 by
-  default) and hold off EDHOC for every other client of that gateway, and a pending session waits for message_3
-  from the proxy's address, so any browser behind it can send a continuation for another's pending session.
-  That gap is tracked in checklist edhoc-oscore-x2: it needs a per-client discriminator or a documented gateway
-  deployment rule. The CoAP server's per-peer bounds, observers included, count the gateway as one peer as
-  well, and item 10 fills them with observations nobody receives. On the client's side `PeerSecurity` keys
-  protections by the transport endpoint, the proxy, so one client cannot hold protections for two devices
-  behind one proxy; `OscoreClient(ClientContextResolver)` sees the request and could route on its Uri-Host
-  instead.
+  upstream session among them (`coap_proxy_get_session`). `EdhocServer`'s protections against other peers (WP-SEC1)
+  then cover the whole gateway: one browser can take all `maxPendingSessionsPerPeer` places (8 by default) and hold
+  off EDHOC for every other client of that gateway, and a pending session waits for message_3 from the proxy's
+  address, so any browser behind it can send a continuation for another's pending session. That gap is tracked in
+  checklist edhoc-oscore-x2: it needs a per-client discriminator or a documented gateway deployment rule (by now there
+  is one: [operating.md](../operating.md#a-coap-proxy-for-devices)). The CoAP server's per-peer bounds, observers
+  included, count the gateway as one peer as well, and item 10 fills them with observations nobody receives. On the
+  client's side `PeerSecurity` keys protections by the transport endpoint, the proxy, so one client cannot hold
+  protections for two devices behind one proxy; `OscoreClient(ClientContextResolver)` sees the request and could route
+  on its Uri-Host instead.
 - The interop tests need nothing on UDP port 5683 of the wildcard address, which would hold that port on every
   loopback address; the device's start fails with a message naming this record otherwise. Like the other
   interop tests they need Linux, here for its loopback routing as well as Docker's host network.

@@ -38,7 +38,7 @@ public object Cwt {
     /**
      * [claims] in a COSE_Sign1 under the issuer's [key] (RFC 8392 §7.1).
      *
-     * @param keyId a hint for the receiver which key of the issuer it is, in the unprotected bucket.
+     * @param kid a hint for the receiver which key of the issuer it is, in the unprotected bucket.
      * @throws IllegalArgumentException when [key] is of a type that does not sign.
      * @throws CoseException when the crypto backend lacks the algorithm of [key] or fails.
      */
@@ -47,15 +47,15 @@ public object Cwt {
         claims: CwtClaimsSet,
         key: PrivateKey,
         crypto: CryptoBackend,
-        keyId: ByteArray? = null,
-    ): CoseSign1 = CoseSign1.sign(claims.encoded, key, crypto, headers(keyId))
+        kid: ByteArray? = null,
+    ): CoseSign1 = CoseSign1.sign(claims.encoded, key, crypto, headers(kid))
 
     /**
      * [claims] in a COSE_Mac0 under a [key] that the issuer shares with the receiver (RFC 8392 §7.1). **Whoever can
      * check such a token can issue one**, so give each receiver a key of its own, or sign.
      *
      * @param key [MacAlgorithm.keyLength] random bytes. It stays the caller's.
-     * @param keyId a hint for the receiver which key it is, in the unprotected bucket.
+     * @param kid a hint for the receiver which key it is, in the unprotected bucket.
      * @throws IllegalArgumentException when [key] has another length.
      * @throws CoseException when the crypto backend lacks the algorithm or fails.
      */
@@ -65,14 +65,15 @@ public object Cwt {
         key: ByteArray,
         algorithm: MacAlgorithm,
         crypto: CryptoBackend,
-        keyId: ByteArray? = null,
-    ): CoseMac0 = CoseMac0.create(claims.encoded, key, algorithm, crypto, headers(keyId))
+        kid: ByteArray? = null,
+    ): CoseMac0 = CoseMac0.create(claims.encoded, key, algorithm, crypto, headers(kid))
 
     /**
      * [token] with tag 61 around it, for a place where a CWT is not expected (RFC 8392 §6).
      *
      * @throws CborException when [token] is none, or has no tag of its COSE message, which must be there then.
      */
+    @Throws(KcoapException::class)
     public fun tagged(token: ByteArray): ByteArray {
         val envelope = envelopeOf(token)
         val tag = envelope.messageTag ?: throw CborException("Tag $TAG stands only before the tag of a COSE message")
@@ -85,6 +86,7 @@ public object Cwt {
      * @throws CborException when [token] does not begin like a CWT for one signer or recipient. What follows is not
      *   looked at.
      */
+    @Throws(KcoapException::class)
     public fun untagged(token: ByteArray): ByteArray = envelopeOf(token).message
 
     /**
@@ -93,6 +95,7 @@ public object Cwt {
      *
      * @throws CborException when [token] cannot be read, which an encrypted one cannot.
      */
+    @Throws(KcoapException::class)
     public fun unverifiedClaims(token: ByteArray): CwtClaimsSet = unverifiedClaimsOf(envelopeOf(token).decode())
 
     internal fun unverifiedClaimsOf(message: CoseMessage): CwtClaimsSet =
@@ -122,7 +125,7 @@ public object Cwt {
         }
     }
 
-    private fun headers(keyId: ByteArray?): CoseHeaders = CoseHeaders(
-        unprotected = CborMap(listOfNotNull(keyId?.let { CoseHeader.KID.toCbor() to it.toCbor() })),
+    private fun headers(kid: ByteArray?): CoseHeaders = CoseHeaders(
+        unprotected = CborMap(listOfNotNull(kid?.let { CoseHeader.KID.toCbor() to it.toCbor() })),
     )
 }

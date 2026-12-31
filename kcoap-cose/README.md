@@ -12,9 +12,9 @@ COSE (RFC 9052 / 9053): signed, authenticated and encrypted messages for one sig
   takes. An EC2 key on P-256 or P-384 may give y as a sign bit (RFC 9053 §7.1.1); kcoap-crypto's `Sec1`
   computes the coordinate.
   `CoseKey.fromCbor` refuses a key whose curve does not belong to its type, whose coordinates do not have the
-  curve's length, or that names a parameter twice. `permitsVerification` and `permitsKeyAgreement` say what
-  `key_ops` restricts it to, and `permitsAlgorithm` compares its `alg` with the algorithm in use, under the names of RFC
-  9053 and those of RFC 9864.
+  curve's length, that names a parameter twice, or that still has its private part. `permitsVerification`
+  and `permitsKeyAgreement` say what `key_ops` restricts it to, and `permitsAlgorithm` compares its `alg` with the
+  algorithm in use, under the names of RFC 9053 and those of RFC 9864.
 - `CwtClaimsSet`: the claims of a token, and on its own the CCS credential of EDHOC. It keeps the exact received
   bytes and is decoded with `CborStrictness.STRICT`. The class **does not enforce its claims**: for a token
   `TrustedIssuers` does, and for a CCS nobody. An application whose CCS credentials expire checks `expirationTime` in

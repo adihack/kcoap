@@ -8,6 +8,7 @@ import dev.kcoap.crypto.EcdsaSignatureCodec
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.UnsupportedAlgorithmException
+import dev.kcoap.crypto.isEd25519KeyOfLowOrder
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -46,7 +47,8 @@ import kotlin.time.Instant
  *
  * What it does not know, it refuses: critical extensions other than basicConstraints, keyUsage, extendedKeyUsage and
  * subjectAltName, and name constraints, policy constraints and inhibitAnyPolicy also when they are not critical. A
- * certificate must be an X.509 v3 one without unique identifiers, with a positive serial number of up to 20 bytes.
+ * certificate must be an X.509 v3 one without unique identifiers, with a positive serial number of up to 20 bytes. Its
+ * key must not be an Ed25519 one of low order, for which anybody can write signatures (RFC 8032 has no rule for them).
  *
  * The chain comes from a peer that is not authenticated yet, so its cost is bounded: the size and number of the
  * certificates is checked before they are parsed, and everything else before a signature is. Signatures are verified
@@ -179,6 +181,9 @@ public class X509PathValidator(
             refuse(CertificateRefusal.UNSUPPORTED, "$name has no issuer (RFC 5280 §4.1.2.4)")
         }
         certificate.extensions.unsupported?.let { refuse(CertificateRefusal.UNSUPPORTED, "$name has a $it") }
+        if (certificate.keyType == KeyType.ED25519 && isEd25519KeyOfLowOrder(certificate.publicKey)) {
+            refuse(CertificateRefusal.UNSUPPORTED, "$name has an Ed25519 key of low order, for which anybody can sign")
+        }
         val named = certificate.extendedKeyUsage
         if (named != null && KeyPurpose.ANY !in named && named.none { it in purposes }) {
             refuse(

@@ -13,7 +13,7 @@ import dev.kcoap.coap.stack.CoapEndpoint
  * ```
  * val devices = CoapEndpoint(KtorUdpTransport.bind(), scope)
  * val server = CoapServer(
- *     listOf(KtorWebSocketListener.bind(port = 8080)), scope,
+ *     listOf(KtorWebSocketListener.start(CIO, port = 8080)), scope,
  *     CoapServerConfig(
  *         proxy = ForwardProxy(
  *             addresses = listOf(CoapUri.parse("coap+ws://gateway.example.org:8080")),

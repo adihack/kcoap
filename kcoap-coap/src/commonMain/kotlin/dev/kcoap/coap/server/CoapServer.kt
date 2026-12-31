@@ -154,7 +154,14 @@ public class CoapServer private constructor(
      * their own and take none from verified clients.
      */
     private val openTransfers = if (config.security == null) verifiedTransfers else blockwiseServer()
-    private val allTransfers = setOf(verifiedTransfers, openTransfers)
+
+    /**
+     * Those of requests that a proxy forwards for clients whose address may be forged ([ProxiedResource.isUnverified]).
+     * Such a client is not asked for it when it writes an OSCORE option into its request, so anyone can start them here
+     * too, whatever the server does about its own resources.
+     */
+    private val unverifiedTransfers = if (config.proxy == null) openTransfers else blockwiseServer()
+    private val allTransfers = setOf(verifiedTransfers, openTransfers, unverifiedTransfers)
 
     private fun blockwiseServer() = BlockwiseServer(
         config, endpoint.parameters.exchangeLifetime, entityTags, { keptSignal.trySend(Unit) },
@@ -166,9 +173,19 @@ public class CoapServer private constructor(
     internal fun isStranger(unprotected: UnprotectedRequest?, link: PeerLink): Boolean =
         unprotected == null && link.peerIdentity == PeerIdentity.None
 
-    /** Where the transfers of a client on [link] are, whose request message security verified as [unprotected]. */
-    private fun transfersOf(unprotected: UnprotectedRequest?, link: PeerLink): BlockwiseServer =
-        if (isStranger(unprotected, link)) openTransfers else verifiedTransfers
+    /**
+     * Where the transfers with [resource] are of a client on [link], whose request message security verified as
+     * [unprotected].
+     */
+    private fun transfersOf(
+        unprotected: UnprotectedRequest?,
+        link: PeerLink,
+        resource: CoapResource?,
+    ): BlockwiseServer = when {
+        (resource as? ProxiedResource)?.isUnverified == true -> unverifiedTransfers
+        isStranger(unprotected, link) -> openTransfers
+        else -> verifiedTransfers
+    }
 
     /** Protected requests that a proxy sent in blocks (RFC 8613 §4.1.3.4.2). */
     private val outerBlocks = OuterBlocks(
@@ -200,6 +217,25 @@ public class CoapServer private constructor(
     /** The root of the resource tree; requests to "/" go to its handlers. */
     public val root: CoapResource get() = rootResource
 
+    /** What [endpoint] calls. */
+    private val requestHandler = object : RequestHandler {
+        override val context: CoroutineContext get() = handlers
+
+        override suspend fun handle(request: InboundRequest) = process(request)
+
+        override suspend fun onSessionEnded(peer: Endpoint) {
+            proxying?.forget(peer)
+            observations.sessionEnded(peer)
+            allTransfers.forEach { it.forget(peer) }
+            outerBlocks.forget(peer)
+            allQBlock.forEach { it.forget(peer) }
+        }
+
+        override suspend fun onEndpointClosed() {
+            stop()
+        }
+    }
+
     init {
         rootResource.server = this
         ResourceBuilder(rootResource).routes()
@@ -208,24 +244,7 @@ public class CoapServer private constructor(
             // A /.well-known/core the application defined itself takes precedence.
             if (container.child(WellKnownCore.NAME) == null) container.add(WellKnownCore(this))
         }
-        check(endpoint.requestHandler == null) { "$endpoint already has a server" }
-        endpoint.requestHandler = object : RequestHandler {
-            override val context: CoroutineContext get() = handlers
-
-            override suspend fun handle(request: InboundRequest) = process(request)
-
-            override suspend fun onSessionEnded(peer: Endpoint) {
-                proxying?.forget(peer)
-                observations.sessionEnded(peer)
-                allTransfers.forEach { it.forget(peer) }
-                outerBlocks.forget(peer)
-                allQBlock.forEach { it.forget(peer) }
-            }
-
-            override suspend fun onEndpointClosed() {
-                stop()
-            }
-        }
+        check(endpoint.serveWith(requestHandler)) { "$endpoint already has a server" }
         if (config.qBlock.isEnabled) {
             // RFC 9177 §11 does not recommend Q-Block in NoSec mode, which requests without OSCORE use, also on a
             // server with message security (it answers them unprotected).
@@ -287,7 +306,7 @@ public class CoapServer private constructor(
      * Runs to the end even in a cancelled coroutine, such as that of a handler which closes its own server.
      */
     public suspend fun close(): Unit = withContext(NonCancellable) {
-        endpoint.requestHandler = null
+        endpoint.stopServing(requestHandler)
         stop()
         if (ownsEndpoint) endpoint.close()
         log.info { "Server stopped" }
@@ -430,7 +449,11 @@ public class CoapServer private constructor(
             Reply.Single(internalError())
         }
         if (reply.observation == null) forwarded?.onUnobserved()
+        // Looked up before the client has the answer, after which it may use the token for something else.
+        val deregistered = forwarded?.let { proxying.deregisteredBy(inbound.message, it) }
+        if (deregistered == null) forwarded?.let { proxying.overtake(inbound, it) }
         conclude(inbound, inbound.message, null, reply, null, started)
+        deregistered?.let { proxying.settle(it) }
         return false
     }
 
@@ -443,6 +466,9 @@ public class CoapServer private constructor(
         val block1 = request.options.block1
         val block2 = request.options.block2
         val limits = inbound.link.limits
+        // A copy of an OSCORE message is refused by the server it is for, so what is remembered of one that anybody may
+        // have sent may go when there is no more room (RFC 7252 §4.5). Else a flood of them would keep out all others.
+        if (resource.isUnverified && resource.request.hasOscore) inbound.isRepeatable = true
         if (!limits.isReliable && (block1?.isBert == true || block2?.isBert == true)) {
             return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "Block size exponent 7 is reserved"))
         }
@@ -457,9 +483,14 @@ public class CoapServer private constructor(
             addressVerification.takeWithheld(inbound.peer, request, now)?.let { return Reply.Single(it) }
         }
         val key = OperationKey.of(inbound.peer, identity = null, request)
-        val blockwise = transfersOf(null, inbound.link)
+        // Its client may have shown its address, or the proxy may have forgotten that it did, since the transfer began.
+        val own = transfersOf(null, inbound.link, resource)
+        val other = if (resource.isUnverified) transfersOf(null, inbound.link, null) else unverifiedTransfers
+        val places = listOf(own, other)
         if (block2 != null && block2.number > 0 && block1 == null) {
-            blockwise.continued(key, request.token, block2, reserve = 0, now, limits)?.let { return Reply.Single(it) }
+            for (place in places) {
+                place.continued(key, request.token, block2, reserve = 0, now, limits)?.let { return Reply.Single(it) }
+            }
             // What OSCORE protects is taken once by its server, so it cannot run again for the rest of an answer.
             if (resource.request.hasOscore || !canRunAgain(request)) {
                 return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
@@ -468,7 +499,8 @@ public class CoapServer private constructor(
         var effective = request
         var control: BlockOption? = null
         if (block1 != null) {
-            when (val result = blockwise.receiveBlock1(key, request, block1, now, limits)) {
+            val place = if (block1.number == 0L) own else places.find { it.hasUpload(key, now) } ?: own
+            when (val result = place.receiveBlock1(key, request, block1, now, limits)) {
                 is BlockwiseServer.Block1Result.Respond -> return Reply.Single(result.response)
                 is BlockwiseServer.Block1Result.Assembled -> {
                     effective = result.request
@@ -671,7 +703,7 @@ public class CoapServer private constructor(
                 .answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
         }
 
-        val blockwise = transfersOf(unprotected, inbound.link)
+        val blockwise = transfersOf(unprotected, inbound.link, resource)
         // Before the freshness check: a block of what is kept runs no handler, so the request for it need not be fresh.
         if (block2 != null && block2.number > 0 && block1 == null) {
             blockwise.continued(key, request.token, block2, reserve, now, limits)?.let { return Reply.Single(it) }
@@ -750,7 +782,12 @@ public class CoapServer private constructor(
         val changesSeen = observable?.changeCount ?: 0L
         var observation: ServerObservation? = null
         // From here on the client may deregister what this request registers.
-        val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
+        val onlyItsServerKnows = inbound.isProtectedForAnother && !inbound.link.isFromPeer
+        val pending = if (registering) {
+            observations.begin(peer, request.token, unprotected?.identity, onlyItsServerKnows)
+        } else {
+            null
+        }
         var response = try {
             val handled = acceptable(resource, options, invoke(resource, context))
             var answer = entityTags.validated(effective, handled)
@@ -766,7 +803,7 @@ public class CoapServer private constructor(
                     // RFC 7641 §4.1: a server unwilling or unable to add an observer answers as to a plain GET;
                     // here because it stopped meanwhile, the observer bounds are reached (§7), another identity
                     // has the endpoint and token (ADR 0008), the client deregistered or left meanwhile, or the
-                    // resource was removed.
+                    // resource or the security context was removed.
                     observation = null
                     if (resource is ProxiedResource) answer = resource.unobserved(answer)
                     answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
@@ -786,7 +823,7 @@ public class CoapServer private constructor(
             val next = target.echoValues.current(freshness.within, endpoint.config.timeSource)
             response = response.withOptions { echo(next) }
         }
-        val served = transfersOf(unprotected, inbound.link)
+        val served = transfersOf(unprotected, inbound.link, resource)
             .serve(key, request.token, block2, response, reserve, now, limits)
         if (observation != null && !served.isSuccess) {
             // A representation that fits no block became 5.00, which ends the client's observation
@@ -1023,11 +1060,12 @@ public class CoapServer private constructor(
     }
 
     /**
-     * Whether a registration of the client on [link] with [token] would find a place among the observers now, as far as
-     * its resource does not say so. What keeps it out is reported, as no answer without Observe is to follow.
+     * Whether a registration of the client on [link] with [token] for [resource] would find a place among the observers
+     * now, as far as the resource does not say so. What keeps it out is reported, as no answer without Observe is to
+     * follow.
      */
-    internal suspend fun hasPlaceFor(link: PeerLink, token: ByteArray): Boolean {
-        val refusal = observations.refusalNow(link, token) ?: return true
+    internal suspend fun hasPlaceFor(link: PeerLink, token: ByteArray, resource: ProxiedResource): Boolean {
+        val refusal = observations.refusalNow(link, token, resource) ?: return true
         limitOf(refusal)?.let { endpoint.report(EndpointEvent.LimitReached(link.peer, it)) }
         return false
     }
@@ -1042,6 +1080,7 @@ public class CoapServer private constructor(
         ObservationRegistry.Registration.DEREGISTERED,
         ObservationRegistry.Registration.LINK_ENDED,
         ObservationRegistry.Registration.REMOVED,
+        ObservationRegistry.Registration.SECURITY_CONTEXT_GONE,
         -> null
     }
 
@@ -1323,7 +1362,7 @@ public class CoapServer private constructor(
                 .notify(observation, type, response, limits) ?: return null
         } else {
             val requested = observation.blockSize?.let { Blockwise.block(0, false, it) }
-            response = transfersOf(observation.unprotected, observation.link)
+            response = transfersOf(observation.unprotected, observation.link, resource)
                 .serve(observation.operationKey, observation.token, requested, response, reserve, endpoint.now(), limits)
         }
         if (!response.isSuccess || isLast) {

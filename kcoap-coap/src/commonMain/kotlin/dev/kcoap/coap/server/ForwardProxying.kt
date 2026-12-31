@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,6 +147,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         val isUnverified = !isAddressKnown(inbound, options)
         if (isUnverified && !hasOscore && config.verifiesClientAddresses) {
             return Route.Refused(server.challengeForwarding(inbound))
+        }
+        // Not after its body came: its blocks would be kept for a request that goes nowhere.
+        if (isUnverified && config.maxUnverifiedExchanges == 0) {
+            return refused(limited(inbound.peer, Limit.PROXIED_EXCHANGES))
         }
         return Route.Forward(ProxiedResource(this, request, hopLimit, isUnverified, server.root))
     }
@@ -260,31 +265,92 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     private fun isObserveMethod(request: CoapMessage) = request.code == CoapCode.GET || request.code == CoapCode.FETCH
 
     /**
-     * The server's answer to the request of [context] when that deregisters, under OSCORE, what its client observes on
-     * the token; else null, and the request is one like any other. Nobody but the client can make a deregistration that
-     * the server takes (RFC 8613 §4.1.3.5.1), and it has to come on the token that the server knows. That is the
-     * token of the observation, so the request goes there only if it names the server that is observed, and its
-     * policy was asked about that one. The observation ends once the server says so.
+     * The observation that [request], which is for [resource], ends under OSCORE as far as the proxy can see: the one
+     * that its client has on the same token (RFC 7641 §3.6), at the same server. Null when there is none, and the
+     * request is one like any other.
+     */
+    suspend fun deregisteredBy(request: CoapMessage, resource: ProxiedResource): ServerObservation? {
+        if (!isDeregistration(request, resource)) return null
+        val observer = server.observations.of(resource.request.peer, request.token) ?: return null
+        val observed = (observer.resource as? ProxiedResource)?.request ?: return null
+        val isSame = observed.hasOscore && observed.target.authorityText == resource.request.target.authorityText
+        return if (isSame) observer else null
+    }
+
+    private fun isDeregistration(request: CoapMessage, resource: ProxiedResource): Boolean {
+        if (!resource.request.hasOscore || request.options.observe != OBSERVE_DEREGISTER) return false
+        // The last block of a body, or the first of an answer, stands for the whole.
+        val isPart = request.options.block1?.more == true || (request.options.block2?.number ?: 0L) != 0L
+        return !isPart && isObserveMethod(request)
+    }
+
+    /**
+     * Keeps the registration on the token of [request], which [resource] forwarded, from being added if [request] is a
+     * deregistration under OSCORE that overtook it. Only where nobody but the client can have sent it: there the client
+     * has no other way to end the observation later (RFC 8323 §7.4), while over UDP it has the Reset (RFC 7641 §3.6).
+     */
+    suspend fun overtake(request: InboundRequest, resource: ProxiedResource) {
+        val message = request.message
+        if (!request.link.isFromPeer || !isDeregistration(message, resource)) return
+        // One that is established is for another server, or [deregisteredBy] would have found it.
+        if (server.observations.of(request.peer, message.token) != null) return
+        val reason = EndpointEvent.ObserverRemoved.Reason.DEREGISTERED
+        server.observations.remove(request.peer, message.token, identity = null, reason)
+    }
+
+    /**
+     * The server's answer to the request of [context] when that is a [deregistration][deregisteredBy], else null.
+     * Nobody but the client can make one that the server takes (RFC 8613 §4.1.3.5.1), and it has to come on the token
+     * that the server knows. That is the token of the observation, so the request goes there only if its policy was
+     * asked about the address that is observed. What becomes of the observation here is decided after the answer
+     * ([settle]).
      */
     private suspend fun deregistered(
         resource: ProxiedResource,
         context: RequestContext,
         message: (observe: Long?) -> CoapMessage,
     ): CoapResponse? {
-        val received = context.message
-        if (!resource.request.hasOscore || received.options.observe != OBSERVE_DEREGISTER) return null
-        if (!isObserveMethod(received)) return null
-        val observer = server.observations.of(context.peer, received.token) ?: return null
-        val observed = observer.resource as? ProxiedResource ?: return null
-        val isSame = observed.request.hasOscore && observed.destination == resource.destination &&
-            observed.request.target.authorityText == resource.request.target.authorityText
-        val observation = observed.observation?.takeIf { isSame } ?: return null
+        val observed = deregisteredBy(context.message, resource)?.resource as? ProxiedResource ?: return null
+        val observation = observed.observation?.takeIf { observed.destination == resource.destination } ?: return null
         val deregistration = message(OBSERVE_DEREGISTER)
         if (!fitsOneMessage(deregistration, observation.peer)) return null
         sending(resource)
-        return observation.endWith(deregistration) {
+        return observation.deregisterWith(deregistration)
+    }
+
+    /**
+     * Ends what [observer] observes under OSCORE if it was its client that sent the [deregistration][deregisteredBy],
+     * which is answered by now, or refused.
+     *
+     * The answer does not say so, whether it is protected or not. A server that lost its keys refuses the client's own
+     * deregistration without protection. And it protects its answer to anybody whose request it takes, or challenges
+     * (RFC 8613 Appendix B.2), and somebody may send one of those with the address and the token of the client.
+     *
+     * Where the link knows who sends, nobody else can have done that. Over UDP the client is asked: it gets the last
+     * notification once more, Confirmable. If it ended the observation it answers with a Reset (RFC 7641 §3.6), and if
+     * it is gone with nothing, both of which end it. If it still observes, it knows that notification and only
+     * acknowledges it.
+     *
+     * The answer may have been lost, or the question overtaken it, and then the client still waits and acknowledges
+     * too. So it is asked again when it has the answer for sure, or has given up (RFC 7252 §4.8.2, MAX_TRANSMIT_SPAN).
+     * Until then more deregistrations only put that off: whoever forges them has two messages sent to the client in
+     * that time, and not one for each.
+     */
+    suspend fun settle(observer: ServerObservation) {
+        if (observer.isFromClient) {
             server.observations.remove(observer, EndpointEvent.ObserverRemoved.Reason.DEREGISTERED)
+            return
         }
+        val observed = observer.resource as ProxiedResource
+        val question = scope.launch {
+            delay(server.endpoint.parameters.maxTransmitSpan)
+            observed.notifyObservers()
+        }
+        val earlier = observed.question.exchange(question)
+        if (earlier?.isActive != true) observed.notifyObservers()
+        earlier?.cancel()
+        // The observation may have ended before there was this question to cancel ([ProxiedResource.onUnobserved]).
+        if (!observer.isActive) question.cancel()
     }
 
     private suspend fun fitsOneMessage(request: CoapMessage, destination: Endpoint): Boolean =
@@ -344,13 +410,13 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     ): CoapResponse {
         val hasOscore = resource.request.hasOscore
         suspend fun once() = translated(client.send(destination, message(null), confirmable = true), resource)
-        val registration = message(OBSERVE_REGISTER)
+        val registration = client.toldApart(message(OBSERVE_REGISTER))
         // The body of a FETCH that takes blocks cannot register (CoapClient.observe).
         if (!fitsOneMessage(registration, destination)) {
             return if (hasOscore) error(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Too large to observe with") else once()
         }
         val link = context.link
-        if (hasOscore && (link == null || !server.hasPlaceFor(link, context.message.token))) return busy()
+        if (hasOscore && (link == null || !server.hasPlaceFor(link, context.message.token, resource))) return busy()
         // What the client observes on this token ends for it once this one is answered, and all of it if it is alone.
         val previous = (server.observations.of(context.peer, context.message.token)?.resource as? ProxiedResource)
             ?.observation
@@ -381,12 +447,11 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     /**
      * Whether nobody else may share [registration]: under OSCORE, as only its client can read the notifications, and
      * the server has to see each one, replayed ones too (RFC 8613 §7.4). And where it says more than what tells
-     * registrations apart ([dev.kcoap.coap.stack.OperationKey]), as a GET with a body does: one client would choose
-     * what the others are told.
+     * registrations apart ([dev.kcoap.coap.stack.OperationKey]): one client would choose what the others are told. A
+     * GET with a body does so too, but [CoapClient.toldApart] sees to that.
      */
     private fun isItsOwn(registration: CoapMessage): Boolean =
-        CoapOptions.OSCORE.number in registration.options || registration.options.ifNoneMatch ||
-            (registration.code == CoapCode.GET && registration.payloadSize > 0)
+        CoapOptions.OSCORE.number in registration.options || registration.options.ifNoneMatch
 
     /** Takes note of what came of an observation for [resource]. */
     private fun take(resource: ProxiedResource, event: ClientObservation.Event) {

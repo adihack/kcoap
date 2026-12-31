@@ -18,7 +18,6 @@ import dev.kcoap.common.asException
 import dev.kcoap.log.Logger
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
@@ -120,7 +119,9 @@ internal class ClientObservation(
     val holders = ArrayList<Any>()
 
     private var job: Job? = null
-    private val terminated = AtomicBoolean(false)
+
+    /** What ended the observation, once something did. */
+    private val terminal = AtomicReference<Event?>(null)
 
     @Volatile
     private var exchange: ClientExchange? = null
@@ -150,8 +151,8 @@ internal class ClientObservation(
     /** Whether the next notification answers a registration that [renew] sent; only in the observation's coroutine. */
     private var awaitsRenewal = false
 
-    /** A deregistration that somebody else protected, with where its [answer] goes and what to do when it counted. */
-    private class Ending(val request: CoapMessage, val onEnded: suspend () -> Unit) {
+    /** A deregistration that somebody else protected, with where its [answer] goes. */
+    private class Ending(val request: CoapMessage) {
         val answer = CompletableDeferred<CoapMessage>()
     }
 
@@ -218,7 +219,12 @@ internal class ClientObservation(
         job = launched
         // A coroutine launched into a closed endpoint never runs, and one the closing endpoint cancels
         // stops midway; either way the collectors get the endpoint's failure instead of waiting forever.
-        launched.invokeOnCompletion { terminate(Event.Failure(client.endpoint.closedError())) }
+        launched.invokeOnCompletion {
+            terminate(Event.Failure(client.endpoint.closedError()))
+            // After [giveWay] a notification that was under way may have come last, which later collectors would get.
+            val last = terminal.load()
+            if (last != null && mutableEvents.replayCache.lastOrNull() !== last) mutableEvents.tryEmit(last)
+        }
     }
 
     private suspend fun run() {
@@ -290,28 +296,29 @@ internal class ClientObservation(
     private suspend fun registerAgain(current: ClientExchange): ClientExchange {
         log.debug { "Registering again" }
         awaitsRenewal = true
-        return onTokenOf(current, proposal(), client.securityOf(current.protectedRequest))
+        return onTokenOf(current, proposal(), ResponseMode.Stream(), client.securityOf(current.protectedRequest))
     }
 
     /** Sends [request] on the token of [current] and returns the exchange that hears what comes on it from now on. */
     private suspend fun onTokenOf(
         current: ClientExchange,
         request: CoapMessage,
+        mode: ResponseMode.Stream,
         security: ClientMessageSecurity?,
     ): ClientExchange =
-        client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = current.token, security = security)
+        client.openExchange(peer, request, confirmable, mode, token = current.token, security = security)
             .also { exchange = it }
 
     /**
-     * Ends the observation with [request], the deregistration that the client of a proxy protected itself, and returns
-     * the whole answer to it; null when the observation is over already. The server knows the observer by its token
-     * (RFC 7641 §3.6), so the request takes that over.
+     * Sends [request], a deregistration that the client of a proxy protected itself, and returns the whole answer to
+     * it; null when the observation is over already. The server knows the observer by its token (RFC 7641 §3.6), so the
+     * request takes that over.
      *
-     * Only the server can tell whether [request] is from its client. If it is, the answer is protected, and [onEnded]
-     * runs before this returns it. If not, the observation goes on as if nothing had been sent.
+     * Only the server can tell whether [request] is from its client, and no answer says so to anybody else. So the
+     * observation goes on here as if nothing had been sent, until the last collector leaves.
      */
-    suspend fun endWith(request: CoapMessage, onEnded: suspend () -> Unit): CoapResponse? {
-        val ending = Ending(request, onEnded)
+    suspend fun deregisterWith(request: CoapMessage): CoapResponse? {
+        val ending = Ending(request)
         try {
             endings.send(ending)
         } catch (_: CancellationException) {
@@ -324,20 +331,6 @@ internal class ClientObservation(
             ending.answer.cancel()
         } ?: throw CoapException("No answer to a deregistration", CoapException.Reason.RESPONSE_TIMEOUT)
         return client.blockwise.complete(peer, request, first, confirmable)
-    }
-
-    /**
-     * [answer] is the one to [ending]. The observation is over if it is protected; what is not says that the server
-     * took the request for nobody's, and then this returns null.
-     */
-    private suspend fun answered(ending: Ending, current: ClientExchange, answer: CoapMessage): Next? {
-        this.ending = null
-        val isTaken = CoapOptions.OSCORE.number in answer.options
-        if (isTaken) ending.onEnded()
-        ending.answer.complete(answer)
-        if (!isTaken) return null
-        current.cancel()
-        return Next.Ended(Event.Final(CoapResponse.from(answer)))
     }
 
     /** Ends the observation, whose collectors get [cause], so that there is room for another one. */
@@ -379,7 +372,8 @@ internal class ClientObservation(
                         if (asked == null) {
                             endings.onReceive {
                                 ending = it
-                                current = onTokenOf(current, it.request, security = null)
+                                val mode = ResponseMode.Stream(outlivesItsRequest = true)
+                                current = onTokenOf(current, it.request, mode, security = null)
                                 null
                             }
                         } else {
@@ -429,7 +423,11 @@ internal class ClientObservation(
         }
         val value = notification.options.observe
         if (value == null) {
-            ending?.let { return answered(it, current, notification) }
+            ending?.let {
+                ending = null
+                it.answer.complete(notification)
+                return null
+            }
             current.cancel()
             markCached()
             return Next.Ended(Event.Final(complete(current, notification)))
@@ -503,7 +501,7 @@ internal class ClientObservation(
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
             val current =
-                client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = token, echo = echo)
+                client.openExchange(peer, request, confirmable, ResponseMode.Stream(), token = token, echo = echo)
             exchange = current
             wentOutIn(current.protectedRequest.scope)
             val first = client.endpoint.awaitResponse(current, client.requestTimeout)
@@ -545,7 +543,7 @@ internal class ClientObservation(
 
     /** Emits the terminal event, once; the buffer drops the oldest events, so this never suspends or fails. */
     private fun terminate(event: Event) {
-        if (terminated.compareAndSet(false, true)) mutableEvents.tryEmit(event)
+        if (terminal.compareAndSet(null, event)) mutableEvents.tryEmit(event)
     }
 
     /**
@@ -602,34 +600,33 @@ internal class ClientObservation(
     private fun end() {
         val job = job
         job?.cancel()
-        val qBlockRegistered = qBlockRegistered
-        if (qBlockRegistered != null) {
-            client.endpoint.launchGuarded("deregister an observation") {
-                withContext(NonCancellable) {
-                    // Its transfer forgets every token as it ends; the deregistration then takes the token over.
-                    job?.join()
-                    val forget = (client.config.observeCancellation == ObserveCancellation.FORGET || forgetsToken) && capabilities.hasReset
-                    if (!forget && !qBlockEnded) deregister(qBlockRegistered)
-                }
-            }
-            return
-        }
-        val current = exchange ?: return
         client.endpoint.launchGuarded("deregister an observation") {
             withContext(NonCancellable) {
-                // Only who protected a registration can make a deregistration that the server takes (RFC 8613
-                // §4.1.3.5.1).
-                val isForwarded = CoapOptions.OSCORE.number in registration.options
-                val forget = capabilities.hasReset &&
-                    (isForwarded || client.config.observeCancellation == ObserveCancellation.FORGET)
-                // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
-                val isUnanswered = capabilities.hasReset && phase.load() != Phase.ANSWERED
-                if (isUnanswered || forget || !current.isOpen) {
-                    current.cancel()
+                // It may be opening an exchange at this moment, which only it can tell. With Q-Block its transfer forgets
+                // every token as it ends; the deregistration then takes the token over.
+                job?.join()
+                val qBlockRegistered = qBlockRegistered
+                if (qBlockRegistered == null) {
+                    exchange?.let { end(it) }
                     return@withContext
                 }
-                deregister(Registered(current.token, current.protectedRequest))
+                val forget = (client.config.observeCancellation == ObserveCancellation.FORGET || forgetsToken) && capabilities.hasReset
+                if (!forget && !qBlockEnded) deregister(qBlockRegistered)
             }
+        }
+    }
+
+    private suspend fun end(current: ClientExchange) {
+        // Only who protected a registration can make a deregistration that the server takes (RFC 8613 §4.1.3.5.1).
+        val isForwarded = CoapOptions.OSCORE.number in registration.options
+        val forget = capabilities.hasReset &&
+            (isForwarded || client.config.observeCancellation == ObserveCancellation.FORGET)
+        // Over UDP one that was not answered yet is forgotten: its next notification gets a Reset (§3.6).
+        val isUnanswered = capabilities.hasReset && phase.load() != Phase.ANSWERED
+        if (isUnanswered || forget || !current.isOpen) {
+            current.cancel()
+        } else {
+            deregister(Registered(current.token, current.protectedRequest))
         }
     }
 

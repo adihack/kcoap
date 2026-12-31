@@ -520,6 +520,7 @@ internal class DatagramLink(
         /** RFC 7967: an Empty ACK for a Confirmable request, nothing for a Non-confirmable one. */
         override suspend fun finishWithoutResponse(request: InboundRequest) {
             acknowledge(request)
+            if (request.isRepeatable) markRepeatable(peer, request.message.messageId)
             if (request.isVerified) withMessaging { now -> markVerified(now, peer, request.message.messageId) }
         }
 

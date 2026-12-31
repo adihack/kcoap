@@ -30,11 +30,11 @@ import kotlinx.coroutines.selects.SelectClause1
  * (RFC 7252 §5.3.2, §9.1.2), and on a connection only on the [link] it went on (RFC 8323 §3.3). How the
  * request's delivery ends comes from the link as a [DeliveryOutcome]: an ACK, perhaps with the response
  * piggybacked, a Reset or a timeout over datagrams, or a failure on any link, such as a closed connection.
- * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the
- * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody
- * listens any longer, [ResponseMode.Stream] keeps it open
- * for every notification of an observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to
- * the inbox of a Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
+ * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the exchange with the first one,
+ * [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody listens any longer,
+ * [ResponseMode.Stream] keeps it open for every notification of an observation (RFC 7641 §3.2), and
+ * [ResponseMode.Inbox] reports responses and outcomes to the inbox of a Q-Block body, which may get several responses on
+ * one token (RFC 9177 §4.3, §4.4).
  *
  * Every response is [inspect]ed before the endpoint answers it at the messaging layer: verified by the
  * [ProtectedRequest] of the request, here between the messaging layer and the layers above, where RFC 8613
@@ -137,7 +137,7 @@ internal class ClientExchange(
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
         ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> Channel(Channel.CONFLATED)
-        ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
+        is ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
         is ResponseMode.Inbox -> null
     }
 
@@ -166,7 +166,7 @@ internal class ClientExchange(
                 ExchangeEvent.TimedOut(this),
             )
             DeliveryOutcome.Released -> Unit
-            is DeliveryOutcome.Failed -> fail(outcome.cause)
+            is DeliveryOutcome.Failed -> if (!outlivesItsRequest) fail(outcome.cause)
         }
     }
 
@@ -175,8 +175,11 @@ internal class ClientExchange(
      * ([awaitsBlock]): a response said already that it arrived, and more of them may come.
      */
     private suspend fun endUnanswered(delivery: Delivery, cause: CoapException, event: ExchangeEvent) {
+        if (outlivesItsRequest) return
         if (!hasVerifiedResponse || !delivery.isConfirmable) end(cause, event)
     }
+
+    private val outlivesItsRequest: Boolean get() = (mode as? ResponseMode.Stream)?.outlivesItsRequest == true
 
     /** What [inspect] found, which decides how the endpoint answers the response at the messaging layer. */
     sealed interface Inspection {
@@ -348,7 +351,7 @@ internal class ClientExchange(
                 responses?.trySend(response)
                 responses?.close()
             }
-            ResponseMode.Stream -> responses?.trySend(response)
+            is ResponseMode.Stream -> responses?.trySend(response)
             is ResponseMode.Inbox -> return report(mode.inbox, ExchangeEvent.Response(this, response), reservation)
         }
         return true
@@ -369,7 +372,8 @@ internal class ClientExchange(
         if (!isOpen) return true
         when {
             mode is ResponseMode.Inbox -> return report(mode.inbox, ExchangeEvent.Unverified(this, response), reservation)
-            mode == ResponseMode.Stream && hasVerifiedResponse -> log.debug { "Dropped an unverified ${response.code} to an observation: $reason" }
+            mode is ResponseMode.Stream && hasVerifiedResponse ->
+                log.debug { "Dropped an unverified ${response.code} to an observation: $reason" }
             else -> {
                 log.debug { "Unverified ${response.code} to a protected request: $reason" }
                 settleRequest()
@@ -395,8 +399,8 @@ internal class ClientExchange(
      * Whether [response] is a notification that was on its way when this exchange, a deregistration, took over the
      * token of the observation (RFC 7641 §3.6). It is no answer to a request that is still queued or not acknowledged,
      * which has to go on, or the server keeps the observer until its next notification. A [ResponseMode.Stream] hands
-     * it on all the same: there the server may refuse to end the observation
-     * ([dev.kcoap.coap.client.ClientObservation.endWith]).
+     * it on all the same: there the observation goes on
+     * ([dev.kcoap.coap.client.ClientObservation.deregisterWith]).
      */
     private fun isOlderNotification(response: CoapMessage): Boolean {
         val isDeregistering = request?.options?.observe == 1L

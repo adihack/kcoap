@@ -28,8 +28,13 @@ internal sealed interface ResponseMode {
      * Every response is handed on and the exchange stays open until it is cancelled or fails: an
      * observation, whose notifications all answer the registration (RFC 7641 §3.2). A collector that falls
      * more than 64 behind loses the oldest, which §3.3.1 allows, since a newer state replaces them.
+     *
+     * One that [outlivesItsRequest] was open before: the request, which is somebody else's, only takes over the token
+     * of an observation that goes on, whether the request arrives or not.
      */
-    data object Stream : ResponseMode
+    class Stream(val outlivesItsRequest: Boolean = false) : ResponseMode {
+        override fun toString(): String = "Stream"
+    }
 
     /**
      * Responses, and how the request's transmission ended, go to [inbox] as [ExchangeEvent]s, and the

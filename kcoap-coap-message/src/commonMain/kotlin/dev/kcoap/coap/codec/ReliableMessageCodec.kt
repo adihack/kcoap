@@ -133,6 +133,7 @@ public class ReliableStreamDecoder(public val maxMessageSize: Long = DEFAULT_MAX
     public val pendingBytes: Int get() = pending
 
     /** @throws CoapFormatException on malformed input or a message larger than [maxMessageSize]. */
+    @Throws(CoapFormatException::class)
     public fun feed(bytes: ByteArray): List<CoapMessage> {
         append(bytes)
         val messages = mutableListOf<CoapMessage>()

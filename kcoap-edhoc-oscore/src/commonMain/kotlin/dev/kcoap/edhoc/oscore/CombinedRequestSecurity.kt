@@ -251,7 +251,9 @@ public class CombinedRequestSecurity internal constructor(
             if (!response.code.isSuccess) throw EdhocTransferException("Unexpected ${response.code} after message_3", response)
         } else {
             val error = EdhocError.decode(response.payload)
-            if (!attempt.isRepeat || error.code != EdhocError.UNSPECIFIED_ERROR) throw EdhocPeerErrorException(error)
+            if (!attempt.isRepeat || error.code != EdhocError.UNSPECIFIED_ERROR) {
+                throw EdhocPeerErrorException(error, isTransient = response.code.isServerError)
+            }
             log.debug { "The server has no session for message_3 any more: $error" }
         }
     }

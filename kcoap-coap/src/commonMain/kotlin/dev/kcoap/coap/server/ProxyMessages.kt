@@ -19,12 +19,12 @@ import kotlinx.coroutines.sync.withLock
  * for a proxy that verifies addresses ([ForwardProxyConfig.verifiesClientAddresses]). For one that does not, each of them
  * counts by itself, or the first that asks much would keep out everybody.
  *
- * Bounded by [CAPACITY]; beyond it the one that began first is forgotten. One [Mutex], never held across a suspension.
+ * Bounded by [CAPACITY]. Beyond it the one with the fewest messages is forgotten, and the next one goes on from its
+ * number: so no count is ever too low, however many servers a client asks, and too high by a few at most. One [Mutex],
+ * never held across a suspension.
  */
 internal class ProxyMessages(private val upstream: CoapEndpoint, private val sharesUnverified: Boolean) {
-    private class Time(val endsAt: Duration) {
-        var messages = 0
-    }
+    private class Time(val endsAt: Duration, var messages: Int)
 
     private data class Key(val client: Any, val server: Endpoint?)
 
@@ -46,9 +46,16 @@ internal class ProxyMessages(private val upstream: CoapEndpoint, private val sha
     suspend fun count(client: ProxyClient, server: Endpoint): Boolean = lock.withLock {
         val now = upstream.now()
         timesOf(client, server).map { (key, limit) ->
-            val time = times.peek(key, now) ?: Time(now + lifetime).also { times.put(key, it, now) }
+            val time = times.peek(key, now) ?: begin(key, now)
             ++time.messages <= 2 * limit
         }.all { it }
+    }
+
+    private fun begin(key: Key, now: Duration): Time {
+        times.prune(now)
+        val fewest = if (times.size < CAPACITY) null else times.entryList.minBy { (_, time) -> time.messages }
+        fewest?.let { (forgotten, _) -> times.remove(forgotten) }
+        return Time(now + lifetime, fewest?.second?.messages ?: 0).also { times.put(key, it, now) }
     }
 
     /** Whether the messages of [client] count together with those of others. */

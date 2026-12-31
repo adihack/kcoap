@@ -34,6 +34,12 @@ internal interface PeerLink {
     val peerIdentity: PeerIdentity
 
     /**
+     * Whether what comes over the link is known to be from [peer] itself: on a connection, and in a DTLS session that
+     * says who it is. Over UDP anybody can write its address.
+     */
+    val isFromPeer: Boolean get() = capabilities.verifiesAddress || peerIdentity != PeerIdentity.None
+
+    /**
      * Whether the link is over for good: its connection closed (RFC 8323 §7.4), or its DTLS session ended (RFC 7252
      * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link
      * ([RequestHandler.onSessionEnded]). Whoever binds something to a link asks under the lock under which that is

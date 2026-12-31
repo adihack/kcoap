@@ -318,7 +318,7 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
    under the lock that `openExchange` and `ping` check it under.
 2. Read-mostly registries are copy-on-write `AtomicReference`s: the resource tree, and the observers of
    each resource, which the registry replaces under its lock. `@Volatile` is only for values read outside
-   any lock where a stale read is harmless.
+   any lock where a stale read is harmless, not as a flag that guards other data ([code-style.md](code-style.md)).
 3. Effects and events run after the lock is released, each behind a boundary of its own: the effects of one
    datagram, read or timer tick belong to different exchanges and peers, and the state machine does not
    repeat one that was skipped, such as the close of a connection.
@@ -365,7 +365,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapEndpointConfig.maxConcurrentRequestsPerConnection` | half of `maxConcurrentRequests` | 5.03 with Max-Age, so that one connection never keeps the other peers waiting. Over UDP a source address proves nothing, so there is no such bound there |
 | `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own. The blocks of a Q-Block1 upload over TCP or WebSockets that hardly get its response, all but the first and the last, make room first |
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
-| `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000; with message security as many again for clients that nothing verified, at public resources | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
+| `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000; with message security as many again for clients that nothing verified, at public resources; on a forward proxy as many again for the clients of `maxUnverifiedExchanges` | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
 | `ReliableTransportConfig.maxConnections` | 900 | an accepted connection beyond it, opened and accepted ones together, is closed at once. A connection that ended counts until its transport is closed |
 | What a connection queues for its peer | 256 KiB | requests and responses wait for the peer to read; a response keeps its handler's place |
@@ -374,14 +374,14 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `ReliableTransportConfig.writeStallTimeout` | 1 minute | a peer that takes no 16 KiB in that time is dropped, with what is queued for it. A WebSocket message is written whole, so there the time grows with the largest of the last 32 messages |
 | `ReliableTransportConfig.acceptedIdleTimeout` | 10 minutes | an accepted connection that is silent for that long gets a Ping, and is aborted when nothing answers within `pingTimeout` (30 s), and up to four `writeStallTimeout` more after much was sent |
 | `CoapServerConfig.maxVerifiedAddresses` | 10 000 | the address verified longest ago is forgotten, or the oldest outstanding Echo challenge dropped; either address is challenged again when it next needs to be verified |
-| `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each; with message security as many again for clients that nothing verified, at public resources | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
+| `CoapServerConfig.maxConcurrentTransfers` (Block1 uploads, and Block2 representations) | 64 of each; with message security as many again for clients that nothing verified, at public resources; on a forward proxy as many again for the clients of `maxUnverifiedExchanges` | a client with a quarter of them loses one of its own for a new one, one with half of them loses one for anybody's; otherwise one that never went past its first block goes, then the one used longest ago (`BLOCKWISE_TRANSFERS`). The upload's next block gets 4.08; for the representation's the handler runs again, or 4.08 answers it when that takes a body the request does not repeat |
 | `CoapServerConfig.maxConcurrentTransfers` (protected messages that a proxy cut into Outer Blocks, and their responses) | 64 of each, apart from those above, each up to `CoapEndpointConfig.maxUnfragmentedSize` (65 535 bytes) | the same rules decide which one goes (`BLOCKWISE_TRANSFERS`); its next block gets 4.08. A longer request gets 4.13 |
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again. So does one that comes more than 247 s (EXCHANGE_LIFETIME) after the answer was held back, because it waited behind other requests of its client (NSTART): the POST then runs twice |
 | `QBlockServerConfig.maxPartialBodies`, `maxBodiesPerPeer` (Q-Block1 uploads, when Q-Block is on) | 64, 4; with message security as many again for clients that nothing verified, at public resources | a new upload gets 5.03 with Max-Age (`PARTIAL_BODIES`, `BODIES_PER_PEER`); those under way go on |
 | `QBlockServerConfig.maxCachedBodies`, `maxBodiesPerPeer` (Q-Block2 bodies, and completed uploads) | 64 of each, 4; as many again as for uploads | the one used longest ago goes, first one that was sent whole, and with the client's own bound its oldest (`CACHED_BODIES`, `BODIES_PER_PEER`). A GET or FETCH for its missing blocks then runs the handler again, another method gets 4.08 |
 | `ForwardProxyConfig.maxExchanges`, `maxExchangesPerClient`, `maxExchangesPerOrigin` (requests that a [forward proxy](adr/0026-forward-proxy.md) has under way) | 128, 16, 8; `maxUnverifiedExchanges` of them, 32, for OSCORE requests over UDP from addresses that nobody verified | the oldest request of the client with the most gives way, if that has more than the newcomer would, and gets 5.03, or 5.04 for a POST or PATCH that went out; otherwise the new one gets 5.03 (`PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_ORIGIN`). A client beyond its own bound gets 4.29 (`PROXIED_EXCHANGES_PER_CLIENT`) |
 | `ForwardProxyConfig.maxObservations`, `maxObservationsPerOrigin` (registrations of the proxy at other servers) | 512, 128; `maxUnverifiedObservations` of them, 128, for addresses that nobody verified | the one that was silent longest goes, if that is a day at least, or the oldest of the client with the most, if that has more than the newcomer would; otherwise the registration is forwarded without Observe, or answered with 5.03 under OSCORE (`PROXIED_OBSERVATIONS`) |
-| Messages that one client has a forward proxy send in 247 s (EXCHANGE_LIFETIME), in up to 4096 counts, of which the oldest goes | a quarter of `maxReservedMessageIdsPerPeer` to one server and of `maxReservedMessageIds` to all, by the upstream endpoint | 4.29 with the time to wait; what is under way may take as many again. Clients whose address nobody verified share one quarter and get 5.03 (`PROXIED_MESSAGES_PER_CLIENT`) |
+| Messages that one client has a forward proxy send in 247 s (EXCHANGE_LIFETIME), in up to 4096 counts, of which the smallest goes and the new one goes on from it | a quarter of `maxReservedMessageIdsPerPeer` to one server and of `maxReservedMessageIds` to all, by the upstream endpoint | 4.29 with the time to wait; what is under way may take as many again. Clients whose address nobody verified share one quarter and get 5.03 (`PROXIED_MESSAGES_PER_CLIENT`) |
 | `ForwardProxyConfig.maxResponseBodySize` | 256 KiB | 5.02 |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
@@ -533,7 +533,7 @@ kcoap-transport-ktor throw the platform's `IOException` too:
 |---|---|---|
 | `CoapClient`, `CoapEndpoint`, `CoapServer` | `CoapException` with its `Reason` | `IllegalArgumentException`, `IllegalStateException` |
 | OSCORE | `OscoreException` with its `OscoreError` | the same |
-| EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes | the same |
+| EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes; `isTransient` when it may work later | the same |
 | CBOR, COSE | `CborException`; `CoseException` for a COSE message that does not verify | the same |
 | X.509 | `CertificateFormatException` | the same |
 | URIs | none: `CoapUri.parse` throws `IllegalArgumentException` for text the caller supplies, peer input goes through `parseOrNull` | `IllegalArgumentException` |
@@ -547,14 +547,22 @@ says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into 
 
 **Swift.** Kotlin/Native turns an exception into an `NSError` only for a function that lists the exception's
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
-`CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
-EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
-`EdhocServer.completeCombined`, both `PeerSecurity.install`, `SecurityContext.derive`, `EdhocSession.oscoreContext`,
-the functions of `CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`.
+`CancellationException`: the requests, `send`, `ping` and `discover` of `CoapClient`, `RetryAfter.request`,
+`CoapEndpoint.ping`, the eight EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and
+`runCombined`, `EdhocServer.completeCombined`, both `PeerSecurity.install`, `remove` and `isProtected` of
+`PeerSecurity` for a client and a server's URI, `SecurityContext.derive`, `EdhocSession.oscoreContext`, the functions of
+`CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`. So do
+`CredentialResolver.resolve`, `EndpointResolver.resolve`, `ClientContextResolver.contextFor`, and `find` and
+`addIfAbsent` of the repositories for contexts, since an application calls kcoap's own from one that it writes.
+**A function that reads bytes, which may be a peer's, lists `KcoapException`**, suspending or not, or anybody could end
+the process with a malformed message: those of `Cbor` and `CborReader`, `CoseSign1.decode`, `X509Certificate.parse`,
+`AuthenticationCredential.cwt` and the others that `ThrowsDeclarationsTest` names. Those that make a credential of a CCS
+or a CWT list `IllegalArgumentException` too, for one whose key EDHOC cannot use. The codecs of CoAP messages list their
+`CoapFormatException`, and `Aead.decrypt` its `AeadAuthenticationException`.
 `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
 typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
 functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
-The five operations of the message-security SPI, OSCORE's protection and verification among them, list
+The operations of the message-security SPI, OSCORE's protection and verification among them, list
 `MessageSecurityException` and `CancellationException`: Kotlin/Native requires an override to keep the
 `@Throws` of what it overrides, and that SPI's signal is not a `KcoapException`. Mistakes of the caller are not
 listed, so they end a Swift process as a failed precondition does. A Swift caller catches the failure as an
@@ -562,7 +570,8 @@ listed, so they end a Swift process as a failed precondition does. A Swift calle
 `"KotlinException"`; kcoap-swift-smoke's script, run by the macOS CI job, checks a request timeout, a
 host without a resolver, a malformed URI, a port that is taken and a sequence-number store that fails this way. On
 the JVM the same annotation adds a `throws` clause, which only Java callers see and which kcoap-edhoc-oscore's
-`ThrowsDeclarationsTest` reads back to check every list above. The failures of what the
+`ThrowsDeclarationsTest` reads back to check every list above. It also fails for a list that it does not know, and for
+a public function without one whose KDoc says that it throws an exception of kcoap's. The failures of what the
 application plugs in reach these lists through the entry point that calls it: a resolver's (a platform's DNS
 exception, its own timeout) through `CoapClient` and `PeerSecurity.install` as `CoapException(UNRESOLVED_HOST)`, a
 sequence-number store's or crypto backend's through `SecurityContext.derive` and `EdhocSession.oscoreContext` as
@@ -640,7 +649,9 @@ Transport                     Connection SPI: ByteStreamConnection (TCP) | Messa
   time, since the close of a WebSocket waits for its peer.
 - **Notifications in freshness order.** On an in-order transport the client ignores Observe values, so
   the server holds back a notification until the registration response is out.
-- **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured.
+- **BERT** (§6) is used only when both CSMs indicate it, and never when a block size is configured. Nor for an upload
+  under OSCORE through a proxy, since those blocks are for the server behind it
+  ([ADR 0026](adr/0026-forward-proxy.md)).
   The final BERT block carries at most 1024 bytes, because libcoap 4.3.5 rejects longer ones.
 - **Adapters are thin.** The TCP and WebSocket adapters only move bytes and frames: ktor-network
   sockets, the ktor client for WebSockets (any engine, browsers included), and the ktor server for

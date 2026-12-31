@@ -3,6 +3,7 @@ package dev.kcoap.cose
 import dev.kcoap.cbor.CborException
 import dev.kcoap.cose.CoseException.Reason
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.UnsupportedAlgorithmException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -122,21 +123,21 @@ public class TrustedIssuers(
             refuse(CwtRefusal.UNSUPPORTED, "The token has claims in its header (RFC 9597)")
         }
         // Everything read so far serves to find the key. What is returned comes from verify().
-        val candidates = candidatesFor(issuer, envelope.messageTag, headers.keyId)
+        val candidates = candidatesFor(issuer, envelope.messageTag, headers.kid)
         return CwtClaimsSet.decode(verifiedPayloadOf(envelope.message, candidates))
     }
 
     /** The keys that a token of the issuer [name] can be under. The hints it gives take keys away and never add one. */
-    private fun candidatesFor(name: String?, messageTag: Long?, keyId: ByteArray?): List<CwtIssuer> {
+    private fun candidatesFor(name: String?, messageTag: Long?, kid: ByteArray?): List<CwtIssuer> {
         val named = issuers.filter { it.name == name }
         if (named.isEmpty()) {
             val claimed = if (name == null) "no issuer" else "an issuer that is not trusted here"
             refuse(CwtRefusal.UNTRUSTED, "The token names $claimed")
         }
         return named.filter { issuer ->
-            val expected = issuer.key.keyId
+            val expected = issuer.key.kid
             (messageTag == null || messageTag == issuer.key.messageTag) &&
-                (keyId == null || expected == null || keyId.contentEquals(expected))
+                (kid == null || expected == null || kid.contentEquals(expected))
         }.ifEmpty {
             refuse(CwtRefusal.UNTRUSTED, "No key of the issuer $name fits the token's kid and kind of message")
         }
@@ -151,8 +152,8 @@ public class TrustedIssuers(
             } catch (e: CoseException) {
                 // A failure of the backend is not one of the token, and passes to the caller.
                 if (e.reason == Reason.BACKEND) throw e
-                // Of several, a signature that does not verify says more than an algorithm for another key.
-                if (failure == null || e.reason == Reason.AUTHENTICATION) failure = e
+                // Of several, that the token is for another key says least: it holds for all but the one it is under.
+                if (failure == null || failure.isOfAnotherAlgorithm || e.reason == Reason.AUTHENTICATION) failure = e
             }
         }
         val reason = when (checkNotNull(failure).reason) {
@@ -161,6 +162,10 @@ public class TrustedIssuers(
         }
         refuse(reason, "The token is not the issuer's: ${failure.message}")
     }
+
+    /** Whether the token is for another algorithm than the key's, and not for one that the backend lacks. */
+    private val CoseException.isOfAnotherAlgorithm: Boolean
+        get() = reason == Reason.ALGORITHM && cause !is UnsupportedAlgorithmException
 
     /** RFC 7519 §4.1.4 to §4.1.6, which RFC 8392 §3.1 takes over. */
     private fun checkTimes(claims: CwtClaimsSet, now: Instant) {

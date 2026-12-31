@@ -3,6 +3,7 @@ package dev.kcoap.edhoc.oscore
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.security.ClientMessageSecurity
@@ -29,6 +30,7 @@ import dev.kcoap.edhoc.AuthenticationCredential
 import dev.kcoap.edhoc.CredentialIdentifier
 import dev.kcoap.edhoc.CredentialResolver
 import dev.kcoap.edhoc.EdhocException
+import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocInitiatorConfig
 import dev.kcoap.edhoc.EdhocResponderConfig
 import dev.kcoap.edhoc.LocalCredential
@@ -41,6 +43,7 @@ import dev.kcoap.oscore.OscoreServer
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.oscore.SecurityContextParameters
 import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
 import java.util.concurrent.ConcurrentHashMap
@@ -48,6 +51,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -55,6 +59,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
@@ -64,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.flow.toList
@@ -112,6 +118,18 @@ class GuideSecurityExamplesTest {
     suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
         val session = EdhocClientHandshake.over(client, server, config, crypto).run()
         peers.install(client, server, OscoreClient(session.oscore))
+    }
+
+    /** As [runEdhoc], and again as long as the server is busy, or away behind a proxy. */
+    suspend fun renewKeys(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
+        while (true) {
+            try {
+                return runEdhoc(client, server, config, peers)
+            } catch (failure: EdhocException) {
+                if (!failure.isTransient) throw failure
+            }
+            delay(5.seconds)
+        }
     }
 
     val contexts = InMemoryContextRepository()
@@ -208,16 +226,29 @@ class GuideSecurityExamplesTest {
         state: String = "on",
         credentialResolver: CredentialResolver = peers.trustingClient(),
         access: AccessPolicy = AccessPolicy.MessageSecurityRequired,
+        maxPendingSessionsPerPeer: Int = 8,
     ): CoapServer {
         val contexts = InMemoryContextRepository()
         val responder = peers.responderConfig(credentialResolver = credentialResolver)
-        val edhoc = EdhocServer(responder, crypto, contexts, timeSource = testScheduler.timeSource)
+        val edhoc = EdhocServer(
+            responder, crypto, contexts, maxPendingSessionsPerPeer = maxPendingSessionsPerPeer,
+            timeSource = testScheduler.timeSource,
+        )
         val security = CombinedRequestServer(edhoc, OscoreServer(contexts))
         return serve(network, CoapServerConfig(security = security, defaultAccess = access), state, edhoc)
     }
 
-    private suspend fun TestScope.client(network: InMemoryNetwork, security: ClientMessageSecurity? = null) =
-        CoapClient(network.attach(), backgroundScope, CoapClientConfig { this.security = security }, endpointConfig())
+    private suspend fun TestScope.client(
+        network: InMemoryNetwork,
+        security: ClientMessageSecurity? = null,
+        configure: CoapClientConfig.Builder.() -> Unit = {},
+    ): CoapClient {
+        val config = CoapClientConfig {
+            this.security = security
+            configure()
+        }
+        return CoapClient(network.attach(), backgroundScope, config, endpointConfig())
+    }
 
     @Test
     fun observingForGoodRunsEdhocAgainWhenTheServerLostTheKeys() = runTest {
@@ -248,6 +279,85 @@ class GuideSecurityExamplesTest {
         second.close()
     }
 
+    /** Then the proxy answers message_1, with a 5.04 of its own. */
+    @Test
+    fun observingForGoodOutlastsAnAbsenceOfTheServerBehindAProxy() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val peers = Peers.create(crypto)
+        val first = serveWithEdhoc(network, peers, "before")
+        val gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, "$uri")
+        val security = PeerSecurity()
+        val client = client(network, security) { proxy = gateway.uri }
+        runEdhoc(client, uri, peers.initiatorConfig(), security)
+        val states = Channel<String>(Channel.UNLIMITED)
+        val job = backgroundScope.launch {
+            client.keepObserving(state, 5.minutes) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+                .collect { states.send(it.payloadAsText()) }
+        }
+        assertEquals("before", states.receive())
+        first.close()
+        delay(20.minutes)
+        val second = serveWithEdhoc(network, peers, "after")
+        assertEquals("after", withTimeout(10.minutes) { states.receive() })
+        job.cancel()
+        client.close()
+        second.close()
+    }
+
+    /** All clients of a proxy are one to the server, and come back at once when it does. */
+    @Test
+    fun observingForGoodOutlastsAServerThatIsBusy() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val peers = Peers.create(crypto)
+        val server = serveWithEdhoc(network, peers, maxPendingSessionsPerPeer = 1)
+        val gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, "$uri")
+        val other = client(network) { proxy = gateway.uri }
+        val initiator = EdhocInitiator(peers.initiatorConfig(), crypto)
+        val resource = CoapUri.parse("$uri${EdhocOverCoap.WELL_KNOWN_PATH}")
+        val pending = other.request(EdhocOverCoap.message1Request(resource, initiator.createMessage1()))
+        assertEquals(CoapCode.CHANGED, pending.code)
+
+        val security = PeerSecurity()
+        val client = client(network, security) { proxy = gateway.uri }
+        val observation = async {
+            client.keepObserving(state, 60.seconds) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+                .first { it.isSuccess }
+        }
+        assertEquals("on", withTimeout(10.minutes) { observation.await() }.payloadAsText())
+        client.close()
+        other.close()
+        server.close()
+    }
+
+    /** Then it answers the next block of a long message_3 with a 4.08, as it never saw the ones before it. */
+    @Test
+    fun observingForGoodOutlastsARestartBetweenTwoBlocksOfAHandshake() = runTest {
+        val network = InMemoryNetwork(backgroundScope)
+        val peers = Peers.create(crypto)
+        var server = serveWithEdhoc(network, peers, "before")
+        val restarted = CompletableDeferred<Unit>()
+        network.filter = { datagram ->
+            if (datagram.bytes[1] == CoapCode.CONTINUE.value.toByte()) restarted.complete(Unit)
+            true
+        }
+        backgroundScope.launch {
+            restarted.await()
+            server.close()
+            server = serveWithEdhoc(network, peers, "after")
+        }
+        network.conditions = LinkConditions(latency = 100.milliseconds)
+        val security = PeerSecurity()
+        val client = client(network, security) { preferredBlockSize = 64 }
+        val observation = async {
+            client.keepObserving(state, 60.seconds) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+                .first { it.isSuccess }
+        }
+        assertEquals("after", withTimeout(10.minutes) { observation.await() }.payloadAsText())
+        assertTrue(restarted.isCompleted)
+        client.close()
+        server.close()
+    }
+
     @Test
     fun observingForGoodEndsWhenTheServerRefusesTheClient() = runTest {
         val network = InMemoryNetwork(backgroundScope)
@@ -256,7 +366,7 @@ class GuideSecurityExamplesTest {
         val security = PeerSecurity()
         val client = client(network, security)
         val observation = client.keepObserving(state, 60.seconds) {
-            runEdhoc(client, uri, peers.initiatorConfig(), security)
+            renewKeys(client, uri, peers.initiatorConfig(), security)
         }
         withTimeout(60.seconds) { assertFailsWith<EdhocException> { observation.collect {} } }
         client.close()

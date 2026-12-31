@@ -2,6 +2,7 @@ package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
@@ -10,6 +11,8 @@ import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.ServerMessageSecurity
+import dev.kcoap.coap.security.proxiedOrigin
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxyConfig
@@ -20,8 +23,11 @@ import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.testkit.InMemoryConnections
+import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
@@ -64,6 +70,9 @@ class OscoreThroughProxyTest {
         val uri: String,
         val proxy: Gateway,
         val clients: List<CoapClient>,
+        val contexts: List<SecurityContext>,
+        /** Where the clients are, if on datagrams. */
+        val addresses: List<Endpoint.Udp>,
         val counter: Counter,
         val stored: List<ByteArray>,
     ) {
@@ -80,11 +89,14 @@ class OscoreThroughProxyTest {
 
     /**
      * A server with `/big`, which keeps what is PUT to it, and `/counter`; the proxy; and [clients] with a context
-     * each, which the server has from before a restart if it [isRestored].
+     * each, which the server has from before a restart if it [isRestored]. The clients are on datagrams, or on the
+     * connections of [front]. With [namesProxy] every request goes to the proxy by itself.
      */
     private suspend fun TestScope.setup(
         clients: Int = 1,
         isRestored: Boolean = false,
+        front: InMemoryLink.Connections? = null,
+        namesProxy: Boolean = true,
         configure: ForwardProxyConfig.Builder.() -> Unit = {},
     ): Setup {
         val network = InMemoryNetwork(backgroundScope, Random(1))
@@ -110,20 +122,26 @@ class OscoreThroughProxyTest {
             }
         }
         val uri = transport.localEndpoint.let { "coap://${it.host}:${it.port}" }
-        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, configure = configure)
+        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, front, configure = configure)
+        val own = mutableListOf<SecurityContext>()
+        val addresses = mutableListOf<Endpoint.Udp>()
         val protected = List(clients) { index ->
             val client = byteArrayOf(0x0a, index.toByte())
             val server = byteArrayOf(0x0b)
             val atServer = SecurityContextParameters(secret, server, client)
             contexts.add(if (isRestored) restoredContext(atServer, crypto) else ephemeralContext(atServer, crypto))
-            val context = ephemeralContext(SecurityContextParameters(secret, client, server), crypto)
+            val context = ephemeralContext(SecurityContextParameters(secret, client, server), crypto).also { own += it }
             val clientConfig = CoapClientConfig {
                 security = OscoreClient(context)
-                this.proxy = proxy.uri
+                if (namesProxy) this.proxy = proxy.uri
             }
-            CoapClient(CoapEndpoint(backgroundScope, config(20 + index), network.attach()), clientConfig)
+            val side = front?.client()
+            val datagrams = if (side == null) network.attach().also { addresses += it.localEndpoint } else null
+            CoapClient(
+                CoapEndpoint(backgroundScope, config(20 + index), datagrams, side?.connectors.orEmpty()), clientConfig,
+            )
         }
-        return Setup(network, origin, uri, proxy, protected, counter, stored)
+        return Setup(network, origin, uri, proxy, protected, own, addresses, counter, stored)
     }
 
     /**
@@ -151,6 +169,35 @@ class OscoreThroughProxyTest {
         assertTrue(setup.toServer.all { it.options.oscore != null && it.options.proxyScheme == null })
         assertTrue(setup.toServer.all { it.options.hopLimit == 16 })
         setup.assertIdle()
+    }
+
+    /**
+     * RFC 8323 §6: BERT is between two neighbours. A block inside the protection goes on to the server, which is on UDP
+     * and must refuse it (RFC 7959 §2.2), so a client on a connection uses none for a server behind a proxy.
+     */
+    @Test
+    fun rfc8323Section6AClientOnAConnectionSendsNoBertBlocksToAServerOnDatagrams() = runTest {
+        for (scheme in listOf(CoapScheme.COAP_TCP, CoapScheme.COAP_WS)) {
+            for (namesProxy in listOf(true, false)) {
+                val front = InMemoryLink.Connections(InMemoryConnections(), scheme)
+                val setup = setup(front = front, namesProxy = namesProxy)
+                val client = setup.clients.single()
+                val target = CoapUri.parse(setup.uri)
+                // Or the application does what CoapClientConfig.proxy does.
+                val base = if (namesProxy) setup.uri else setup.proxy.uri.toString().removeSuffix("/")
+                val route: CoapRequest.Builder.() -> Unit = {
+                    if (!namesProxy) options { proxyScheme("coap").uriHost(target.host).uriPort(target.port) }
+                }
+                for (size in listOf(8_300, 9_000, 20_000)) {
+                    val body = ByteArray(size) { (it % 251).toByte() }
+                    val answer = client.put("$base/big", body, configure = route)
+                    assertEquals(CoapCode.CHANGED, answer.code, "$scheme $namesProxy $size ${answer.payloadAsText()}")
+                    assertContentEquals(body, setup.stored.last())
+                    assertContentEquals(body, client.get("$base/big", route).payload)
+                }
+                setup.assertIdle()
+            }
+        }
     }
 
     /** RFC 8613 §4.1.3.5: the server and the client check the notifications, and the proxy only passes them on. */
@@ -193,6 +240,55 @@ class OscoreThroughProxyTest {
     }
 
     /**
+     * RFC 8613 §4.1.3.2: "Different servers SHALL have different security contexts". Behind a proxy they all have its
+     * address, and these two have one Uri-Host as well, so the context is the one for [proxiedOrigin], as the KDoc of
+     * [ClientRederivation] shows it.
+     */
+    @Test
+    fun rfc8613Section4_1_3_2EachServerBehindOneProxyHasAContextOfItsOwn() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        fun config(seed: Int) = CoapEndpointConfig {
+            timeSource = testScheduler.timeSource
+            random = Random(seed)
+        }
+        val uris = listOf(5683, 5684).map { port -> "coap://192.0.2.7:$port" }
+        val servers = uris.mapIndexed { index, uri ->
+            val secretOfServer = ByteArray(16) { index.toByte() }
+            val port = CoapUri.parse(uri).port
+            val clients = ServerRederivation(
+                listOf(SecurityContextParameters(secretOfServer, byteArrayOf(1), byteArrayOf(0))), crypto,
+            )
+            CoapServer(
+                CoapEndpoint(backgroundScope, config(index), network.attach(Endpoint.Udp("192.0.2.7", port))),
+                CoapServerConfig(security = OscoreServer(clients)),
+            ) { resource("port") { get { CoapResponse.content("$port") } } }
+            val parameters = SecurityContextParameters(secretOfServer, byteArrayOf(0), byteArrayOf(1))
+            CoapUri.parse(uri) to ClientRederivation(parameters, crypto)
+        }.toMap()
+        val gateway = Gateway.start(
+            backgroundScope, network, testScheduler.timeSource, uris.first(), others = uris.drop(1),
+        )
+        val asked = mutableSetOf<Pair<Endpoint, String?>>()
+        val resolver = ClientContextResolver { proxy, request ->
+            asked += proxy to request.options.uriHost
+            servers[request.proxiedOrigin(proxy)]?.contextFor(proxy, request)
+        }
+        val client = CoapClient(
+            CoapEndpoint(backgroundScope, config(20), network.attach()),
+            CoapClientConfig {
+                security = OscoreClient(resolver)
+                proxy = gateway.uri
+            },
+        )
+
+        for (uri in uris + uris) assertEquals(uri.substringAfterLast(':'), client.get("$uri/port").payloadAsText())
+
+        assertEquals("192.0.2.7", asked.single().second, "nothing else tells the two apart")
+        val unknown = assertFailsWith<CoapException> { client.get("coap://192.0.2.7:5685/port") }
+        assertEquals(CoapException.Reason.SECURITY, unknown.reason)
+    }
+
+    /**
      * RFC 8613 §4.1.3.5.1: the proxy cannot make a deregistration that the server takes. When a client is gone without
      * a word, the proxy forgets the token, and the server learns it from the Reset to its next notification (RFC 7641
      * §3.6).
@@ -222,6 +318,138 @@ class OscoreThroughProxyTest {
         delay(1.seconds)
         assertEquals(0, setup.counter.observerCount)
         setup.assertIdle()
+    }
+
+    /**
+     * That the server protects its answer to a deregistration does not say that it came from the client. Here somebody
+     * sends a request of another client of the server, with the address and the token of the one that observes.
+     */
+    @Test
+    fun aRequestOfSomebodyElseEndsNoObservation() = runTest {
+        val setup = setup(clients = 2)
+        val received = mutableListOf<String>()
+        val job = launch {
+            setup.clients.first().observe("${setup.uri}/counter").collect { received += it.payloadAsText() }
+        }
+        delay(1.seconds)
+        val registration = setup.proxy.clientSide.first { it.options.observe == 0L }
+        val target = CoapUri.parse(setup.uri)
+        val other = CoapMessage.request(CoapCode.GET) {
+            options { proxyScheme("coap").uriHost(target.host).uriPort(target.port).uriPath("counter") }
+        }
+        val origin = Endpoint.Udp(target.host, target.port)
+        val sealed = OscoreClient(setup.contexts.last()).protectRequest(other, origin, 1152)
+        val forged = checkNotNull(sealed).message.toBuilder().apply {
+            type = CoapMessageType.NON
+            code = CoapCode.FETCH
+            messageId = 900
+            token = registration.token
+            options { observe(1) }
+        }.build()
+        val proxy = Endpoint.Udp(setup.proxy.uri.host, setup.proxy.uri.port)
+        setup.network.spoof(setup.addresses.first(), proxy, UdpMessageCodec.encode(forged))
+        delay(1.seconds)
+        val answer = setup.proxy.serverSide.last { it.isResponse && it.tokenHex == setup.toServer.first().tokenHex }
+        assertTrue(answer.options.oscore != null && answer.options.observe == null, "protected, and no notification")
+
+        repeat(3) {
+            setup.counter.change()
+            delay(1.minutes)
+        }
+        assertEquals(listOf("secret-0", "secret-1", "secret-2", "secret-3"), received)
+        assertEquals(1, setup.proxy.server.stats().proxiedObservations)
+        assertEquals(1, setup.counter.observerCount)
+        job.cancel()
+        delay(1.seconds)
+        assertEquals(0, setup.counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /**
+     * An application that ends ends all it observes at once, more than the proxy has places for in one server. What it
+     * refuses to pass on is over for the client all the same.
+     */
+    @Test
+    fun observationsThatEndAtOnceAllEndAtTheProxy() = runTest {
+        for (scheme in listOf(null, CoapScheme.COAP_TCP)) {
+            val setup = setup(front = scheme?.let { InMemoryLink.Connections(InMemoryConnections(), it) })
+            val client = setup.clients.single()
+            val jobs = List(20) {
+                delay(1.seconds)
+                launch { client.observe("${setup.uri}/counter?$it").collect {} }
+            }
+            delay(1.seconds)
+            assertEquals(20, setup.proxy.server.stats().proxiedObservations)
+            setup.network.conditions = LinkConditions(latency = 100.milliseconds)
+            jobs.forEach { it.cancel() }
+            // Soon enough for the connection to be open still, which would end them too. Over UDP they go one by one.
+            delay(30.seconds)
+            val refused = setup.proxy.clientSide.count { it.code == CoapCode.SERVICE_UNAVAILABLE }
+            assertEquals(if (scheme == null) 0 else 12, refused)
+            setup.assertIdle()
+        }
+    }
+
+    /**
+     * A Confirmable request that wants no response is over for the client with its ACK (RFC 7967). That one is from the
+     * proxy, which waits a second for the server: what comes later, such as that the server lost the context
+     * (Appendix B.2), nobody hears. The next request with a response does.
+     */
+    @Test
+    fun silentRequestsHearOfALostContextOnlyIfTheServerIsQuick() = runTest {
+        for (latency in listOf(200.milliseconds, 600.milliseconds)) {
+            val network = InMemoryNetwork(backgroundScope, Random(1))
+            fun config(seed: Int) = CoapEndpointConfig {
+                timeSource = testScheduler.timeSource
+                random = Random(seed)
+            }
+            val parameters = SecurityContextParameters(secret, byteArrayOf(10), byteArrayOf(11))
+            fun started() = OscoreServer(
+                ServerRederivation(
+                    listOf(SecurityContextParameters(secret, byteArrayOf(11), byteArrayOf(10))), crypto,
+                    testScheduler.timeSource,
+                ),
+            )
+            var security = started()
+            val current = object : ServerMessageSecurity {
+                override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) =
+                    security.unprotectRequest(request, peer)
+            }
+            val stored = mutableListOf<String>()
+            val transport = network.attach()
+            val endpoint = CoapEndpoint(backgroundScope, config(1), transport)
+            CoapServer(endpoint, CoapServerConfig(security = current)) {
+                resource("log") {
+                    get { CoapResponse.content("${stored.size}") }
+                    put {
+                        stored += payloadAsText()
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val uri = transport.localEndpoint.let { "coap://${it.host}:${it.port}" }
+            val gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri)
+            val clientConfig = CoapClientConfig {
+                this.security = OscoreClient(ClientRederivation(parameters, crypto, testScheduler.timeSource))
+                proxy = gateway.uri
+            }
+            val client = CoapClient(CoapEndpoint(backgroundScope, config(2), network.attach()), clientConfig)
+            suspend fun store(text: String) {
+                val request = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse("$uri/log"))
+                assertNull(client.send(request.apply { payload = text.encodeToByteArray() }.build()))
+                delay(1.minutes)
+            }
+            assertEquals("0", client.get("$uri/log").payloadAsText())
+            network.conditions = LinkConditions(latency = latency)
+            store("before")
+            security = started()
+            store("after")
+            assertEquals(if (latency < 500.milliseconds) listOf("before", "after") else listOf("before"), stored)
+
+            assertEquals(CoapCode.CONTENT, client.get("$uri/log").code)
+            store("later")
+            assertEquals("later", stored.last())
+        }
     }
 
     /**

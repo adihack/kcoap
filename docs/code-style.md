@@ -69,6 +69,7 @@ The same concept has the same name in every module, so a named-argument call sit
 |---|---|---|
 | A `LoggerFactory` parameter | `loggerFactory`, default `LoggerFactory.Global` | `CoapEndpointConfig.loggerFactory`, `EdhocServer(..., loggerFactory)` |
 | A `CryptoBackend` parameter | `crypto` | `SecurityContext.derive(parameters, crypto, ...)`, `CipherSuite.isSupportedBy(crypto, method)` |
+| A COSE key ID | `kid`, the name that COSE, CWT, OSCORE and EDHOC give it | `CoseKey.kid`, `Cwt.sign(..., kid)`, `CoseHeaders.kid`, `CwtClaimsSet.confirmationKid`, `AuthenticationCredential.x509(der, kid)` |
 | Block sizes | `preferredBlockSize` on the client (it asks for one, RFC 7959 §2.4), `maxBlockSize` on the server (it caps them) | `CoapClientConfig`, `CoapServerConfig` |
 | Body limits | `maxRequestBodySize` (the server assembles requests), `maxResponseBodySize` (the client assembles responses) | `CoapServerConfig`, `CoapClientConfig` |
 | A lookup by a property | `from<Property>(x)`, null when nothing matches | `CoapMessageType.fromValue`, `CipherSuite.fromValue`, `CoseCurve.fromValue` |
@@ -155,7 +156,9 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
   ([ADR 0011](adr/0011-error-model.md#amendment-wp-b4)).
 - A public suspend entry point that can fail lists `@Throws(KcoapException::class, CancellationException::class)`,
   so Swift gets an `NSError` instead of a crash; an override keeps the `@Throws` of what it overrides, which
-  Kotlin/Native requires.
+  Kotlin/Native requires. A function that reads bytes lists `KcoapException` too, suspending or not, since a peer
+  decides whether it fails. The KDoc names the exception with `@throws`; `ThrowsDeclarationsTest` fails for a public
+  function that has the one without the other.
 - Never leak secret-dependent information through exception messages or timing; compare MACs and tags
   with `constantTimeEquals`.
 
@@ -168,7 +171,9 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
 - Mutable protocol state belongs to one `Mutex` per component, never held across a suspension, and every
   flag that guards that state is read and written under that `Mutex`.
 - Read-mostly registries use a copy-on-write `AtomicReference`. `@Volatile` is only for values read
-  outside any lock where a stale read is harmless.
+  outside any lock where a stale read is harmless. It does not guard the data beside it: "copy, then look
+  at the flag" is wrong on ARM, and no test on x86 shows it. Secrets that one thread may wipe while another
+  copies them are read through `SecretGuard`.
 - Cleanup in `finally` or `catch` that suspends (taking a lock, settling a transmission, deregistering)
   runs in `withContext(NonCancellable)`: cancellation is how applications stop work, and it must leak
   nothing. Keep lock-guarded sections non-suspending.

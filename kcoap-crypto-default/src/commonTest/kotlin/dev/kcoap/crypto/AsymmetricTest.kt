@@ -167,26 +167,29 @@ class AsymmetricTest {
     }
 
     /**
-     * A shutdown racing a handshake: a destroy() on another thread while encoded() copies the key never
-     * hands out the zeroed bytes. Either the whole key comes back, or the call throws.
+     * A shutdown racing a handshake: a destroy() on another thread while encoded() copies the key never hands out the
+     * zeroed bytes. Either the whole key comes back, or the call throws. An ML-KEM key takes longer to copy and wipe.
      */
     @Test
     fun aKeyDestroyedWhileItIsReadIsNeverReadAsZeros() = runTest {
-        val material = ByteArray(32) { (it + 1).toByte() }
-        Stress.run(iterations = 200) {
-            val key = SoftwarePrivateKey(KeyType.X25519, material)
-            // Each reader reads until the key is destroyed and returns what it read before.
-            val reader = suspend {
-                val reads = mutableListOf<ByteArray>()
-                try {
-                    repeat(50) { reads += key.encoded() }
-                } catch (_: IllegalStateException) {
+        for ((type, length) in listOf(KeyType.X25519 to 32, KeyType.ML_KEM_768 to 2400)) {
+            val material = ByteArray(length) { (it % 127 + 1).toByte() }
+            Stress.run(iterations = 200) {
+                val key = SoftwarePrivateKey(type, material)
+                // Each reader reads until the key is destroyed and returns what it read before.
+                val reader = suspend {
+                    val reads = mutableListOf<ByteArray>()
+                    try {
+                        repeat(50) { reads += key.encoded() }
+                    } catch (_: IllegalStateException) {
+                    }
+                    reads
                 }
-                reads
+                val end = suspend { emptyList<ByteArray>().also { key.destroy() } }
+                val results = Stress.race(reader, reader, reader, end)
+                for (read in results.flatMap { it.getOrThrow() }) assertContentEquals(material, read)
+                assertFailsWith<IllegalStateException> { key.encoded() }
             }
-            val results = Stress.race(reader, reader, reader, suspend { emptyList<ByteArray>().also { key.destroy() } })
-            for (read in results.flatMap { it.getOrThrow() }) assertContentEquals(material, read)
-            assertFailsWith<IllegalStateException> { key.encoded() }
         }
     }
 

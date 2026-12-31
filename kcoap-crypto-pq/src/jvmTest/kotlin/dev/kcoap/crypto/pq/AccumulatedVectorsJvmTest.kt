@@ -3,7 +3,9 @@ package dev.kcoap.crypto.pq
 import dev.kcoap.crypto.KemAlgorithm
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Timeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
@@ -18,6 +20,7 @@ class AccumulatedVectorsJvmTest {
 
     /** ML-DSA-44 only, which takes a third of a minute; with `-Pkcoap.fuzz=1`, as every night in CI, all three sets. */
     @Test
+    @Timeout(15, unit = TimeUnit.MINUTES) // The build gives a test 5.
     fun mlDsa() = runTest(timeout = 15.minutes) {
         val isLong = System.getProperty("kcoap.fuzz") != null
         for ((algorithm, digest) in ML_DSA_AFTER_10_000_ROUNDS) {

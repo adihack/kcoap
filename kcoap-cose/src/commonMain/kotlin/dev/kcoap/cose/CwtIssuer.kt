@@ -37,17 +37,17 @@ public class CwtIssuer private constructor(
          * public key.
          *
          * @param key [MacAlgorithm.keyLength] random bytes. It is copied, and the copy lives as long as this object.
-         * @param keyId the `kid` of the key. A token that names another one is not tried with it.
+         * @param kid the `kid` of the key. A token that names another one is not tried with it.
          * @throws IllegalArgumentException when [key] has another length.
          */
         public fun withSharedKey(
             name: String?,
             key: ByteArray,
             algorithm: MacAlgorithm,
-            keyId: ByteArray? = null,
+            kid: ByteArray? = null,
         ): CwtIssuer {
             CoseMac0.requireLength(key, algorithm)
-            return CwtIssuer(name, IssuerKey.Shared(key.copyOf(), algorithm, keyId?.copyOf()))
+            return CwtIssuer(name, IssuerKey.Shared(key.copyOf(), algorithm, kid?.copyOf()))
         }
     }
 }
@@ -56,14 +56,14 @@ public class CwtIssuer private constructor(
 internal sealed class IssuerKey {
     /** The tag of that kind, which a token may leave out but not contradict. */
     abstract val messageTag: Long
-    abstract val keyId: ByteArray?
+    abstract val kid: ByteArray?
 
     /** The payload of [message], a token without tags, once it is verified. Throws what `verify` and `decode` throw. */
     abstract suspend fun verify(message: ByteArray, crypto: CryptoBackend): ByteArray
 
     class Public(private val key: CoseKey) : IssuerKey() {
         override val messageTag get() = CoseSign1.TAG
-        override val keyId get() = key.kid
+        override val kid get() = key.kid
 
         override suspend fun verify(message: ByteArray, crypto: CryptoBackend): ByteArray =
             CoseSign1.decode(message).verify(key, crypto)
@@ -71,7 +71,7 @@ internal sealed class IssuerKey {
         override fun toString(): String = key.toString()
     }
 
-    class Shared(private val key: ByteArray, private val algorithm: MacAlgorithm, override val keyId: ByteArray?) :
+    class Shared(private val key: ByteArray, private val algorithm: MacAlgorithm, override val kid: ByteArray?) :
         IssuerKey() {
         override val messageTag get() = CoseMac0.TAG
 

@@ -54,7 +54,7 @@ public class CoseHeaders(protected: CborMap = CborMap(), unprotected: CborMap = 
     public val algorithm: CborValue? get() = protected[CoseHeader.ALG]
 
     /** The `kid` parameter: a hint which key to try, which is neither unique nor a secret (RFC 9052 §3.1). */
-    public val keyId: ByteArray? get() = bytes(CoseHeader.KID)
+    public val kid: ByteArray? get() = bytes(CoseHeader.KID)
 
     internal fun bytes(label: Long): ByteArray? = (get(label) as? CborBytes)?.bytes
 

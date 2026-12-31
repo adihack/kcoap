@@ -24,6 +24,11 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   request is for, not for the address it goes to.
 - **An OSCORE request that wants no response says so outside too** (RFC 8613 §4.1.3.6, a MAY), or each would hold a
   place in the proxy until it gives up.
+- **No BERT in uploads under OSCORE.** BERT is agreed on by two neighbours on a connection (RFC 8323 §6). A block inside
+  the protection reaches the server as it is, though, and one on UDP has to refuse it (RFC 7959 §2.2). So a protected
+  request with a proxy option has blocks of at most 1024 bytes, whoever wrote that option. A server on a connection
+  does not see that somebody is between, so it may send BERT blocks to a client that is on UDP behind another proxy;
+  `maxBlockSize = 512` has it send none.
 
 **The proxy's half: `CoapServerConfig.proxy = ForwardProxy(addresses, policy, upstream)`**
 
@@ -44,6 +49,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 - **A client over UDP shows that it receives at its address first** (RFC 9175 §2.3): 4.01 with Echo, before a name is
   looked up. An OSCORE client must not act on an unprotected 4.01, so those requests go on without, but share a few
   places of their own, give way to everybody else and never take the place of a client that did show it.
+- **That holds for everything a forwarded request takes**, not for its place alone. The blocks of a body come before
+  the place, and the blocks of the answer and the observer after it, so these have places of their own for such
+  requests too. What deduplication remembers of one may go when room is short: its server refuses a copy.
 - **Places for requests in progress**: 128 in total, 16 per client, 8 per server. At a full limit that clients share,
   the oldest request of the client with the most gives way, if it has more than the newcomer would. So one client cannot
   shut the others out, and a quiet server cannot take all places. A UDP client counts by its address without the port,
@@ -61,8 +69,18 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   (RFC 8613 §4.1.3.5.1). A GET with a body and a request with If-None-Match share none either, as the server may answer
   them differently.
 - **A deregistration under OSCORE goes on over the token of the observation**, if it names the same server and the
-  policy permits it now, and is else a request like any other. The proxy cannot read whether it is genuine, but the
-  server can: the observation ends when the answer is protected, and goes on when it is not.
+  policy permits it now, and is else a request like any other.
+- **The client says whether it was its own, not the answer.** A server that lost its keys refuses the client's own
+  deregistration without protection. It protects its answer to a request of any other client of its, and to one from
+  before a restart (RFC 8613 Appendix B.2), which somebody may send with the address and the token of the one that
+  observes. So on a connection, and in a DTLS session with an identity, where nobody else can send, the observation
+  ends here after the answer, whatever that is. Over UDP the client gets its last notification once more, Confirmable,
+  and again after MAX_TRANSMIT_SPAN (45 seconds): one that has ended the observation answers with a Reset (RFC 7641
+  §3.6), one that is gone not at all, and one that still observes knows the notification and acknowledges it. Forged
+  deregistrations cause no more than these two in that time, however many they are.
+- **What is not protected changes nothing that is**, over UDP: a plain deregistration or registration leaves an
+  observation under OSCORE on the same token alone, as [ADR 0008](0008-fail-closed-message-security.md) has it for the
+  server's own.
 - **An OSCORE registration without a place is refused with 5.03.** Forwarded without its outer Observe option it would
   still register at the server, as the option is also inside (RFC 8613 §4.1.3.5.1), and the client would wait for
   notifications that nobody passes on.
@@ -97,7 +115,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 ## Consequences
 
 - To the servers all clients are one: the proxy. Their limits per peer count it as one, 32 observers and 8 handshakes of
-  EDHOC with kcoap's defaults, and their access policies must not trust its address.
+  EDHOC with kcoap's defaults, and their access policies must not trust its address. Nor does a server know whose message
+  goes on with a handshake of EDHOC: a C_R of 6 random bytes, which the server's configuration has to ask for, keeps
+  others from ending it.
 - The proxy sees everything that OSCORE does not protect, and for protected messages the server, the size and the time.
 - What the proxy says itself is not protected. An OSCORE client ends a request on an unprotected 5.04 with
   `UNVERIFIED_RESPONSE`, but does not believe one that ends an observation, and hears of that only by its silence.
@@ -106,6 +126,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 - A notification of more than 64 KiB ends the observation with its representation, which has no Observe option.
 - An OSCORE message may come from a forged address, and what the server answers goes there. The proxy cuts off what is
   not protected and much larger than the request, but cannot tell a replayed request with a large protected answer.
+- A registration under OSCORE takes the place of the one on its token (RFC 7641 §4.1, a MUST). The server behind the
+  proxy could tell that it is from another of its clients, but the proxy cannot. So a client of that server that sees
+  the token of another one and forges its address can end that one's observation, which then only falls silent.
 - The proxy fetches a whole body before the client gets its first block, up to `maxResponseBodySize`, so a small request
   may cost a slow network much. Passing single blocks on would cost less there, but Block-wise is each side's own here,
   and a client that asks for a later block of a body that is not kept any more has it fetched again.

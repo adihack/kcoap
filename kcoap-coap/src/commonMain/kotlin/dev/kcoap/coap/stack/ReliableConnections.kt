@@ -468,11 +468,6 @@ internal class ReliableConnections(
         endpoint.onResponse(driver.link, message)
     }
 
-    override suspend fun onReleased(driver: ConnectionDriver, holdOff: Duration?) {
-        if (holdOff == null || !holdOff.isPositive() || !driver.isInitiator) return
-        lock.withLock { holdOffUntil[driver.peer] = endpoint.now() + holdOff }
-    }
-
     override suspend fun onClosed(driver: ConnectionDriver, reason: String) {
         try {
             // RFC 8323 §3.4, §7.4: the connection's exchanges fail, and its observers and transfers are dropped,
@@ -484,6 +479,7 @@ internal class ReliableConnections(
             // However that ended: a slot that stayed taken would keep the peer unreachable for good.
             withContext(NonCancellable) {
                 lock.withLock {
+                    if (driver.isInitiator) driver.holdOffUntil?.let { holdOffUntil[driver.peer] = it }
                     if (drivers[driver.peer] === driver) drivers.remove(driver.peer)
                     closing += driver
                     countConnections()

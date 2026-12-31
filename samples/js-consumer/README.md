@@ -79,15 +79,16 @@ count. Measured for 0.2.0 on 2026-12-31, with Kotlin 2.5.0, ktor 3.6.3 and webpa
 
 | | Measured | Budget (measured + 5 %, rounded up to a KiB) |
 |---|---:|---:|
-| Minified | 1 328 944 bytes (1.27 MiB) | 1 395 712 bytes (1 363 KiB) |
-| gzip -9 | 358 627 bytes (350 KiB) | 376 832 bytes (368 KiB) |
+| Minified | 1 358 824 bytes (1.30 MiB) | 1 427 456 bytes (1 394 KiB) |
+| gzip -9 | 366 358 bytes (358 KiB) | 385 024 bytes (376 KiB) |
 
-0.1.0 measured 1 149 569 and 316 415 bytes, so 0.2.0 adds 179 KB (42 KB with gzip). A build in the middle of the work on
+0.1.0 measured 1 149 569 and 316 415 bytes, so 0.2.0 adds 209 KB (50 KB with gzip). A build in the middle of the work on
 0.2.0 had 107 KB of that, nearly all of it kcoap's own code and what the compiler generates for it: the limits on what a
 peer that stalls can hold, the response cache, which is in the bundle although an application has to turn it on, and
 telling an algorithm that the platform lacks from a forged message. Another 55 KB came later, with OSCORE messages in
-Outer Blocks, Echo values per security association, calls that stay in one security context and ktor 3.6.3, and the last
-17 KB with Kotlin 2.5 and the webpack that it brings.
+Outer Blocks, Echo values per security association, calls that stay in one security context and ktor 3.6.3, and 17 KB
+with Kotlin 2.5 and the webpack that it brings. The last 29 KB are from what was merged after that, such as Appendix B.2
+of OSCORE and the client's proxy setting.
 
 The file is `js-consumer.js`, plus a 272-byte chunk with the `ws` package's browser stub, which only Node.js would
 load. Where the bytes go, read from the source map of the build in the middle (approximate: the compiler maps only part

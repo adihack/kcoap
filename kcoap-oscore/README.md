@@ -118,6 +118,11 @@ Through kcoap-coap's client and server, both fail closed
   plain CoAP instead, except for the later blocks of a call that began under OSCORE, which fails. Unprotected 4.xx and 5.xx responses (RFC 8613 §8.2) are handed to the stack as
   `ResponseVerification.Unverified`, which acts on nothing in them: the request fails with
   `CoapException.Reason.UNVERIFIED_RESPONSE`. Any other unprotected response is dropped.
+- A client of several servers has a context for each, and the `ClientContextResolver` chooses by the `peer`. Behind a
+  proxy (`CoapClientConfig.proxy`) the peer is the proxy for all of them, and the server is
+  `request.proxiedOrigin(peer)`:
+  `OscoreClient({ proxy, request -> servers[request.proxiedOrigin(proxy)]?.contextFor(proxy, request) })`, where
+  `servers` has a `ClientRederivation` for the `CoapUri` of each server.
 - A client with a response cache (`CoapClientConfig.responseCache`) keeps the responses of every `SecurityContext` apart
   ([ADR 0020](../docs/adr/0020-response-cache.md)): one obtained under a context is served only while the
   `ClientContextResolver` finds that same object, not for another context with the same server, one derived again, or
@@ -198,7 +203,7 @@ no longer knows, and when either side has used up its sequence numbers.
 | Random numbers | Both sides depend on them. Without a good source, use a store |
 | Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |
 | A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
-| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP. Ask for a response from time to time |
+| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP, and those too when the server, or a slow network behind a proxy, takes longer than a second. Ask for a response from time to time |
 | Q-Block | A body waits for a request under way that brings the first keys, for 93 seconds at most, and goes in RFC 7959 blocks if there is none. A restart of the server ends one that is under way |
 | Two processes with one Sender ID | They take the context away from each other with every request |
 | On the wire | 25 bytes in each request, and one more round trip for the first request after a restart; two more with libcoap's server, which asks for an Echo option as well unless `rfc8613_b_1_2` is off |

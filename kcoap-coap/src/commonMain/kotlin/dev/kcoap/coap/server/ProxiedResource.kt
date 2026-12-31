@@ -61,6 +61,9 @@ internal class ProxiedResource(
     @Volatile
     var wentOut: Boolean = false
 
+    /** Waits to ask the client again whether it still observes this ([ForwardProxying.settle]). */
+    val question = AtomicReference<Job?>(null)
+
     /** Whom it counts for in the proxy's limits. */
     val client: ProxyClient = ProxyClient.of(request.peer, isUnverified)
 
@@ -121,6 +124,7 @@ internal class ProxiedResource(
 
     /** No client observes this resource, or none does any more: the proxy's share in the observation ends too. */
     override fun onUnobserved() {
+        question.exchange(null)?.cancel()
         val current = subscription.exchange(null) ?: return
         current.collector.cancel()
         proxying.leave(current.observation, client)

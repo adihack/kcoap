@@ -25,7 +25,8 @@ import kotlin.time.Duration.Companion.seconds
  *   kind are kept for clients that nothing verified, at public resources such as the one for EDHOC, and as many again
  *   for protected messages that a proxy cuts into blocks (RFC 8613 §4.1.3.4.2), each of at most
  *   [dev.kcoap.coap.stack.CoapEndpointConfig.maxUnfragmentedSize] bytes: anyone can start those, so they have places of
- *   their own and take none from the transfers of verified clients.
+ *   their own and take none from the transfers of verified clients. With [proxy], as many more of each kind are for
+ *   requests that it forwards for clients whose address nobody verified ([ForwardProxyConfig.maxUnverifiedExchanges]).
  * @property confirmableNotificationInterval the longest a client goes without a Confirmable
  *   notification (RFC 7641 §4.5: at least every 24 hours).
  * @property nonConfirmableNotificationInterval how long a Non-confirmable notification counts as
@@ -46,7 +47,8 @@ import kotlin.time.Duration.Companion.seconds
  *   observer, and reported as [dev.kcoap.coap.stack.EndpointEvent.LimitReached]. Re-registrations of an
  *   observer (same client endpoint and token) do not count again. With [security], observers that neither it
  *   nor their session verified, of resources open to all, count apart, up to as many again in each of the
- *   three bounds: registrations from made-up addresses then keep no verified client from observing.
+ *   three bounds: registrations from made-up addresses then keep no verified client from observing. So do, with
+ *   [proxy], those that it forwards for clients whose address nobody verified.
  * @property maxObserversPerPeer the most observers one client endpoint (address and port, or DTLS session)
  *   may have across all resources. One source, over UDP possibly a spoofed one, registering with ever new
  *   tokens would otherwise take all of [maxObservers], and every other client would then be served

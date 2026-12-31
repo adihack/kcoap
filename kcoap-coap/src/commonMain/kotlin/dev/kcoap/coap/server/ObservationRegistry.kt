@@ -39,8 +39,8 @@ import kotlinx.coroutines.withContext
  * replaced on every change of that resource, so notifying the observers of a resource touches only them.
  * Once [close]d, after the server stopped, it takes no new observers. It keeps at most
  * [CoapServerConfig.maxObservers], [CoapServerConfig.maxObserversPerPeer] per client endpoint and
- * [CoapServerConfig.maxObserversPerResource] per resource, and with message security as many again that nothing
- * verified.
+ * [CoapServerConfig.maxObserversPerResource] per resource, and as many again of either kind that nothing verified: with
+ * message security, and behind a [ForwardProxy].
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class ObservationRegistry(private val server: CoapServer) {
@@ -62,7 +62,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /**
          * Another message-security identity, or none, has an entry for the endpoint and token: RFC 7641 §4.1 allows
-         * one per pair, and only its own identity may replace it (ADR 0008).
+         * one per pair, and only its own identity may replace it (ADR 0008). What a proxy observes under OSCORE has an
+         * identity too, which only the server behind it knows ([mayChange]).
          */
         IDENTITY_CONFLICT,
 
@@ -74,13 +75,17 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
         /** The resource left the server's tree while the registration was still being answered. */
         REMOVED,
+
+        /** The security context of the registration was withdrawn, or gave way to others, before it was answered. */
+        SECURITY_CONTEXT_GONE,
     }
 
     /**
      * A registration being answered: from before its handler runs, as a deregistration may come any time after, until
-     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it.
+     * it is registered or not. It is not in the list yet, so [remove] notes here that the client no longer wants it,
+     * unless [onlyItsServerKnows] who sent the registration and anybody may have sent the deregistration ([mayChange]).
      */
-    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?) {
+    class Pending(val key: ExchangeKey, val identity: SecurityIdentity?, val onlyItsServerKnows: Boolean) {
         /** Under the registry's lock. */
         var isDeregistered = false
     }
@@ -125,8 +130,21 @@ internal class ObservationRegistry(private val server: CoapServer) {
      */
     private val strangers = if (server.config.security == null) verified else Share()
 
+    /**
+     * On a proxy, the observers whose address may be forged ([ProxiedResource.isUnverified]), apart from those that
+     * showed theirs for the same reason.
+     */
+    private val unverified = if (server.config.proxy == null) strangers else Share()
+    private val shares = setOf(verified, strangers, unverified)
+
     private fun shareOf(observation: ServerObservation): Share =
-        if (server.isStranger(observation.unprotected, observation.link)) strangers else verified
+        shareOf(observation.unprotected, observation.link, observation.resource)
+
+    private fun shareOf(unprotected: UnprotectedRequest?, link: PeerLink, resource: ObservableResource): Share = when {
+        (resource as? ProxiedResource)?.isUnverified == true -> unverified
+        server.isStranger(unprotected, link) -> strangers
+        else -> verified
+    }
 
     private var isClosed = false
 
@@ -148,7 +166,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
      * (ADR 0008). Nor is one added that the client took back while it was [answered][pending], nor one whose connection
      * or DTLS session is over ([Registration.LINK_ENDED]): it would stay until the resource next changes, and each new
      * connection of a client is a new peer, so clients that come and go would fill the lists. Nor is one of a resource
-     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]).
+     * that was removed meanwhile, which would never hear anything ([Registration.REMOVED]), nor one whose security context
+     * is gone, which would hear nothing either ([Registration.SECURITY_CONTEXT_GONE]).
      */
     suspend fun register(observation: ServerObservation, pending: Pending): Registration {
         val config = server.config
@@ -161,7 +180,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
             if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
             val share = shareOf(observation)
-            refusal(observation.key, observation.identity, share)?.let { return it }
+            refusal(observation.key, observation.identity, observation.resource, share)?.let { return it }
             if (previous?.resource !== observation.resource &&
                 observersOf(observation.resource).count { shareOf(it) === share } >= config.maxObserversPerResource
             ) {
@@ -190,15 +209,40 @@ internal class ObservationRegistry(private val server: CoapServer) {
             remove(observation, ObserverRemoved.Reason.RESOURCE_REMOVED)
             return Registration.REMOVED
         }
+        // Likewise for the context, now that it says that it is observed: a repository that is full keeps those.
+        val isCurrent = try {
+            observation.unprotected?.isCurrent() != false
+        } catch (thrown: Throwable) {
+            // Nobody else would remove it: a registration that was not answered gets no notification that finds out.
+            withContext(NonCancellable) {
+                remove(observation, ObserverRemoved.Reason.FAILED, "its context is not known")
+            }
+            throw thrown
+        }
+        if (!isCurrent) {
+            remove(observation, ObserverRemoved.Reason.SECURITY_CONTEXT_GONE)
+            return Registration.SECURITY_CONTEXT_GONE
+        }
         return Registration.ADDED
     }
 
-    /** What of a registration on [key] by [identity] is not the resource's: null when there is room; under [lock]. */
-    private fun refusal(key: ExchangeKey, identity: SecurityIdentity?, share: Share): Registration? {
+    /**
+     * What of a registration on [key] by [identity] for [resource] is not the resource's: null when there is room; under
+     * [lock].
+     */
+    private fun refusal(
+        key: ExchangeKey,
+        identity: SecurityIdentity?,
+        resource: ObservableResource,
+        share: Share,
+    ): Registration? {
         val previous = byKey[key]
         return when {
             // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
-            previous != null -> if (previous.identity == identity) null else Registration.IDENTITY_CONFLICT
+            previous != null -> {
+                val mayReplace = mayChange(previous, identity, resource.isProtectedForAnother)
+                if (mayReplace) null else Registration.IDENTITY_CONFLICT
+            }
             share.size >= server.config.maxObservers -> Registration.TOO_MANY_OBSERVERS
             share.of(key.peer) >= server.config.maxObserversPerPeer -> Registration.TOO_MANY_FOR_PEER
             else -> null
@@ -207,20 +251,25 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * What [register] would say now of a registration on [link] with [token] that message security did not verify,
-     * for a resource that nobody else observes; null when it would add it. For one that must not be answered as if it
+     * for [resource], which nobody else observes; null when it would add it. For one that must not be answered as if it
      * were none.
      */
-    suspend fun refusalNow(link: PeerLink, token: ByteArray): Registration? {
-        val share = if (server.isStranger(unprotected = null, link)) strangers else verified
+    suspend fun refusalNow(link: PeerLink, token: ByteArray, resource: ObservableResource): Registration? {
+        val share = shareOf(unprotected = null, link, resource)
         val key = ExchangeKey(link.peer, token.toHex())
         return lock.withLock {
-            if (isClosed) Registration.CLOSED else refusal(key, identity = null, share)
+            if (isClosed) Registration.CLOSED else refusal(key, identity = null, resource, share)
         }
     }
 
     /** A registration by [peer] on [token] is about to be answered; [end] it whatever comes of it. */
-    suspend fun begin(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?): Pending =
-        Pending(ExchangeKey(peer, token.toHex()), identity).also { lock.withLock { pending += it } }
+    suspend fun begin(
+        peer: Endpoint,
+        token: ByteArray,
+        identity: SecurityIdentity?,
+        onlyItsServerKnows: Boolean = false,
+    ): Pending =
+        Pending(ExchangeKey(peer, token.toHex()), identity, onlyItsServerKnows).also { lock.withLock { pending += it } }
 
     /** [registration] was answered, or not. */
     suspend fun end(registration: Pending) {
@@ -229,15 +278,18 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * RFC 7641 §3.6 deregistration, by a request of the registration's [identity] only: a GET with Observe 1
-     * from another identity, or none, cancels nothing (ADR 0008). It may overtake the registration, whose handler
-     * still runs, and then keeps it from being added: on a connection the client has no other way to end it, since
-     * there is no Reset (RFC 8323 §7.4).
+     * from another identity, or none, cancels nothing (ADR 0008), nor does one without protection cancel what a proxy
+     * observes under OSCORE ([mayChange]). It may overtake the registration, whose handler still runs, and then keeps it
+     * from being added: on a connection the client has no other way to end it, since there is no Reset (RFC 8323 §7.4).
      */
     suspend fun remove(peer: Endpoint, token: ByteArray, identity: SecurityIdentity?, reason: ObserverRemoved.Reason) {
         val key = ExchangeKey(peer, token.toHex())
         val observation = lock.withLock {
-            for (registration in pending) if (registration.key == key && registration.identity == identity) registration.isDeregistered = true
-            byKey[key]?.takeIf { it.identity == identity }
+            for (registration in pending) {
+                val isItsOwn = registration.key == key && registration.identity == identity
+                if (isItsOwn && !registration.onlyItsServerKnows) registration.isDeregistered = true
+            }
+            byKey[key]?.takeIf { mayChange(it, identity, isProtectedForAnother = false) }
         } ?: return
         remove(observation, reason)
     }
@@ -287,7 +339,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         lock.withLock { byKey[ExchangeKey(peer, token.toHex())] }
 
     /** How many observers [peer] has, for tests. */
-    internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }
+    internal suspend fun count(peer: Endpoint): Int = lock.withLock { shares.sumOf { it.of(peer) } }
 
     /** RFC 7641 §3.2: a removed resource sends 4.04 to its observers and forgets them. */
     fun removed(resource: ObservableResource) {
@@ -308,7 +360,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val dropped = lock.withLock {
             isClosed = true
             byResource.store(emptyMap())
-            for (share in setOf(verified, strangers)) share.clear()
+            for (share in shares) share.clear()
             size = 0
             byKey.values.toList().also { byKey.clear() }
         }
@@ -317,6 +369,24 @@ internal class ObservationRegistry(private val server: CoapServer) {
             it.announce { onObservationRemoved() }
         }
     }
+
+    /**
+     * Whether a request of [identity] may replace or end [observation] (ADR 0008). To a proxy all of its clients have
+     * none. It cannot check who sent what is [protected for another server][isProtectedForAnother], but it sees that
+     * something is and something else is not, which over UDP anybody may have sent.
+     */
+    private fun mayChange(
+        observation: ServerObservation,
+        identity: SecurityIdentity?,
+        isProtectedForAnother: Boolean,
+    ): Boolean {
+        val isSameProtection = isProtectedForAnother == observation.resource.isProtectedForAnother
+        return observation.identity == identity && (isSameProtection || observation.isFromClient)
+    }
+
+    /** Whether this is what a proxy observes under OSCORE, whose client only the server behind it knows. */
+    private val ObservableResource.isProtectedForAnother: Boolean
+        get() = (this as? ProxiedResource)?.request?.hasOscore == true
 
     private fun observersOf(resource: ObservableResource): List<ServerObservation> = byResource.load()[resource].orEmpty()
 
@@ -396,6 +466,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
  * observer: the refusal says nothing about the client, and §4.5 asks only that it eventually sees the latest
  * state. That state goes once a back-off has passed ([refused]), with any change meanwhile folded into it.
  */
+@OptIn(ExperimentalAtomicApi::class)
 internal class ServerObservation(
     private val server: CoapServer,
     val resource: ObservableResource,
@@ -430,6 +501,9 @@ internal class ServerObservation(
     /** What channel security authenticated about the client: the DTLS session, or TLS on the connection. */
     val peerIdentity: PeerIdentity get() = link.peerIdentity
 
+    /** Whether what comes from [peer] is known to be from the client itself ([PeerLink.isFromPeer]). */
+    val isFromClient: Boolean get() = link.isFromPeer
+
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())
 
@@ -444,8 +518,8 @@ internal class ServerObservation(
     var isActive: Boolean = true
         private set
 
-    @Volatile
-    private var outstanding: Delivery? = null
+    /** The notification on its way. Set under [mutex], but [onOutcome] clears it without. */
+    private val outstanding = AtomicReference<Delivery?>(null)
 
     @Volatile
     private var scheduled = false
@@ -499,7 +573,7 @@ internal class ServerObservation(
     suspend fun onRegistrationSent(delivery: Delivery?, confirmable: Boolean, now: Duration) {
         val changed = mutex.withLock {
             // On a multi-threaded dispatcher the ACK may already have been processed.
-            outstanding = delivery?.takeIf { it.isOutstanding }
+            outstanding.store(delivery?.takeIf { it.isOutstanding })
             if (confirmable) policy.sent(confirmable = true, now)
             registrationSent = true
             hasNews()
@@ -513,8 +587,9 @@ internal class ServerObservation(
             server.observations.remove(this, reason, detail)
             return
         }
-        if (outstanding !== delivery) return
-        outstanding = null
+        // In one step, or this could clear the next one, which a change sends at the same time: nobody would then send
+        // what that one was superseded by.
+        if (!outstanding.compareAndSet(delivery, null)) return
         // A replacement that never went out, or a change while a NON held the slot: send the latest.
         if (delivery.isSuperseded) resendDue = true
         if (hasNews()) schedule()
@@ -635,7 +710,7 @@ internal class ServerObservation(
         if (body != null && !body.isSettled(now, server.config.nonConfirmableNotificationInterval)) return@withLock
         // Recorded transmissions that completed meanwhile (an outcome raced the recording) no longer count. A
         // Non-confirmable one holds the slot until onOutcome, which sends the latest state.
-        val current = outstanding?.takeIf { it.isOutstanding }
+        val current = outstanding.load()?.takeIf { it.isOutstanding }
         if (current != null && !current.isConfirmable) return@withLock
         resendDue = false
         // RFC 9175 §2.4 item 3: a body to an address that is not verified (any more) waits for every ACK. Only a
@@ -661,7 +736,7 @@ internal class ServerObservation(
             // RFC 7641 §4.5.1: a Non-confirmable notification holds the client's NSTART slot this long.
             val slotHold = if (confirmable) null else server.config.nonConfirmableNotificationInterval
             // If its outcome arrives before this assignment, isOutstanding is false and the next change sends anew.
-            outstanding = link.notify(notification, confirmable, this, slotHold)
+            outstanding.store(link.notify(notification, confirmable, this, slotHold))
             policy.sent(confirmable, now)
             refusals = 0
         } catch (e: CoapException) {

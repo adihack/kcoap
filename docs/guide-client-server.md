@@ -213,12 +213,26 @@ suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiator
     peers.install(client, server, OscoreClient(session.oscore))
 }
 
-client.keepObserving("coap://192.0.2.1/state", 60.seconds) { runEdhoc(client, server, config, peers) }
+/** As [runEdhoc], and again as long as the server is busy, or away behind a proxy. */
+suspend fun renewKeys(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
+    while (true) {
+        try {
+            return runEdhoc(client, server, config, peers)
+        } catch (failure: EdhocException) {
+            if (!failure.isTransient) throw failure
+        }
+        delay(5.seconds)
+    }
+}
+
+client.keepObserving("coap://192.0.2.1/state", 60.seconds) { renewKeys(client, server, config, peers) }
 ```
 
-A handshake that gets no answer is tried again. One that fails, since the server does not trust the client any more or
-cannot be trusted itself, ends the flow with its `EdhocException`. That is why this is `run()` and not `runCombined()`,
-where the client would learn of a refusal with its next request only and try again without end.
+A handshake that gets no answer is tried again. So is one that the server has no place for now, that a restart of the
+server cut in two, or that a [proxy](#a-proxy-for-other-servers) could not deliver: `isTransient` tells those from a
+refusal. One that fails, since the server does not trust the client any more or cannot be trusted itself, ends the flow
+with its `EdhocException`. That is why this is `run()` and not `runCombined()`, where the client would learn of a refusal
+with its next request only and try again without end.
 
 ### Errors
 
@@ -288,9 +302,10 @@ fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
   in memory in plaintext until it is evicted, so call `clearCache()` when a user signs out.
 - **Bounds.** `maxEntries` (256) and `maxBytes` (4 MiB, with options and bookkeeping counted) bound it; the response used
   longest ago goes first, and a larger one is not kept.
-- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), with a block or an observation of their
-  own, or to a proxy. A body that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so
-  validating it brings the whole body again.
+- **Not cached:** errors; requests with a condition (If-Match, If-None-Match), or with a block, an observation, a
+  Proxy-Scheme or a Proxy-Uri of their own. Those of a client with `proxy` are cached, for each server apart. A body
+  that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so validating it brings the
+  whole body again.
 
 ## Client and server on one port
 
@@ -332,10 +347,10 @@ class DeviceApi(private val security: ClientMessageSecurity) {
 ```
 
 `requestTimeout = requestTimeout` with a property of your class compiles and sets nothing. Where that would weaken
-security it does not compile: `security` of the client's configuration, `access` and `freshness` of a resource and
-`payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is nearer than
-the option, so with one of those `this.security = security` sets the option.) Values are checked when the configuration
-is built, which throws `IllegalArgumentException` for one out of range.
+security it does not compile: `security` and `proxy` of the client's configuration, `access` and `freshness` of a
+resource and `payloadDumps` of the logging configuration can be set but not read. (A local variable or a parameter is
+nearer than the option, so with one of those `this.security = security` sets the option.) Values are checked when the
+configuration is built, which throws `IllegalArgumentException` for one out of range.
 
 `TransmissionParameters` holds RFC 7252 §4.8's ACK_TIMEOUT, ACK_RANDOM_FACTOR, MAX_RETRANSMIT, NSTART,
 PROBING_RATE and MAX_LATENCY and derives EXCHANGE_LIFETIME and the other §4.8.2 values. Interceptors see
@@ -656,7 +671,9 @@ suspend fun readThroughGateway(scope: CoroutineScope, port: Int, device: String)
 The client asks for the device's URI as if it reached it. Observing, transfers in blocks, the response cache, OSCORE and
 EDHOC work as without a proxy, and `PeerSecurity` keeps a protection for each server. Over UDP a Non-confirmable `send`
 may be answered with the question for the client's address, which `CoapClient` answers by sending it again. If that
-question is lost, so is the update, and nobody hears of it: send what matters Confirmable.
+question is lost, so is the update, and nobody hears of it: send what matters Confirmable. Even then `send` returns once
+the proxy has the request, unless the device answers within a second. A device that is off, or has lost its keys in a
+restart, goes unnoticed, so ask for a response from time to time.
 
 **Everybody who reaches the proxy reaches what its policy permits**, with the proxy's address and from inside your
 network. So:

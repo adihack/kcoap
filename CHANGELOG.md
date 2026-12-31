@@ -16,6 +16,9 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 
 - Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
+- A server can trust the issuer of its devices' tokens (CWT) in EDHOC, instead of a list of their keys.
+- Post-quantum EDHOC runs on every target, with the new module `kcoap-crypto-pq`. Nobody outside has audited it.
+- Linux on 64-bit ARM is a target.
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
 - OSCORE with a pre-shared key works after a restart without stored state.
 - A server can be a CoAP proxy, and a client can use one: a page in a browser reaches a device that speaks UDP.
@@ -29,9 +32,10 @@ marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
-proxies that cache, and reverse proxies. kcoap has run on Android emulators and the iOS simulator, but not on a physical
-phone, and nobody outside the project has audited it. The [README](README.md#protocol-support) has the state of each
-protocol, the [checklist](docs/checklist.md) every open point.
+proxies that cache or speak HTTP, and reverse proxies; OSCORE over HTTP; and the reverse message flow of EDHOC. kcoap
+has run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has
+audited it. The [README](README.md#protocol-support) has the state of each protocol, the
+[checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
@@ -60,6 +64,8 @@ CoAP servers (kcoap-coap):
   client that has many now loses its own first. On a server with message security, clients that nothing verified, such
   as those of the EDHOC resource, have places of their own. *Migration:* the bodies of such a server can take twice the
   memory; lower `CoapServerConfig.maxConcurrentTransfers` or `maxRequestBodySize` where that is too much.
+- **A flood of requests from forged addresses that ask for no response could keep the POSTs of everybody out** for four
+  minutes, although the server refused each of them.
 - **With Q-Block on, strangers could refuse the uploads of clients that message security had verified, and make a POST
   of theirs run twice**, where a resource is open to all. Clients that nothing verified have places of their own here,
   too. And over TCP, TLS and WebSockets one upload could take several times the memory that `maxRequestBodySize`
@@ -160,6 +166,9 @@ EDHOC, COSE and cryptography:
   and call `destroy()` on the session yourself, as on one from `EdhocInitiator` or `EdhocResponder`. For keys that you
   bring, call the new `SecurityContextParameters.destroy()` after `derive`. (kcoap-crypto, kcoap-edhoc,
   kcoap-edhoc-oscore, kcoap-oscore)
+- **On ARM processors a private key could be read as zeros**, a key that everybody knows, when one thread destroyed it
+  while another was using it. Phones, Macs and most small computers have such processors. A copy of the key is whole
+  now, or there is none. (kcoap-crypto)
 - **On the JVM and Android a missing algorithm looked like a forgery.** Valid messages were refused where the platform
   has no ChaCha20-Poly1305 or Ed25519, as on old Android versions. (kcoap-crypto-default)
 - **`CryptoBackend.keyAgreement` accepted X25519 and X448 keys of low order**, which give a shared secret of zeros, and
@@ -243,6 +252,10 @@ Requests and resources:
 - **`request` and `observe` refuse a No-Response option that suppresses every response**, with
   `IllegalArgumentException`: where the server did as asked, the call timed out. *Migration:* use the new
   `CoapClient.send`.
+- **`PeerSecurity` no longer takes the protection of a proxy for the servers behind it.** A request in which the
+  application wrote Proxy-Scheme or Proxy-Uri itself fails with `Reason.SECURITY`, with `allowUnprotected` too.
+  *Migration:* set the new `CoapClientConfig.proxy` instead of the options, and install the protection with the URI of
+  the server.
 - **`CoapUri` refuses what no request can carry**: user information, percent-encodings that are not UTF-8, `.` or `..`
   hidden as `%2E`, and a host, segment or parameter of more than 255 bytes. `999.1.1.1` and `010.0.0.1` are names to
   it, not addresses. *Migration:* use the functions that end in `OrNull` for names that come from users.
@@ -289,11 +302,15 @@ Names and parameters:
   `loggerFactory`.** *Migration:* pass them by name.
 - **`EdhocServer.handle` needs the Echo option of the request**, so that an EDHOC resource of your own is protected from
   floods too. *Migration:* `handle(payload, peer, request.options.echo)`.
+- **Java has to catch the `KcoapException` of functions that read bytes**, such as `Cbor.decode`, `CoseKey.fromCbor`
+  and `X509Certificate.parse`, and of `resolve` of a `CredentialResolver` or `EndpointResolver`. They list it in `@Throws`
+  now, so Swift can catch it; a malformed message ended the process there. *Migration:* catch or declare it.
 - **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the
   [API reference](https://adihack.github.io/kcoap/) shows each default. It is false for `custody` of `ping` and
   `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and `receiveBufferSize` of
   `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of `CborReader`,
-  `Cbor.decode` and `decodeSequence`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
+  `Cbor.decode` and `decodeSequence`. For `CwtClaimsSet`, which has all claims now, they are null, an empty list for
+  `audience` and an empty `CborMap` for `otherClaims`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
   `ReliableTransportConfig` and `CoapServerConfig` have new ones too. Java can no longer call the constructor of
   `TlsClientConfig` with parameters, since one is a `Duration` now: write that call in Kotlin.
 
@@ -311,7 +328,8 @@ Certificates and keys:
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
-  valid, and `CoseKey` a curve that does not belong to the key type. *Migration:* catch the exceptions there.
+  valid, and `CoseKey` a curve that does not belong to the key type. `CoseKey.fromCbor` also refuses a key that still
+  has its private part, which a credential made of it would send to every peer. *Migration:* catch the exceptions there.
 - **`SecurityContext.derive` and `EdhocSession.oscoreContext` throw an `OscoreException` with `CONTEXT_NOT_DERIVED`**
   when the sequence number store or the crypto backend fails, or the platform lacks the AEAD. *Migration:* catch that,
   and look at its `cause`.
@@ -384,6 +402,9 @@ Security:
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
   observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
   its own. For devices with tokens, `clientOf` says what stays the same when a token is renewed.
+- **`EdhocException.isTransient`** tells a server that is busy or failed itself, and a proxy that did not reach it, from
+  a refusal, so that an application that observes for good knows which handshake to try again
+  ([guide](docs/guide-client-server.md#observing-for-good)).
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central
@@ -398,9 +419,7 @@ Everything else:
   `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
   cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
   for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
-  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in
-  `PeerSecurity` that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set
-  `proxy` instead of the options, and install the protection with the URI of the server.
+  A client that wrote the options for the proxy itself [has to change](#changed-breaking).
 - **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
   `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
   that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server,
@@ -430,9 +449,8 @@ Everything else:
   not on such a board ([what a device needs](docs/platforms.md#a-device-with-arm-linux)).
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
-  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
-  `expirationTime`, `notBefore` and `issuedAt` of a `CwtClaimsSet`. kcoap does **not** check the times of a claims
-  set; the KDoc shows how to.
+  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`. **Nobody checks the times of a CCS**, a
+  claims set without a signature; the KDoc of `CwtClaimsSet` shows how to. For a token `TrustedIssuers` does.
 - **Independent peers for EDHOC over CoAP**, which 0.1.0 had tested against itself only: CI runs the EDHOC + OSCORE
   request (RFC 9668) in both roles against Eclipse Californium and aiocoap. libcoap and aiocoap also run over a path
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
@@ -461,7 +479,7 @@ Everything else:
   ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 328 944 bytes (358 627 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 358 824 bytes (366 358 with gzip).
 
 ### Fixed
 
@@ -471,8 +489,13 @@ CoAP:
   PUT, PATCH, iPATCH or FETCH requests all but one failed, or got blocks of another one's answer. They carry a
   Request-Tag of about 4 bytes now. Several GETs of a resource that changes with every read all come to an end.
 - **A FETCH never gets the answer to another query.** Two with different bodies shared an observation.
+- **Nor does a GET with a body, to which CoAP gives no meaning but a server may.** Next to another GET of the resource,
+  one of the two could get the rest of the other one's answer; it shared that one's observation, and a download that
+  started over asked without the body. It has a Request-Tag of its own now, and its body in the request for each block.
 - **Uploads in blocks work with If-None-Match and No-Response**, and a server answers 4.08 when a block comes again
   with other bytes.
+- **A large upload under OSCORE gets through a proxy on TCP or WebSockets to a server on UDP**, which answered 4.00 to
+  blocks that are for connections only.
 - **An upload in blocks reaches a handler that asks for an Echo value itself.** The client repeated only the last block
   with the value, which the server refused; now all go again, with Q-Block too.
 - **A request answers two Echo challenges in a row**, such as that of OSCORE after a restart of the server and then one
@@ -498,6 +521,10 @@ CoAP:
 - **A failure on one message no longer harms others**: one response that could not be protected closed a whole
   connection, or the UDP endpoint.
 - **A listener goes on after a failed `accept`**, for example when the process had no file descriptor left.
+- **Things that happen in the same moment no longer undo each other**, where several threads run. A request on a
+  connection that had just become ready waited until it closed. A client forgot the Hold-Off of a server that closed the
+  connection right after its Release. An observer could miss the latest state when its acknowledgement and the next
+  change came together. And closing a `CoapServer` twice cut off the next one on the same endpoint.
 - **Two busy peers on one connection no longer stop reading each other**, and a slow link is not taken for a dead one,
   down to about 17 KB/s.
 - **A request names the address of its URI when a resolver sends it to another one**, in Uri-Host and Uri-Port.
@@ -516,13 +543,18 @@ CoAP:
 - **`CoapUri.parse` keeps emoji** next to a percent-encoding, and does not read `coap://h:80x/` as port 80.
 - **`CoapUri.toString` encodes every host that is no address.** One with a colon, which a peer can put into Uri-Host, went
   into logs as it was, line breaks included.
-- **With several log sinks, one that throws no longer keeps the record from the others.**
+- **With several log sinks, one that throws no longer keeps the record from the others.** And changes that several
+  threads make with `KcoapLogging.configure` at once are all kept.
 
 OSCORE and EDHOC:
 
 - **The EDHOC + OSCORE request (RFC 9668) no longer loses the handshake** when the first request is lost, cancelled or
   too large. *Migration:* make the first request a short, Confirmable one, since the others wait for its answer. That
   wait does not count towards `requestTimeout`, so put a `withTimeout` around a call that must end in time.
+- **`EdhocServer` takes C_R from `connectionIdentifiers` of its configuration**, which it ignored. A server behind a proxy
+  wants a longer one than the random byte that is the default, or anybody can end the handshakes of others there
+  ([operating](docs/operating.md#a-coap-proxy-for-devices)). *Migration:* a server whose configuration has a `fixed` one
+  completes one handshake only; leave it out.
 - **With Q-Block on, the first request after an EDHOC handshake can have a large body**, for one more round trip. The
   handshake was lost, or the upload refused, since blocks got to the server before the last EDHOC message.
 - **A transfer in blocks ends in the security context it began in** when a new EDHOC handshake replaces that meanwhile.
@@ -534,6 +566,8 @@ OSCORE and EDHOC:
 - **An ID Context of more than 255 bytes that requests should carry is refused at once**, not at the first request.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
+- **An `EdhocSession` that is destroyed during a `keyUpdate` stays destroyed**, and of two updates at the same time one
+  fails with an `IllegalStateException`. They could leave keys that the peer does not have.
 - **Several credentials with one `kid` are all tried**, also when one of them has a key that is off its curve.
 
 Sockets:
