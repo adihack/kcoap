@@ -353,6 +353,31 @@ class X509PathValidatorTest {
         assertFailsWith<IllegalArgumentException> { validator(pki.root.authority("X") { subject = sequence() }) }
     }
 
+    /**
+     * Under the identity of Ed25519 the same signature verifies for everything, and nobody has a private key for it. So
+     * whoever sees such an authority's certificate could issue others in its name.
+     */
+    @Test
+    fun aKeyThatAnybodyCanSignForIsRefused() = runTest {
+        val identity = "01".hexToBytes() + ByteArray(31)
+        val ed25519 = TestIssuer.keyAlgorithm(KeyType.ED25519)
+        val withIdentity: CertificateFields.() -> Unit = {
+            subjectPublicKeyInfo = TestCertificates.subjectPublicKeyInfo(ed25519, identity)
+        }
+        val pki = pki(authorityChange = withIdentity)
+        val forged = pki.chain {
+            signatureAlgorithm = ed25519
+            signature = { identity + ByteArray(32) }
+        }
+        val detail = "low order"
+        validator(pki.root).refuses(CertificateRefusal.UNSUPPORTED, forged, detail, "an authority")
+        val mistake = assertFailsWith<IllegalArgumentException> { validator(pki.authority) }
+        assertTrue(detail in mistake.message.orEmpty(), mistake.message)
+        // Of a device, for what the application does with the certificate that comes back.
+        val device = listOf(pki.root.issue("device", pki.device, withIdentity))
+        validator(pki.root).refuses(CertificateRefusal.UNSUPPORTED, device, detail, "a device")
+    }
+
     /** RFC 5280 §4.2.1.9, §6.1.4 (l) and (m): each limit counts the authorities after its own certificate. */
     @Test
     fun pathLengthsAreEnforced() = runTest {
