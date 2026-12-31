@@ -34,10 +34,14 @@ class EndpointFuzzTest {
     }
 
     @Test
-    fun clientsOfAProxyGetTheirOwnAnswers() = runTest { fuzz("proxyLoss", 1L..ROUNDS) { proxyLossRound(it) } }
+    fun clientsOfAProxyGetTheirOwnAnswers() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("proxyLoss", 1L..ROUNDS) { proxyLossRound(it) }
+    }
 
     @Test
-    fun aProxySurvivesChangedMessages() = runTest { fuzz("proxyChanges", 1L..ROUNDS) { proxyChangesRound(it) } }
+    fun aProxySurvivesChangedMessages() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("proxyChanges", 1L..ROUNDS) { proxyChangesRound(it) }
+    }
 
     private companion object {
         const val ROUNDS = 8L
