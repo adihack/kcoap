@@ -1,7 +1,10 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.common.SecretGuard
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.CryptoBackend
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * The output of a completed EDHOC session (RFC 9528 §4.1.3, §4.2): PRK_out, the EDHOC_Exporter for
@@ -11,12 +14,13 @@ import dev.kcoap.crypto.CryptoBackend
  * §5.4.2 advises the Initiator not to persist the keys until message_4 or a protected message from the
  * Responder has been verified.
  *
- * Not thread-safe: [keyUpdate] replaces the keys in place, so callers serialize access. `toString()` never
- * shows key material.
- *
  * After [destroy], every call that reads or derives key material throws [IllegalStateException]: the
- * wiped keys would otherwise derive predictable OSCORE secrets.
+ * wiped keys would otherwise derive predictable OSCORE secrets. A call that runs at the same time as [destroy] or
+ * [keyUpdate] on another thread uses whole keys or throws. But two calls may then use the keys before and after an
+ * update, and an OSCORE context takes several: whoever updates the keys of a session keeps its other calls out
+ * meanwhile, with a `Mutex` for example. `toString()` never shows key material.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class EdhocSession internal constructor(
     /** This endpoint's role. */
     public val role: EdhocRole,
@@ -37,9 +41,20 @@ public class EdhocSession internal constructor(
     crypto: CryptoBackend,
 ) {
     private val keySchedule = KeySchedule(cipherSuite, crypto)
-    private var prkOutBytes = prkOut.copyOf()
-    private var prkExporterBytes = prkExporter.copyOf()
-    private var isDestroyed = false
+
+    /** PRK_out and PRK_exporter until the next [keyUpdate]. */
+    private class Keys(private val prkOut: ByteArray, private val prkExporter: ByteArray) {
+        private val guard = SecretGuard(prkOut, prkExporter)
+
+        fun prkOut(): ByteArray? = guard.read { prkOut.copyOf() }
+
+        fun prkExporter(): ByteArray? = guard.read { prkExporter.copyOf() }
+
+        fun destroy(): Unit = guard.destroy()
+    }
+
+    /** Null once this is [destroyed][destroy]. */
+    private val keys = AtomicReference<Keys?>(Keys(prkOut.copyOf(), prkExporter.copyOf()))
 
     /** The connection identifier this endpoint chose, which with OSCORE is its Recipient ID (RFC 9528 §3.3.3). */
     public val ownConnectionIdentifier: ConnectionIdentifier
@@ -54,20 +69,14 @@ public class EdhocSession internal constructor(
      *
      * @throws IllegalStateException after [destroy].
      */
-    public fun prkOut(): ByteArray {
-        checkNotDestroyed()
-        return prkOutBytes.copyOf()
-    }
+    public fun prkOut(): ByteArray = read { it.prkOut() }
 
     /**
      * A copy of PRK_exporter = EDHOC_KDF( PRK_out, 10, h'', hash_length ) (RFC 9528 §4.1.3). Secret.
      *
      * @throws IllegalStateException after [destroy].
      */
-    public fun prkExporter(): ByteArray {
-        checkNotDestroyed()
-        return prkExporterBytes.copyOf()
-    }
+    public fun prkExporter(): ByteArray = read { it.prkExporter() }
 
     /**
      * `EDHOC_Exporter( exporter_label, context, length ) = EDHOC_KDF( PRK_exporter, exporter_label, context,
@@ -78,8 +87,12 @@ public class EdhocSession internal constructor(
     public suspend fun exporter(label: Int, context: ByteArray, length: Int): ByteArray {
         require(label >= 0) { "Exporter labels are unsigned, got $label" }
         require(length > 0) { "Exporter output must not be empty" }
-        checkNotDestroyed()
-        return keySchedule.kdf(prkExporterBytes, label, context, length)
+        val prk = prkExporter()
+        return try {
+            keySchedule.kdf(prk, label, context, length)
+        } finally {
+            prk.wipe()
+        }
     }
 
     /**
@@ -105,20 +118,27 @@ public class EdhocSession internal constructor(
      * and PRK_exporter is derived anew. The old keys are wiped, which is what gives forward secrecy; keys
      * already exported from them are the caller's to delete. Both parties must use the same [context].
      *
-     * @throws IllegalStateException after [destroy].
+     * @throws IllegalStateException after [destroy], or when another update or [destroy] came first at the same time.
      */
     public suspend fun keyUpdate(context: ByteArray) {
-        checkNotDestroyed()
-        val newPrkOut = keySchedule.keyUpdate(prkOutBytes, context)
-        val newPrkExporter = try {
-            keySchedule.prkExporter(newPrkOut)
+        val old = keys.load() ?: gone()
+        val prkOut = old.prkOut() ?: gone()
+        val newPrkOut = try {
+            keySchedule.keyUpdate(prkOut, context)
+        } finally {
+            prkOut.wipe()
+        }
+        val new = try {
+            Keys(newPrkOut, keySchedule.prkExporter(newPrkOut))
         } catch (e: Throwable) {
             newPrkOut.wipe()
             throw e
         }
-        wipeAll(prkOutBytes, prkExporterBytes)
-        prkOutBytes = newPrkOut
-        prkExporterBytes = newPrkExporter
+        if (!keys.compareAndSet(old, new)) {
+            new.destroy()
+            gone()
+        }
+        old.destroy()
     }
 
     /**
@@ -126,12 +146,20 @@ public class EdhocSession internal constructor(
      * again does nothing.
      */
     public fun destroy() {
-        isDestroyed = true
-        prkOutBytes.wipe()
-        prkExporterBytes.wipe()
+        keys.exchange(null)?.destroy()
     }
 
-    private fun checkNotDestroyed() = check(!isDestroyed) { "The EDHOC session was destroyed" }
+    /** What [copy] takes of the current keys. An update wipes the old ones after it put the new ones in their place. */
+    private inline fun read(copy: (Keys) -> ByteArray?): ByteArray {
+        while (true) {
+            val copied = copy(keys.load() ?: gone())
+            if (copied != null) return copied
+        }
+    }
+
+    private fun gone(): Nothing = throw IllegalStateException(
+        if (keys.load() == null) "The EDHOC session was destroyed" else "The keys were updated meanwhile",
+    )
 
     override fun toString(): String =
         "EdhocSession($role, method ${method.value}, suite ${cipherSuite.value}, " +

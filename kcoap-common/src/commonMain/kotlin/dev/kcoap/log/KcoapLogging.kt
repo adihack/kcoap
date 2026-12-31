@@ -1,6 +1,7 @@
 package dev.kcoap.log
 
-import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Creates [Logger]s that read their configuration from one place.
@@ -32,25 +33,31 @@ public class LoggerFactory(private val configSource: () -> LogConfig) {
  * }
  * ```
  */
+@OptIn(ExperimentalAtomicApi::class)
 public object KcoapLogging {
-    @Volatile
-    private var current: LogConfig = LogConfig.Default
+    private val current = AtomicReference(LogConfig.Default)
 
-    public val config: LogConfig get() = current
+    public val config: LogConfig get() = current.load()
 
-    /** Applies [block] to a copy of the current configuration and makes the result current. */
+    /**
+     * Applies [block] to a copy of the current configuration and makes the result current. It runs again when another
+     * thread changed the configuration at the same time, so that neither change is lost.
+     */
     public fun configure(block: LogConfig.Builder.() -> Unit) {
-        current = current.toBuilder().apply(block).build()
+        while (true) {
+            val before = current.load()
+            if (current.compareAndSet(before, before.toBuilder().apply(block).build())) return
+        }
     }
 
     /** Replaces the configuration. */
     public fun use(config: LogConfig) {
-        current = config
+        current.store(config)
     }
 
     /** Back to [LogConfig.Default]. */
     public fun reset() {
-        current = LogConfig.Default
+        current.store(LogConfig.Default)
     }
 
     public fun logger(tag: String): Logger = LoggerFactory.Global.logger(tag)
