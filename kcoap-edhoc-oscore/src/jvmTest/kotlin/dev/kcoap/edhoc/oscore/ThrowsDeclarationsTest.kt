@@ -9,6 +9,11 @@ import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.common.KcoapException
+import dev.kcoap.cose.CoseEncrypt0
+import dev.kcoap.cose.CoseMac0
+import dev.kcoap.cose.CoseSign1
+import dev.kcoap.cose.Cwt
+import dev.kcoap.cose.CwtValidator
 import dev.kcoap.edhoc.EdhocInitiator
 import dev.kcoap.edhoc.EdhocResponder
 import dev.kcoap.oscore.SecurityContext
@@ -114,6 +119,18 @@ class ThrowsDeclarationsTest {
     fun deriveAndOscoreContextListKcoapExceptionAndCancellation() {
         assertDeclares(runtimeFailures, SecurityContext.Companion::class.java.methodsNamed("derive"))
         assertDeclares(runtimeFailures, Class.forName("dev.kcoap.edhoc.oscore.OscoreFromEdhocKt").methodsNamed("oscoreContext"))
+    }
+
+    @Test
+    fun coseMessagesAndTokensListKcoapExceptionAndCancellation() {
+        assertDeclares(runtimeFailures, CoseSign1::class.java.methodsNamed("verify"))
+        assertDeclares(runtimeFailures, CoseSign1.Companion::class.java.methodsNamed("sign"))
+        assertDeclares(runtimeFailures, CoseMac0::class.java.methodsNamed("verify"))
+        assertDeclares(runtimeFailures, CoseMac0.Companion::class.java.methodsNamed("create"))
+        assertDeclares(runtimeFailures, CoseEncrypt0::class.java.methodsNamed("decrypt"))
+        assertDeclares(runtimeFailures, CoseEncrypt0.Companion::class.java.methodsNamed("encrypt"))
+        assertDeclares(runtimeFailures, Cwt::class.java.methodsNamed("sign", "mac"))
+        assertDeclares(runtimeFailures, CwtValidator::class.java.methodsNamed("validate"))
     }
 
     /** URIs are often typed in, so Swift catches a malformed one: a mistake that only the functions that parse list. */

@@ -87,7 +87,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The Bouncy Castle backend: ML-KEM and ML-DSA, and what Android's own providers lack |
 | [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) | The conformance suite every crypto backend's tests extend: the capability contract, NIST's ACVP vectors, the capability report per target |
 | [kcoap-cbor](../kcoap-cbor/README.md) | CBOR and CBOR sequences |
-| [kcoap-cose](../kcoap-cose/README.md) | The COSE structures and key formats OSCORE and EDHOC need |
+| [kcoap-cose](../kcoap-cose/README.md) | COSE messages, keys and CBOR Web Tokens |
 | [kcoap-transport](../kcoap-transport/README.md) | The seam between protocol code and the network: transports, endpoints, schemes |
 | [kcoap-transport-ktor](../kcoap-transport-ktor/README.md) | UDP and TCP transports on ktor-network, and `coaps+tcp` over TLS, client and server, on the JVM and Android |
 | [kcoap-transport-ktor-websocket](../kcoap-transport-ktor-websocket/README.md) | The WebSocket client transport, browsers included |

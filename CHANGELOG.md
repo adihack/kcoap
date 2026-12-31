@@ -302,6 +302,8 @@ Certificates and keys:
   and look at its `cause`.
 - **`TrustedCredentials.resolve` throws `EdhocException` for a certificate that it cannot use.** *Migration:* catch
   that instead of `CertificateFormatException`.
+- **`CwtClaimsSet.confirmationKey` can be null**, since a claims set without a key decodes now. EDHOC still refuses one
+  as a credential. *Migration:* handle null where your code reads the key.
 - **`CborMap.sortedDeterministically()` also sorts the maps inside.** *Migration:* make hashes and signatures of such
   a map again.
 
@@ -334,6 +336,10 @@ Security:
 - **COSE messages** (RFC 9052) for one signer or recipient: `CoseSign1`, `CoseMac0` and `CoseEncrypt0`. The key decides
   on the algorithm, never the message, and a message whose algorithm is not protected is refused
   ([messages](kcoap-cose/README.md#messages)).
+- **CBOR Web Tokens** (CWT, RFC 8392): `Cwt` signs and MACs them, and `TrustedIssuers` validates them by the keys of the
+  issuers you name, with the audience, the times and the subject. **No revocation**, and a token with a floating-point
+  time is refused ([tokens](kcoap-cose/README.md#tokens)). `CwtClaimsSet` has every claim of RFC 8392 now, and a key ID
+  alone in `cnf`.
 - **`KtorTlsListener`**, a `coaps+tcp` server on the JVM and Android, with optional or required client certificates that
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).

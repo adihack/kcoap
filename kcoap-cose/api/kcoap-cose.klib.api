@@ -46,6 +46,23 @@ final enum class dev.kcoap.cose/CoseKeyType : kotlin/Enum<dev.kcoap.cose/CoseKey
     }
 }
 
+final enum class dev.kcoap.cose/CwtRefusal : kotlin/Enum<dev.kcoap.cose/CwtRefusal> { // dev.kcoap.cose/CwtRefusal|null[0]
+    enum entry AUDIENCE // dev.kcoap.cose/CwtRefusal.AUDIENCE|null[0]
+    enum entry OTHER // dev.kcoap.cose/CwtRefusal.OTHER|null[0]
+    enum entry SIGNATURE // dev.kcoap.cose/CwtRefusal.SIGNATURE|null[0]
+    enum entry SUBJECT // dev.kcoap.cose/CwtRefusal.SUBJECT|null[0]
+    enum entry UNREADABLE // dev.kcoap.cose/CwtRefusal.UNREADABLE|null[0]
+    enum entry UNSUPPORTED // dev.kcoap.cose/CwtRefusal.UNSUPPORTED|null[0]
+    enum entry UNTRUSTED // dev.kcoap.cose/CwtRefusal.UNTRUSTED|null[0]
+    enum entry VALIDITY // dev.kcoap.cose/CwtRefusal.VALIDITY|null[0]
+
+    final val entries // dev.kcoap.cose/CwtRefusal.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kcoap.cose/CwtRefusal> // dev.kcoap.cose/CwtRefusal.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kcoap.cose/CwtRefusal // dev.kcoap.cose/CwtRefusal.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kcoap.cose/CwtRefusal> // dev.kcoap.cose/CwtRefusal.values|values#static(){}[0]
+}
+
 final enum class dev.kcoap.cose/MacAlgorithm : kotlin/Enum<dev.kcoap.cose/MacAlgorithm> { // dev.kcoap.cose/MacAlgorithm|null[0]
     enum entry HMAC_256_256 // dev.kcoap.cose/MacAlgorithm.HMAC_256_256|null[0]
     enum entry HMAC_256_64 // dev.kcoap.cose/MacAlgorithm.HMAC_256_64|null[0]
@@ -65,6 +82,21 @@ final enum class dev.kcoap.cose/MacAlgorithm : kotlin/Enum<dev.kcoap.cose/MacAlg
 
     final object Companion { // dev.kcoap.cose/MacAlgorithm.Companion|null[0]
         final fun fromCoseId(kotlin/Int): dev.kcoap.cose/MacAlgorithm? // dev.kcoap.cose/MacAlgorithm.Companion.fromCoseId|fromCoseId(kotlin.Int){}[0]
+    }
+}
+
+abstract fun interface dev.kcoap.cose/CwtValidator { // dev.kcoap.cose/CwtValidator|null[0]
+    abstract suspend fun validate(kotlin/ByteArray): dev.kcoap.cose/CwtValidation // dev.kcoap.cose/CwtValidator.validate|validate(kotlin.ByteArray){}[0]
+}
+
+abstract fun interface dev.kcoap.cose/ExpectedSubject { // dev.kcoap.cose/ExpectedSubject|null[0]
+    abstract suspend fun matches(dev.kcoap.cose/CwtClaimsSet): kotlin/Boolean // dev.kcoap.cose/ExpectedSubject.matches|matches(dev.kcoap.cose.CwtClaimsSet){}[0]
+
+    final object Companion { // dev.kcoap.cose/ExpectedSubject.Companion|null[0]
+        final val NotChecked // dev.kcoap.cose/ExpectedSubject.Companion.NotChecked|{}NotChecked[0]
+            final fun <get-NotChecked>(): dev.kcoap.cose/ExpectedSubject // dev.kcoap.cose/ExpectedSubject.Companion.NotChecked.<get-NotChecked>|<get-NotChecked>(){}[0]
+
+        final fun named(kotlin/String, kotlin/String? = ...): dev.kcoap.cose/ExpectedSubject // dev.kcoap.cose/ExpectedSubject.Companion.named|named(kotlin.String;kotlin.String?){}[0]
     }
 }
 
@@ -214,12 +246,16 @@ final class dev.kcoap.cose/CoseSign1 { // dev.kcoap.cose/CoseSign1|null[0]
 }
 
 final class dev.kcoap.cose/CwtClaimsSet { // dev.kcoap.cose/CwtClaimsSet|null[0]
-    constructor <init>(kotlin/String?, dev.kcoap.cose/CoseKey) // dev.kcoap.cose/CwtClaimsSet.<init>|<init>(kotlin.String?;dev.kcoap.cose.CoseKey){}[0]
+    constructor <init>(kotlin/String?, dev.kcoap.cose/CoseKey? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.time/Instant? = ..., kotlin.time/Instant? = ..., kotlin.time/Instant? = ..., kotlin/ByteArray? = ..., kotlin/ByteArray? = ..., dev.kcoap.cbor/CborMap = ...) // dev.kcoap.cose/CwtClaimsSet.<init>|<init>(kotlin.String?;dev.kcoap.cose.CoseKey?;kotlin.String?;kotlin.collections.List<kotlin.String>;kotlin.time.Instant?;kotlin.time.Instant?;kotlin.time.Instant?;kotlin.ByteArray?;kotlin.ByteArray?;dev.kcoap.cbor.CborMap){}[0]
 
     final val audience // dev.kcoap.cose/CwtClaimsSet.audience|{}audience[0]
         final fun <get-audience>(): kotlin.collections/List<kotlin/String> // dev.kcoap.cose/CwtClaimsSet.audience.<get-audience>|<get-audience>(){}[0]
     final val confirmationKey // dev.kcoap.cose/CwtClaimsSet.confirmationKey|{}confirmationKey[0]
-        final fun <get-confirmationKey>(): dev.kcoap.cose/CoseKey // dev.kcoap.cose/CwtClaimsSet.confirmationKey.<get-confirmationKey>|<get-confirmationKey>(){}[0]
+        final fun <get-confirmationKey>(): dev.kcoap.cose/CoseKey? // dev.kcoap.cose/CwtClaimsSet.confirmationKey.<get-confirmationKey>|<get-confirmationKey>(){}[0]
+    final val confirmationKeyId // dev.kcoap.cose/CwtClaimsSet.confirmationKeyId|{}confirmationKeyId[0]
+        final fun <get-confirmationKeyId>(): kotlin/ByteArray? // dev.kcoap.cose/CwtClaimsSet.confirmationKeyId.<get-confirmationKeyId>|<get-confirmationKeyId>(){}[0]
+    final val cwtId // dev.kcoap.cose/CwtClaimsSet.cwtId|{}cwtId[0]
+        final fun <get-cwtId>(): kotlin/ByteArray? // dev.kcoap.cose/CwtClaimsSet.cwtId.<get-cwtId>|<get-cwtId>(){}[0]
     final val encoded // dev.kcoap.cose/CwtClaimsSet.encoded|{}encoded[0]
         final fun <get-encoded>(): kotlin/ByteArray // dev.kcoap.cose/CwtClaimsSet.encoded.<get-encoded>|<get-encoded>(){}[0]
     final val expirationTime // dev.kcoap.cose/CwtClaimsSet.expirationTime|{}expirationTime[0]
@@ -230,9 +266,12 @@ final class dev.kcoap.cose/CwtClaimsSet { // dev.kcoap.cose/CwtClaimsSet|null[0]
         final fun <get-issuer>(): kotlin/String? // dev.kcoap.cose/CwtClaimsSet.issuer.<get-issuer>|<get-issuer>(){}[0]
     final val notBefore // dev.kcoap.cose/CwtClaimsSet.notBefore|{}notBefore[0]
         final fun <get-notBefore>(): kotlin.time/Instant? // dev.kcoap.cose/CwtClaimsSet.notBefore.<get-notBefore>|<get-notBefore>(){}[0]
+    final val otherClaims // dev.kcoap.cose/CwtClaimsSet.otherClaims|{}otherClaims[0]
+        final fun <get-otherClaims>(): dev.kcoap.cbor/CborMap // dev.kcoap.cose/CwtClaimsSet.otherClaims.<get-otherClaims>|<get-otherClaims>(){}[0]
     final val subject // dev.kcoap.cose/CwtClaimsSet.subject|{}subject[0]
         final fun <get-subject>(): kotlin/String? // dev.kcoap.cose/CwtClaimsSet.subject.<get-subject>|<get-subject>(){}[0]
 
+    final fun hasCwtId(kotlin/ByteArray): kotlin/Boolean // dev.kcoap.cose/CwtClaimsSet.hasCwtId|hasCwtId(kotlin.ByteArray){}[0]
     final fun toCbor(): dev.kcoap.cbor/CborMap // dev.kcoap.cose/CwtClaimsSet.toCbor|toCbor(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.cose/CwtClaimsSet.toString|toString(){}[0]
 
@@ -241,6 +280,8 @@ final class dev.kcoap.cose/CwtClaimsSet { // dev.kcoap.cose/CwtClaimsSet|null[0]
             final fun <get-CLAIM_AUDIENCE>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_AUDIENCE.<get-CLAIM_AUDIENCE>|<get-CLAIM_AUDIENCE>(){}[0]
         final const val CLAIM_CNF // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_CNF|{}CLAIM_CNF[0]
             final fun <get-CLAIM_CNF>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_CNF.<get-CLAIM_CNF>|<get-CLAIM_CNF>(){}[0]
+        final const val CLAIM_CWT_ID // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_CWT_ID|{}CLAIM_CWT_ID[0]
+            final fun <get-CLAIM_CWT_ID>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_CWT_ID.<get-CLAIM_CWT_ID>|<get-CLAIM_CWT_ID>(){}[0]
         final const val CLAIM_EXPIRATION_TIME // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_EXPIRATION_TIME|{}CLAIM_EXPIRATION_TIME[0]
             final fun <get-CLAIM_EXPIRATION_TIME>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_EXPIRATION_TIME.<get-CLAIM_EXPIRATION_TIME>|<get-CLAIM_EXPIRATION_TIME>(){}[0]
         final const val CLAIM_ISSUED_AT // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_ISSUED_AT|{}CLAIM_ISSUED_AT[0]
@@ -253,8 +294,64 @@ final class dev.kcoap.cose/CwtClaimsSet { // dev.kcoap.cose/CwtClaimsSet|null[0]
             final fun <get-CLAIM_SUBJECT>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CLAIM_SUBJECT.<get-CLAIM_SUBJECT>|<get-CLAIM_SUBJECT>(){}[0]
         final const val CNF_COSE_KEY // dev.kcoap.cose/CwtClaimsSet.Companion.CNF_COSE_KEY|{}CNF_COSE_KEY[0]
             final fun <get-CNF_COSE_KEY>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CNF_COSE_KEY.<get-CNF_COSE_KEY>|<get-CNF_COSE_KEY>(){}[0]
+        final const val CNF_KEY_ID // dev.kcoap.cose/CwtClaimsSet.Companion.CNF_KEY_ID|{}CNF_KEY_ID[0]
+            final fun <get-CNF_KEY_ID>(): kotlin/Int // dev.kcoap.cose/CwtClaimsSet.Companion.CNF_KEY_ID.<get-CNF_KEY_ID>|<get-CNF_KEY_ID>(){}[0]
 
         final fun decode(kotlin/ByteArray): dev.kcoap.cose/CwtClaimsSet // dev.kcoap.cose/CwtClaimsSet.Companion.decode|decode(kotlin.ByteArray){}[0]
+    }
+}
+
+final class dev.kcoap.cose/CwtIssuer { // dev.kcoap.cose/CwtIssuer|null[0]
+    constructor <init>(kotlin/String?, dev.kcoap.cose/CoseKey) // dev.kcoap.cose/CwtIssuer.<init>|<init>(kotlin.String?;dev.kcoap.cose.CoseKey){}[0]
+
+    final val name // dev.kcoap.cose/CwtIssuer.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // dev.kcoap.cose/CwtIssuer.name.<get-name>|<get-name>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.cose/CwtIssuer.toString|toString(){}[0]
+
+    final object Companion { // dev.kcoap.cose/CwtIssuer.Companion|null[0]
+        final fun withSharedKey(kotlin/String?, kotlin/ByteArray, dev.kcoap.cose/MacAlgorithm, kotlin/ByteArray? = ...): dev.kcoap.cose/CwtIssuer // dev.kcoap.cose/CwtIssuer.Companion.withSharedKey|withSharedKey(kotlin.String?;kotlin.ByteArray;dev.kcoap.cose.MacAlgorithm;kotlin.ByteArray?){}[0]
+    }
+}
+
+final class dev.kcoap.cose/TrustedIssuers : dev.kcoap.cose/CwtValidator { // dev.kcoap.cose/TrustedIssuers|null[0]
+    constructor <init>(dev.kcoap.crypto/CryptoBackend, kotlin.collections/List<dev.kcoap.cose/CwtIssuer>, kotlin/String?, dev.kcoap.cose/ExpectedSubject, kotlin.time/Clock = ..., kotlin.time/Duration = ..., kotlin/Boolean = ...) // dev.kcoap.cose/TrustedIssuers.<init>|<init>(dev.kcoap.crypto.CryptoBackend;kotlin.collections.List<dev.kcoap.cose.CwtIssuer>;kotlin.String?;dev.kcoap.cose.ExpectedSubject;kotlin.time.Clock;kotlin.time.Duration;kotlin.Boolean){}[0]
+
+    final val audience // dev.kcoap.cose/TrustedIssuers.audience|{}audience[0]
+        final fun <get-audience>(): kotlin/String? // dev.kcoap.cose/TrustedIssuers.audience.<get-audience>|<get-audience>(){}[0]
+    final val issuers // dev.kcoap.cose/TrustedIssuers.issuers|{}issuers[0]
+        final fun <get-issuers>(): kotlin.collections/List<dev.kcoap.cose/CwtIssuer> // dev.kcoap.cose/TrustedIssuers.issuers.<get-issuers>|<get-issuers>(){}[0]
+    final val subject // dev.kcoap.cose/TrustedIssuers.subject|{}subject[0]
+        final fun <get-subject>(): dev.kcoap.cose/ExpectedSubject // dev.kcoap.cose/TrustedIssuers.subject.<get-subject>|<get-subject>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.cose/TrustedIssuers.toString|toString(){}[0]
+    final suspend fun validate(kotlin/ByteArray): dev.kcoap.cose/CwtValidation // dev.kcoap.cose/TrustedIssuers.validate|validate(kotlin.ByteArray){}[0]
+
+    final object Companion { // dev.kcoap.cose/TrustedIssuers.Companion|null[0]
+        final const val MAX_TOKEN_SIZE // dev.kcoap.cose/TrustedIssuers.Companion.MAX_TOKEN_SIZE|{}MAX_TOKEN_SIZE[0]
+            final fun <get-MAX_TOKEN_SIZE>(): kotlin/Int // dev.kcoap.cose/TrustedIssuers.Companion.MAX_TOKEN_SIZE.<get-MAX_TOKEN_SIZE>|<get-MAX_TOKEN_SIZE>(){}[0]
+    }
+}
+
+sealed class dev.kcoap.cose/CwtValidation { // dev.kcoap.cose/CwtValidation|null[0]
+    final class Refused : dev.kcoap.cose/CwtValidation { // dev.kcoap.cose/CwtValidation.Refused|null[0]
+        constructor <init>(dev.kcoap.cose/CwtRefusal, kotlin/String) // dev.kcoap.cose/CwtValidation.Refused.<init>|<init>(dev.kcoap.cose.CwtRefusal;kotlin.String){}[0]
+
+        final val detail // dev.kcoap.cose/CwtValidation.Refused.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.cose/CwtValidation.Refused.detail.<get-detail>|<get-detail>(){}[0]
+        final val reason // dev.kcoap.cose/CwtValidation.Refused.reason|{}reason[0]
+            final fun <get-reason>(): dev.kcoap.cose/CwtRefusal // dev.kcoap.cose/CwtValidation.Refused.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.cose/CwtValidation.Refused.toString|toString(){}[0]
+    }
+
+    final class Trusted : dev.kcoap.cose/CwtValidation { // dev.kcoap.cose/CwtValidation.Trusted|null[0]
+        constructor <init>(dev.kcoap.cose/CwtClaimsSet) // dev.kcoap.cose/CwtValidation.Trusted.<init>|<init>(dev.kcoap.cose.CwtClaimsSet){}[0]
+
+        final val claims // dev.kcoap.cose/CwtValidation.Trusted.claims|{}claims[0]
+            final fun <get-claims>(): dev.kcoap.cose/CwtClaimsSet // dev.kcoap.cose/CwtValidation.Trusted.claims.<get-claims>|<get-claims>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.cose/CwtValidation.Trusted.toString|toString(){}[0]
     }
 }
 
@@ -287,4 +384,15 @@ final object dev.kcoap.cose/CoseStructures { // dev.kcoap.cose/CoseStructures|nu
     final fun encStructure(kotlin/ByteArray, kotlin/ByteArray, kotlin/String = ...): kotlin/ByteArray // dev.kcoap.cose/CoseStructures.encStructure|encStructure(kotlin.ByteArray;kotlin.ByteArray;kotlin.String){}[0]
     final fun macStructure(kotlin/ByteArray, kotlin/ByteArray, kotlin/ByteArray, kotlin/String = ...): kotlin/ByteArray // dev.kcoap.cose/CoseStructures.macStructure|macStructure(kotlin.ByteArray;kotlin.ByteArray;kotlin.ByteArray;kotlin.String){}[0]
     final fun sigStructure(kotlin/ByteArray, kotlin/ByteArray, kotlin/ByteArray, kotlin/String = ...): kotlin/ByteArray // dev.kcoap.cose/CoseStructures.sigStructure|sigStructure(kotlin.ByteArray;kotlin.ByteArray;kotlin.ByteArray;kotlin.String){}[0]
+}
+
+final object dev.kcoap.cose/Cwt { // dev.kcoap.cose/Cwt|null[0]
+    final const val TAG // dev.kcoap.cose/Cwt.TAG|{}TAG[0]
+        final fun <get-TAG>(): kotlin/Long // dev.kcoap.cose/Cwt.TAG.<get-TAG>|<get-TAG>(){}[0]
+
+    final fun tagged(kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.cose/Cwt.tagged|tagged(kotlin.ByteArray){}[0]
+    final fun untagged(kotlin/ByteArray): kotlin/ByteArray // dev.kcoap.cose/Cwt.untagged|untagged(kotlin.ByteArray){}[0]
+    final fun unverifiedClaims(kotlin/ByteArray): dev.kcoap.cose/CwtClaimsSet // dev.kcoap.cose/Cwt.unverifiedClaims|unverifiedClaims(kotlin.ByteArray){}[0]
+    final suspend fun mac(dev.kcoap.cose/CwtClaimsSet, kotlin/ByteArray, dev.kcoap.cose/MacAlgorithm, dev.kcoap.crypto/CryptoBackend, kotlin/ByteArray? = ...): dev.kcoap.cose/CoseMac0 // dev.kcoap.cose/Cwt.mac|mac(dev.kcoap.cose.CwtClaimsSet;kotlin.ByteArray;dev.kcoap.cose.MacAlgorithm;dev.kcoap.crypto.CryptoBackend;kotlin.ByteArray?){}[0]
+    final suspend fun sign(dev.kcoap.cose/CwtClaimsSet, dev.kcoap.crypto/PrivateKey, dev.kcoap.crypto/CryptoBackend, kotlin/ByteArray? = ...): dev.kcoap.cose/CoseSign1 // dev.kcoap.cose/Cwt.sign|sign(dev.kcoap.cose.CwtClaimsSet;dev.kcoap.crypto.PrivateKey;dev.kcoap.crypto.CryptoBackend;kotlin.ByteArray?){}[0]
 }

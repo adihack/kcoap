@@ -396,7 +396,7 @@ class ErrorHandlingTest {
     @Test
     fun resolvedCredentialMustBeAllowedItsUse() = runTest {
         val (initiatorConfig, responderConfig) = Fixtures.configs(backend, method0, CipherSuite.SUITE_0)
-        val key = responderConfig.credentials.single().credential.claimsSet!!.confirmationKey
+        val key = responderConfig.credentials.single().credential.claimsSet!!.confirmationKey!!
         val wrongOperations = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, keyOperations = setOf(1, 7))
         val wrongAlgorithm = CoseKey(key.keyType, key.curve, key.x, kid = key.kid, algorithm = -7)
         for (restricted in listOf(wrongOperations, wrongAlgorithm)) {

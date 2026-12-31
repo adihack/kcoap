@@ -370,12 +370,13 @@ class CoseTest {
             ).hexToBytes()
         val ccs = CwtClaimsSet.decode(credR)
         assertEquals("example.edu", ccs.subject)
-        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey.kid)
-        assertEquals(CoseCurve.P_256, ccs.confirmationKey.curve)
+        assertContentEquals(byteArrayOf(0x32), ccs.confirmationKey!!.kid)
+        assertEquals(CoseCurve.P_256, ccs.confirmationKey?.curve)
         assertContentEquals(credR, ccs.encoded)
         assertContentEquals(credR, CwtClaimsSet(ccs.subject, ccs.confirmationKey).encoded)
         assertEquals("CwtClaimsSet(subject=example.edu, CoseKey(EC2, P_256, kid=32))", ccs.toString())
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a0".hexToBytes()) }
-        assertFailsWith<CborException> { CwtClaimsSet.decode("a108a0".hexToBytes()) }
+        for (withoutKey in listOf("a0", "a108a0")) {
+            assertNull(CwtClaimsSet.decode(withoutKey.hexToBytes()).confirmationKey, "only EDHOC needs one")
+        }
     }
 }

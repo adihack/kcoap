@@ -173,11 +173,14 @@ public sealed class CredentialIdentifier(encoded: ByteArray) {
                     },
                 )
                 CoseHeader.KCCS -> if (value is CborMap) {
-                    try {
-                        Kccs(CwtClaimsSet.decode(value.encode()))
+                    val claims = try {
+                        CwtClaimsSet.decode(value.encode())
                     } catch (e: Exception) {
                         throw EdhocException.malformed("$what: invalid CCS in 'kccs'", e)
                     }
+                    // RFC 9528 §3.5.3.1: the claims set MUST contain a COSE_Key in its cnf claim.
+                    if (claims.confirmationKey == null) malformed()
+                    Kccs(claims)
                 } else {
                     malformed()
                 }

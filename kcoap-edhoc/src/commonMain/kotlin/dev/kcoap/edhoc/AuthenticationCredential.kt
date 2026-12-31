@@ -63,7 +63,9 @@ public class AuthenticationCredential private constructor(
         val usages = certificate?.keyUsage
         val needed = if (kind == AuthenticationKind.SIGNATURE) KeyUsage.DIGITAL_SIGNATURE else KeyUsage.KEY_AGREEMENT
         if (usages != null && needed !in usages) return false
-        val key = claimsSet?.confirmationKey ?: return true
+        val claims = claimsSet ?: return true
+        // Neither ccs() nor a received identifier lets claims without a key through; if they did, it would permit nothing.
+        val key = claims.confirmationKey ?: return false
         return when (kind) {
             AuthenticationKind.SIGNATURE -> {
                 val algorithm = SignatureAlgorithm.entries.firstOrNull { it.keyType == keyType }
@@ -107,10 +109,11 @@ public class AuthenticationCredential private constructor(
          * "derive key" / "derive bits" for static DH. So does an `alg`: a key that signs has that of its curve, such as
          * EdDSA or Ed25519 (RFC 9864), and one for static DH has none.
          *
-         * @throws IllegalArgumentException when the COSE_Key is not an authentication key kcoap supports.
+         * @throws IllegalArgumentException when [claimsSet] has no COSE_Key in its 'cnf' claim (RFC 9528 §3.5.3.1), or one
+         *   that is not an authentication key kcoap supports.
          */
         public fun ccs(claimsSet: CwtClaimsSet): AuthenticationCredential {
-            val key = claimsSet.confirmationKey
+            val key = requireNotNull(claimsSet.confirmationKey) { "A CCS credential needs a COSE_Key in its cnf claim" }
             return AuthenticationCredential(
                 claimsSet.encoded, keyTypeOf(key), key.rawPublicKey(), key.kid, null, claimsSet,
             )
