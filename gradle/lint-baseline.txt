@@ -227,7 +227,7 @@
 1 max-line-length kcoap-crypto/src/commonMain/kotlin/dev/kcoap/crypto/KeyImport.kt
 4 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/BackendDefaultsTest.kt
 6 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/EcdsaSignatureCodecTest.kt
-3 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/HkdfTest.kt
+3 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/HkdfWipingTest.kt
 7 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/ImportKeyPairTest.kt
 1 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/PrimeFieldTest.kt
 1 max-line-length kcoap-crypto/src/commonTest/kotlin/dev/kcoap/crypto/ProbeTest.kt
