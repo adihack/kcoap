@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
  * FIPS 204 known-answer tests from NIST's ACVP vectors (github.com/usnistgov/ACVP-Server, commit 975de31e),
  * replayed through the public operations of any backend with ML-DSA: key generation from NIST's `ξ`, NIST's
  * signatures byte for byte, NIST's verdicts, and the checks on imported keys. ML-DSA here is pure ML-DSA with an
- * empty context, as COSE uses it (draft-ietf-cose-dilithium).
+ * empty context, as COSE uses it (RFC 9964 §5).
  *
  * A backend's tests extend it with two factories, as for [MlKemConformanceTest]. The suite signs NIST's
  * deterministic vectors with the hedged signer and a scripted `rnd` of 32 zero bytes, which is what the

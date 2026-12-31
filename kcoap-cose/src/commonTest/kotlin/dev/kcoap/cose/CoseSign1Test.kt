@@ -205,7 +205,7 @@ class CoseSign1Test {
         }
     }
 
-    /** ML-DSA has one name for each parameter set, and its COSE_Key names it (draft-ietf-cose-dilithium). */
+    /** ML-DSA has one name for each parameter set, and its COSE_Key names it (RFC 9964 §3). */
     @Test
     fun mlDsaIsRefusedByABackendWithoutIt() = runTest {
         val key = CoseKey(CoseKeyType.AKP, null, ByteArray(KeyType.ML_DSA_44.publicKeyLength), algorithm = -48)

@@ -48,7 +48,7 @@ another backend) passes that one instead and leaves out kcoap-crypto-default, an
 | Where `classical` lacks them: key agreement; signatures; AEAD | X25519; Ed25519; ChaCha20/Poly1305 | RFC 7748 §5, §6.1; RFC 8032 §5.1; RFC 8439 §2.8 |
 
 - ML-DSA is pure ML-DSA (not HashML-DSA) with an empty context string, as COSE uses it
-  (draft-ietf-cose-dilithium, ids -48/-49/-50).
+  (RFC 9964 §5, ids -48/-49/-50).
 - Input checks: the modulus check of encapsulation keys (FIPS 203 §7.2), the length and hash checks of ciphertexts
   and decapsulation keys (FIPS 203 §7.3). A tampered ciphertext of the right length is not an error: it
   decapsulates to the implicit-rejection secret `J(z || c)`, so the failure shows up when the derived keys are used.
