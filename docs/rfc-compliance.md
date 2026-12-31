@@ -168,6 +168,6 @@ One exception: the KEM-based key exchange of draft-ietf-lake-pqsuites-02 §3 is 
 RFC 9528 §9.4 already allows a KEM in method 0 and libedhoc ships it as the private suite -24
 (`CipherSuite.SUITE_PQC_1`: ML-KEM-512, ML-DSA-44, AES-CCM-16-128-128, SHAKE256). The draft's suites
 have no code points yet (TBD1–TBD3); they can be declared as private `CipherSuite`s. Verified with real
-ML-KEM and ML-DSA (`kcoap-crypto-pq` on every target, `kcoap-crypto-bc` on the JVM, and one against the
+ML-KEM and ML-DSA (`kcoap-crypto-pq` in the common tests, `kcoap-crypto-bc` on the JVM, and one against the
 other) in round trips for suite -24 and a private ML-KEM-1024/ML-DSA-87 suite, and live against libedhoc
 (liboqs) for suite -24 in both roles, with CCS (AKP COSE_Key) and ML-DSA-44 X.509 credentials.

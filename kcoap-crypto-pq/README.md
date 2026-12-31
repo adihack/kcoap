@@ -184,10 +184,10 @@ things. Take them as orders of magnitude:
 
 ## Verified by
 
-The common tests are made for every target, and CI runs them there. By 2026-12-31, before its first run, they had passed
-on the JVM, on Linux, on Node.js and in Firefox (js and wasmJs), and on an emulator of Android 16, but had not run on
-Apple's targets, in Chrome or on older Android ([kmp-8](../docs/checklist.md#kotlin-multiplatform) has the present
-state).
+The common tests are made for every target, and CI runs them there. On 2026-12-31, before CI had run them for the first
+time, they had passed on the JVM, on Linux, on Node.js and in Firefox (js and wasmJs), and on an emulator of Android 16,
+but had not run on Apple's targets, in Chrome or on older Android
+([kmp-8](../docs/checklist.md#kotlin-multiplatform) has the present state).
 
 - The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) on every target: the capability
   contract, the hostile inputs, NIST's ACVP vectors, and Project Wycheproof's cases for the values that turn up too
@@ -195,8 +195,8 @@ state).
 - **Accumulated vectors** (`AccumulatedVectorsTest`): one digest over many operations with inputs from a SHAKE128 stream.
   100 of each parameter set on every target, 10,000 of ML-KEM-768 and ML-DSA-44 on the JVM. The digests are those of
   [CCTV](https://github.com/C2SP/CCTV) for ML-DSA and of Go's `crypto/mlkem` for ML-KEM-768; those of ML-KEM-512 and
-  1024 come from Bouncy Castle. The 10,000 operations of ML-DSA-65 and 87 run with `-Pkcoap.fuzz=1`
-  only, which the nightly workflow sets.
+  1024 come from Bouncy Castle. The 10,000 operations of ML-DSA-65 and 87 run only when `-Pkcoap.fuzz` is set, to any
+  number, as the nightly workflow does.
 - **Bouncy Castle** on the JVM (`BouncyCastleDifferentialTest`): 1,000 rounds for each ML-KEM set and 500 for each
   ML-DSA set, with new random keys. Each side generates, encapsulates and signs for the other, and expanded keys,
   ciphertexts, secrets and signatures are compared byte for byte. Then a bit of a key, ciphertext or signature is
