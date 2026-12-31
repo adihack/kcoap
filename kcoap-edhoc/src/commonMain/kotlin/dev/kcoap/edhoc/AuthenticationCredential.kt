@@ -4,9 +4,11 @@ import dev.kcoap.cbor.CborWriter
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
+import dev.kcoap.cose.Cwt
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.isEd25519KeyOfLowOrder
 import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.crypto.x509.KeyUsage
 import dev.kcoap.crypto.x509.X509Certificate
@@ -20,8 +22,9 @@ import dev.kcoap.crypto.x509.X509Certificate
  *   needed for signatures and keyAgreement for static DH (Appendix D.1).
  * - CCS: CRED_x is the untagged CWT Claims Set with a COSE_Key in its 'cnf' claim; a raw public key is a
  *   CCS too. Use [ccs]; the bytes are kept as given, never re-encoded (RFC 9528 §3.5.2).
+ * - CWT: CRED_x is the untagged CWT (RFC 8392), such a claims set with the signature or MAC of an issuer. Use [cwt].
  *
- * CWTs and C509 certificates are not supported.
+ * C509 certificates are not supported.
  */
 public class AuthenticationCredential private constructor(
     encoded: ByteArray,
@@ -31,8 +34,21 @@ public class AuthenticationCredential private constructor(
     kid: ByteArray?,
     /** The certificate, for X.509 credentials. */
     public val certificate: X509Certificate?,
-    /** The claims set, for CCS credentials. */
+    /**
+     * What a CCS or a CWT claims. **It does not say who vouches for it**: anybody can write a CCS, and a CWT looks the
+     * same before its signature is checked. To decide what a peer may do, use [verifiedClaims], or compare the whole
+     * credential with those you know.
+     */
     public val claimsSet: CwtClaimsSet?,
+    private val isCwt: Boolean = false,
+    /**
+     * The claims of a CWT that a [dev.kcoap.cose.CwtValidator] of this side accepted for this session: what its issuer
+     * vouches for. [TrustedCredentials] sets it.
+     *
+     * Null for every other credential. That includes a CWT that is trusted because it is configured here, whose
+     * signature and times nobody checks. So a rule on these claims lets nobody pass by mistake.
+     */
+    public val verifiedClaims: CwtClaimsSet? = null,
 ) {
     private val encodedBytes = encoded.copyOf()
     private val publicKeyBytes = publicKey.copyOf()
@@ -46,7 +62,7 @@ public class AuthenticationCredential private constructor(
 
     /**
      * The key identifier this credential is known by, for ID_CRED_x = { 4 : kid } (RFC 9528 §3.5.3): the
-     * COSE_Key 'kid' of a CCS, or the one given to [x509].
+     * COSE_Key 'kid' of a CCS or CWT, or the one given to [x509].
      */
     public val kid: ByteArray? get() = kidBytes?.copyOf()
 
@@ -55,15 +71,22 @@ public class AuthenticationCredential private constructor(
 
     /**
      * Whether the credential lets a peer use its key for [kind]. The keyUsage of a certificate (RFC 5280 §4.2.1.3, RFC
-     * 9528 Appendix D.1) and the `key_ops` and the `alg` of a COSE_Key can forbid it. Each signature key has one algorithm
-     * in EDHOC. Static DH has none in COSE: its suites name a curve, and COSE's ECDH-SS algorithms derive keys in another
-     * way (RFC 9053 §6.3.1), so a key with an `alg` is for something else.
+     * 9528 Appendix D.1) and the `key_ops` and the `alg` of a COSE_Key can forbid it. Each signature key has one
+     * algorithm in EDHOC. Static DH has none in COSE: its suites name a curve, and COSE's ECDH-SS algorithms derive
+     * keys in another way (RFC 9053 §6.3.1), so a key with an `alg` is for something else.
+     *
+     * An Ed25519 key of low order is for nothing: anybody can write signatures that verify under it, so whoever copied
+     * the credential could use it.
      */
     internal fun permits(kind: AuthenticationKind): Boolean {
+        if (keyType == KeyType.ED25519 && isEd25519KeyOfLowOrder(publicKeyBytes)) return false
         val usages = certificate?.keyUsage
         val needed = if (kind == AuthenticationKind.SIGNATURE) KeyUsage.DIGITAL_SIGNATURE else KeyUsage.KEY_AGREEMENT
         if (usages != null && needed !in usages) return false
-        val key = claimsSet?.confirmationKey ?: return true
+        val claims = claimsSet ?: return true
+        // Neither ccs() and cwt() nor a received identifier let claims without a key through. If they did, such claims
+        // would permit nothing.
+        val key = claims.confirmationKey ?: return false
         return when (kind) {
             AuthenticationKind.SIGNATURE -> {
                 val algorithm = SignatureAlgorithm.entries.firstOrNull { it.keyType == keyType }
@@ -72,6 +95,11 @@ public class AuthenticationCredential private constructor(
             AuthenticationKind.STATIC_DH -> key.permitsKeyAgreement && key.algorithm == null
         }
     }
+
+    /** This CWT, of which a validator accepted the [claims], or none did. */
+    internal fun withVerifiedClaims(claims: CwtClaimsSet?): AuthenticationCredential = AuthenticationCredential(
+        encodedBytes, keyType, publicKeyBytes, kidBytes, certificate, claimsSet, isCwt, verifiedClaims = claims,
+    )
 
     internal fun hasKid(candidate: ByteArray): Boolean = kidBytes?.contentEquals(candidate) == true
 
@@ -82,7 +110,11 @@ public class AuthenticationCredential private constructor(
     override fun hashCode(): Int = encodedBytes.contentHashCode()
 
     override fun toString(): String {
-        val kind = if (certificate != null) "X.509" else "CCS"
+        val kind = when {
+            certificate != null -> "X.509"
+            isCwt -> "CWT"
+            else -> "CCS"
+        }
         return "AuthenticationCredential($kind, $keyType${kidBytes?.let { ", kid=${it.toHex()}" } ?: ""})"
     }
 
@@ -107,10 +139,11 @@ public class AuthenticationCredential private constructor(
          * "derive key" / "derive bits" for static DH. So does an `alg`: a key that signs has that of its curve, such as
          * EdDSA or Ed25519 (RFC 9864), and one for static DH has none.
          *
-         * @throws IllegalArgumentException when the COSE_Key is not an authentication key kcoap supports.
+         * @throws IllegalArgumentException when [claimsSet] has no COSE_Key in its 'cnf' claim (RFC 9528 §3.5.3.1), or
+         *   one that is not an authentication key kcoap supports.
          */
         public fun ccs(claimsSet: CwtClaimsSet): AuthenticationCredential {
-            val key = claimsSet.confirmationKey
+            val key = requireNotNull(claimsSet.confirmationKey) { "A CCS credential needs a COSE_Key in its cnf claim" }
             return AuthenticationCredential(
                 claimsSet.encoded, keyTypeOf(key), key.rawPublicKey(), key.kid, null, claimsSet,
             )
@@ -118,6 +151,26 @@ public class AuthenticationCredential private constructor(
 
         /** A CCS credential from its encoding, which becomes CRED_x unchanged. */
         public fun ccs(encoded: ByteArray): AuthenticationCredential = ccs(CwtClaimsSet.decode(encoded))
+
+        /**
+         * A CWT credential (RFC 8392), as an issuer gave it out, for example with [dev.kcoap.cose.Cwt.sign]. CRED_x is
+         * [token] without its tags, and otherwise unchanged. The `key_ops` and `alg` of its COSE_Key restrict it as
+         * they do a CCS.
+         *
+         * The signature is not checked here: an endpoint knows its own token. One of a peer is trusted when
+         * [TrustedCredentials] says so.
+         *
+         * @throws dev.kcoap.cbor.CborException when [token] cannot be read, which an encrypted one cannot.
+         * @throws IllegalArgumentException when it has no COSE_Key in its 'cnf' claim (RFC 9528 §3.5.3.1), or one that
+         *   is not an authentication key kcoap supports.
+         */
+        public fun cwt(token: ByteArray): AuthenticationCredential {
+            val claims = Cwt.unverifiedClaims(token)
+            val key = requireNotNull(claims.confirmationKey) { "A CWT credential needs a COSE_Key in its cnf claim" }
+            return AuthenticationCredential(
+                Cwt.untagged(token), keyTypeOf(key), key.rawPublicKey(), key.kid, null, claims, isCwt = true,
+            )
+        }
 
         private fun keyTypeOf(key: CoseKey): KeyType = when (key.keyType) {
             CoseKeyType.OKP, CoseKeyType.EC2 -> key.curve!!.keyType

@@ -1,10 +1,15 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.cose.Cwt
 import dev.kcoap.cose.CwtClaimsSet
+import dev.kcoap.cose.CwtIssuer
+import dev.kcoap.cose.ExpectedSubject
+import dev.kcoap.cose.TrustedIssuers
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KemAlgorithm
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
@@ -15,11 +20,13 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 /**
  * The post-quantum suites with real ML-KEM (FIPS 203) and ML-DSA (FIPS 204) from Bouncy Castle: libedhoc's
  * suite -24 and a private ML-KEM-1024 / ML-DSA-87 / SHA-384 suite in the shape of draft-ietf-lake-pqsuites
- * TBD3, with credentials as CCS (AKP COSE_Key) and as ML-DSA X.509 chains.
+ * TBD3, with credentials as CCS (AKP COSE_Key), as CWT and as ML-DSA X.509 chains.
  */
 class PostQuantumBouncyCastleTest {
     private val backend = BouncyCastleCryptoBackend(DefaultCryptoBackend())
@@ -54,6 +61,53 @@ class PostQuantumBouncyCastleTest {
             assertSessionsAgree(handshake, keyLength = 48)
             assertTrue(handshake.messages[1].size > 1568 + 4627, "ML-KEM-1024 ciphertext and ML-DSA-87 signature")
         }
+    }
+
+    /** Peers with tokens (CWT) whose issuer signs with each parameter set of ML-DSA, and has a COSE_Key for it. */
+    @Test
+    fun suitePqc1WithTokensOfAnMlDsaIssuer() = runTest {
+        val suite = CipherSuite.SUITE_PQC_1
+        for (type in listOf(KeyType.ML_DSA_44, KeyType.ML_DSA_65, KeyType.ML_DSA_87)) {
+            val issuer = backend.generateKeyPair(type)
+            val initiator = tokenCredential(issuer, "pq initiator")
+            val responder = tokenCredential(issuer, "pq responder")
+            val handshake = Fixtures.handshake(
+                backend,
+                EdhocInitiatorConfig(
+                    EdhocMethod.SIGNATURE_SIGNATURE, listOf(suite), listOf(initiator), trusting(type, issuer),
+                ) to EdhocResponderConfig(
+                    setOf(EdhocMethod.SIGNATURE_SIGNATURE), listOf(suite), listOf(responder), trusting(type, issuer),
+                ),
+                withMessage4 = true,
+            )
+            assertSessionsAgree(handshake, keyLength = 64)
+            assertEquals("pq initiator", handshake.responderSession.peerCredential.verifiedClaims?.subject, "$type")
+            assertEquals("pq responder", handshake.initiatorSession.peerCredential.verifiedClaims?.subject, "$type")
+
+            val stranger = trusting(type, backend.generateKeyPair(type))
+            val refused = assertFailsWith<EdhocException>("$type") { stranger.resolve(initiator.identifier) }
+            assertTrue("The signature does not verify" in refused.message!!, "$type: ${refused.message}")
+        }
+    }
+
+    /** A token of the [issuer] about [name], who has a key for suite -24. */
+    private suspend fun tokenCredential(issuer: KeyPair, name: String): LocalCredential {
+        val pair = backend.generateKeyPair(KeyType.ML_DSA_44)
+        val now = Clock.System.now()
+        val claims = CwtClaimsSet(
+            name, Fixtures.coseKey(KeyType.ML_DSA_44, pair.publicKey), "pq issuer", listOf("pq peers"),
+            expirationTime = now + 1.hours, issuedAt = now,
+        )
+        val token = Cwt.sign(claims, issuer.privateKey, backend).encode()
+        val credential = AuthenticationCredential.cwt(token)
+        return LocalCredential.signature(credential, CredentialIdentifier.Kcwt(token), pair.privateKey)
+    }
+
+    private fun trusting(type: KeyType, issuer: KeyPair): CredentialResolver {
+        val trusted = CwtIssuer("pq issuer", Fixtures.coseKey(type, issuer.publicKey))
+        val subject = ExpectedSubject { it.subject.orEmpty().startsWith("pq ") }
+        val validator = TrustedIssuers(backend, listOf(trusted), audience = "pq peers", subject = subject)
+        return TrustedCredentials(backend, emptyList(), cwtValidator = validator)
     }
 
     /**

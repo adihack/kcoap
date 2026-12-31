@@ -66,6 +66,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 | [ADR 0024](adr/0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, within Maven Central's limits |
+| [ADR 0029](adr/0029-cwt-credentials.md) | Tokens (CWT): the receiver's keys decide on the algorithm, and only validated claims authorize |
 
 ## Protocol compliance and interop
 
@@ -87,7 +88,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The Bouncy Castle backend: ML-KEM and ML-DSA, and what Android's own providers lack |
 | [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) | The conformance suite every crypto backend's tests extend: the capability contract, NIST's ACVP vectors, the capability report per target |
 | [kcoap-cbor](../kcoap-cbor/README.md) | CBOR and CBOR sequences |
-| [kcoap-cose](../kcoap-cose/README.md) | The COSE structures and key formats OSCORE and EDHOC need |
+| [kcoap-cose](../kcoap-cose/README.md) | COSE messages, keys and CBOR Web Tokens |
 | [kcoap-transport](../kcoap-transport/README.md) | The seam between protocol code and the network: transports, endpoints, schemes |
 | [kcoap-transport-ktor](../kcoap-transport-ktor/README.md) | UDP and TCP transports on ktor-network, and `coaps+tcp` over TLS, client and server, on the JVM and Android |
 | [kcoap-transport-ktor-websocket](../kcoap-transport-ktor-websocket/README.md) | The WebSocket client transport, browsers included |

@@ -11,6 +11,9 @@ public object CoseHeader {
     public const val IV: Long = 5
     public const val PARTIAL_IV: Long = 6
 
+    /** Claims of a CWT repeated in the header of its message (RFC 9597). kcoap refuses a token with them. */
+    public const val CWT_CLAIMS: Long = 15
+
     /** A CWT carried by value (RFC 9528 §3.5.3.1). */
     public const val KCWT: Long = 13
 
@@ -26,7 +29,8 @@ public object CoseHeader {
 
 /**
  * The to-be-authenticated structures of COSE. OSCORE and EDHOC never send full COSE messages; they
- * build these structures and feed them to the AEAD or signature algorithm.
+ * build these structures and feed them to the AEAD or signature algorithm. [CoseSign1], [CoseMac0] and [CoseEncrypt0]
+ * are the messages, and build them themselves.
  */
 public object CoseStructures {
     /**
@@ -59,4 +63,15 @@ public object CoseStructures {
             .writeBytes(externalAad)
             .writeBytes(payload)
             .toByteArray()
+
+    /**
+     * `MAC_structure = [ context, protected, external_aad, payload ]` (RFC 9052 §6.3), what the MAC of a COSE_Mac0 is
+     * computed over.
+     */
+    public fun macStructure(
+        protected: ByteArray,
+        externalAad: ByteArray,
+        payload: ByteArray,
+        context: String = "MAC0",
+    ): ByteArray = sigStructure(protected, externalAad, payload, context)
 }

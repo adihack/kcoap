@@ -25,6 +25,17 @@ import dev.kcoap.oscore.OscoreIdentity
  * }
  * ```
  *
+ * A server that knows its clients by the issuer of their tokens (CWT) authorizes on what that issuer says, the
+ * [AuthenticationCredential.verifiedClaims] of [peerCredential]. A renewed token is another credential, and an
+ * identity with it is another identity.
+ *
+ * ```
+ * access = AccessPolicy { request ->
+ *     val client = request.securityIdentity as? EdhocIdentity
+ *     client?.peerCredential?.verifiedClaims?.subject in operators
+ * }
+ * ```
+ *
  * Two are equal when their OSCORE identities and credentials are, however the credential was identified.
  *
  * @property oscore the Recipient ID and ID Context of the context.

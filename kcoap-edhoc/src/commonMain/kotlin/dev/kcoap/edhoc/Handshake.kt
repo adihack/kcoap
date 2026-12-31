@@ -79,7 +79,7 @@ internal object Handshake {
         return candidates.filter { isUsable(it, kind, suite) }.ifEmpty {
             throw EdhocException.authenticationFailed(
                 if (candidates.none { it.permits(kind) }) {
-                    "The keyUsage, key_ops or alg of the peer credential do not allow $kind"
+                    "The key of the peer credential, or its keyUsage, key_ops or alg, does not allow $kind"
                 } else {
                     "Peer credential does not fit cipher suite ${suite.value}"
                 },

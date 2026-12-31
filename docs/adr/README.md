@@ -30,6 +30,7 @@ implemented. New records take the next number.
 | [0022](0022-outer-blocks.md) | OSCORE messages that a proxy cut into Outer Blocks are put together in the CoAP stack, below message security, in places of their own | Accepted |
 | [0023](0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins | Accepted |
 | [0024](0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, which Maven Central's limits ask for and which needs Kotlin 2.5 | Accepted |
+| [0029](0029-cwt-credentials.md) | Tokens (CWT) and COSE messages: the receiver's keys decide on the algorithm, and only the claims that a validator accepted authorize | Accepted |
 
 The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds

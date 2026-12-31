@@ -71,7 +71,7 @@ messages of another stack, a proxy or a gateway. `kcoap-edhoc-oscore` needs both
 
 | Pattern | Used for |
 |---|---|
-| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
+| SPI interface with a default implementation | `CryptoBackend` (`DefaultCryptoBackend`), `DatagramTransport`, `Connector` and `ConnectionListener` (the ktor adapters), `ClientMessageSecurity`/`ServerMessageSecurity` (OSCORE), `CredentialResolver` (`TrustedCredentials`), `CertificateValidator` (`X509PathValidator`), `CwtValidator` (`TrustedIssuers`), `EndpointResolver` (`EndpointResolver.Default`), `TokenGenerator`, `LogSink`, `SecurityContextRepository` (`InMemoryContextRepository`) |
 | SPI with no implementation shipped yet | `DatagramSecurity` (`@ExperimentalKcoapApi` until the DTLS engine) |
 | SPI the application must supply | `SequenceNumberStore`: durable before `store()` returns, with recipes per runtime in `kcoap-oscore/README.md`; `EphemeralSequenceNumberStore` only for keys new in this process run. `MutableSecurityContextRepository` for an EDHOC server whose contexts are to survive a restart; `EdhocServer` adds one per handshake, and `InMemoryContextRepository` holds those within a bound ([ADR 0019](adr/0019-revocation.md)) |
 | Decorator | `CombinedRequestServer` and `CombinedRequestSecurity` around any `ServerMessageSecurity` and `ClientMessageSecurity`, OSCORE's in practice (RFC 9668); `BouncyCastleCryptoBackend` around the classical backend; a key-store backend around a software one, overriding only the private-key operations (kcoap-crypto README). Backends are final and extended only this way ([ADR 0002](adr/0002-delegation-not-subclassing.md)) |
@@ -525,7 +525,7 @@ kcoap-transport-ktor throw the platform's `IOException` too:
 | `CoapClient`, `CoapEndpoint`, `CoapServer` | `CoapException` with its `Reason` | `IllegalArgumentException`, `IllegalStateException` |
 | OSCORE | `OscoreException` with its `OscoreError` | the same |
 | EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes | the same |
-| CBOR, COSE | `CborException` | the same |
+| CBOR, COSE | `CborException`; `CoseException` for a COSE message that does not verify | the same |
 | X.509 | `CertificateFormatException` | the same |
 | URIs | none: `CoapUri.parse` throws `IllegalArgumentException` for text the caller supplies, peer input goes through `parseOrNull` | `IllegalArgumentException` |
 
@@ -540,8 +540,9 @@ says so in its answer (`CertificateValidation.Refused`), which EDHOC turns into 
 type in `@Throws`, and ends the process for any other. The public suspend entry points list `KcoapException` and
 `CancellationException`: the requests, `ping` and `discover` of `CoapClient`, `CoapEndpoint.ping`, the eight
 EDHOC steps of `EdhocInitiator` and `EdhocResponder`, `EdhocClientHandshake.run` and `runCombined`,
-`EdhocServer.completeCombined`, `PeerSecurity.install(client, uri, protection)`, `SecurityContext.derive` and
-`EdhocSession.oscoreContext`. `CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
+`EdhocServer.completeCombined`, both `PeerSecurity.install`, `SecurityContext.derive`, `EdhocSession.oscoreContext`,
+the functions of `CoseSign1`, `CoseMac0`, `CoseEncrypt0` and `Cwt` that need a key, and `CwtValidator.validate`.
+`CoapUri.parse` and `resolve` list `IllegalArgumentException`, since URIs are often
 typed in, and so do, next to the two others, the overloads of the client that take a URI as a string. The `bind`
 functions of kcoap-transport-ktor list `IOException` next to the two, for a port that is taken.
 The five operations of the message-security SPI, OSCORE's protection and verification among them, list
@@ -1020,6 +1021,10 @@ benchmarks and deployments ask for them.
     expected identity, which can be a decision of the application on the certificate. With
     `ExpectedIdentity.NotChecked`, the application decides who may connect afterwards, on
     `EdhocSession.peerCredential` (its `certificate`), before it acts on what the peer sends.
+  - A token (CWT) is trusted by the key of its issuer, with a `CwtValidator`; `TrustedIssuers` in kcoap-cose is one.
+    What the issuer says about a peer is in `verifiedClaims` of its credential, for access policies. Both validators
+    look during the handshake only: `ExpiringContexts` ends the OSCORE context with the credential, where a server asks
+    for it ([ADR 0029](adr/0029-cwt-credentials.md)).
 - **Key stores**: a `CryptoBackend` decorator that overrides `sign`, `keyAgreement` and `decapsulate` for
   its own `PrivateKey` subclass and delegates the rest to a software backend. EDHOC (`LocalCredential`) and
   DTLS (`DtlsLocalCredential`) take the same handles, and protocol code releases the keys it owns with
@@ -1065,12 +1070,12 @@ benchmarks and deployments ask for them.
 | `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend, and X25519, Ed25519 and ChaCha20/Poly1305 where that lacks them; JVM and Android | done |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
 | `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
-| `kcoap-cose` | COSE structures, headers, COSE_Key, CWT Claims Sets (RFC 9052, 9053, 8392) | done for what OSCORE and EDHOC need |
+| `kcoap-cose` | COSE messages for one signer or recipient, COSE_Key, CBOR Web Tokens (RFC 9052, 9053, 8392) | done |
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
 | `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
-| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
+| `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25 and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |
 | `kcoap-transport-ktor-websocket` | WebSocket client on the ktor client, any engine; every target, browsers included (UNIVERSAL tier) | done |

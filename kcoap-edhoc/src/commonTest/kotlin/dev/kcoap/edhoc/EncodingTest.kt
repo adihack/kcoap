@@ -3,9 +3,13 @@ package dev.kcoap.edhoc
 import dev.kcoap.cbor.CborArray
 import dev.kcoap.cbor.CborBool
 import dev.kcoap.cbor.CborBytes
+import dev.kcoap.cbor.CborException
 import dev.kcoap.cbor.CborInt
 import dev.kcoap.cbor.CborMap
+import dev.kcoap.cbor.CborNull
+import dev.kcoap.cbor.CborTag
 import dev.kcoap.cbor.CborText
+import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseCurve
@@ -114,8 +118,48 @@ class EncodingTest {
         assertEquals(other.hashCode(), CredentialIdentifier.Other(several).hashCode())
     }
 
+    /**
+     * RFC 9528 §3.5.3.1: `kcwt` has a CWT with a COSE_Key in its `cnf` claim, with or without the tag of its message.
+     */
+    @Test
+    fun rfc9528Section3_5_3AKcwtKeepsItsBytes() {
+        val token = tokenOf(claimsWithKey.toCbor())
+        val forms = mapOf("untagged" to token, "signed" to CborTag(18, token), "MACed" to CborTag(17, token))
+        for ((name, value) in forms) {
+            val encoded = kcwt(value).encode()
+            val decoded = CredentialIdentifier.decodeFromPlaintext(encoded, "test")
+            assertIs<CredentialIdentifier.Kcwt>(decoded, name)
+            assertContentEquals(encoded, decoded.encoded, name)
+            assertContentEquals(token.encode(), decoded.token, name)
+            assertTrue(decoded.isByValue)
+            assertEquals("Kcwt(${token.encode().size} bytes)", decoded.toString())
+            val credential = decoded.credential()
+            assertContentEquals(token.encode(), credential.encoded, name)
+            assertContentEquals("05".hex(), credential.kid)
+            assertNull(credential.verifiedClaims)
+            assertTrue(credential.toString().startsWith("AuthenticationCredential(CWT"), credential.toString())
+        }
+        val sent = CredentialIdentifier.Kcwt(CborTag(18, token).encode())
+        assertEquals("a10d" + token.encode().toHex(), sent.encoded.toHex())
+        assertFailsWith<CborException> { CredentialIdentifier.Kcwt("a0".hex()) }
+        assertFailsWith<IllegalArgumentException> {
+            AuthenticationCredential.cwt(tokenOf(CborMap(CborInt(2) to CborText("no cnf"))).encode())
+        }
+        assertFailsWith<CborException> { AuthenticationCredential.cwt("a0".hex()) }
+    }
+
+    private val claimsWithKey =
+        CwtClaimsSet("me", CoseKey(CoseKeyType.OKP, CoseCurve.X25519, ByteArray(32) { 1 }, kid = "05".hex()))
+
+    private fun kcwt(value: CborValue) = CborMap(CborInt(13) to value)
+
+    /** A COSE_Sign1 or COSE_Mac0 around [claims], whose signature nobody checks here. */
+    private fun tokenOf(claims: CborValue) =
+        CborArray(CborBytes("a10126".hex()), CborMap(), CborBytes(claims.encode()), CborBytes(ByteArray(64)))
+
     @Test
     fun malformedCredentialIdentifiers() {
+        val token = tokenOf(claimsWithKey.toCbor())
         val invalid = listOf(
             CborMap(CborInt(34) to CborBytes(ByteArray(8))),
             CborMap(CborInt(34) to CborArray(CborText("sha"), CborBytes(ByteArray(8)))),
@@ -126,6 +170,20 @@ class EncodingTest {
             CborMap(CborInt(33) to CborInt(1)),
             CborMap(CborInt(14) to CborInt(1)),
             CborMap(CborInt(14) to CborMap(CborInt(2) to CborText("no cnf"))),
+            kcwt(CborInt(1)),
+            kcwt(CborArray()),
+            kcwt(CborBytes(token.encode())),
+            // Three elements are a COSE_Encrypt0, whose claims nobody can read before the key is known.
+            kcwt(CborArray(token.items.take(3))),
+            kcwt(CborArray(token.items + CborInt(1))),
+            kcwt(CborTag(16, CborArray(token.items.take(3)))),
+            kcwt(CborTag(61, CborTag(18, token))),
+            kcwt(CborTag(98, token)),
+            kcwt(tokenOf(CborMap(CborInt(2) to CborText("no cnf")))),
+            kcwt(tokenOf(CborMap(CborInt(8) to CborMap(CborInt(3) to CborBytes("01".hex()))))),
+            kcwt(tokenOf(CborMap(CborInt(8) to CborMap(CborInt(1) to CborMap())))),
+            kcwt(tokenOf(CborText("no claims"))),
+            kcwt(CborArray(token.items.take(2) + CborNull + token.items.last())),
         )
         for (map in invalid) {
             assertFailsWith<EdhocException>(map.toString()) { plaintextIdentifier(map.encode().toHex()) }

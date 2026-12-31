@@ -8,6 +8,7 @@ import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.CertificateRefusal
 import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SoftwarePrivateKey
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
@@ -174,6 +175,18 @@ class CredentialTest {
             for (algorithm in algorithms) {
                 assertFalse(usable(curve, AuthenticationKind.STATIC_DH, suite, algorithm), "$curve with $algorithm")
             }
+        }
+    }
+
+    /** Signatures verify under it that anybody can write, so it proves nothing about a peer, whatever it comes in. */
+    @Test
+    fun anEd25519KeyOfLowOrderAuthenticatesNobody() = runTest {
+        val identity = ByteArray(32).also { it[0] = 1 }
+        val anyKey = backend.generateKeyPair(KeyType.ED25519).privateKey
+        val certificate = TestIssuer.root(backend).issue("x", KeyPair(identity, anyKey))
+        for (credential in listOf(ccs(KeyType.ED25519, identity), AuthenticationCredential.x509(certificate))) {
+            val kind = AuthenticationKind.SIGNATURE
+            assertFalse(Handshake.isUsable(credential, kind, CipherSuite.SUITE_0), "$credential")
         }
     }
 

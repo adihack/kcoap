@@ -155,6 +155,11 @@ EDHOC, COSE and cryptography:
   has no ChaCha20-Poly1305 or Ed25519, as on old Android versions. (kcoap-crypto-default)
 - **`CryptoBackend.keyAgreement` accepted X25519 and X448 keys of low order**, which give a shared secret of zeros, and
   points off the P-256 and P-384 curves. EDHOC had a check of its own. (kcoap-crypto-default)
+- **An EDHOC credential could have an Ed25519 key of low order**, under which signatures verify that anybody can write,
+  so whoever copied the credential could use it. No key generation makes such keys. They are refused now. (kcoap-edhoc)
+- **An EDHOC client that trusted its own credential could take itself for the server**, when somebody sent its messages
+  back to it (RFC 9528 §9.2). It refuses a server that has the key of one of its own credentials. *Migration:* give each
+  side a credential of its own, also in tests. (kcoap-edhoc)
 
 Sockets and WebSockets (kcoap-transport-ktor):
 
@@ -286,7 +291,8 @@ Names and parameters:
 Certificates and keys:
 
 - **EDHOC credentials are read strictly.** A CWT Claims Set with lengths in a longer form than needed, a repeated
-  label or two keys is refused. *Migration:* encode it again, on both sides, since EDHOC hashes its bytes.
+  label, one that is no integer and no text, or two keys is refused. *Migration:* encode it again, on both sides, since
+  EDHOC hashes its bytes.
 - **`key_ops` and `alg` of a key and `keyUsage` of a certificate are respected**: a key authenticates only with what
   they allow (RFC 9052 §7.1). For `alg` that is the signature algorithm, by its old or new name, such as EdDSA or
   Ed25519 (RFC 9864); a key for static Diffie-Hellman has none. *Migration:* name the right use. Exchange the bytes of
@@ -296,12 +302,16 @@ Certificates and keys:
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
-  valid. *Migration:* catch the exceptions there.
+  valid, and `CoseKey` a curve that does not belong to the key type. *Migration:* catch the exceptions there.
 - **`SecurityContext.derive` and `EdhocSession.oscoreContext` throw an `OscoreException` with `CONTEXT_NOT_DERIVED`**
   when the sequence number store or the crypto backend fails, or the platform lacks the AEAD. *Migration:* catch that,
   and look at its `cause`.
 - **`TrustedCredentials.resolve` throws `EdhocException` for a certificate that it cannot use.** *Migration:* catch
   that instead of `CertificateFormatException`.
+- **`CwtClaimsSet.confirmationKey` can be null**, since a claims set without a key decodes now. EDHOC still refuses one
+  as a credential. *Migration:* handle null where your code reads the key.
+- **A `kcwt` from a peer is a `CredentialIdentifier.Kcwt`** and no longer an `Other`, and a `when` over the sealed class
+  needs a branch for it. *Migration:* a `CredentialResolver` that read it from `Other.header` takes `Kcwt.token`.
 - **`CborMap.sortedDeterministically()` also sorts the maps inside.** *Migration:* make hashes and signatures of such
   a map again.
 
@@ -331,6 +341,20 @@ Security:
   the expected peer's (RFC 5280 §6, in the profile of RFC 7925 §4.4). **No revocation, no RSA**, and what it does not
   know, it refuses ([certificates](kcoap-crypto/README.md#certificates)). `X509Certificate` exposes serial number,
   validity, names and uses, and `TrustedCredentials(certificateChains = ...)` finds chains by `x5t`.
+- **COSE messages** (RFC 9052) for one signer or recipient: `CoseSign1`, `CoseMac0` and `CoseEncrypt0`. The key decides
+  on the algorithm, never the message, and a message whose algorithm is not protected is refused. So are some encodings
+  that RFC 9052 allows ([messages](kcoap-cose/README.md#messages)).
+- **CBOR Web Tokens** (CWT, RFC 8392): `Cwt` signs and MACs them, and `TrustedIssuers` validates them by the keys of the
+  issuers you name, with the audience, the times and the subject. **No revocation**, and a token with a floating-point
+  value in any claim is refused ([tokens](kcoap-cose/README.md#tokens),
+  [ADR 0029](docs/adr/0029-cwt-credentials.md)). `CwtClaimsSet` has every claim of RFC 8392 now, and a key ID alone in
+  `cnf`.
+- **Tokens as EDHOC credentials** (`kcwt`, RFC 9528 §3.5): a server trusts the issuer of its devices instead of a list
+  of their keys, with `TrustedCredentials(cwtValidator = TrustedIssuers(...))`. What the issuer says about a peer is in
+  `EdhocSession.peerCredential.verifiedClaims` ([example](kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list)).
+- **`ExpiringContexts`**, a repository around another one, ends an OSCORE context when the token or certificate of its
+  peer expires, on servers that are given it ([guide](docs/guide-client-server.md#clients-with-a-token)). Without it the
+  context stays, since EDHOC looks at the credential during the handshake only.
 - **`KtorTlsListener`**, a `coaps+tcp` server on the JVM and Android, with optional or required client certificates that
   access policies see as `peerIdentity`. Clients send theirs with `TlsClientConfig.identity`. Certificates only, no
   pre-shared or raw public keys ([TLS](docs/platforms.md#tls-support-per-runtime)).
@@ -346,7 +370,7 @@ Security:
   the same `ClientContexts`.
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
   observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
-  its own.
+  its own. For devices with tokens, `clientOf` says what stays the same when a token is renewed.
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central

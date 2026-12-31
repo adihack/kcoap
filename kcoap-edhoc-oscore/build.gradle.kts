@@ -24,6 +24,7 @@ kotlin {
                 "../kcoap-coap/src/commonFuzz/kotlin",
                 "../kcoap-coap/src/commonProxy/kotlin",
                 "../kcoap-oscore/src/commonFuzz/kotlin",
+                "../kcoap-crypto/src/testCertificates/kotlin",
             )
         }
         jvmTest { kotlin.srcDir("../kcoap-coap/src/jvmFuzz/kotlin") }

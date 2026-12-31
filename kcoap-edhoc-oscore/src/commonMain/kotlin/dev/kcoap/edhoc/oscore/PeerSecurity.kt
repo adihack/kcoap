@@ -89,12 +89,22 @@ public class PeerSecurity(
      * of the protection it replaces leaves them, unless another peer's protection has it too. Both when it is an
      * [OscoreClient] with one context or a [CombinedRequestSecurity]; the context inside any other
      * [ClientMessageSecurity] is the application's to add and remove.
+     *
+     * When the repository of [contexts] refuses the new context, as [ExpiringContexts] does once the credential of the
+     * peer has expired, or fails to take it, its exception passes and what was installed for [peer] stays. When it fails
+     * only after that, as it takes the old context out or, after a key update, the new one in its place, its exception
+     * passes too, but [security] is installed.
      */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun install(peer: Endpoint, security: ClientMessageSecurity) {
         changes.withLock {
+            val context = contextOf(security)
+            // First, so that nothing has changed when it fails.
+            val isAdded = context == null || contexts.repository.addIfAbsent(context)
             retireUnused(lock.withLock { protections.put(peer, security) })
-            // After the old one, which has the same Recipient ID when the keys were updated (RFC 9528 Appendix H).
-            contextOf(security)?.let { contexts.repository.addIfAbsent(it) }
+            // The old one was in its way when the keys were updated: both have the same Recipient ID (RFC 9528
+            // Appendix H).
+            if (!isAdded) contexts.repository.addIfAbsent(context)
         }
     }
 

@@ -101,11 +101,12 @@ class SuiteNegotiationTest {
     @Test
     fun aSelectedSuiteTheResponderCannotRunGetsErrorCode2() = runTest {
         val ed = credential(KeyType.ED25519, 1)
+        val own = credential(KeyType.ED25519, 2)
         val suites = listOf(CipherSuite.SUITE_4, CipherSuite.SUITE_0)
-        val responderConfig = EdhocResponderConfig(setOf(method0), suites, listOf(ed), trusting(ed))
+        val responderConfig = EdhocResponderConfig(setOf(method0), suites, listOf(ed), trusting(own))
         // An Initiator that offers suite 4 on every target, also where the platform lacks ChaCha20/Poly1305:
         // message_1 needs only X25519.
-        val initiatorConfig = EdhocInitiatorConfig(method0, suites, listOf(ed), trusting(ed))
+        val initiatorConfig = EdhocInitiatorConfig(method0, suites, listOf(own), trusting(ed))
         val initiator = EdhocInitiator(initiatorConfig, Unfiltered(default))
 
         val rejected = assertFailsWith<EdhocException> {
@@ -419,10 +420,11 @@ class SuiteNegotiationTest {
     @Test
     fun withConnectionIdentifiersReplacesOnlyTheProvider() = runTest {
         val p256 = credential(KeyType.P256, 2)
+        val peer = credential(KeyType.P256, 3)
         val ead = RecordingEadHandler()
         val keys = EphemeralKeySource { crypto, type -> crypto.generateKeyPair(type) }
         val config = EdhocResponderConfig(
-            setOf(method0), listOf(CipherSuite.SUITE_2), listOf(p256), trusting(p256), eadHandler = ead,
+            setOf(method0), listOf(CipherSuite.SUITE_2), listOf(p256), trusting(peer), eadHandler = ead,
             ephemeralKeys = keys,
         )
         val responderId = ConnectionIdentifier.ofInt(7)
@@ -438,7 +440,7 @@ class SuiteNegotiationTest {
         assertSame(ConnectionIdentifierProvider.Random, config.connectionIdentifiers, "the original is unchanged")
         val initiator = EdhocInitiator(
             EdhocInitiatorConfig(
-                method0, listOf(CipherSuite.SUITE_2), listOf(p256), trusting(p256),
+                method0, listOf(CipherSuite.SUITE_2), listOf(peer), trusting(p256),
                 connectionIdentifiers = ConnectionIdentifierProvider.fixed(ConnectionIdentifier.ofInt(1)),
             ),
             default,

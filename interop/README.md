@@ -448,7 +448,7 @@ and the server against each. The tests are in `kcoap-edhoc-oscore/src/jvmTest/..
 |---|---|---|
 | Methods | 3 | 0, 1, 2, 3 |
 | Suites | 2 | 0, 1, 2, 3 |
-| Credentials | CCS by `kid` and by value | CCS by `kid` and by value, `x5t`, `x5chain` |
+| Credentials | CCS by `kid` and by value | CCS and CWT by `kid` and by value, `x5t`, `x5chain` |
 | Flow | sequential with message_4, and combined | sequential with and without message_4, and combined |
 | Suite negotiation (error code 2) | none | both roles |
 | Image | [aiocoap/](aiocoap/Dockerfile): wheels pinned by hash | [californium/](californium/Dockerfile): the source by commit, its libraries by SHA-256 |
@@ -467,7 +467,7 @@ fails, what the peer printed is in its message.
 | Test class | What runs, with kcoap as client and as server |
 |---|---|
 | `AiocoapEdhocInteropTest` (10) | The combined request, then GET, a body of several blocks each way, Observe and a separate response under the derived context; the sequential flow with message_4; credentials by value; a client whose credential kcoap does not know |
-| `CaliforniumEdhocInteropTest` (13) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
+| `CaliforniumEdhocInteropTest` (15) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; CWTs by `kid` and by `kcwt` with the same suites and every method, where kcoap validates Californium's token by its issuer, and Californium is given kcoap's beforehand; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
 
 Deviations found, all on the peers' side, each pinned by the `upstream…` test named:
 

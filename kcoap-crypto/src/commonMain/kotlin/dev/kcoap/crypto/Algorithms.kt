@@ -123,7 +123,7 @@ public enum class EcdhCurve(public val coseId: Int, public val keyLength: Int, p
     }
 }
 
-/** Signature algorithms (COSE "Algorithms" registry). ML-DSA ids from draft-ietf-cose-dilithium. */
+/** Signature algorithms (COSE "Algorithms" registry). ML-DSA ids from RFC 9964. */
 public enum class SignatureAlgorithm(
     public val coseId: Int,
     public val keyType: KeyType,

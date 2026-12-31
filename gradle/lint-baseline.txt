@@ -213,7 +213,6 @@
 2 max-line-length kcoap-coap/src/jvmTest/kotlin/dev/kcoap/coap/interop/LibcoapClientAgainstKcoapTlsTest.kt
 2 max-line-length kcoap-common/src/commonTest/kotlin/dev/kcoap/common/FailuresTest.kt
 2 max-line-length kcoap-common/src/webTest/kotlin/dev/kcoap/common/NativeFailuresTest.kt
-1 max-line-length kcoap-cose/src/commonMain/kotlin/dev/kcoap/cose/CwtClaimsSet.kt
 10 max-line-length kcoap-cose/src/commonTest/kotlin/dev/kcoap/cose/CoseTest.kt
 6 max-line-length kcoap-crypto-default/src/commonMain/kotlin/dev/kcoap/crypto/backend/DefaultCryptoBackend.kt
 1 max-line-length kcoap-crypto-default/src/commonTest/kotlin/dev/kcoap/crypto/AesBlockTest.kt
@@ -267,7 +266,7 @@
 5 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocProtection.kt
 3 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt
 4 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/PostQuantumCombinedFlowTest.kt
-7 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/ThrowsDeclarationsTest.kt
+6 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/ThrowsDeclarationsTest.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocInitiator.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocResponder.kt
 1 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/EdhocFuzzTest.kt

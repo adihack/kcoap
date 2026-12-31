@@ -79,7 +79,7 @@ Protocol and crypto handling in the published modules:
 - Block-wise transfers, Q-Block and Observe
 - OSCORE protection, verification, replay protection and sequence numbers
 - EDHOC handshakes, credentials and key derivation
-- the parsing and validation of certificates
+- the parsing and validation of certificates, tokens (CWT) and COSE messages
 - the EDHOC to OSCORE glue
 - access policies and response verification
 - the crypto backends
@@ -95,8 +95,8 @@ A weakness in the CI workflows or the release process should be reported private
   dependency makes them exploitable ([below](#vulnerabilities-in-the-libraries-kcoap-uses))
 - attacks that need control of the device, its keys or its storage
 - features documented as not implemented yet in [RFC compliance](docs/rfc-compliance.md), such as DTLS,
-  TLS for `coaps+tcp` on Apple and Linux targets, revocation checks for certificates, and OSCORE Appendix B.2. A way
-  their absence makes a deployment unsafe that the documentation does not warn about is in scope.
+  TLS for `coaps+tcp` on Apple and Linux targets, revocation checks for certificates and tokens, and OSCORE
+  Appendix B.2. A way their absence makes a deployment unsafe that the documentation does not warn about is in scope.
 
 ## Vulnerabilities in the libraries kcoap uses
 
@@ -143,6 +143,7 @@ The design is written down here:
 - [ADR 0021](docs/adr/0021-fresh-requests.md): which requests a server asks to repeat with Echo before it acts.
 - [ADR 0023](docs/adr/0023-web-origins.md): web pages may use a WebSocket server only from its own origin or a
   listed one. Without that check any page could, also when the server is bound to 127.0.0.1.
+- [ADR 0029](docs/adr/0029-cwt-credentials.md): how a token is validated, and what an access policy may believe of it.
 - [Architecture: layers](docs/architecture.md#layers): the two kinds of security (OSCORE end to end,
   DTLS and TLS hop by hop), where authorization sits and which identity each layer reports.
 - [ADR 0018](docs/adr/0018-tls-from-the-platform.md): TLS comes from the platform, not from kcoap.

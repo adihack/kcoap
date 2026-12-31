@@ -97,12 +97,12 @@
           <li><span class="visually-hidden">Done: </span>73 example messages of RFC 7252, 7641, 7959 and 8323, written and read.</li>
           <li><span class="visually-hidden">Done: </span>Every Q-Block figure of RFC 9177, 2 to 20, as a script on virtual time over the real messaging layer.</li>
           <li><span class="visually-hidden">Done: </span>Cryptography: all 24 AES-CCM packets of RFC 3610, RFC 5869 HKDF, RFC 7748, RFC 8032, FIPS 197, SHAKE256, every KMAC256 sample of NIST, and a subset of NIST’s ACVP vectors for ML-KEM and ML-DSA.</li>
+          <li><span class="visually-hidden">Done: </span>COSE and tokens: RFC 9052 Appendix C for one signer or recipient, with 66 more examples of the COSE Working Group, and every token of RFC 8392 Appendix A.</li>
         </ul>
         <div class="evidence">
-          <span class="evidence-title">Evidence and open items</span>
+          <span class="evidence-title">Evidence</span>
           <ul>
-            <li><code>Rfc8613VectorsTest</code>, <code>Rfc9529TraceTest</code>, <code>Rfc9529InvalidTracesTest</code>, <code>RfcExamplesTest</code>, <code>QBlockFiguresTest</code>, <code>AesCcmTest</code>, <code>CurveVectorsTest</code>, <code>KeccakTest</code>, <code>MlKemKnownAnswerTest</code>, <code>MlDsaKnownAnswerTest</code>.</li>
-            <li>Open: COSE and CWT vectors.</li>
+            <li><code>Rfc8613VectorsTest</code>, <code>Rfc9529TraceTest</code>, <code>Rfc9529InvalidTracesTest</code>, <code>RfcExamplesTest</code>, <code>QBlockFiguresTest</code>, <code>AesCcmTest</code>, <code>CurveVectorsTest</code>, <code>KeccakTest</code>, <code>MlKemKnownAnswerTest</code>, <code>MlDsaKnownAnswerTest</code>, <code>CoseVectorsTest</code>, <code>Rfc8392VectorsTest</code>.</li>
           </ul>
         </div>
       </div>
@@ -445,10 +445,10 @@
             <tr><th scope="row">CoAP over TCP and WebSockets</th><td data-label="RFC">8323</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>CSM, Ping/Pong, Release, Abort, BERT and Observe work. TLS: <code>coaps+tcp</code> on the JVM and Android, client and server, with certificates; <code>coaps+ws</code> as client. Both are cross-tested. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#coap-core-and-companions">coap-core-20, x9</a></td></tr>
             <tr><th scope="row">DTLS 1.2</th><td data-label="RFC">6347, 7925, 9146</td><td class="state-col"><span class="badge badge-deferred">deferred</span></td><td>Interfaces only; the engine comes last. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#coap-core-and-companions">coap-core-21</a></td></tr>
             <tr><th scope="row">OSCORE</th><td data-label="RFC">8613</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Works through an OSCORE-unaware forward proxy, cross-tested through libcoap’s. Protected signaling over TCP, a proxy of kcoap’s own, OSCORE over HTTP and Appendix B.2 to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#oscore">oscore-1 to 11, x1 to x6</a></td></tr>
-            <tr><th scope="row">EDHOC: methods 0–3, suites 0–6 and 24</th><td data-label="RFC">9528</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Suite 25, CWT and C509 credentials to do; no independent peer for suites 5 and 6. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#edhoc">edhoc-1 to 9</a></td></tr>
+            <tr><th scope="row">EDHOC: methods 0–3, suites 0–6 and 24</th><td data-label="RFC">9528</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Suite 25 and C509 credentials to do; no independent peer for suites 5 and 6. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#edhoc">edhoc-1 to 9</a></td></tr>
             <tr><th scope="row">Post-quantum EDHOC, suite −24</th><td data-label="RFC">draft-ietf-lake-pqsuites</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>Done on the JVM and Android; other platforms to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#kotlin-multiplatform">edhoc-2, kmp-8</a></td></tr>
             <tr><th scope="row">EDHOC over CoAP, into OSCORE, combined request</th><td data-label="RFC">9528 App. A, 9668</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>The forward flow and the combined request work end to end, also through a proxy that cuts them into blocks. The reverse flow is to do. Cross-tested with Californium and aiocoap. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#edhoc-with-coap-and-oscore">edhoc-oscore-1 to 7</a></td></tr>
-            <tr><th scope="row">CBOR, COSE, CWT Claims Sets</th><td data-label="RFC">8949, 9052, 8392</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>What OSCORE and EDHOC need is done, with X.509 path validation, but no revocation and no RSA. Full COSE messages and CWT validation to do. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#cbor-cose-crypto">foundations-1 to 5, x1 to x6</a></td></tr>
+            <tr><th scope="row">CBOR, COSE, CBOR Web Tokens</th><td data-label="RFC">8949, 9052, 8392</td><td class="state-col"><span class="badge badge-partial">partial</span></td><td>COSE messages for one signer or recipient, tokens (CWT) and X.509 path validation are done, but no revocation and no RSA. COSE messages for several signers or recipients are left out. <a class="row-ids" href="https://github.com/adihack/kcoap/blob/main/docs/checklist.md#cbor-cose-crypto">foundations-1 to 5, x1 to x6</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -491,7 +491,7 @@
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.25v2.5"/></svg></div>
           <h3>Secrets and trust</h3>
-          <p>Logs never contain EDHOC secrets, and secrets are copies wiped after use. EDHOC credentials are pinned, or certificates validated up to an authority you name; revocation is not checked.</p>
+          <p>Logs never contain EDHOC secrets, and secrets are copies wiped after use. EDHOC credentials are pinned, or certificates and tokens validated up to an authority you name; revocation is not checked.</p>
         </article>
       </div>
       <div class="callout callout-warning mt-2">
