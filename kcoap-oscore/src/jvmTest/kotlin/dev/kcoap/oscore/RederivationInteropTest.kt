@@ -1,6 +1,7 @@
 package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
@@ -10,10 +11,13 @@ import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent.SecurityRejected
 import dev.kcoap.coap.stack.EndpointEventListener
+import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.ktor.KtorUdpTransport
 import java.io.File
 import java.net.DatagramSocket
@@ -21,7 +25,10 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -98,34 +105,79 @@ class RederivationInteropTest {
             )
         }
 
-        suspend fun startClient(association: ClientRederivation): CoapClient {
-            val config = CoapClientConfig { security = OscoreClient(association) }
-            return CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope, config)
+        val wire = CopyOnWriteArrayList<CoapMessage>()
+        val recorder = object : MessageInterceptor {
+            override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
+
+            override fun onReceive(from: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
+        }
+
+        suspend fun startClient(): CoapClient {
+            val config = CoapClientConfig {
+                security = OscoreClient(association())
+                requestTimeout = 5.seconds
+            }
+            val endpoint = CoapEndpointConfig { interceptors = listOf(recorder) }
+            return CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope, config, endpoint)
         }
 
         startServer()
         try {
             withTimeout(60.seconds) {
-                val association = association()
-                val client = startClient(association)
+                val client = startClient()
                 waitUntilUp { client.ping(server) }
                 useServer(client, server, "first")
+                assertOneRun(wire)
 
-                val restarted = startClient(association())
+                val restarted = startClient()
                 useServer(restarted, server, "second")
+                assertOneRun(wire)
                 restarted.close()
 
+                // The other client's context is still there. The server that starts next has none.
+                useServer(client, server, "third")
+                assertEquals(0, runs(wire))
                 Docker.remove(containers.last())
                 startServer()
                 waitUntilUp { client.ping(server) }
-                association.renew()
-                useServer(client, server, "third")
+                wire.clear()
+                // It takes an ID Context for a new one only when that is wrapped, as the ID is in the request after
+                // this.
+                val failure = assertFailsWith<CoapException> { client.get("$server/time") }
+                assertTrue(failure.reason in UNANSWERED, "$failure")
+                assertEquals(0, runs(wire))
+                useServer(client, server, "fourth")
+                assertOneRun(wire)
                 client.close()
             }
         } catch (e: Throwable) {
             System.err.println("libcoap log:\n${Docker.logs(containers.last()).takeLast(20_000)}")
             throw e
         }
+    }
+
+    /** How often the server sent an R2: a 'kid context' in a response that is not the one of the request. */
+    private fun runs(wire: List<CoapMessage>): Int = r2s(wire).size
+
+    private fun r2s(wire: List<CoapMessage>): List<IndexedValue<ByteArray>> =
+        wire.withIndex().mapNotNull { (at, message) ->
+            val kidContext = if (message.isResponse) kidContextOf(message) else null
+            if (kidContext == null) return@mapNotNull null
+            val request = wire.take(at).last { it.isRequest && it.token.contentEquals(message.token) }
+            if (kidContext.contentEquals(kidContextOf(request))) null else IndexedValue(at, kidContext)
+        }
+
+    private fun kidContextOf(message: CoapMessage): ByteArray? =
+        message.options.oscore?.let { OscoreOptionValue.decode(it).kidContext }
+
+    /** Appendix B.2 ran once in [wire], and the request after its R2 answered that; clears it. */
+    private fun assertOneRun(wire: MutableList<CoapMessage>) {
+        val (at, r2) = r2s(wire).single()
+        val next = assertNotNull(kidContextOf(wire.drop(at).first { it.isRequest }))
+        val id3 = assertNotNull(Rederivation.unwrap(next))
+        val bareR2 = assertNotNull(Rederivation.unwrap(r2))
+        assertContentEquals(bareR2, id3.copyOf(bareR2.size))
+        wire.clear()
     }
 
     private class Counter : ObservableResource("counter") {
@@ -199,5 +251,10 @@ class RederivationInteropTest {
             delay(100)
         }
         error("libcoap's server did not start")
+    }
+
+    private companion object {
+        /** How a request ends that the server dropped, or answered with an error without OSCORE. */
+        val UNANSWERED = listOf(CoapException.Reason.UNVERIFIED_RESPONSE, CoapException.Reason.RESPONSE_TIMEOUT)
     }
 }

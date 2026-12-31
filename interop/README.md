@@ -343,8 +343,10 @@ kcoap's client talks to, and `coap-client` runs the script's requests against th
 configuration, where neither side stores a sequence number:
 
 - `CoapClient` with a `ClientRederivation` → `coap-server -E`: PUT and GET of 3000 bytes in blocks and Observe of
-  `/time`, by a first client, by one that started again, and by the first one after a restart of the server and
-  `ClientRederivation.renew()`.
+  `/time`, by a first client, by one that started again, and by the first one after a restart of the server. libcoap
+  takes an ID Context that it does not know for a new one only when that is wrapped in a CBOR byte string, so the first
+  request after its restart fails, and the next one brings the new context. The test counts the R2 that came back: one
+  for each of the three.
 - `coap-client -E` → `CoapServer` with a `ServerRederivation`: GET and a Block2 download in 64-byte blocks, then, after
   a restart of the server, a Block1 upload and Observe. Each run of `coap-client` is a client that started again, and
   the test counts one 4.01 for each.
