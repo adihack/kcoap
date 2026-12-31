@@ -59,8 +59,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * **What needs a context first:**
  * - A request that wants no response (No-Response, RFC 7967) fails with a `MessageSecurityException` until the server
  *   answered another one. Nor does it notice later that the server lost the context, except for a Confirmable one over
- *   UDP, whose ACK brings the 4.01: Non-confirmable ones, and all of them on a connection, are lost without a sign. So
- *   a client that sends mostly those asks for a response from time to time.
+ *   UDP to a server that answers within a second, so that its ACK brings the 4.01. Non-confirmable ones, all of them on
+ *   a connection, and those through a proxy that waits longer than that for the server, are lost without a sign. So a
+ *   client that sends mostly those asks for a response from time to time.
  * - The messages of a Q-Block body do not wait for each other. It waits for a request under way that brings the first
  *   context, for 93 seconds at most, and without one kcoap-coap's client sends it in RFC 7959 blocks instead.
  *

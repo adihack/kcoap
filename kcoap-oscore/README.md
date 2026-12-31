@@ -198,7 +198,7 @@ no longer knows, and when either side has used up its sequence numbers.
 | Random numbers | Both sides depend on them. Without a good source, use a store |
 | Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |
 | A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
-| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP. Ask for a response from time to time |
+| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP, and those too when the server, or a slow network behind a proxy, takes longer than a second. Ask for a response from time to time |
 | Q-Block | A body waits for a request under way that brings the first keys, for 93 seconds at most, and goes in RFC 7959 blocks if there is none. A restart of the server ends one that is under way |
 | Two processes with one Sender ID | They take the context away from each other with every request |
 | On the wire | 25 bytes in each request, and one more round trip for the first request after a restart; two more with libcoap's server, which asks for an Echo option as well unless `rfc8613_b_1_2` is off |

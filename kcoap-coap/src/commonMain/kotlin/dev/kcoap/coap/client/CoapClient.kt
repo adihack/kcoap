@@ -270,7 +270,9 @@ public class CoapClient private constructor(
      *
      * A [proxy][CoapClientConfig.proxy] over UDP may ask for that value too, before it forwards anything. Then a
      * Non-confirmable request goes out again with it, after this returned, unless [CoapClientConfig.echoRetry] is off.
-     * If the question is lost the request is too, and nothing tells.
+     * If the question is lost the request is too, and nothing tells. And its ACK says that the request arrived there. An
+     * error that the server behind it takes longer for, such as that it lost the keys, reaches nobody, so ask for a
+     * response from time to time.
      *
      * @throws IllegalArgumentException for a request whose No-Response option leaves a class of responses open.
      */

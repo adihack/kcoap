@@ -11,6 +11,7 @@ import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxyConfig
@@ -336,6 +337,68 @@ class OscoreThroughProxyTest {
             val refused = setup.proxy.clientSide.count { it.code == CoapCode.SERVICE_UNAVAILABLE }
             assertEquals(if (scheme == null) 0 else 12, refused)
             setup.assertIdle()
+        }
+    }
+
+    /**
+     * A Confirmable request that wants no response is over for the client with its ACK (RFC 7967). That one is from the
+     * proxy, which waits a second for the server: what comes later, such as that the server lost the context
+     * (Appendix B.2), nobody hears. The next request with a response does.
+     */
+    @Test
+    fun silentRequestsHearOfALostContextOnlyIfTheServerIsQuick() = runTest {
+        for (latency in listOf(200.milliseconds, 600.milliseconds)) {
+            val network = InMemoryNetwork(backgroundScope, Random(1))
+            fun config(seed: Int) = CoapEndpointConfig {
+                timeSource = testScheduler.timeSource
+                random = Random(seed)
+            }
+            val parameters = SecurityContextParameters(secret, byteArrayOf(10), byteArrayOf(11))
+            fun started() = OscoreServer(
+                ServerRederivation(
+                    listOf(SecurityContextParameters(secret, byteArrayOf(11), byteArrayOf(10))), crypto,
+                    testScheduler.timeSource,
+                ),
+            )
+            var security = started()
+            val current = object : ServerMessageSecurity {
+                override suspend fun unprotectRequest(request: CoapMessage, peer: Endpoint) =
+                    security.unprotectRequest(request, peer)
+            }
+            val stored = mutableListOf<String>()
+            val transport = network.attach()
+            val endpoint = CoapEndpoint(backgroundScope, config(1), transport)
+            CoapServer(endpoint, CoapServerConfig(security = current)) {
+                resource("log") {
+                    get { CoapResponse.content("${stored.size}") }
+                    put {
+                        stored += payloadAsText()
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val uri = transport.localEndpoint.let { "coap://${it.host}:${it.port}" }
+            val gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri)
+            val clientConfig = CoapClientConfig {
+                this.security = OscoreClient(ClientRederivation(parameters, crypto, testScheduler.timeSource))
+                proxy = gateway.uri
+            }
+            val client = CoapClient(CoapEndpoint(backgroundScope, config(2), network.attach()), clientConfig)
+            suspend fun store(text: String) {
+                val request = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse("$uri/log"))
+                assertNull(client.send(request.apply { payload = text.encodeToByteArray() }.build()))
+                delay(1.minutes)
+            }
+            assertEquals("0", client.get("$uri/log").payloadAsText())
+            network.conditions = LinkConditions(latency = latency)
+            store("before")
+            security = started()
+            store("after")
+            assertEquals(if (latency < 500.milliseconds) listOf("before", "after") else listOf("before"), stored)
+
+            assertEquals(CoapCode.CONTENT, client.get("$uri/log").code)
+            store("later")
+            assertEquals("later", stored.last())
         }
     }
 
