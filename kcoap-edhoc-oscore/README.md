@@ -219,6 +219,8 @@ the stronger guarantee: whoever has a session's PRK_out has all keys that later 
 which destructures into the session and the protection. A handshake fails with an `EdhocException`:
 `EdhocPeerErrorException` when the server sent an EDHOC error, `EdhocTransferException` (with the
 `response`) when it answered with something that is not EDHOC; `CoapException`s of the transfer pass through.
+`isTransient` tells a server that is busy or failed itself, and a proxy that did not reach it, from a refusal: the same
+handshake may succeed later.
 When the OSCORE context cannot be derived at the end because the `sequenceStore` or the crypto backend threw, the
 run fails with an `EdhocException` (error code 1), as `EdhocServer` does on its side: its cause is the
 `OscoreException` of `SecurityContext.derive`, whose own cause is that failure. It also fails so when a `withTimeout`

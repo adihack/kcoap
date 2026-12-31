@@ -385,7 +385,7 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   `keepsSessionKeys = true` to the handshake and destroy the session yourself.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
-  not answer with EDHOC at all.
+  not answer with EDHOC at all. With `isTransient` the server was busy, or a proxy did not reach it: try again later.
 - After `runCombined()` the server has not seen the client's credential yet: message_3 brings it with the first request.
   A client that the server refuses therefore fails there, with `CoapException(UNVERIFIED_RESPONSE)`. The EDHOC error is
   the body of `exception.response`, with Content-Format `EDHOC_CBOR_SEQ` (`EdhocError.decode`), and nothing has verified

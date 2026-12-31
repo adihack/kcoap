@@ -155,6 +155,7 @@ public final class dev/kcoap/edhoc/oscore/EdhocTransferException : dev/kcoap/edh
 	public synthetic fun <init> (Ljava/lang/String;Ldev/kcoap/coap/CoapResponse;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getErrorMessage ()[B
 	public final fun getResponse ()Ldev/kcoap/coap/CoapResponse;
+	public fun isTransient ()Z
 }
 
 public final class dev/kcoap/edhoc/oscore/ExpiringContexts : dev/kcoap/oscore/MutableSecurityContextRepository {

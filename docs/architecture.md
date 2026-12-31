@@ -533,7 +533,7 @@ kcoap-transport-ktor throw the platform's `IOException` too:
 |---|---|---|
 | `CoapClient`, `CoapEndpoint`, `CoapServer` | `CoapException` with its `Reason` | `IllegalArgumentException`, `IllegalStateException` |
 | OSCORE | `OscoreException` with its `OscoreError` | the same |
-| EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes | the same |
+| EDHOC | `EdhocException`; `EdhocPeerErrorException` (with `retryWith`) and `EdhocTransferException` are subtypes; `isTransient` when it may work later | the same |
 | CBOR, COSE | `CborException`; `CoseException` for a COSE message that does not verify | the same |
 | X.509 | `CertificateFormatException` | the same |
 | URIs | none: `CoapUri.parse` throws `IllegalArgumentException` for text the caller supplies, peer input goes through `parseOrNull` | `IllegalArgumentException` |

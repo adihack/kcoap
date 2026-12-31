@@ -382,6 +382,9 @@ Security:
 - **`OneContextPerCredential`**, a listener for `EdhocServer`, removes a client's old context, and with it its
   observations, when the client runs EDHOC again, also one from a key update. Only where each device has a credential of
   its own. For devices with tokens, `clientOf` says what stays the same when a token is renewed.
+- **`EdhocException.isTransient`** tells a server that is busy or failed itself, and a proxy that did not reach it, from
+  a refusal, so that an application that observes for good knows which handshake to try again
+  ([guide](docs/guide-client-server.md#observing-for-good)).
 - **`CoapServer.recheckObservations()`** ends the observations of clients that lost their right at once, not only at
   the next notification.
 - **Build provenance**: `gh attestation verify` shows which commit and workflow built an artifact on Maven Central

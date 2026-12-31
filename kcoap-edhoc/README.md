@@ -83,7 +83,7 @@ keeps the answers too.
 | `EdhocInitiator`, `EdhocResponder` | State machines over sealed internal states; one instance per session |
 | `EdhocInitiatorConfig`, `EdhocResponderConfig` | Application profile (RFC 9528 §3.9): method(s), suites, credentials, callbacks; `supportedBy(crypto)` |
 | `EdhocSession`, `Message3` | PRK_out, PRK_exporter, `exporter`, `oscoreMasterSecret/Salt`, `keyUpdate` (Appendix H), peer credential, C_I / C_R; `Message3` is message_3 with the session it completes |
-| `EdhocPeerErrorException` | The peer sent an error message; `retryWith` is the suite of the next message_1 after error code 2 |
+| `EdhocPeerErrorException` | The peer sent an error message; `retryWith` is the suite of the next message_1 after error code 2; `isTransient` when the transport said that the peer failed itself |
 | `CipherSuite`, `KeyExchangeAlgorithm` | Registry of RFC 9528 §10.2 plus suite -24; the key exchange is Diffie-Hellman or KEM |
 | `AuthenticationCredential` | CRED_x as CCS, CWT or DER certificate, with the authentication key; certificates are parsed by `dev.kcoap.crypto.x509.X509Certificate` (kcoap-crypto) |
 | `CredentialIdentifier` | ID_CRED_x: `KeyId`, `X509Thumbprint`, `X509Chain`, `Kccs`, `Kcwt`, `Other` |

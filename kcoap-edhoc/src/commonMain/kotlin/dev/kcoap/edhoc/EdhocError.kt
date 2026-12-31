@@ -134,6 +134,13 @@ public open class EdhocException(
      */
     public open val errorMessage: ByteArray? get() = if (isReply) error.encode() else null
 
+    /**
+     * Whether the same handshake may succeed later, since the peer refused nothing: it was busy, failed itself, or was
+     * not reached by a proxy in between. Nothing protects what says so, so it is a reason to try again after a while and
+     * no more. False for every failure of EDHOC itself.
+     */
+    public open val isTransient: Boolean get() = false
+
     /** False when no peer message is waiting for an answer, as when creating message_1 fails. */
     internal var isReply: Boolean = true
 
@@ -180,6 +187,8 @@ public class EdhocPeerErrorException @JvmOverloads constructor(
      * (RFC 9528 §6.3.1), or null when the session is aborted.
      */
     public val retryWith: CipherSuite? = null,
+    /** Whether the peer said that the failure was its own: over CoAP with a 5.00 (RFC 9528 Appendix A.2.3). */
+    override val isTransient: Boolean = false,
 ) : EdhocException(
     error,
     "The peer sent $error" +

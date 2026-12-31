@@ -329,10 +329,12 @@ final class dev.kcoap.edhoc/EdhocInitiatorConfig { // dev.kcoap.edhoc/EdhocIniti
 }
 
 final class dev.kcoap.edhoc/EdhocPeerErrorException : dev.kcoap.edhoc/EdhocException { // dev.kcoap.edhoc/EdhocPeerErrorException|null[0]
-    constructor <init>(dev.kcoap.edhoc/EdhocError, dev.kcoap.edhoc/CipherSuite? = ...) // dev.kcoap.edhoc/EdhocPeerErrorException.<init>|<init>(dev.kcoap.edhoc.EdhocError;dev.kcoap.edhoc.CipherSuite?){}[0]
+    constructor <init>(dev.kcoap.edhoc/EdhocError, dev.kcoap.edhoc/CipherSuite? = ..., kotlin/Boolean = ...) // dev.kcoap.edhoc/EdhocPeerErrorException.<init>|<init>(dev.kcoap.edhoc.EdhocError;dev.kcoap.edhoc.CipherSuite?;kotlin.Boolean){}[0]
 
     final val errorMessage // dev.kcoap.edhoc/EdhocPeerErrorException.errorMessage|{}errorMessage[0]
         final fun <get-errorMessage>(): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocPeerErrorException.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    final val isTransient // dev.kcoap.edhoc/EdhocPeerErrorException.isTransient|{}isTransient[0]
+        final fun <get-isTransient>(): kotlin/Boolean // dev.kcoap.edhoc/EdhocPeerErrorException.isTransient.<get-isTransient>|<get-isTransient>(){}[0]
     final val retryWith // dev.kcoap.edhoc/EdhocPeerErrorException.retryWith|{}retryWith[0]
         final fun <get-retryWith>(): dev.kcoap.edhoc/CipherSuite? // dev.kcoap.edhoc/EdhocPeerErrorException.retryWith.<get-retryWith>|<get-retryWith>(){}[0]
 }
@@ -469,6 +471,8 @@ open class dev.kcoap.edhoc/EdhocException : dev.kcoap.common/KcoapException { //
         final fun <get-errorCode>(): kotlin/Int // dev.kcoap.edhoc/EdhocException.errorCode.<get-errorCode>|<get-errorCode>(){}[0]
     open val errorMessage // dev.kcoap.edhoc/EdhocException.errorMessage|{}errorMessage[0]
         open fun <get-errorMessage>(): kotlin/ByteArray? // dev.kcoap.edhoc/EdhocException.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    open val isTransient // dev.kcoap.edhoc/EdhocException.isTransient|{}isTransient[0]
+        open fun <get-isTransient>(): kotlin/Boolean // dev.kcoap.edhoc/EdhocException.isTransient.<get-isTransient>|<get-isTransient>(){}[0]
 }
 
 sealed class dev.kcoap.edhoc/CredentialIdentifier { // dev.kcoap.edhoc/CredentialIdentifier|null[0]

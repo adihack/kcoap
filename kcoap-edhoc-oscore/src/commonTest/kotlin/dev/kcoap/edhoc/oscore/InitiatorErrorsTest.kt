@@ -1,8 +1,11 @@
 package dev.kcoap.edhoc.oscore
 
+import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
+import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
@@ -26,6 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -178,6 +182,42 @@ class InitiatorErrorsTest {
         run.cancelAndJoin()
         assertIs<CancellationException>(failure)
         assertTrue(currentTime < 5_000)
+    }
+
+    /**
+     * RFC 9528 Appendix A.2.3: a 5.00 says that the server failed, and other codes that it was busy or not reached. The
+     * same handshake may succeed later, which it does not after a refusal, whatever message was answered so.
+     */
+    @Test
+    fun rfc9528AppendixA_2_3AFailureOfTheServerIsToldFromARefusal() = runTest {
+        fun edhoc(error: EdhocError, isServerError: Boolean) =
+            EdhocOverCoap.errorResponse(error.encode(), isServerError)
+
+        val busy = EdhocError.unspecified("Too many pending EDHOC sessions")
+        val format = OptionSet.build { contentFormat(ContentFormat.EDHOC_CBOR_SEQ) }
+        val unreadable = CoapResponse(CoapCode.INTERNAL_SERVER_ERROR, format, byteArrayOf(1))
+        val answers = listOf(
+            edhoc(busy, isServerError = true) to true,
+            edhoc(busy, isServerError = false) to false,
+            edhoc(EdhocError.unknownCredentialReferenced(), isServerError = true) to false,
+            edhoc(EdhocError.wrongSelectedCipherSuite(listOf(99)), isServerError = true) to false,
+            unreadable to false,
+        ) + listOf(
+            CoapCode.REQUEST_ENTITY_INCOMPLETE, CoapCode.TOO_MANY_REQUESTS, CoapCode.INTERNAL_SERVER_ERROR,
+            CoapCode.BAD_GATEWAY, CoapCode.SERVICE_UNAVAILABLE, CoapCode.GATEWAY_TIMEOUT,
+        ).map { CoapResponse.error(it) to true } + listOf(
+            CoapCode.NOT_FOUND, CoapCode.UNAUTHORIZED, CoapCode.PROXYING_NOT_SUPPORTED, CoapCode.CONTENT,
+        ).map { CoapResponse(it) to false }
+        for ((answer, isTransient) in answers) {
+            for (message in listOf(1, 2)) {
+                val setup = Setup(Peers.create(crypto))
+                setup.answer = { count, handle -> if (count == message) answer else handle() }
+                val failure = assertFailsWith<EdhocException> { setup.client().run() }
+                assertEquals(isTransient, failure.isTransient, "${answer.code} to request $message: $failure")
+            }
+        }
+        assertFalse(EdhocTransferException("Cipher suite negotiation did not converge").isTransient)
+        assertFalse(EdhocException(EdhocError.unspecified("Authentication failed")).isTransient)
     }
 
     /** RFC 9528 §6: an error message is never answered with another; and a cancelled run sends nothing more. */

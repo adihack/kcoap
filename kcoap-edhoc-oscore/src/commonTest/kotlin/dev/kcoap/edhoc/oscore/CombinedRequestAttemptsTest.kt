@@ -67,10 +67,13 @@ class CombinedRequestAttemptsTest {
     /** RFC 9528 §6: the first answer is about message_3 itself, with code 1 too: the server did not accept it. */
     @Test
     fun rfc9528Section6AnErrorToTheFirstMessage3IsNotTakenForALostSession() = runTest {
-        val security = combined { EdhocOverCoap.errorResponse(noSession.encode()) }
-        val failure = assertFailsWith<EdhocPeerErrorException> { security.protectLarge() }
-        assertEquals(noSession, failure.error)
-        assertTrue(security.isMessage3Pending())
+        for (isServerError in listOf(false, true)) {
+            val security = combined { EdhocOverCoap.errorResponse(noSession.encode(), isServerError) }
+            val failure = assertFailsWith<EdhocPeerErrorException> { security.protectLarge() }
+            assertEquals(noSession, failure.error)
+            assertEquals(isServerError, failure.isTransient)
+            assertTrue(security.isMessage3Pending())
+        }
     }
 
     /** Once message_3 may have arrived, code 1 says that its session is over. Every other code says something else. */

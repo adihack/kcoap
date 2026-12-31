@@ -213,12 +213,26 @@ suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiator
     peers.install(client, server, OscoreClient(session.oscore))
 }
 
-client.keepObserving("coap://192.0.2.1/state", 60.seconds) { runEdhoc(client, server, config, peers) }
+/** As [runEdhoc], and again as long as the server is busy, or away behind a proxy. */
+suspend fun renewKeys(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
+    while (true) {
+        try {
+            return runEdhoc(client, server, config, peers)
+        } catch (failure: EdhocException) {
+            if (!failure.isTransient) throw failure
+        }
+        delay(5.seconds)
+    }
+}
+
+client.keepObserving("coap://192.0.2.1/state", 60.seconds) { renewKeys(client, server, config, peers) }
 ```
 
-A handshake that gets no answer is tried again. One that fails, since the server does not trust the client any more or
-cannot be trusted itself, ends the flow with its `EdhocException`. That is why this is `run()` and not `runCombined()`,
-where the client would learn of a refusal with its next request only and try again without end.
+A handshake that gets no answer is tried again. So is one that the server has no place for now, that a restart of the
+server cut in two, or that a [proxy](#a-proxy-for-other-servers) could not deliver: `isTransient` tells those from a
+refusal. One that fails, since the server does not trust the client any more or cannot be trusted itself, ends the flow
+with its `EdhocException`. That is why this is `run()` and not `runCombined()`, where the client would learn of a refusal
+with its next request only and try again without end.
 
 ### Errors
 
