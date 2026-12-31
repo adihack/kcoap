@@ -16,7 +16,7 @@ npm-ws = "8.20.1"
 android-minSdk = "26"
 animal-sniffer = "1.28"
 # Android's TLS provider, built for a JVM: for kcoap-transport-ktor's jvmTest only.
-conscrypt = "2.5.2"
+conscrypt = "2.10.0"
 # For the metrics example of docs/operating.md, which kcoap-edhoc-oscore's jvmTest compiles and runs.
 micrometer = "1.18.1"
 
