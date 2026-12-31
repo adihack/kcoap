@@ -7,6 +7,7 @@ import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxy
 import dev.kcoap.coap.server.ProxyTargets
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.testkit.LinkConditions
 import kotlin.test.Test
@@ -69,6 +70,42 @@ class ProxyBlockwiseTest {
             async { client.put("coap://10.20.0.7/echo", body(20_000, index)).payload }
         }.awaitAll()
         answers.forEachIndexed { index, answer -> assertContentEquals(body(20_000, index), answer) }
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 9175 §3.5.2 names the proxy that "forwards operations with the same cache-key options but possibly different
+     * payloads". To the server they come from one client, so without a Request-Tag somebody who puts a body in a GET
+     * would choose the rest of what others get.
+     */
+    @Test
+    fun nobodyChoosesTheRestOfTheBodyOfOthers() = runTest {
+        val setup = proxied()
+        setup.origin {
+            val answer: suspend RequestContext.() -> CoapResponse = {
+                val letter = payload.firstOrNull() ?: 'G'.code.toByte()
+                // The same entity tag, as from a server that takes no notice of the body when it makes one.
+                CoapResponse.content(ByteArray(3000) { letter }).withOptions { etag(byteArrayOf(1)) }
+            }
+            resource("r") {
+                get(answer)
+                fetch(answer)
+            }
+        }
+        setup.stack.network.conditions = LinkConditions(latency = 20.milliseconds, jitter = 5.milliseconds)
+        for (method in listOf(CoapCode.GET, CoapCode.FETCH)) {
+            val answers = listOf("", "A", "B", "").map { body ->
+                val client = setup.client()
+                async {
+                    client.request(method, CoapUri.parse("coap://10.20.0.7/r")) {
+                        payload = body.encodeToByteArray()
+                        if (method == CoapCode.FETCH) contentFormat(ContentFormat.TEXT_PLAIN)
+                    }
+                }
+            }.awaitAll()
+            val seen = answers.map { it.payload.decodeToString().toSet().joinToString("") to it.payloadSize }
+            assertEquals(listOf("G" to 3000, "A" to 3000, "B" to 3000, "G" to 3000), seen, "$method")
+        }
         setup.assertIdle()
     }
 

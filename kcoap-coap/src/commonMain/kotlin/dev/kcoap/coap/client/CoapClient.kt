@@ -444,10 +444,10 @@ public class CoapClient private constructor(
      * row ends the flow with a [CoapException].
      *
      * Collectors of the same target share one registration (RFC 7641 §3.1), and two FETCH requests have the same
-     * target only when their bodies are equal too (RFC 8132 §2); when the last collector stops, the observation
-     * is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector misses intermediate
-     * notifications rather than holding up the client. Once message security uses another context, a new collector gets a
-     * registration of its own, while the ones before stay with the old context until they stop.
+     * target only when their bodies are equal too (RFC 8132 §2). A GET with a body shares with none. When the last
+     * collector stops, the observation is cancelled as [CoapClientConfig.observeCancellation] says. A slow collector
+     * misses intermediate notifications rather than holding up the client. Once message security uses another context, a
+     * new collector gets a registration of its own, while the ones before stay with the old context until they stop.
      *
      * With [CoapClientConfig.qBlock] on and a server that supports it, notification bodies come in Q-Block2
      * (RFC 9177 §4.5) and each is emitted once, whole; a FETCH registration whose body needs blocks is
@@ -465,7 +465,7 @@ public class CoapClient private constructor(
         requireResponse(request)
         requireNoProxyOption(request)
         val peer = resolve(request.uri)
-        val registration = message(request, peer).toBuilder().options { observe(0) }.build()
+        val registration = toldApart(message(request, peer).toBuilder().options { observe(0) }.build())
         val observation = acquire(peer, registration, request.isConfirmable)
         try {
             emitAll(
@@ -559,7 +559,8 @@ public class CoapClient private constructor(
      * that first message holds the whole request: the server keeps an answer in blocks under the options of the request
      * it answers. A server that does not know the option ignores it (RFC 7252 §5.4.1).
      *
-     * GETs do without. They ask for the same representation, which the server then keeps once for all of them.
+     * GETs do without. They ask for the same representation, which the server then keeps once for all of them. Only one
+     * that has a body is [told apart][toldApart].
      */
     internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
         withTag(peer, message) { qBlock?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable) }
@@ -572,7 +573,7 @@ public class CoapClient private constructor(
         withTag(peer, message) { blockwise.sendOrNull(peer, it, confirmable) }
 
     private suspend fun <R : CoapResponse?> withTag(peer: Endpoint, message: CoapMessage, send: suspend (CoapMessage) -> R): R {
-        if (message.code == CoapCode.GET) return asOneCall { send(message) }
+        if (message.code == CoapCode.GET) return asOneCall { send(toldApart(message)) }
         val key = OperationKey.ofUpload(peer, message)
         val tag = endpoint.requestTags.acquire(key, endpoint.now())
         var isConcluded = false
@@ -589,6 +590,18 @@ public class CoapClient private constructor(
                 endpoint.requestTags.release(key, tag, isConcluded, endpoint.now(), lifetime)
             }
         }
+    }
+
+    /**
+     * [message], and if it is a GET with a body, with a Request-Tag of its own. RFC 7252 gives such a body no meaning,
+     * but a server may, and then answers with something else than to a GET without, or with another body. Its key does
+     * not say so, and those without do not either, so this one always has a tag. A proxy needs that most: it
+     * "forwards operations with the same cache-key options but possibly different payloads" (RFC 9175 §3.5.2).
+     */
+    internal suspend fun toldApart(message: CoapMessage): CoapMessage {
+        if (message.code != CoapCode.GET || message.payloadSize == 0) return message
+        val tag = endpoint.requestTags.fresh()
+        return message.toBuilder().options { requestTag(tag) }.build()
     }
 
     /** Runs [send], whose requests all go out under message security, in one context, once one did ([ProtectedCall]). */

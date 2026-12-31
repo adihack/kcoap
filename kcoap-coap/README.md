@@ -120,7 +120,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   that runs alone carries none, unless the one before it did not conclude, which one that wants no response never does:
   a block that arrives late stays out of the next body, under message security for as long as the endpoint lives
   (§3.5.1). The server keeps bodies and answers apart by it, and refuses an upload in which one block comes twice with
-  different bytes.
+  different bytes. A GET with a body always has a tag: a server may read that body, and nothing else tells the request
+  apart from the other GETs of the resource, which carry none.
 - **Outer Block-wise of proxies** (RFC 8613 §4.1.3.4.2, [ADR 0022](../docs/adr/0022-outer-blocks.md)): a protected
   message that a proxy without a security context cut into blocks is put together before message security sees it, by
   the server and by the client, up to `CoapEndpointConfig.maxUnfragmentedSize` bytes. Nobody has authenticated these
