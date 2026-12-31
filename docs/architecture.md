@@ -895,7 +895,7 @@ Built, per runtime ([platforms.md](platforms.md) has the minimum versions and th
 | JVM server | `KtorUdpTransport` (ktor-network) | `KtorTcpConnector`, `KtorTcpListener` | `KtorTlsConnector`, `KtorTlsListener` (JSSE) | `KtorWebSocketConnector` on CIO, or the application's `HttpClient` for `coaps+ws` | `KtorWebSocketListener` on the engine the application passes | — (E1) |
 | Android | as on the JVM | as on the JVM | `KtorTlsConnector`, `KtorTlsListener` (Conscrypt) | as on the JVM; OkHttp through an application's `HttpClient` | not for apps | — (E1) |
 | iOS, macOS | `KtorUdpTransport` (BSD sockets, called by kcoap) | `KtorTcpConnector`, `KtorTcpListener` | — (no TLS in ktor-network on native) | `KtorWebSocketConnector` on the Darwin engine (URLSession) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
-| Linux | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
+| Linux, x64 and ARM | `KtorUdpTransport` (as on Apple) | `KtorTcpConnector`, `KtorTcpListener` | — (a proxy for servers) | `KtorWebSocketConnector` on CIO (no TLS) | `KtorWebSocketListener` on the engine passed (CIO, without TLS) | — (E1) |
 | Browser (js, wasmJs) | **no** | **no** | **no** | `KtorWebSocketConnector` on the browser's WebSocket | no | **no** |
 | Node.js (js, wasmJs) | no adapter (ruled out, §3.10 of the plan) | no adapter | no | `KtorWebSocketConnector` on Node's WebSocket | no | no |
 

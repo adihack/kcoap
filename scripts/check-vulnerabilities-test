@@ -142,6 +142,8 @@ expect 0 "an advisory that was withdrawn does not count" "" "$openssl_accepted" 
 expect 0 "nor does a package of the same name elsewhere" "" "$openssl_accepted" org.example:npm:1.0
 expect 1 "an advisory for a multiplatform library covers its targets" "GHSA-common  org.example:common-linuxx64:1.0" \
   "$openssl_accepted" org.example:common-linuxx64:1.0
+expect 1 "the ones for ARM too" "GHSA-common  org.example:common-linuxarm64:1.0" \
+  "$openssl_accepted" org.example:common-linuxarm64:1.0
 expect 1 "an advisory for one target is found" "GHSA-jvm" "$openssl_accepted" org.example:target-jvm:1.0
 expect 0 "and does not cover another target" "" "$openssl_accepted" org.example:target-js:1.0
 expect 1 "one of two versions is enough" "range:1.3" "$openssl_accepted" org.example:range:2.0 org.example:range:1.3

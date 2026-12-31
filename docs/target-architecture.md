@@ -67,7 +67,7 @@
 
 | Tier (renamed from) | Targets | Plugin | Used by |
 |---|---|---|---|
-| `UNIVERSAL` (`ALL`) | jvm, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, js, wasmJs; linuxArm64 later (E5) | `kcoap.kmp-library` | all cores, kcoap-testkit, kcoap-crypto-testsuite, kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket |
+| `UNIVERSAL` (`ALL`) | jvm, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, linuxArm64 (E5), js, wasmJs | `kcoap.kmp-library` | all cores, kcoap-testkit, kcoap-crypto-testsuite, kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket |
 | `SOCKETS` (`NATIVE_AND_JVM`) | jvm and native only. It never includes js: one js artifact serves browsers and Node, so sockets there would ship to browsers | `kcoap.kmp-jvm-native-library` | kcoap-transport-ktor, kcoap-transport-ktor-websocket-server |
 | `JVM_LIBRARY` (`JVM`) | jvm (servers and Android) | `kcoap.kmp-jvm-library` | kcoap-crypto-bc, a future JVM TLS adapter |
 
@@ -180,7 +180,7 @@ All modules below come from `kcoap-bom`.
 | **iPhone app** (KMP shared module) | Same, without kcoap-crypto-bc | CryptoKit and CommonCrypto. The app's single framework `export()`s the kcoap types its Swift code needs; never combine it with a second Kotlin framework. kcoap-transport-ktor uses BSD sockets, which do not bring up the cellular radio and do not support VPN On Demand. The WebSocket connector runs on the Darwin engine (W1), so it uses the URL loading system. Swift-safe after D2. Swift-only apps wait for E4 |
 | **JVM application server** | kcoap-edhoc-oscore, kcoap-crypto-default, kcoap-crypto-bc, kcoap-transport-ktor, -websocket-server plus a ktor engine the app chooses | Today: `coap`, `coap+tcp`, `coap+ws`, with OSCORE and EDHOC end to end. `coaps+tcp` and `coaps+ws` need TLS terminated at a reverse proxy until T1. `coaps` (DTLS) is not available until E1. Bounded `MutableSecurityContextRepository` |
 | **Browser** | kcoap-edhoc-oscore, kcoap-crypto-default, kcoap-transport-ktor-websocket | `coap+ws`/`coaps+ws` (the browser does the TLS) to a proxy, with OSCORE and EDHOC end to end. No UDP, TCP or DTLS. Runs only the suites WebCrypto can run. AES-CCM goes through the CTR block fallback. IndexedDB store with strict durability. A bundle-size budget is set in P1 |
-| **Linux gateway** | Server set without kcoap-crypto-bc | linuxX64 (linuxArm64 in E5), OpenSSL 3. TLS through a proxy (stunnel or nginx stream) until T1 |
+| **Linux gateway** | Server set without kcoap-crypto-bc | linuxX64, linuxArm64, OpenSSL 3. TLS through a proxy (stunnel or nginx stream) until T1 |
 
 ```kotlin
 dependencies {
@@ -1101,7 +1101,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 | E2. `X509PathValidator` | Constrained profile, injected `Clock`, tested against an x509-limbo subset; needed before DTLS certificate mode |
 | E3. kcoap-crypto-pq | Landed ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)): ML-KEM and ML-DSA whole, not ML-DSA verification first, since suite -24 needs both; the incremental XOF and SHA3 are `@InternalKcoapApi`, not public; C2 passes on the targets that Linux runs |
 | E4. kcoap-apple | Curated Swift facade, owned scope, optional SKIE, XCFramework as an SPM binary target |
-| E5. linuxArm64 | In UNIVERSAL and SOCKETS |
+| E5. linuxArm64 | Done: in UNIVERSAL and SOCKETS, tested on an ARM machine in CI ([testing](testing.md#on-arm-linux)) |
 | E6. Large-body streaming | New functions alongside the ByteArray API |
 | E7. Key-store and platform validator adapters | §3.9 |
 | E8. Message-level AES-CCM on WebCrypto | Only if a browser benchmark shows the need |
@@ -1188,7 +1188,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 | Message-level CCM on WebCrypto | A browser benchmark |
 | Platform certificate validators (U10) | After E2 |
 | kcoap-apple, XCFramework, SKIE (API-02, MB-9) | After the first publish |
-| mingwX64, tvOS, watchOS (U7) | Demand plus a CI runner. linuxArm64 comes first. x64 Apple targets and androidNative are not planned |
+| mingwX64, tvOS, watchOS (U7) | Demand plus a CI runner. x64 Apple targets and androidNative are not planned |
 | Large-body streaming (API-11) | E6 |
 | HTTP transport, Netty, Network.framework | OSCORE-over-HTTP users; E10's triggers |
 | Coverage numbers for non-JVM targets | Accepted gap. The same commonTest runs everywhere |

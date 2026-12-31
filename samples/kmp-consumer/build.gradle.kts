@@ -1,5 +1,6 @@
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -15,7 +16,8 @@ val kcoapVersion: String = providers.gradleProperty("kcoap.version").orElse(
 
 kotlin {
     // Every target kcoap has. Linux compiles all of them and runs jvm, js, wasmJs and linuxX64; a Mac compiles all of
-    // them, runs macosArm64 and the iOS simulator besides, and links the test program for an iPhone.
+    // them, runs macosArm64 and the iOS simulator besides, and links the test program for an iPhone. Either links the
+    // one for ARM Linux, which scripts/linux-arm64-tests runs on an ARM machine: as a release, like an application.
     jvm {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_17
@@ -25,6 +27,7 @@ kotlin {
     js { nodejs() }
     wasmJs { nodejs() }
     linuxX64()
+    linuxArm64 { binaries.test(listOf(NativeBuildType.RELEASE)) }
     macosArm64()
     iosArm64()
     iosSimulatorArm64()
@@ -62,7 +65,7 @@ tasks.withType<Test>().configureEach {
 }
 
 // A test task that finds no test passes, and so would one whose tests a wrong source set hides: each target that ran
-// has to have run the tour.
+// has to have run the tour. Not linuxArm64, whose tests Gradle does not run: scripts/linux-arm64-tests checks those.
 val testResults = layout.buildDirectory.dir("test-results")
 val verifyTourRan = tasks.register("verifyTourRan") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP

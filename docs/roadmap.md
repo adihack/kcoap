@@ -28,6 +28,7 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 | 18 | Platform checks: Android API level 26, Swift from a framework, one version through a BOM, consumers from Maven Local, a browser bundle budget | build, `samples/android-consumer`, `samples/jvm-consumer`, `samples/js-consumer`, `kcoap-swift-smoke`, `kcoap-bom` | `checkAndroidApi`, the CI `android`, `android-device`, `jvm-consumer`, `js-consumer` and `apple` jobs, `verifyBomConstraints`, `verifyKcoapFromBom`, `checkBundleSize` | done (PL-1, PL-2, D2, C3, P1), with kcoap's tests on Android emulators at API levels 26, 29, 33 and 36; no physical device yet |
 | 19 | Server hardening: bounds in total and per peer against spoofed floods, 4.29 Too Many Requests and a client retry-after helper, sequence tokens on TLS connections | `kcoap-coap`, `kcoap-coap-message`, `kcoap-testkit` | `SpoofedFloodTest` (up to 2 000 forged sources, a real client served), `TooManyRequestsTest`, `RetryAfterTest`, `SessionTokenTest`, libcoap's client receiving a 4.29 | done (SRV-2); rate limiting stays the application's (RFC 8516 §3) |
 | 20 | The first release, 0.1.0: every published module and `kcoap-bom`, signed with the release key, with the last CoAP work package, WP-B4 (errors and observability) | every published module, `kcoap-bom` | the release workflow (run 42298365400): the whole CI workflow on the tag, the artifacts on Maven Central and GitHub Packages, the GitHub Release | done on 2026-11-06; the API reference deployed when its job ran again ([releasing](releasing.md#after-the-release)) |
+| 21 | 64-bit ARM Linux, for gateways such as a Raspberry Pi: the target `linuxArm64` (E5) | every module that builds for `linuxX64`, `samples/kmp-consumer` | the same tests as on `linuxX64`, on an ARM server in the CI `linux-arm64` job (`scripts/linux-arm64-tests`), the sample on the published archives among them | done; tested in an emulator on x64 before the pull request, and on the ARM server from there on; not run on a Raspberry Pi or another board |
 
 ## Next
 
@@ -35,7 +36,7 @@ In order, as far as the order is known:
 
 1. **Platforms.** A run on physical phones, an iPhone among them; a JS facade and npm package (PL-4); the Apple
    facade and XCFramework for Swift-only apps (E4, kcoap-apple); the mobile lifecycle helpers (E9:
-   re-observe, keepalive policy, transport rebind); a Network.framework adapter (E10); `linuxArm64` (E5).
+   re-observe, keepalive policy, transport rebind); a Network.framework adapter (E10).
 2. **Crypto.**
 
    | # | Item | Modules | Verified by | State |

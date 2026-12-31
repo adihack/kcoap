@@ -67,10 +67,15 @@ tests included.
 | For | You also need |
 |---|---|
 | unit tests on the JVM, Linux native, JS and Wasm | nothing else |
+| the tests on 64-bit ARM Linux | nothing else on x64 Linux, where they run in the emulator that comes with Kotlin |
 | interop tests against libcoap and libedhoc | Docker |
 | the Apple targets (iOS, macOS) | a Mac with Xcode |
 | the Android sample app and the tests on Android | the Android SDK, and a device or, for the emulator, KVM |
 | the tests in a browser | Chrome, Chromium or Firefox |
+
+The first task that compiles for a native target downloads Kotlin's tools for all of them, those for ARM Linux (90 MB)
+included, and so does the first one after a change that adds a target. Without a network it fails, so run one, such as
+`./gradlew :kcoap-common:compileKotlinLinuxX64`, before you work offline.
 
 ```bash
 git clone https://github.com/adihack/kcoap.git
@@ -86,6 +91,7 @@ Each test suite is one command, and every run ends with a table of tests per tar
 | `scripts/test interop` | cross-tests against libcoap and libedhoc in both roles; builds their Docker images, and fails when a cross-test did not run |
 | `scripts/test coverage` | unit and interop tests, the coverage reports and the coverage floors |
 | `scripts/test apple` | the common tests on macOS and the iOS simulator (macOS only) |
+| `scripts/test linux-arm64` | the common tests on 64-bit ARM Linux, on x64 in an emulator |
 | `scripts/test swift` | the Swift smoke test: kcoap called from Swift through a framework (macOS only) |
 | `scripts/test browser` | the js and Wasm tests in a headless browser |
 | `scripts/android-emulator 26 scripts/test android` | kcoap's JVM and common tests and the sample app on an Android emulator |

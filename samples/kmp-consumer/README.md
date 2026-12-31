@@ -8,7 +8,7 @@ request that follows. It is a Gradle build of its own, outside kcoap's, so that 
 kcoap publishes what is for iOS, macOS, Linux, js and wasmJs as one archive per module
 ([ADR 0024](../../docs/adr/0024-kotlin-archives.md)). kcoap's own build never reads those archives, and the other
 samples use the jars or js alone. This one shows that the archives work, on Linux and on macOS, where releases are
-built (the CI `kmp-consumer` job, [testing](../../docs/testing.md#continuous-integration)).
+built (the CI jobs `kmp-consumer` and `linux-arm64`, [testing](../../docs/testing.md#continuous-integration)).
 
 ## What it needs
 
@@ -26,6 +26,15 @@ built (the CI `kmp-consumer` job, [testing](../../docs/testing.md#continuous-int
 
 Linux runs the JVM, js, wasmJs (both on Node.js) and linuxX64. A Mac runs macosArm64 and the iOS simulator in place of
 linuxX64, and links the test program for an iPhone, which has nothing here to run on.
+
+Gradle runs no tests on `linuxArm64`, since Kotlin has no compiler for ARM Linux. Either machine links the test program,
+and `scripts/linux-arm64-tests` runs it, on an ARM machine as in CI or in an emulator
+([testing](../../docs/testing.md#on-arm-linux)):
+
+```bash
+./gradlew -p samples/kmp-consumer linkReleaseTestLinuxArm64
+scripts/linux-arm64-tests samples/kmp-consumer
+```
 
 ## Building it
 

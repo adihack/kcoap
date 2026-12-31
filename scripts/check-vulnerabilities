@@ -37,7 +37,7 @@ OSV_URL = "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip"
 OPENSSL_URL = "https://codeload.github.com/openssl/release-metadata/tar.gz/refs/heads/main"
 
 # Kotlin publishes "ktor-network-jvm" and "ktor-network-linuxx64" beside "ktor-network"; an advisory may name either.
-TARGET = re.compile(r"-(jvm|js|wasm-js|linuxx64|iosarm64|iossimulatorarm64|macosarm64)$")
+TARGET = re.compile(r"-(jvm|js|wasm-js|linuxx64|linuxarm64|iosarm64|iossimulatorarm64|macosarm64)$")
 # What a libcrypto.a says about itself: "OpenSSL 3.6.0 1 Oct 2025".
 OPENSSL_BANNER = re.compile(rb"\bOpenSSL (\d+\.\d+\.\d+)[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}")
 QUALIFIERS = {"alpha": -5, "a": -5, "beta": -4, "b": -4, "milestone": -3, "m": -3, "rc": -2, "cr": -2, "snapshot": -1}

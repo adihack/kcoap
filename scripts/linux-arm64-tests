@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Runs kcoap's tests on 64-bit ARM Linux, with the test programs that another machine linked.
+
+    scripts/linux-arm64-tests [--part <part of a test's name>] [<directory>...]
+
+Kotlin has no compiler that runs on ARM Linux, so Gradle links the programs on x64 Linux or on a Mac with Apple silicon
+(`./gradlew linkReleaseTestLinuxArm64`) and cannot run them. `scripts/test linux-arm64` links them and then calls this.
+Without a directory it runs the program of every module that builds for Linux, and one that is not there is a failure.
+With directories it runs those, for example kcoap-oscore or samples/kmp-consumer.
+
+On an ARM machine the programs run as they are. Elsewhere they need an emulator, and KCOAP_ARM64_EMULATOR says how to
+start it, for example `/path/to/qemu-aarch64-static -L /path/to/arm64/root`, whose root has the glibc of an ARM system.
+Without it, on x64 Linux, this takes the emulator and the glibc that Kotlin downloaded with its compiler for the target.
+A program may take 5 minutes, or 60 under an emulator; KCOAP_ARM64_TIMEOUT sets other seconds.
+
+What a program printed goes to <directory>/build/linux-arm64/tests.txt, and its results, as JUnit XML, to
+<directory>/build/test-results/linuxArm64Test, where scripts/test-summary finds them. The programs run one after the
+other, since some tests measure time.
+
+Exit status: 0 when every test passed; 1 when a test failed, or a program is missing, is not for ARM, would not load on
+every page size, ran no test, or ended early; 2 when nothing could be run. Needs Python 3.9.
+"""
+import argparse
+import os
+import platform
+import re
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROGRAM = "build/bin/linuxArm64/releaseTest/test.kexe"
+RESULTS = "build/test-results/linuxArm64Test"
+LINUX_MODULE = re.compile(r'^\s*id\("kcoap\.(kmp-library|kmp-jvm-native-library)"\)', re.MULTILINE)
+SHOWN_LINES = 60
+
+# What Kotlin/Native's test programs print with --ktest_logger=GTEST. The end of a test is not always at the start of a
+# line: what the test printed may lack its newline. Tests that are ignored are only named after the total, and it
+# counts them.
+BEGAN = re.compile(r"\[ RUN      \] (.+)$")
+ENDED = re.compile(r"\[(       OK |  FAILED  )\] (.+) \((\d+) ms\)$")
+TOTAL = re.compile(r"\[==========\] (\d+) tests from \d+ test cases ran\.")
+SKIPPED = re.compile(r"\[  SKIPPED \] (.+)(?<!listed below:)$")
+NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+class CannotRun(Exception):
+    """Nothing can be run here."""
+
+
+def konan_property(properties, name):
+    """A value of Kotlin/Native's konan.properties, whose values refer to each other with $."""
+    if name not in properties:
+        raise KeyError(name)
+    return re.sub(r"\$([\w.-]+)", lambda reference: konan_property(properties, reference[1]), properties[name])
+
+
+def kotlins_emulator():
+    """The emulator of the Kotlin version that builds kcoap, and the root with the glibc that it links against."""
+    catalog = (ROOT / "gradle/libs.versions.toml").read_text()
+    version = re.search(r'^kotlin = "(.+)"$', catalog, re.MULTILINE)[1]
+    data = Path(os.environ.get("KONAN_DATA_DIR") or Path.home() / ".konan")
+    file = data / f"kotlin-native-prebuilt-linux-x86_64-{version}/konan/konan.properties"
+    try:
+        properties = dict(re.findall(r"^([\w.-]+) *= *(.*?) *$", file.read_text(), re.MULTILINE))
+        emulator = data / "dependencies" / konan_property(properties, "emulatorExecutable.linux_x64-linux_arm64")
+        root = data / "dependencies" / konan_property(properties, "targetSysRoot.linux_arm64")
+    except (OSError, KeyError):
+        return None
+    return [str(emulator), "-L", str(root)] if emulator.is_file() and root.is_dir() else None
+
+
+def emulator():
+    """What comes before a program's name on this machine: nothing on ARM Linux, an emulator elsewhere."""
+    given = os.environ.get("KCOAP_ARM64_EMULATOR")
+    if given:
+        command = shlex.split(given)
+        if not shutil.which(command[0]):
+            raise CannotRun(f"KCOAP_ARM64_EMULATOR names no program: {given}")
+        return command
+    if sys.platform == "linux" and platform.machine() == "aarch64":
+        return []
+    if sys.platform == "linux" and platform.machine() == "x86_64":
+        found = kotlins_emulator()
+        if found:
+            return found
+    raise CannotRun(
+        "This machine is not ARM Linux, and there is no emulator: set KCOAP_ARM64_EMULATOR to a command such as "
+        "'/path/to/qemu-aarch64-static -L /path/to/arm64/root'. On x64 Linux, Kotlin downloads one when it links the "
+        "programs."
+    )
+
+
+def wrong_with(program):
+    """Why the file cannot be a program for every 64-bit ARM Linux, or None.
+
+    A kernel loads a program only when its segments are aligned to at least the size of its memory pages: 4 KB on many
+    systems, 16 KB on a Raspberry Pi 5, 64 KB on some servers. A machine with 4 KB pages would never notice.
+    """
+    if not program.is_file():
+        return f"{program} is missing: it was not linked, or not handed over."
+    content = program.read_bytes()
+    try:
+        if content[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", content, 18)[0] != 183:
+            return "The program is not one for 64-bit ARM (ELF, AArch64, little endian)."
+        table, = struct.unpack_from("<Q", content, 32)
+        size, count = struct.unpack_from("<HH", content, 54)
+        headers = [struct.unpack_from("<IIQQQQQQ", content, table + index * size) for index in range(count)]
+    except struct.error:
+        return "The program is cut off."
+    segments = [(offset, address, alignment) for kind, _, offset, address, _, _, _, alignment in headers if kind == 1]
+    if not segments:
+        return "The program has nothing to load."
+    for offset, address, alignment in segments:
+        if alignment < 0x10000:
+            return (
+                f"A segment of the program is aligned to {alignment} bytes, not to 65536, so a kernel with larger memory "
+                "pages cannot load it. Those of a Raspberry Pi 5 have 16384."
+            )
+        if (address - offset) % 0x10000:
+            return (
+                f"A segment of the program is at {address:#x} in memory and at {offset:#x} in the file. The two have to "
+                "be the same modulo 65536, or a kernel with memory pages of that size cannot load it."
+            )
+    return None
+
+
+class Outcome:
+    """What one program's output says: its tests as (name, result, seconds, text), and what else went wrong."""
+
+    def __init__(self):
+        self.tests = []
+        self.problems = []
+        self.running = None
+        self.total = None
+        self.capabilities = []
+        self.text = []
+
+    def read(self, line):
+        began, ended, total = BEGAN.search(line), ENDED.search(line), TOTAL.search(line)
+        if began:
+            self.running, self.text = began[1], []
+        elif ended:
+            self.tests.append((ended[2], "passed" if "OK" in ended[1] else "failed", int(ended[3]) / 1000, "\n".join(self.text)))
+            self.running = None
+        elif total:
+            self.total = int(total[1])
+        elif self.total is not None and SKIPPED.search(line):
+            self.tests.append((SKIPPED.search(line)[1], "skipped", 0, ""))
+        else:
+            self.text.append(line)
+            if line.startswith("kcoap-crypto capabilities"):
+                self.capabilities.append(line)
+
+    def end(self, status, limit, part):
+        """Checks the whole: a program that ends well has said how many tests it ran, and all of them were seen."""
+        how = f"exit status {status}"
+        if limit is not None:
+            how = f"it was stopped after {limit} seconds"
+        elif status < 0:
+            how = f"killed by {signal.Signals(-status).name}"
+        if self.running:
+            self.tests.append((self.running, "failed", 0, "\n".join(self.text + [f"The program ended in this test: {how}."])))
+        elif self.total is None:
+            self.problems.append("\n".join(self.text[-SHOWN_LINES:] + [f"The program ended before its tests did: {how}."]))
+        elif status and not self.count("failed"):
+            self.problems.append(f"No test failed, but the program did: {how}.")
+        if self.total is not None and self.total != len(self.tests):
+            self.problems.append(f"The program says that {self.total} tests ran, and {len(self.tests)} were seen.")
+        if not part and not self.problems and self.count("skipped") == len(self.tests):
+            self.problems.append("The program ran no test.")
+
+    def count(self, result):
+        return sum(1 for test in self.tests if test[1] == result)
+
+    def failures(self):
+        return [test for test in self.tests if test[1] == "failed"] + \
+            [("the test program", "failed", 0, problem) for problem in self.problems]
+
+
+def run(directory, command, part, limit):
+    """Runs the program of one directory."""
+    outcome = Outcome()
+    program = directory / PROGRAM
+    wrong = wrong_with(program)
+    if wrong:
+        outcome.problems.append(wrong)
+        return outcome
+    program.chmod(program.stat().st_mode | 0o100)  # An artifact of GitHub's loses it.
+    log = directory / "build/linux-arm64/tests.txt"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    arguments = [*command, str(program), "--ktest_logger=GTEST"] + ([f"--ktest_filter=*{part}*"] if part else [])
+    try:
+        process = subprocess.Popen(
+            arguments, cwd=directory, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    except OSError as error:
+        outcome.problems.append(f"The program does not start: {error}")
+        return outcome
+    stopped = threading.Event()
+
+    def stop():
+        stopped.set()
+        os.killpg(process.pid, signal.SIGKILL)
+
+    timer = threading.Timer(limit, stop)
+    timer.start()
+    try:
+        with open(log, "wb") as output:
+            for line in process.stdout:
+                output.write(line)
+                outcome.read(line.decode(errors="replace").rstrip("\r\n"))
+        status = process.wait()
+    except BaseException:  # What ends this script does not reach the program, whose session is its own.
+        stop()
+        process.wait()
+        raise
+    finally:
+        timer.cancel()
+    outcome.end(status, limit if stopped.is_set() else None, part)
+    return outcome
+
+
+def write_junit(directory, outcome):
+    results = directory / RESULTS
+    results.mkdir(parents=True, exist_ok=True)
+    tests = outcome.tests + [test for test in outcome.failures() if test not in outcome.tests]
+    suite = ET.Element(
+        "testsuite", name=directory.name, tests=str(len(tests)), skipped=str(outcome.count("skipped")),
+        failures=str(len(outcome.failures())), errors="0",
+    )
+    for name, result, seconds, text in tests:
+        test_class, _, test = name.rpartition(".")
+        case = ET.SubElement(suite, "testcase", name=test, classname=test_class or directory.name, time=str(seconds))
+        if result == "skipped":
+            ET.SubElement(case, "skipped")
+        elif result == "failed":
+            ET.SubElement(case, "failure").text = NOT_XML.sub("\ufffd", text)
+    ET.ElementTree(suite).write(results / "TEST-linuxArm64.xml", encoding="utf-8", xml_declaration=True)
+
+
+def end_on(number):
+    """Lets a signal end the script as Ctrl-C does, by an exception, so that the program that runs is ended too."""
+    if signal.getsignal(number) != signal.SIG_IGN:  # nohup's choice stands.
+        signal.signal(number, lambda *_: sys.exit(128 + number))
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)  # CI shows the lines as they come.
+    end_on(signal.SIGTERM)
+    end_on(signal.SIGHUP)
+    parser = argparse.ArgumentParser(usage=__doc__, add_help=False)
+    parser.add_argument("--part")
+    parser.add_argument("directories", nargs="*")
+    options = parser.parse_args()
+    for name in options.directories:
+        if not (ROOT / name / "build.gradle.kts").is_file():
+            raise CannotRun(f"{name} has no build.gradle.kts, so it is no module.")
+    directories = [ROOT / name for name in options.directories] or sorted(
+        file.parent for file in ROOT.glob("*/build.gradle.kts") if LINUX_MODULE.search(file.read_text())
+    )
+    for directory in directories:
+        shutil.rmtree(directory / RESULTS, ignore_errors=True)
+    if not directories:
+        raise CannotRun("No module here builds for Linux.")
+    command = emulator()
+    limit = int(os.environ.get("KCOAP_ARM64_TIMEOUT") or (3600 if command else 300))
+    print("Under an emulator:" if command else "On this machine.", *command)
+
+    ran = failed = 0
+    for directory in directories:
+        start = time.monotonic()
+        outcome = run(directory, command, options.part, limit)
+        write_junit(directory, outcome)
+        passed, failures = outcome.count("passed"), outcome.failures()
+        ran += len(outcome.tests) - outcome.count("skipped")
+        failed += len(failures)
+        for line in outcome.capabilities:
+            print(f"[linuxArm64Test] {line}")
+        print(
+            f"{directory.name}: {passed} passed, {len(failures)} failed, {outcome.count('skipped')} skipped "
+            f"in {time.monotonic() - start:.0f} s"
+        )
+        for name, _, _, text in failures:
+            print(f"  FAILED {name}", *text.splitlines()[-SHOWN_LINES:], sep="\n    ")
+    print(f"{ran} tests ran in {len(directories)} programs, and {failed} failed.")
+    if not ran:
+        print("No test ran.")
+    return 1 if failed or not ran else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except CannotRun as error:
+        print(f"linux-arm64-tests: {error}", file=sys.stderr)
+        sys.exit(2)

@@ -127,7 +127,7 @@ ROADMAP = {
     9: rows("edhoc-oscore", 2, 4), 10: rows("testing-cicd", 3, 4), 11: rows("coap-core", 20),
     12: rows("coap-core", 21), 13: rows("foundations", "x4"), 14: rows("coap-core", 13), 15: rows("oscore", "x6"),
     16: rows("kmp", 2), 17: rows("coap-core", "x9"), 18: rows("kmp", 1, 4), 19: rows("coap-core", 18, "x3"),
-    20: rows("testing-cicd", 7),
+    20: rows("testing-cicd", 7), 21: rows("kmp", "x1"),
 }
 
 # What a document says is missing: the document, how the passage begins, what it names, and the row that says so too.
