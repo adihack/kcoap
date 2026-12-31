@@ -292,6 +292,10 @@
   font-weight: 750;
 }
 
+.status-pill:hover {
+  color: var(--c-amber-ink);
+}
+
 .status-pill::before {
   content: "";
   width: 8px;
