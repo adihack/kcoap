@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
@@ -117,6 +118,24 @@ class DeviceTests : Instrumentation() {
                 .build(),
         )
         launcher.execute(request, report)
+        busyAfterTests()?.let { report.failedToRest(it) }
+    }
+
+    /**
+     * What still runs when the tests are over, or null once the process rests. A connection that a test left open has
+     * its selector spin here, since Android's uses poll(2), which reports a peer that has gone for ever. Nothing fails
+     * of that by itself, but it slows down all tests that follow, and fails those that measure.
+     */
+    private fun busyAfterTests(): String? {
+        repeat(10) {
+            val before = Process.getElapsedCpuTime()
+            Thread.sleep(1000)
+            if (Process.getElapsedCpuTime() - before < 300) return null
+        }
+        val stacks = Thread.getAllStackTraces().filterKeys { it.state == Thread.State.RUNNABLE }
+            .map { (thread, stack) -> "${thread.name}\n" + stack.joinToString("\n") { "\tat $it" } }
+        return "Something still runs 10 s after the last test, perhaps the selector of a connection left open:\n" +
+            stacks.joinToString("\n")
     }
 
     private inner class Report : TestExecutionListener {
@@ -168,6 +187,11 @@ class DeviceTests : Instrumentation() {
         fun failedToLoad(className: String, thrown: Throwable) {
             failed.incrementAndGet()
             send(FAILED, className, "class", stackOf(thrown))
+        }
+
+        fun failedToRest(what: String) {
+            failed.incrementAndGet()
+            send(FAILED, DeviceTests::class.java.name, "nothingRunsAfterTheTests", what)
         }
 
         private fun send(code: Int, test: TestIdentifier, stack: String = "", isNext: Boolean = false) {

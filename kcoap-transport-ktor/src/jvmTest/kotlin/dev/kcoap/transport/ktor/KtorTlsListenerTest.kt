@@ -17,6 +17,7 @@ import java.net.Socket
 import java.security.Principal
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
@@ -24,6 +25,7 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -53,6 +55,11 @@ class KtorTlsListenerTest {
     private val config = serverConfig(server.identity())
     private val versions = TlsHere.versions
 
+    private val taken = CopyOnWriteArrayList<ByteStreamConnection>()
+
+    @AfterTest
+    fun closeWhatWasTaken() = real { taken.forEach { it.close() } }
+
     private fun listening(config: TlsServerConfig = this.config, block: suspend (KtorTlsListener) -> Unit) = real {
         val listener = KtorTlsListener.bind(config, "127.0.0.1")
         try {
@@ -62,7 +69,11 @@ class KtorTlsListenerTest {
         }
     }
 
-    private suspend fun KtorTlsListener.next() = assertIs<ByteStreamConnection>(accept())
+    /**
+     * The next connection, closed after the test if not by it. One that stays open keeps its selector, and on Android
+     * that never rests once the peer has gone: poll(2) reports a hang-up whether or not anybody asked.
+     */
+    private suspend fun KtorTlsListener.next() = assertIs<ByteStreamConnection>(accept()).also { taken += it }
 
     /** A client on the JDK's TLS sockets, whose handshake is still to be made. */
     private fun jdkClient(
