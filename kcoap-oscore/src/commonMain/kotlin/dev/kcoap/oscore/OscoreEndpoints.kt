@@ -153,9 +153,9 @@ public class OscoreClient(
 
     private suspend fun protect(request: CoapMessage, peer: Endpoint, context: SecurityContext): ProtectedRequest {
         val isSilent = (request.options.noResponse ?: 0) and NO_RESPONSE_AT_ALL == NO_RESPONSE_AT_ALL
-        if (isSilent && context.clientRun?.isConfirmed == false) {
+        if (isSilent && context.clientRun?.isUseless == true) {
             throw MessageSecurityException(
-                "The server may not know $context and would answer that; send a request that wants a response first " +
+                "The server does not know $context and would answer that; send a request that wants a response first " +
                     "(RFC 8613 Appendix B.2)",
             )
         }
@@ -165,13 +165,13 @@ public class OscoreClient(
             throw e.toMessageSecurityException()
         }
         log.debug { "Protected ${request.code} for $peer with $context, piv=${binding.requestPiv.toHex()}" }
-        return ClientExchange(protected, binding, peer, request.code)
+        return ClientExchange(protected, binding, peer, request.code, isSilent)
     }
 
     /**
      * True: the server has the context already, so it verifies the blocks of a body in any order. With a
      * [ClientRederivation] it may have none yet, and one block cannot bring it, so this waits for a request under way
-     * that does, or fails when there is none.
+     * that does, or fails when there is none, on which kcoap-coap's client sends the body in RFC 7959 blocks.
      */
     override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean {
         val run = contexts.contextFor(peer, request)?.clientRun ?: return true
@@ -208,6 +208,8 @@ public class OscoreClient(
         private val peer: Endpoint,
         /** The method, which only the inner message has. */
         private val method: CoapCode,
+        /** Whether it wants no response, which is in the inner message, too. */
+        private val isSilent: Boolean,
     ) : ProtectedRequest {
         override val cacheScope: CacheScope get() = binding.context.cacheScope
 
@@ -220,6 +222,9 @@ public class OscoreClient(
 
         /** What the context is to a [ClientRederivation], if one derived it. */
         private val run = binding.context.clientRun
+
+        /** What [run] had for [ClientRederivation.Run.answers] when the request went out. */
+        private val answersBefore = run?.answers ?: 0
 
         /** The association that counts this request as one that may bring a context, until the exchange ends. */
         private val counting = AtomicReference(run?.takeIf { it.isUseless }?.association?.also { it.started() })
@@ -268,7 +273,7 @@ public class OscoreClient(
                 throw e.toMessageSecurityException()
             }
             val fresh = lock.withLock { checkFreshness(decrypted, piv) }
-            run?.isConfirmed = true
+            run?.answered()
             return ResponseVerification.Verified(fresh)
         }
 
@@ -300,10 +305,10 @@ public class OscoreClient(
                 responses++
                 usedRequestNonce = true
             }
-            val isUnprocessed = run.isUseless
-            run.association.lost(context, r2)
+            val isSentAgain = run.isUseless || method in REPEATABLE
+            run.association.lost(context, r2, isSentAgain)
             log.debug { "$peer does not know $context; the next request brings a new one (RFC 8613 Appendix B.2)" }
-            if (!isUnprocessed && method !in REPEATABLE) {
+            if (!isSentAgain) {
                 val reason = "the server lost the context, and $method may have been processed"
                 return ResponseVerification.Unverified(decrypted, reason)
             }
@@ -312,6 +317,7 @@ public class OscoreClient(
 
         /** Every request has a Partial IV of its own, so only a body that needs a context waits for this. */
         override suspend fun onExchangeEnded() {
+            if (!isSilent) run?.ended(answersBefore)
             counting.exchange(null)?.ended()
         }
 

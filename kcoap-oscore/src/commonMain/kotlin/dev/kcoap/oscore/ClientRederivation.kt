@@ -4,6 +4,11 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -11,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The client side of RFC 8613 Appendix B.2: a client that shares a Master Secret with one server and stores nothing.
- * After a restart of either side the two agree on fresh keys, for one more round trip of the first request.
+ * After a restart of either side the two agree on fresh keys, for one more round trip of a request.
  *
  * ```
  * val server = ClientRederivation(
@@ -22,8 +27,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ```
  *
  * The other side is a [ServerRederivation], or another implementation of Appendix B.2, such as libcoap with
- * `rfc8613_b_2`. [ServerRederivation] says what the protocol gives and what it does not: no forward secrecy, no proof
- * that a request is recent, and it needs good random numbers on both sides.
+ * `rfc8613_b_2` (see below for the difference). [ServerRederivation] says what the protocol gives and what it does not:
+ * no forward secrecy, no proof that a request is recent, and it needs good random numbers on both sides.
  *
  * **One object for each server**, for as long as the process runs, and one process for each Sender ID: two that use the
  * same parameters take the context away from each other with each request. A client of several servers keeps one object
@@ -41,35 +46,50 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * **What is sent again.** Such an answer means that the server does not know the context now, not that it never
  * processed the request: somebody on the path may have held its response back, waited for a restart and sent a copy. So
- * a request that no server can have processed goes again, and any GET, FETCH, PUT, DELETE and iPATCH, which may run
- * twice. A POST or PATCH in a context the server had may not (ADR 0008). It ends with
- * `CoapException.Reason.UNVERIFIED_RESPONSE`, and the next request works. A block-wise body begins again unless that
- * could run a POST or PATCH twice. A body in Q-Block (RFC 9177) that was under way fails.
+ * any GET, FETCH, PUT, DELETE and iPATCH goes again, which may run twice, and a first request whatever its method: a
+ * server that follows step 2 of Appendix B.2 never processes that. A POST or PATCH in a context the server had may not
+ * go again (ADR 0008). It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`, and the next request works. A
+ * block-wise body begins again unless that could run a POST or PATCH twice. A body in Q-Block (RFC 9177) that was under
+ * way fails.
  *
  * With `CoapClientConfig.echoRetry` off nothing goes again: the application gets the 4.01 and repeats its request. The
  * Echo option it has is not the server's and means nothing outside kcoap-coap's client.
  *
- * **What needs a context first**, since nobody would hear of the server's 4.01:
- * - A request that wants no response (No-Response, RFC 7967) fails with a `MessageSecurityException` until a response
- *   verified. Such a request does not notice either when the server lost the context later, so a client that sends
- *   mostly those asks for a response from time to time.
- * - A Q-Block body waits for a request under way that brings the first context, for 93 seconds at most, and fails when
- *   there is none.
+ * **What needs a context first:**
+ * - A request that wants no response (No-Response, RFC 7967) fails with a `MessageSecurityException` until the server
+ *   answered another one. Nor does it notice later that the server lost the context, except for a Confirmable one over
+ *   UDP, whose ACK brings the 4.01: Non-confirmable ones, and all of them on a connection, are lost without a sign. So
+ *   a client that sends mostly those asks for a response from time to time.
+ * - The messages of a Q-Block body do not wait for each other. It waits for a request under way that brings the first
+ *   context, for 93 seconds at most, and without one kcoap-coap's client sends it in RFC 7959 blocks instead.
  *
- * **When to call [renew].** A kcoap server that lost the context begins with step 2 by itself. Another one may answer
- * nothing, or an unprotected 4.01, which ends the request with `UNVERIFIED_RESPONSE` as well. Anybody can send that, or
- * keep an answer away, so this client goes on in its context. If requests keep failing like that, [renew] makes the
- * next one start like the first.
+ * **Observations end with their context**, and no message says so: `observe` goes on waiting. That happens when the
+ * server restarted, and as soon as another context is in use here, because the server lost the one before or for
+ * [renew]. The application does not hear of a new context either. One that must not miss a change observes again at
+ * intervals, as "Observing for good" in kcoap's client and server guide shows.
+ *
+ * **When a server does not answer with an R2.** One that lost the context may take a request for request #1 only when
+ * its ID Context is wrapped in a CBOR byte string, which is what step 1 says, while established contexts name
+ * themselves without. libcoap does so. It answers other requests with an unprotected 4.00 or not at all, which fails
+ * the request (`UNVERIFIED_RESPONSE`, or a timeout). This client wraps the ID again in the next request, and that one
+ * brings the new context, as after a restart of a kcoap server. It does not give its context up, since anybody can send
+ * an unprotected error or keep an answer away. If requests keep failing like that, [renew] makes the next one start
+ * like the first.
  *
  * The [parameters][SecurityContextParameters] are needed for every run, so do not
  * [destroy][SecurityContextParameters.destroy] them before the last request. They have no ID Context, which Appendix
  * B.2 chooses: requests carry it, 25 bytes with a kcoap server.
  *
  * Thread safe: one object serves any number of requests at once.
+ *
+ * @param timeSource the clock for how long an R2 is used. One that stands still while the device sleeps, as a monotonic
+ *   one on Android does, may cost one POST or PATCH more after a restart of the server.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class ClientRederivation(
     private val parameters: SecurityContextParameters,
     private val crypto: CryptoBackend,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : ClientContextResolver {
     init {
         Rederivation.requireNoIdContext(parameters)
@@ -79,13 +99,47 @@ public class ClientRederivation(
      * What a context is to the association that derived it. [isFirst] says that it is made of R1 alone (step 1), so
      * that no server processes a request in it: the answer is response #1 (step 2).
      */
-    internal class Run(val association: ClientRederivation, val isFirst: Boolean) {
+    internal class Run(
+        val association: ClientRederivation,
+        private val isFirst: Boolean,
+        private val derived: TimeMark,
+    ) {
+        private val verified = AtomicLong(0)
+
+        /** How many responses verified in the context. */
+        val answers: Long get() = verified.load()
+
         /** Whether a response verified in the context, so that the server has it (step 5). */
-        @Volatile
-        var isConfirmed: Boolean = false
+        val isConfirmed: Boolean get() = answers > 0
 
         /** Whether the server is known to process no request in the context. */
         val isUseless: Boolean get() = isFirst && !isConfirmed
+
+        /** Whether the context is of an R2 || R3 whose R2 the server may not take any more, and did not take yet. */
+        val isUntaken: Boolean get() = !isFirst && !isConfirmed
+
+        /** Whether that R2 may be too old for another request (Appendix B.2.1), which would get another R2 then. */
+        val isStale: Boolean get() = isUntaken && derived.elapsedNow() >= Rederivation.MAX_TRANSMIT_SPAN
+
+        /**
+         * Whether requests carry the ID wrapped in a CBOR byte string, as while the protocol runs. After a request that
+         * nobody answered so that it verified they do so again: the server may have lost the context, and one may know
+         * request #1 by the wrapping only.
+         */
+        @Volatile
+        var isWrapped: Boolean = true
+            private set
+
+        /** A response verified in the context. */
+        fun answered() {
+            verified.incrementAndFetch()
+            isWrapped = false
+        }
+
+        /** A request ended that wanted a response. When it went out there had been [answersBefore]. */
+        fun ended(answersBefore: Long) {
+            if (answers == answersBefore) isWrapped = true
+        }
     }
 
     /** The [context] for the next request, if any, and how many requests are under way in first contexts. */
@@ -97,13 +151,17 @@ public class ClientRederivation(
     override suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext {
         while (true) {
             val context = state.value.context
-            if (context != null && !context.isExhausted) return context
+            if (context != null && !context.isExhausted && context.clientRun?.isStale != true) return context
             // Step 1. The first of several requests decides; the others drop what they derived.
             replace(context, derive(crypto.randomBytes(Rederivation.NONCE_LENGTH), isFirst = true))
         }
     }
 
-    /** Gives the context up, so that the next request begins with a new one. Those under way are still answered. */
+    /**
+     * Gives the context up, so that the next request begins with a new one. Requests of one message that are under way
+     * are still answered. A body in blocks begins again or fails, as after a restart of the server, and observations
+     * end.
+     */
     public fun renew() {
         replace(state.value.context, null)
     }
@@ -119,7 +177,8 @@ public class ClientRederivation(
     }
 
     private suspend fun derive(idContext: ByteArray, isFirst: Boolean): SecurityContext =
-        Rederivation.derive(parameters, idContext, isSent = true, crypto).also { it.clientRun = Run(this, isFirst) }
+        Rederivation.derive(parameters, idContext, isSent = true, crypto)
+            .also { it.clientRun = Run(this, isFirst, timeSource.markNow()) }
 
     /** The second context, of [r2] and the ID Context of [context], for response #1 to a request in that (step 3). */
     internal suspend fun secondContext(context: SecurityContext, r2: ByteArray): SecurityContext =
@@ -127,11 +186,16 @@ public class ClientRederivation(
 
     /**
      * Response #1 verified, so the server does not know [context], and [r2] is its R2: the third context, of R2 || R3,
-     * takes its place (step 3), unless another request was faster.
+     * takes its place (step 3), unless another request was faster. [isSentAgain] says whether a request follows at
+     * once.
      */
-    internal suspend fun lost(context: SecurityContext, r2: ByteArray) {
+    internal suspend fun lost(context: SecurityContext, r2: ByteArray, isSentAgain: Boolean) {
         if (state.value.context !== context) return
-        replace(context, derive(r2 + crypto.randomBytes(Rederivation.NONCE_LENGTH), isFirst = false))
+        // An R2 that nobody uses at once ran out before, maybe because the clock here stood still, and may again. In a
+        // first context the next request goes again whatever its method, so that does not go on for ever.
+        val isTooSlow = !isSentAgain && context.clientRun?.isUntaken == true
+        val r3 = crypto.randomBytes(Rederivation.NONCE_LENGTH)
+        replace(context, if (isTooSlow) null else derive(r2 + r3, isFirst = false))
     }
 
     /** A request in a first context goes out; [ended] follows. */
@@ -154,8 +218,7 @@ public class ClientRederivation(
         if (decided?.isReady() == true) return true
         throw OscoreException(
             OscoreError.CONTEXT_NOT_FOUND,
-            "a Q-Block body cannot be the first message to a server (RFC 8613 Appendix B.2); " +
-                "send a request of one message first",
+            "a Q-Block body cannot be the first message to a server (RFC 8613 Appendix B.2)",
         )
     }
 

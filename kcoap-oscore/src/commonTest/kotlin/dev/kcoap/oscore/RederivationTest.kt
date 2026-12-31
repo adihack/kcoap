@@ -46,7 +46,10 @@ class RederivationTest {
     private val serverParameters = SecurityContextParameters(secret, byteArrayOf(0x0b), byteArrayOf(0x0a), salt)
     private val clock = TestTimeSource()
 
-    private fun association() = ClientRederivation(clientParameters, crypto)
+    /** With a clock of its own, so that a test that moves [clock] ages what the server keeps. */
+    private fun association(clock: TestTimeSource = TestTimeSource()) =
+        ClientRederivation(clientParameters, crypto, clock)
+
     private fun repository(crypto: CryptoBackend = this.crypto) =
         ServerRederivation(listOf(serverParameters), crypto, clock)
 
@@ -192,6 +195,43 @@ class RederivationTest {
             assertEquals(CoapCode.UNAUTHORIZED, refusal.responseCode)
         }
         assertNotNull(server.unprotectRequest(request, peer))
+    }
+
+    /**
+     * A server that lost the context may know request #1 by its wrapped 'kid context' only, as step 1 has it, and
+     * answers any other with an unprotected error (§8.2) or not at all. So the ID is wrapped again after a request like
+     * that, until the next response verifies. Neither says anything of the context, which stays (ADR 0008).
+     */
+    @Test
+    fun rfc8613AppendixB2AnIdIsWrappedAgainAfterARequestThatGotNoVerifiedAnswer() = runTest {
+        val client = OscoreClient(association())
+        val server = OscoreServer(repository())
+        exchange(client, server)
+        val id = assertNotNull(kidContextOf(client.protect().message))
+        val error = CoapMessage.build {
+            code = CoapCode.BAD_REQUEST
+            token = "a1".hexToBytes()
+        }
+        for (isAnswered in listOf(true, false)) {
+            val unanswered = client.protect()
+            assertContentEquals(id, kidContextOf(unanswered.message))
+            if (isAnswered) assertIs<ResponseVerification.Unverified>(unanswered.unprotectResponse(error))
+            unanswered.onExchangeEnded()
+
+            val next = client.protect()
+            assertContentEquals(Rederivation.wrap(id), kidContextOf(next.message))
+            val received = server.unprotect(next)
+            assertNull(received.challenge, "the context is the same")
+            next.verified(received.answer())
+            next.onExchangeEnded()
+        }
+
+        // The answer to a later request says that the server has the context, and one that wants none proves nothing.
+        val overtaken = client.protect()
+        assertEquals(1, exchange(client, server))
+        overtaken.onExchangeEnded()
+        client.protect(request(CoapCode.PUT, noResponse = 26)).onExchangeEnded()
+        assertContentEquals(id, kidContextOf(client.protect().message))
     }
 
     /** Step 1 is optional: a server that lost the context begins with step 2, with the ID Context wrapped or not. */
@@ -604,6 +644,42 @@ class RederivationTest {
         }
     }
 
+    /**
+     * Where the clock of the client stands still while the device sleeps, it takes an R2 for newer than it is. The
+     * server answers with another one then, and a POST that may not go again does not run into the same with every
+     * sleep.
+     */
+    @Test
+    fun rfc8613AppendixB2AClientWhoseClockStandsStillIsNotCaughtInOldR2() = runTest {
+        val client = OscoreClient(association())
+        exchange(client, OscoreServer(repository()))
+        val restarted = OscoreServer(repository())
+        val outcomes = List(4) {
+            clock += 300.seconds
+            runCatching { exchange(client, restarted, request(CoapCode.POST)) }.isSuccess
+        }
+        assertEquals(listOf(false, false, true, true), outcomes)
+    }
+
+    /** An R2 that the server may not take any more for a request that begins now is not used (Appendix B.2.1). */
+    @Test
+    fun rfc8613AppendixB2AnR2IsNotUsedForLong() = runTest {
+        for ((wait, isUsed) in listOf(44 to true, 45 to false)) {
+            val clientClock = TestTimeSource()
+            val client = OscoreClient(association(clientClock))
+            val server = OscoreServer(repository())
+            val request1 = client.protect()
+            clientClock += 200.seconds
+            assertContentEquals(kidContextOf(request1.message), kidContextOf(client.protect().message), "R1 has no age")
+            request1.verified(server.unprotect(request1).reply())
+            clientClock += wait.seconds
+
+            assertEquals(if (isUsed) 1 else 2, exchange(client, server, request(CoapCode.POST)), "after $wait s")
+            clientClock += 200.seconds
+            assertEquals(1, exchange(client, server), "nor has a context that the server has")
+        }
+    }
+
     /** In a context of R1 alone no server has processed anything, so any request goes again. */
     @Test
     fun rfc8613AppendixB2AFirstPostIsSentAgain() = runTest {
@@ -618,12 +694,12 @@ class RederivationTest {
         val silent = request(CoapCode.POST, noResponse = 26)
         assertRefused { client.protect(silent) }
         val request1 = client.protect(request(noResponse = 2))
-        request1.verified(server.unprotect(request1).reply())
         assertRefused { client.protect(silent) }
 
-        exchange(client, server)
+        request1.verified(server.unprotect(request1).reply())
 
-        assertNull(server.unprotect(client.protect(silent)).challenge)
+        assertNull(server.unprotect(client.protect(silent)).challenge, "it may be request #2")
+        assertEquals(1, exchange(client, server))
     }
 
     @Test

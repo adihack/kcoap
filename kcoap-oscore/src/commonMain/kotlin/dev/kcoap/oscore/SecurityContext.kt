@@ -154,11 +154,11 @@ public class SecurityContext private constructor(
 
     /**
      * The 'kid context' of requests: the ID Context where they carry it ([SecurityContextParameters.includeIdContext]).
-     * Appendix B.2 wraps it in a CBOR byte string, which is over once a response verified.
+     * Appendix B.2 wraps it in a CBOR byte string while it runs ([ClientRederivation.Run.isWrapped]).
      */
     internal fun kidContext(): ByteArray? = when {
         !includeIdContext || contextId == null -> null
-        clientRun?.isConfirmed == false -> Rederivation.wrap(contextId)
+        clientRun?.isWrapped == true -> Rederivation.wrap(contextId)
         else -> contextId
     }
 

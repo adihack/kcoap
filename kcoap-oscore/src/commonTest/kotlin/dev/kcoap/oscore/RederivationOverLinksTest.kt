@@ -40,7 +40,9 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -84,11 +86,19 @@ abstract class RederivationOverLinksTest {
         /** What a client gets instead of a message to it. */
         var arrival: (CoapMessage) -> CoapMessage = { it }
 
-        private var security = OscoreServer(ServerRederivation(listOf(serverParameters), crypto))
+        /** What goes out in place of a client's message; null when it gets lost. */
+        var departure: (CoapMessage) -> CoapMessage? = { it }
 
-        /** The contexts are gone, as after a restart. */
+        val isOverDatagrams: Boolean get() = link is InMemoryLink.Datagrams
+
+        private var security = startedServer()
+
+        /** Its contexts are gone, as after a restart. */
+        private fun startedServer() =
+            OscoreServer(ServerRederivation(listOf(serverParameters), crypto, test.testScheduler.timeSource))
+
         fun restartServer() {
-            security = OscoreServer(ServerRederivation(listOf(serverParameters), crypto))
+            security = startedServer()
         }
 
         /** Restarts the server after [count] more responses to a client. */
@@ -141,13 +151,14 @@ abstract class RederivationOverLinksTest {
         }
 
         suspend fun client(
-            association: ClientRederivation = association(),
+            association: ClientRederivation = test.association(),
             echoRetry: Boolean = true,
             qBlock: QBlockMode = QBlockMode.OFF,
         ): CoapClient {
             val side = link.client()
             val recorder = object : MessageInterceptor {
-                override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage = message.also { wire += it }
+                override fun onSend(to: Endpoint, message: CoapMessage): CoapMessage? =
+                    departure(message.also { wire += it })
 
                 override fun onReceive(from: Endpoint, message: CoapMessage): CoapMessage =
                     arrival(message).also { wire += it }
@@ -177,7 +188,8 @@ abstract class RederivationOverLinksTest {
         fun wasInQBlock(): Boolean = (wire.count { it.isResponse } < 5).also { wire.clear() }
     }
 
-    private fun association() = ClientRederivation(clientParameters, crypto)
+    private fun TestScope.association() =
+        ClientRederivation(clientParameters, crypto, testScheduler.timeSource)
 
     private fun test(body: suspend TestScope.(Setup) -> Unit) = runTest {
         val setup = Setup(this, link(InMemoryNetwork(backgroundScope, Random(1)), InMemoryConnections(chunkSize = 7)))
@@ -236,6 +248,43 @@ abstract class RederivationOverLinksTest {
         assertEquals(1, setup.pressed)
         assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code, "the next one works")
         assertEquals(2, setup.pressed)
+    }
+
+    /** However long the application waits: an R2 that ran out in the meantime is no dead end (Appendix B.2.1). */
+    @Test
+    fun rfc8613AppendixB2AClientThatOnlyPostsGetsOverARestart() = test { setup ->
+        for (pause in listOf(1.seconds, 60.seconds, 95.seconds, 5.minutes)) {
+            val client = setup.client()
+            client.post(setup.uri("/button"))
+            setup.restartServer()
+            setup.pressed = 0
+
+            unverified { client.post(setup.uri("/button")) }
+            repeat(3) {
+                delay(pause)
+                assertEquals(CoapCode.CHANGED, client.post(setup.uri("/button")).code, "one every $pause")
+            }
+            assertEquals(3, setup.pressed)
+        }
+    }
+
+    /** Request #2 is the only one that is lost, so it is the only one that fails. */
+    @Test
+    fun rfc8613AppendixB2ALostRequest2CostsNoOtherRequest() = test { setup ->
+        val client = setup.client()
+        val request =
+            CoapRequest.Builder(CoapCode.POST, CoapUri.parse(setup.uri("/button"))).nonConfirmable().build()
+        setup.departure = { message ->
+            message.takeUnless { message.isRequest && setup.wire.count { it.isRequest } == 2 }
+        }
+
+        val lost = assertFailsWith<CoapException> { client.request(request) }
+        assertEquals(CoapException.Reason.RESPONSE_TIMEOUT, lost.reason)
+        repeat(3) {
+            delay(5.minutes)
+            assertEquals(CoapCode.CHANGED, client.request(request).code)
+        }
+        assertEquals(3, setup.pressed)
     }
 
     @Test
@@ -367,9 +416,46 @@ abstract class RederivationOverLinksTest {
     }
 
     /**
+     * RFC 7967: over datagrams the ACK of a Confirmable request that wants no response brings the 4.01 (RFC 7252
+     * §5.2.1), and the request goes again. Nobody hears of it on a connection, or when the request is Non-confirmable.
+     */
+    @Test
+    fun rfc7967AConfirmableSilentRequestGoesAgainWhereItsAckSaysThatTheContextIsLost() = test { setup ->
+        val client = setup.client()
+        client.post(setup.uri("/button"))
+        setup.restartServer()
+        val silent = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse(setup.uri("/body")))
+            .apply { payload = body(10) }.build()
+
+        repeat(3) { assertNull(client.send(silent)) }
+        delay(1.seconds)
+
+        assertEquals(if (setup.isOverDatagrams) 3 else 0, setup.stored.size)
+    }
+
+    /** Each upload after the one that finds the server restarted works, whatever the pause. */
+    @Test
+    fun rfc9177Section4_3AClientThatOnlyUploadsGetsOverARestart() = test { setup ->
+        val client = setup.client(qBlock = QBlockMode.ASSUME_SUPPORTED)
+        client.post(setup.uri("/button"))
+        for (pause in listOf(1.seconds, 5.minutes)) {
+            setup.stored.clear()
+            setup.restartServer()
+            assertFailsWith<CoapException> { client.put(setup.uri("/body"), body(20_000)) }
+            assertEquals(emptyList(), setup.stored)
+
+            repeat(3) {
+                delay(pause)
+                assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), body(20_000)).code, "one every $pause")
+            }
+            assertEquals(3, setup.stored.size)
+        }
+    }
+
+    /**
      * RFC 9177 §4.3: the blocks of a body do not wait for each other, so none of them can be request #1. Any other
      * request brings the context: one before, one that is under way, or the probe that asks whether the server has
-     * Q-Block.
+     * Q-Block. Without one the body goes in the blocks of RFC 7959, the first of which brings it.
      */
     @Test
     fun rfc9177Section4_3AQBlockBodyNeedsAContextFirst() = test { setup ->

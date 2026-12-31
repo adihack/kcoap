@@ -59,7 +59,7 @@ abstract interface dev.kcoap.oscore/SequenceNumberStore { // dev.kcoap.oscore/Se
 }
 
 final class dev.kcoap.oscore/ClientRederivation : dev.kcoap.oscore/ClientContextResolver { // dev.kcoap.oscore/ClientRederivation|null[0]
-    constructor <init>(dev.kcoap.oscore/SecurityContextParameters, dev.kcoap.crypto/CryptoBackend) // dev.kcoap.oscore/ClientRederivation.<init>|<init>(dev.kcoap.oscore.SecurityContextParameters;dev.kcoap.crypto.CryptoBackend){}[0]
+    constructor <init>(dev.kcoap.oscore/SecurityContextParameters, dev.kcoap.crypto/CryptoBackend, kotlin.time/TimeSource = ...) // dev.kcoap.oscore/ClientRederivation.<init>|<init>(dev.kcoap.oscore.SecurityContextParameters;dev.kcoap.crypto.CryptoBackend;kotlin.time.TimeSource){}[0]
 
     final fun renew() // dev.kcoap.oscore/ClientRederivation.renew|renew(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.oscore/ClientRederivation.toString|toString(){}[0]

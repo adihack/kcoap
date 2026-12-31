@@ -3,7 +3,8 @@ public abstract interface class dev/kcoap/oscore/ClientContextResolver {
 }
 
 public final class dev/kcoap/oscore/ClientRederivation : dev/kcoap/oscore/ClientContextResolver {
-	public fun <init> (Ldev/kcoap/oscore/SecurityContextParameters;Ldev/kcoap/crypto/CryptoBackend;)V
+	public fun <init> (Ldev/kcoap/oscore/SecurityContextParameters;Ldev/kcoap/crypto/CryptoBackend;Lkotlin/time/TimeSource;)V
+	public synthetic fun <init> (Ldev/kcoap/oscore/SecurityContextParameters;Ldev/kcoap/crypto/CryptoBackend;Lkotlin/time/TimeSource;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun contextFor (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/coap/CoapMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun renew ()V
 	public fun toString ()Ljava/lang/String;

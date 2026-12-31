@@ -33,6 +33,12 @@ internal object Rederivation {
      */
     val MAX_TRANSMIT_WAIT: Duration = 93.seconds
 
+    /**
+     * RFC 7252 §4.8.2: the last copy of a request goes out that long after the first. So a request that begins with an
+     * R2 of this age still arrives while the server takes that, which is for [MAX_TRANSMIT_WAIT] at least.
+     */
+    val MAX_TRANSMIT_SPAN: Duration = 45.seconds
+
     /** [id] as 'kid context' while a run of the protocol is under way: "wrapped in a CBOR bstr". */
     fun wrap(id: ByteArray): ByteArray = CborWriter().writeBytes(id).toByteArray()
 
