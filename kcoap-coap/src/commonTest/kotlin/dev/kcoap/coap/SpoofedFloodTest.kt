@@ -75,17 +75,24 @@ class SpoofedFloodTest {
 
     private fun StackFixture.limits(limit: Limit): Int = events.count { it is EndpointEvent.LimitReached && it.limit == limit }
 
-    private fun request(code: CoapCode, type: CoapMessageType, messageId: Int, path: String, observe: Long? = null) =
-        CoapMessage.request(code) {
-            this.type = type
-            this.messageId = messageId and 0xFFFF
-            token = byteArrayOf((messageId shr 8).toByte(), messageId.toByte())
-            options {
-                observe?.let { observe(it) }
-                uriPath(path)
-            }
-            if (code == CoapCode.POST) payload("x")
+    private fun request(
+        code: CoapCode,
+        type: CoapMessageType,
+        messageId: Int,
+        path: String,
+        observe: Long? = null,
+        noResponse: Int? = null,
+    ) = CoapMessage.request(code) {
+        this.type = type
+        this.messageId = messageId and 0xFFFF
+        token = byteArrayOf((messageId shr 8).toByte(), messageId.toByte())
+        options {
+            observe?.let { observe(it) }
+            noResponse?.let { noResponse(it) }
+            uriPath(path)
         }
+        if (code == CoapCode.POST) payload("x")
+    }
 
     /**
      * Sends [perSource] messages from each of [count] forged sources, [message] numbering them from 0, in bursts of
@@ -232,9 +239,14 @@ class SpoofedFloodTest {
         val server = fixture.server(endpointConfig = fixture.bounded { maxDeduplicationEntries = 400 }) {
             resource("store") { post { CoapResponse.changed() } }
         }
-        // A path that does not exist: answered with 4.04 before anything acted on it, so repeatable.
-        fixture.flood(server, 2_000) { request(CoapCode.POST, CoapMessageType.CON, it, "missing") }
-        delay(1.seconds)
+        // A path that does not exist: answered with 4.04 before anything acted on it, so repeatable. So it is when the
+        // client wants no answer (RFC 7967).
+        for (noResponse in listOf(null, 26)) {
+            fixture.flood(server, 1_000) {
+                request(CoapCode.POST, CoapMessageType.CON, it, "missing", noResponse = noResponse)
+            }
+            delay(1.seconds)
+        }
 
         assertTrue(server.endpoint.messagingSizes()!!.deduplicationEntries <= 400)
         assertEquals(0, fixture.limits(Limit.DEDUPLICATION_ENTRIES))

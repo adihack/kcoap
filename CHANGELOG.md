@@ -56,6 +56,8 @@ CoAP servers (kcoap-coap):
   client that has many now loses its own first. On a server with message security, clients that nothing verified, such
   as those of the EDHOC resource, have places of their own. *Migration:* the bodies of such a server can take twice the
   memory; lower `CoapServerConfig.maxConcurrentTransfers` or `maxRequestBodySize` where that is too much.
+- **A flood of requests from forged addresses that ask for no response could keep the POSTs of everybody out** for four
+  minutes, although the server refused each of them.
 - **With Q-Block on, strangers could refuse the uploads of clients that message security had verified, and make a POST
   of theirs run twice**, where a resource is open to all. Clients that nothing verified have places of their own here,
   too. And over TCP, TLS and WebSockets one upload could take several times the memory that `maxRequestBodySize`
