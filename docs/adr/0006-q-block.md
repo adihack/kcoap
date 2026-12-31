@@ -62,9 +62,11 @@ in [../plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), section 1
   a lossy path held a token per block and ran into `maxExchangesPerPeer` (found by the soak).
   A server that sends no 2.31 while set 0 has a gap (libcoap) releases nothing until its first 4.08, so a
   NON upload also holds at most four sets of tokens (40 by default) and lets the next set wait for that
-  4.08 beyond them. On a connection only block 0 (an early error) and the last block (the final response)
+  4.08 beyond them. On a connection block 0 (an early error) and the last block (the final response)
   keep their tokens (Appendix B), and the body's inbox has room for every block of the largest body, since
-  nothing is asked for again there.
+  nothing is asked for again there. Up to 39 blocks before the last one keep theirs too, since a server that
+  verifies protected blocks at the same time may complete the body with one of them, but only until another
+  request needs the room (`maxExchangesPerPeer`, `maxExchanges`).
 - **2.31 always carries Q-Block1** with the last NUM of the set, M set, because libcoap's client truncates
   the upload without it.
 - **Block 0 is asked for again as `0/M=1`** by GET and FETCH: libcoap runs the handler again for NUM 0.

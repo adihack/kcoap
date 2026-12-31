@@ -488,16 +488,14 @@ internal class QBlockClient(private val client: CoapClient) {
                 open(block, sequence)
             } catch (e: CoapException) {
                 if (e.reason != CoapException.Reason.IDENTIFIERS_EXHAUSTED) throw e
-                val spare = sender.releaseFirstAcknowledged() ?: oldestOnConnection()
-                release(spare?.let { sequences.remove(it) } ?: throw e)
+                val spare = sender.releaseFirstAcknowledged()?.let { sequences.remove(it) } ?: throw e
+                release(spare)
                 open(block, sequence)
             }
             sequences[sequence] = exchange.key.token
+            // Appendix B: the response may come on it, but hardly does ([QBlock1Sender]).
+            if (mode == BodyMode.RELIABLE && num > 0 && more) endpoint.markSpare(exchange)
         }
-
-        /** On a connection, the block that is least likely to complete the body, not counting block 0 ([QBlock1Sender]). */
-        private fun oldestOnConnection(): Int? =
-            if (mode == BodyMode.RELIABLE) sequences.keys.filter { it > 0 }.minOrNull() else null
 
         /** The response [message] ended the upload; it arrived on [sequence]. */
         private suspend fun onUploadResponse(sequence: Int, message: CoapMessage) {

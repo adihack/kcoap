@@ -60,7 +60,8 @@ import kotlin.time.Duration
  *   [CoapException.Reason.RESPONSE_TIMEOUT], as after its last block.
  * - On a reliable transport only the block that completes the body is answered, or block 0 with an early error such as
  *   a 4.13 (Appendix B). A server that verifies protected blocks at the same time may complete the body with an earlier
- *   block than the last, which §4.3 allows. So the requests of block 0 and of the last [maxTokens] blocks are held.
+ *   block than the last, which §4.3 allows. So the requests of block 0 and of the last [maxTokens] blocks are held, but
+ *   those between block 0 and the last one only while no other exchange needs their room ([CoapEndpoint.markSpare]).
  *
  * Not thread safe: the driver serializes all calls.
  *

@@ -6,6 +6,7 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.ReliableStreamDecoder
+import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.Signal
 import dev.kcoap.testkit.InMemoryByteStream
@@ -16,6 +17,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -62,13 +65,20 @@ class QBlockClientReliableTest {
 
     private fun body(size: Int): ByteArray = ByteArray(size) { (it * 13 + it / 256).toByte() }
 
-    private fun ReliableFixture.qBlockClient(timeout: Duration? = null, exchanges: Int = 256): CoapClient = client(
+    private fun ReliableFixture.qBlockClient(
+        timeout: Duration? = null,
+        perPeer: Int = CoapEndpointConfig.DEFAULT_MAX_EXCHANGES_PER_PEER,
+        total: Int = CoapEndpointConfig.DEFAULT_MAX_EXCHANGES,
+    ): CoapClient = client(
         CoapClientConfig {
             requestTimeout = timeout
             preferredBlockSize = 64
             qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED, onReliableTransports = true)
         },
-        endpointConfig().toBuilder().apply { maxExchangesPerPeer = exchanges }.build(),
+        endpointConfig().toBuilder().apply {
+            maxExchangesPerPeer = perPeer
+            maxExchanges = total
+        }.build(),
     )
 
     @Test
@@ -124,7 +134,7 @@ class QBlockClientReliableTest {
             if (request.options.qBlock1?.more != false) return@peer
             write(listOf(CoapMessage.response(requests.first(), CoapCode.REQUEST_ENTITY_TOO_LARGE)))
         }
-        val client = fixture.qBlockClient(exchanges = 3)
+        val client = fixture.qBlockClient(perPeer = 3)
 
         val refusal = client.put(fixture.uri("/store"), body(300 * 64))
 
@@ -133,19 +143,52 @@ class QBlockClientReliableTest {
         assertEquals(0, client.endpoint.exchangeCount())
     }
 
+    /**
+     * What uploads hold while they wait for their answers is room for every other exchange with that peer: a request
+     * goes out, and so do the blocks of more uploads.
+     */
+    @Test
+    fun rfc9177AppendixBUploadsThatWaitForTheirAnswersKeepNoOtherRequestOut() = runTest {
+        val fixture = ReliableFixture(this)
+        peer(fixture) { request ->
+            when (request.options.qBlock1?.more) {
+                null -> write(listOf(CoapMessage.response(request, CoapCode.CONTENT)))
+                true -> Unit
+                false -> backgroundScope.launch {
+                    delay(5.seconds)
+                    write(listOf(CoapMessage.response(request, CoapCode.CHANGED)))
+                }
+            }
+        }
+        val client = fixture.qBlockClient()
+        val uploads = List(20) { async { client.put(fixture.uri("/store"), body(100 * 64)).code } }
+        delay(1.seconds)
+
+        val responses = List(10) { async { client.get(fixture.uri("/status")).code } }.awaitAll()
+
+        assertEquals(List(10) { CoapCode.CONTENT }, responses)
+        assertTrue(uploads.none { it.isCompleted })
+        assertEquals(List(20) { CoapCode.CHANGED }, uploads.awaitAll())
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
     /** What an upload holds for that goes first when the endpoint has no room for its next block. */
     @Test
-    fun rfc9177AppendixBAnUploadGoesOnWhereThePeerHasFewerExchangesThanItWouldHold() = runTest {
-        val fixture = ReliableFixture(this)
-        val peer = peer(fixture) { request ->
-            if (request.options.qBlock1?.more == false) write(listOf(CoapMessage.response(request, CoapCode.CHANGED)))
+    fun rfc9177AppendixBAnUploadGoesOnWhereThereIsRoomForFewerExchangesThanItWouldHold() = runTest {
+        for ((perPeer, total) in listOf(3 to 100, 100 to 3)) {
+            val fixture = ReliableFixture(this)
+            val peer = peer(fixture) { request ->
+                if (request.options.qBlock1?.more == false) {
+                    write(listOf(CoapMessage.response(request, CoapCode.CHANGED)))
+                }
+            }
+            val client = fixture.qBlockClient(perPeer = perPeer, total = total)
+
+            assertEquals(CoapCode.CHANGED, client.put(fixture.uri("/store"), body(300 * 64)).code)
+
+            assertEquals((0L until 300L).toList(), peer.value.requests.map { it.options.qBlock1!!.number })
+            assertEquals(0, client.endpoint.exchangeCount())
         }
-        val client = fixture.qBlockClient(exchanges = 3)
-
-        assertEquals(CoapCode.CHANGED, client.put(fixture.uri("/store"), body(300 * 64)).code)
-
-        assertEquals((0L until 300L).toList(), peer.value.requests.map { it.options.qBlock1!!.number })
-        assertEquals(0, client.endpoint.exchangeCount())
     }
 
     @Test
