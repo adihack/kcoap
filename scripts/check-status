@@ -16,7 +16,8 @@ their readers, and this compares what they say with the rows:
   is not Done, and what it should list is there.
 - docs/checklist.md itself: its summary counts its rows, and "Biggest gaps" names nothing that is Done as a gap.
 - An ID of the checklist that a document cites exists.
-- The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md.
+- The release that SECURITY.md and the install instructions name is the latest in CHANGELOG.md, or the first that has the
+  module.
 
 It reads states, not sentences: whether the reasons next to them are true is for a reader to check. The tables below
 say which rows belong to which entry. When a check fails, correct the document that is wrong; when a document has a
@@ -144,6 +145,10 @@ MISSING = [
     ("docs/roadmap.md", "| 8 |", {"proxying": "coap-core-7", "multicast": "coap-core-8"}),
     ("docs/roadmap.md", "| 9 |", {"the reverse flow": "edhoc-oscore-3", "Outer Block1": "edhoc-oscore-4"}),
 ]
+
+# Module READMEs with a version in their install instructions. For a module that the latest release does not have yet, the
+# release it comes with, which the README names until there is a later one.
+INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": "0.2.0"}
 
 STATUSES = ("Done", "Partial", "To do", "Deferred")
 # "coap-core-x3", but not the anchor "#coap-core-and-companions" or a file name such as "edhoc-oscore-1.md".
@@ -354,6 +359,11 @@ def check_release(root):
         for version in set(re.findall(r"dev\.kcoap:kcoap-bom:(\d[\w.-]*\w)", read(root, name))):
             if version != latest[1]:
                 problem(name, f"installs {version}, and the latest release in CHANGELOG.md is {latest[1]}")
+    for name, first in INSTALLED.items():
+        expected = max(latest[1], first or latest[1], key=lambda version: [int(part) for part in version.split(".")])
+        versions = set(re.findall(r'val kcoap = "([^"]*)"', read(root, name)))
+        if versions != {expected}:
+            problem(name, f"installs {', '.join(sorted(versions)) or 'no version'} instead of {expected}")
 
 
 def main():

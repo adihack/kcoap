@@ -46,9 +46,9 @@ git push origin v0.2.0
    git grep -n -F '<last version>' -- '*.md' .github samples ':!CHANGELOG.md' ':!web'
    ```
 
-   `scripts/check-status` compares SECURITY.md, README.md, getting started and kcoap-bom's README with the changelog,
-   and nothing else. Sentences about what the new version will bring go, such as "until it is out". The website waits
-   until [after the release](#after-the-release).
+   `scripts/check-status` compares SECURITY.md, README.md, getting started and the READMEs of kcoap-bom,
+   kcoap-crypto-bc and kcoap-crypto-pq with the changelog, and nothing else. Sentences about what the new version
+   will bring go, such as "until it is out". The website waits until [after the release](#after-the-release).
 4. If `release.yml` or `build-logic` changed since the last release, there was a release candidate (`v0.2.0-rc1`). It
    needs an entry of its own in CHANGELOG.md, `## 0.2.0-rc1 - <date>`. Tag it on the branch of the pull request that
    does the points above, before it is merged, so that `main` does not tell people to install a version that is not on
