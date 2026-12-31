@@ -56,9 +56,9 @@ internal class InboundRequest(
     var isRepeatable: Boolean = false
 
     /**
-     * Set when message security verified the request and let it through. It refuses a copy as a replay, so the request takes effect
-     * once even without its deduplication entry, which is needed only while the client may send the request again
-     * and must get the same answer (RFC 7252 §4.5). Read when the request is answered.
+     * Set when message security verified the request and let it through. It refuses a copy as a replay, so the request
+     * takes effect once even without its deduplication entry, which is needed only while the client may send the request
+     * again and must get the same answer (RFC 7252 §4.5). Read when the request is answered.
      */
     @Volatile
     var isVerified: Boolean = false

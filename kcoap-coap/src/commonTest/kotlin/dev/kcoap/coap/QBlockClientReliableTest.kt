@@ -116,6 +116,23 @@ class QBlockClientReliableTest {
         assertEquals(0, client.endpoint.exchangeCount())
     }
 
+    /** Block 0 is the one that an early error comes on, so its request stays when the others go. */
+    @Test
+    fun rfc9177AppendixBAnErrorOnBlock0ArrivesWhereThePeerHasFewExchanges() = runTest {
+        val fixture = ReliableFixture(this)
+        val peer = peer(fixture) { request ->
+            if (request.options.qBlock1?.more != false) return@peer
+            write(listOf(CoapMessage.response(requests.first(), CoapCode.REQUEST_ENTITY_TOO_LARGE)))
+        }
+        val client = fixture.qBlockClient(exchanges = 3)
+
+        val refusal = client.put(fixture.uri("/store"), body(300 * 64))
+
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, refusal.code)
+        assertEquals(300, peer.value.requests.size)
+        assertEquals(0, client.endpoint.exchangeCount())
+    }
+
     /** What an upload holds for that goes first when the endpoint has no room for its next block. */
     @Test
     fun rfc9177AppendixBAnUploadGoesOnWhereThePeerHasFewerExchangesThanItWouldHold() = runTest {
