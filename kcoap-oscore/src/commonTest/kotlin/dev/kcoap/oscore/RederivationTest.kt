@@ -179,6 +179,21 @@ class RederivationTest {
         return request.toBuilder().options { oscore(renamed.encode()) }.build()
     }
 
+    /** §5: "the server SHALL use a security context with that ID Context", and no context here has an empty one. */
+    @Test
+    fun rfc8613Section5AnEmptyIdContextIsNotNone() = runTest {
+        val client = OscoreClient(association())
+        val server = OscoreServer(repository())
+        exchange(client, server)
+        val request = client.protect().message
+
+        for (empty in listOf("", "40")) {
+            val refusal = assertRefused { server.unprotectRequest(named(request, empty.hexToBytes()), peer) }
+            assertEquals(CoapCode.UNAUTHORIZED, refusal.responseCode)
+        }
+        assertNotNull(server.unprotectRequest(request, peer))
+    }
+
     /** Step 1 is optional: a server that lost the context begins with step 2, with the ID Context wrapped or not. */
     @Test
     fun rfc8613AppendixB2AServerAnswersAnyClientThatDoesWhatTheTextSays() = runTest {
@@ -747,9 +762,10 @@ class RederivationTest {
 
     // What the server keeps (Appendix B.2.1)
 
+    /** For 93 seconds at least and three minutes at most, whenever the client began. */
     @Test
-    fun rfc8613AppendixB2_1AnR2IsTakenFor93Seconds() = runTest {
-        for ((wait, isTaken) in listOf(92 to true, 94 to false)) {
+    fun rfc8613AppendixB2_1AnR2IsTakenForALimitedTime() = runTest {
+        for ((wait, isTaken) in listOf(92 to true, 187 to false)) {
             val client = OscoreClient(association())
             val server = OscoreServer(repository())
             val request1 = client.protect()
@@ -760,33 +776,61 @@ class RederivationTest {
         }
     }
 
-    /** "After which K_HMAC is erased": once a run completed, once it expired, and with the client. */
+    /** A copy of an old request #1 that came before may have made the K_HMAC, which does not shorten the 93 seconds. */
+    @Test
+    fun rfc8613AppendixB2_1ARecordedRequest1ShortensNoOther() = runTest {
+        val recorded = OscoreClient(association()).protect()
+        for (before in listOf(0, 50, 92, 94, 185, 187)) {
+            val client = OscoreClient(association())
+            val server = OscoreServer(repository())
+            server.unprotect(recorded)
+            clock += before.seconds
+            val request1 = client.protect()
+            request1.verified(server.unprotect(request1).reply())
+            clock += 92.seconds
+
+            assertNull(server.unprotect(client.protect()).challenge, "$before s after the copy")
+        }
+    }
+
+    /**
+     * "After which K_HMAC is erased": once a run completed, once it expired, and with the client. However often
+     * somebody sends the copy of a request #1, there are two at most.
+     */
     @Test
     fun rfc8613AppendixB2_1TheKeyOfR2IsErased() = runTest {
         val keys = mutableListOf<ByteArray>()
         val recording = object : CryptoBackend by crypto {
-            override suspend fun randomBytes(size: Int): ByteArray =
-                crypto.randomBytes(size).also { if (size == 32) keys += it }
+            override suspend fun hmac(algorithm: HashAlgorithm, key: ByteArray, data: ByteArray): ByteArray {
+                if (data.size == Rederivation.NONCE_LENGTH && keys.none { it === key }) keys += key
+                return crypto.hmac(algorithm, key, data)
+            }
         }
-        fun erased() = keys.count { key -> key.all { it == 0.toByte() } }
+        fun kept() = keys.count { key -> key.any { it != 0.toByte() } }
         val clients = repository(recording)
         val server = OscoreServer(clients)
         val recorded = OscoreClient(association()).protect()
         repeat(2) { server.unprotect(recorded) }
-        assertEquals(0, erased())
-
+        assertEquals(1, kept())
         exchange(OscoreClient(association()), server)
-        assertEquals(1, erased(), "the run completed")
+        assertEquals(0, kept(), "the run completed")
+
+        repeat(5) {
+            repeat(2) { server.unprotect(recorded) }
+            assertEquals(if (it == 0) 1 else 2, kept())
+            clock += 93.seconds
+        }
+        clock += 93.seconds
         server.unprotect(recorded)
-        assertEquals(1, erased())
-        clock += 94.seconds
-        server.unprotect(recorded)
-        assertEquals(2, erased(), "the key before expired")
+        assertEquals(1, kept(), "those before expired")
+        assertEquals(7, keys.size)
+
         clients.add(serverParameters)
-        assertEquals(3, erased(), "the client was replaced")
+        assertEquals(0, kept(), "the client was replaced")
         server.unprotect(recorded)
+        assertEquals(1, kept())
         clients.remove(byteArrayOf(0x0a))
-        assertEquals(4, erased(), "the client is gone")
+        assertEquals(0, kept(), "the client is gone")
     }
 
     /**
@@ -863,6 +907,27 @@ class RederivationTest {
 
         val refusal = assertIs<MessageSecurityException>(arrival.await().exceptionOrNull())
         assertEquals(CoapCode.UNAUTHORIZED, refusal.responseCode)
+    }
+
+    /** The order in which an application revokes a client for good, while a request of it is verified. */
+    @Test
+    fun aClientWhoseParametersAreDestroyedMeanwhileIsRefused() = runTest {
+        for (atR2 in listOf(false, true)) {
+            val gate = Gate(crypto, atR2)
+            val parameters = SecurityContextParameters(secret, byteArrayOf(0x0b), byteArrayOf(0x0a), salt)
+            val clients = ServerRederivation(listOf(parameters), gate, clock)
+            val server = OscoreServer(clients)
+            val request = OscoreClient(association()).protect()
+            gate.close()
+            val arrival = async { runCatching { server.unprotect(request) } }
+            while (gate.waiting < 1) yield()
+            clients.remove(byteArrayOf(0x0a))
+            parameters.destroy()
+            gate.open()
+
+            val refusal = assertIs<MessageSecurityException>(arrival.await().exceptionOrNull())
+            assertEquals(CoapCode.UNAUTHORIZED, refusal.responseCode)
+        }
     }
 
     /** The parameters are gone, so there is nothing to derive from: the client is one the server does not know. */

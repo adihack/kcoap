@@ -34,29 +34,31 @@ import kotlinx.coroutines.sync.withLock
  *
  * **What it gives, and what not.**
  * - A request is processed once, also when somebody recorded it and sends it again after a restart. Request #2 is at
- *   most 93 seconds old, since R2 is taken no longer. It is no proof that the request was sent just now: somebody on
- *   the path can hold it back that long, and any later request for as long as they like. A resource that needs that
- *   sets `RequestFreshness` of kcoap-coap's server.
+ *   most three minutes old, since this server takes an R2 for 93 to 186 seconds ([timeSource]). It is no proof that the
+ *   request was sent just now: somebody on the path can hold it back that long, and any later request for as long as
+ *   they like. A resource that needs that sets `RequestFreshness` of kcoap-coap's server.
  * - No forward secrecy: whoever learns a Master Secret can read every session recorded before. EDHOC has that
  *   (kcoap-edhoc-oscore).
  * - An observation belongs to its context and ends when another replaces it, without a message, as after a restart. The
  *   client has to observe again.
  * - Both sides need a good source of random numbers. Without one, keep the sequence numbers in a [SequenceNumberStore].
  *
- * **What this server keeps** for each client that was added, whatever arrives: one context, and one key to recognize
- * its own R2 (K_HMAC of Appendix B.2.1), which is erased with the first request #2 and counts for 93 seconds at most. So
- * nobody makes it grow, and only a request that proves the Master Secret and answers this server's R2 replaces a context.
+ * **What this server keeps** for each client that was added, whatever arrives: one context, and two keys at most to
+ * recognize its own R2 (K_HMAC of Appendix B.2.1), which are erased with the first request #2. So nobody makes it grow,
+ * and only a request that proves the Master Secret and answers this server's R2 replaces a context.
  * A forged request with a known 'kid' costs one derivation and one failed decryption, one that was recorded two
  * derivations and an encryption. How many run at once is limited by `CoapEndpointConfig.maxConcurrentRequests`.
  *
  * The [parameters][SecurityContextParameters] are needed for every run, so do not
  * [destroy][SecurityContextParameters.destroy] them while their client is here; one whose parameters are destroyed
- * keeps its context and gets no other. They have no ID Context, which Appendix B.2 chooses.
+ * keeps its context and gets no other. After [remove] they may be destroyed at once. They have no ID Context, which
+ * Appendix B.2 chooses.
  *
  * Thread safe: one object serves every request of a server at once.
  *
  * @param clients the parameters of each client, whose Sender ID is their Recipient ID; no two may have the same one.
- * @param timeSource the clock of the 93 seconds (MAX_TRANSMIT_WAIT, RFC 7252 §4.8.2).
+ * @param timeSource the clock for how long an R2 is taken. A monotonic clock may stand still while the device sleeps,
+ *   as on Android, and then a request #2 that somebody held back may be older by that time.
  */
 public class ServerRederivation(
     clients: List<SecurityContextParameters>,
@@ -70,12 +72,19 @@ public class ServerRederivation(
         /** The context of the last completed run: the third one of its request #2. */
         var context: SecurityContext? = null
 
-        /** What this server's R2 are made with until a run completes. */
-        var runKey: RunKey? = null
+        /** What this server's R2 are made with until a run completes, the last one newest: two at most. */
+        var runKeys: List<RunKey> = emptyList()
     }
 
-    /** K_HMAC (Appendix B.2.1). */
-    private class RunKey(val bytes: ByteArray, val expires: TimeMark)
+    /**
+     * K_HMAC (Appendix B.2.1). R2 are made with it for MAX_TRANSMIT_WAIT and taken for as long again, so that each of
+     * them counts for that time at least: a copy of an old request #1 may have made the key just before the client
+     * came.
+     */
+    private class RunKey(val bytes: ByteArray, made: TimeMark) {
+        val retires: TimeMark = made + Rederivation.MAX_TRANSMIT_WAIT
+        val expires: TimeMark = retires + Rederivation.MAX_TRANSMIT_WAIT
+    }
 
     private val lock = Mutex()
 
@@ -114,12 +123,8 @@ public class ServerRederivation(
     /** Nothing more is protected for [client]. Under [lock]. */
     private fun giveUp(client: Client) {
         client.context?.isGivenUp = true
-        client.eraseKey()
-    }
-
-    private fun Client.eraseKey() {
-        runKey?.bytes?.wipe()
-        runKey = null
+        client.runKeys.forEach { it.bytes.wipe() }
+        client.runKeys = emptyList()
     }
 
     /**
@@ -129,7 +134,9 @@ public class ServerRederivation(
      */
     override suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext? {
         // R2 of this server never looks like a wrapped one, and so neither does the ID Context of a client (step 3).
-        val named = idContext?.let { Rederivation.unwrap(it) ?: it }?.takeIf { it.isNotEmpty() }
+        val named = idContext?.let { Rederivation.unwrap(it) ?: it }
+        // No context here has an empty one, and it is no R1 either.
+        if (named?.isEmpty() == true) return null
         val client = lock.withLock {
             val client = clients[recipientId.toHex()] ?: return null
             client.usable()?.let { if (named == null || named.contentEquals(it.idContext)) return it }
@@ -163,11 +170,11 @@ public class ServerRederivation(
      */
     private suspend fun next(client: Client, context: SecurityContext): Step {
         val id = checkNotNull(context.idContext)
-        val key = lock.withLock { client.liveKey() }
-        if (key != null && beginsWithR2(client, key, id)) {
+        val key = lock.withLock { client.liveKeys() }.firstOrNull { beginsWithR2(client, it, id) }
+        if (key != null) {
             lock.withLock {
-                // Not when another request was faster, maybe a copy of this one: then the key and its R2 are gone.
-                if (client.runKey === key) {
+                // Not when another request was faster, maybe a copy of this one: then the keys and their R2 are gone.
+                if (key in client.runKeys) {
                     giveUp(client)
                     client.context = context
                     context.onVerified = null
@@ -178,22 +185,28 @@ public class ServerRederivation(
         return answer(client, id)
     }
 
-    /** What R2 are made with and recognized by, while it lasts; erased when it is found expired. Under [lock]. */
-    private fun Client.liveKey(): RunKey? {
-        if (runKey?.expires?.hasPassedNow() == true) eraseKey()
-        return runKey
+    /** What R2 are recognized by; one that is found expired is erased. Under [lock]. */
+    private fun Client.liveKeys(): List<RunKey> {
+        val (expired, live) = runKeys.partition { it.expires.hasPassedNow() }
+        expired.forEach { it.bytes.wipe() }
+        runKeys = live
+        return live
     }
+
+    /** What the next R2 is made with: the newest key, or [fresh] once that retired. Under [lock]. */
+    private fun Client.makingKey(fresh: RunKey): RunKey =
+        liveKeys().lastOrNull()?.takeUnless { it.retires.hasPassedNow() } ?: fresh.also { runKeys += it }
 
     /**
      * Step 2 for a request in the context of [id1]: an R2 that this server sends once, and the second context, of R2 ||
      * ID1. Or no more of it, when that is the client's context by now.
      */
     private suspend fun answer(client: Client, id1: ByteArray): Step {
-        val fresh = RunKey(crypto.randomBytes(KEY_LENGTH), timeSource.markNow() + Rederivation.MAX_TRANSMIT_WAIT)
+        val fresh = RunKey(crypto.randomBytes(KEY_LENGTH), timeSource.markNow())
         val key = lock.withLock {
             if (clients[client.recipientId] !== client) throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "revoked")
             client.usable()?.let { if (id1.contentEquals(it.idContext)) return Step.Known(it) }
-            client.liveKey() ?: fresh.also { client.runKey = it }
+            client.makingKey(fresh)
         }
         val s2 = crypto.randomBytes(Rederivation.NONCE_LENGTH)
         // How a CBOR byte string begins, and 'kid context' must not once it is not wrapped any more.

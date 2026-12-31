@@ -27,7 +27,10 @@ internal object Rederivation {
      */
     const val MAX_R2_LENGTH: Int = 32
 
-    /** RFC 7252 §4.8.2: nobody waits longer for a response, so an R2 counts that long, and a request under way too. */
+    /**
+     * RFC 7252 §4.8.2: nobody waits longer for a response. So an R2 counts that long at least, and a body waits no
+     * longer for a request under way.
+     */
     val MAX_TRANSMIT_WAIT: Duration = 93.seconds
 
     /** [id] as 'kid context' while a run of the protocol is under way: "wrapped in a CBOR bstr". */
@@ -59,6 +62,9 @@ internal object Rederivation {
      *
      * Its identity names the peer without the ID Context. It is the same client or server after every run, for access
      * policies and for what a server keeps for a client.
+     *
+     * @throws OscoreException with [OscoreError.CONTEXT_NOT_FOUND] when [parameters] are destroyed, as they may be
+     *   while a message is on its way through here.
      */
     suspend fun derive(
         parameters: SecurityContextParameters,
@@ -67,6 +73,7 @@ internal object Rederivation {
         crypto: CryptoBackend,
     ): SecurityContext {
         val own = parameters.withIdContext(idContext, includeIdContext = isSent)
+            ?: throw OscoreException(OscoreError.CONTEXT_NOT_FOUND, "the parameters ${parameters.name} are destroyed")
         try {
             val identity = OscoreIdentity(parameters.recipientId, idContext = null)
             return SecurityContext.derive(own, crypto, EphemeralSequenceNumberStore(), identity = identity)
