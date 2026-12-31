@@ -1,9 +1,11 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -11,6 +13,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -179,5 +182,97 @@ class ProxyAddressCheckTest {
         assertEquals(1, setup.stack.traffic.count { it.message?.code == CoapCode.UNAUTHORIZED })
         assertEquals(1, setup.forwarded.size)
         assertEquals(CoapClientConfig.Default.echoRetry, true)
+    }
+
+    /**
+     * RFC 9175 §2.4 item 3: the request comes again with Echo and "MUST NOT" run twice: the answer that was held back
+     * is for it. The address of a client may have to be shown while the server works, whether the proxy asked first
+     * or not.
+     */
+    @Test
+    fun aRequestWhoseAnswerWasHeldBackIsForwardedOnce() = runTest {
+        for (isAskedFirst in listOf(false, true)) {
+            val setup = proxied(
+                serverConfig = {
+                    CoapServerConfig(
+                        amplification = AmplificationPolicy.ALL_RESPONSES, verifiedAddressLifetime = 1.minutes,
+                        proxy = it,
+                    )
+                },
+            ) { verifiesClientAddresses = isAskedFirst }
+            var runs = 0
+            setup.origin {
+                resource("orders") {
+                    get { CoapResponse.content("") }
+                    post {
+                        delay(50.seconds)
+                        CoapResponse.content("order ${++runs} ".padEnd(480))
+                    }
+                }
+            }
+            val client = setup.client { requestTimeout = ProxyFixture.LONG }
+            client.get("coap://10.20.0.7/orders")
+            delay(20.seconds)
+            assertEquals("order 1", client.post("coap://10.20.0.7/orders", ByteArray(1)).payloadAsText().trim())
+            assertEquals(1, runs)
+            assertEquals("order 2", client.post("coap://10.20.0.7/orders", ByteArray(1)).payloadAsText().trim())
+            assertEquals(2, runs)
+            setup.assertIdle()
+        }
+    }
+
+    /**
+     * An OSCORE option is easily written. Where nobody showed that the client receives at its address, it does not have
+     * the proxy send there what is much larger than the request and not protected at all, nor again and again (RFC 9175
+     * §2.6).
+     */
+    @Test
+    fun anOscoreOptionDoesNotMakeAnAmplifierOfTheProxy() = runTest {
+        val policies = listOf(AmplificationPolicy.Q_BLOCK_BURSTS, AmplificationPolicy.ALL_RESPONSES)
+        for ((policy, method) in policies.flatMap { listOf(it to CoapCode.POST, it to CoapCode.FETCH) }) {
+            val setup = proxied(serverConfig = { CoapServerConfig(amplification = policy, proxy = it) }) { }
+            setup.scriptedOrigin { request ->
+                delay(2.seconds)
+                CoapMessage.response(request, CoapCode.CONTENT) {
+                    options { if (request.options.observe == 0L) observe(1) }
+                    payload = ByteArray(1000)
+                }
+            }
+            val victim = Endpoint.Udp("203.0.113.9", 4000)
+            val forged = CoapMessage.request(method) {
+                type = CoapMessageType.CON
+                messageId = 1
+                token = byteArrayOf(5)
+                options {
+                    proxyUri("coap://10.20.0.7").oscore(byteArrayOf())
+                    if (method == CoapCode.FETCH) observe(0)
+                }
+            }
+            setup.stack.network.spoof(victim, ProxyFixture.PROXY, UdpMessageCodec.encode(forged))
+            delay(5.minutes)
+            val sent = setup.stack.traffic.filter { it.to == victim }.mapNotNull { it.message }
+            assertEquals(listOf(CoapCode.EMPTY, CoapCode.BAD_GATEWAY), sent.map { it.code })
+            assertEquals(CoapMessageType.NON, sent.last().type)
+            assertTrue(sent.sumOf { UdpMessageCodec.encode(it).size } <= 3 * UdpMessageCodec.encode(forged).size)
+            assertEquals(1, setup.forwarded.size)
+            setup.assertIdle()
+        }
+    }
+
+    /** What is protected goes on however large it is, Non-confirmable too where nobody showed the address. */
+    @Test
+    fun aLateProtectedAnswerToAnUnknownAddressIsSentOnce() = runTest {
+        val setup = proxied(
+            serverConfig = { CoapServerConfig(amplification = AmplificationPolicy.ALL_RESPONSES, proxy = it) },
+        ) { }
+        setup.scriptedOrigin { request ->
+            delay(2.seconds)
+            CoapMessage.response(request, CoapCode.CHANGED) {
+                options { oscore(byteArrayOf()) }
+                payload = ByteArray(900)
+            }
+        }
+        val answer = setup.raw().ask(CoapCode.POST) { options { proxyUri("coap://10.20.0.7").oscore(byteArrayOf(9)) } }
+        assertEquals(CoapMessageType.NON to 900, answer.type to answer.payloadSize)
     }
 }

@@ -449,6 +449,11 @@ public class CoapServer private constructor(
             return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE).withOptions { size1(limit) })
         }
         val now = endpoint.now()
+        val echo = request.options.echo
+        if (echo != null && checksAddress(inbound, null) && addressVerification.verify(inbound.peer, echo, now)) {
+            // RFC 9175 §2.4 item 3, as in [answer]: the server that it is for must not run it twice either.
+            addressVerification.takeWithheld(inbound.peer, request, now)?.let { return Reply.Single(it) }
+        }
         val key = OperationKey.of(inbound.peer, identity = null, request)
         val blockwise = transfersOf(null, inbound.link)
         if (block2 != null && block2.number > 0 && block1 == null) {
@@ -1096,6 +1101,14 @@ public class CoapServer private constructor(
             }
             return send(inbound, request, unprotected, challenge(inbound.peer, endpoint.now(), kept))
         }
+        if (!reply.isChallenge && isLargeForNobody(inbound, request, message)) {
+            reply.observation?.let {
+                observations.remove(it, ObserverRemoved.Reason.ERROR_RESPONSE, "an unprotected answer")
+            }
+            log.debug { "An unprotected ${response.code} to an OSCORE message is too large for ${inbound.peer}" }
+            val short = CoapResponse(CoapCode.BAD_GATEWAY, OptionSet.build { maxAge(0) })
+            return send(inbound, request, unprotected, Reply.Single(short, isChallenge = true))
+        }
         val observation = reply.observation
         val confirmable = isSeparateConfirmable(inbound, request, unprotected, reply)
         val delivery = try {
@@ -1127,8 +1140,26 @@ public class CoapServer private constructor(
      * handshake already showed that the client receives at its address.
      */
     private fun checksAddress(inbound: InboundRequest, unprotected: UnprotectedRequest?): Boolean =
-        config.amplification != AmplificationPolicy.OFF && unprotected == null && !inbound.link.capabilities.verifiesAddress &&
-            inbound.peerIdentity == PeerIdentity.None && !inbound.isProtectedForAnother
+        unprotected == null && !inbound.isProtectedForAnother && hasOnlyAnAddress(inbound)
+
+    /** Whether the link of [inbound] says nothing of the client but its address, as [checksAddress] has it. */
+    private fun hasOnlyAnAddress(inbound: InboundRequest): Boolean =
+        config.amplification != AmplificationPolicy.OFF && !inbound.link.capabilities.verifiesAddress &&
+            inbound.peerIdentity == PeerIdentity.None
+
+    /**
+     * Whether [message] answers an OSCORE message for another server without being one, and is so large that a client
+     * with a forged address could want it ([CoapServerConfig.amplificationFactor]). Anybody can write an OSCORE
+     * option, and a client that did is not asked for its address ([InboundRequest.isProtectedForAnother]). One that
+     * means it cannot use such an answer: what is not protected is at best a short error (RFC 8613 §8.2).
+     */
+    private suspend fun isLargeForNobody(inbound: InboundRequest, request: CoapMessage, message: CoapMessage): Boolean {
+        if (!inbound.isProtectedForAnother || !hasOnlyAnAddress(inbound)) return false
+        if (CoapOptions.OSCORE.number in message.options) return false
+        val limit = config.amplificationFactor.toLong() * UdpMessageCodec.encode(inbound.message).size
+        if (UdpMessageCodec.encode(message).size <= limit) return false
+        return !addressVerification.verify(inbound.peer, request.options.echo, endpoint.now())
+    }
 
     /**
      * Whether [responses] in answer to [request], one response or with [isBurst] all the blocks of a
@@ -1193,7 +1224,8 @@ public class CoapServer private constructor(
         reply: Reply.Single,
     ): Boolean {
         if (reply.isChallenge) return false
-        if (!checksAddress(inbound, unprotected) || !addressVerification.appliesTo(isBurst = false)) return true
+        if (unprotected != null || !hasOnlyAnAddress(inbound)) return true
+        if (!addressVerification.appliesTo(isBurst = false)) return true
         return addressVerification.verify(inbound.peer, request.options.echo, endpoint.now())
     }
 

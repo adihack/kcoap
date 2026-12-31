@@ -14,6 +14,11 @@ package dev.kcoap.coap.server
  * [CoapServerConfig.verifiedAddressLifetime]. A response up to [CoapServerConfig.amplificationFactor] times
  * the size of its request goes out at once; only an Observe registration is challenged whatever its size:
  * under [ALL_RESPONSES] every one, under [Q_BLOCK_BURSTS] one with Q-Block (RFC 9177 §4.5).
+ *
+ * What a [ForwardProxy] passes on asks for the address before anything is forwarded
+ * ([ForwardProxyConfig.verifiesClientAddresses]). Messages with an OSCORE option are the exception, as their client
+ * acts on no answer without protection. So unless this is [OFF], an answer of the server without protection that is
+ * larger than the factor allows becomes a short 5.02, sent once. One with protection goes on, whatever its size.
  */
 public enum class AmplificationPolicy {
     /**
