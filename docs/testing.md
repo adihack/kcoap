@@ -176,6 +176,7 @@ run leaves it out nor `-Pkcoap.interop=required` watches it.
 ```
 
 The sample consumers are builds of their own, against `./gradlew publishToMavenLocal`:
+`./gradlew -p samples/kmp-consumer build` ([samples/kmp-consumer](../samples/kmp-consumer/README.md)),
 `./gradlew -p samples/jvm-consumer build run` and, from the POMs alone, `./gradlew -p samples/jvm-consumer/pom-only
 build run` ([samples/jvm-consumer](../samples/jvm-consumer/README.md)),
 `./gradlew -p samples/js-consumer build` with `-Pkcoap.browser=<browser command>` for its browser run
@@ -321,7 +322,8 @@ libraries, without building them.
 JavaScript and Python of the website, the samples and the tools, on every push to `main`, every pull request and once a
 week. It compiles the JVM main source sets for that, since Kotlin is analysed while it compiles; code that only the
 native and web targets have is not seen. A new Kotlin version needs a CodeQL that knows it: the job says so when it does
-not. Findings are in the repository's Security tab and as comments on the pull request.
+not. Until CodeQL supports Kotlin 2.5, this job compiles with 2.4.21, so kcoap's JVM code has to compile with both.
+Findings are in the repository's Security tab and as comments on the pull request.
 
 Three more workflows do not need a build either: the [test vectors](#1-rfc-test-vectors-byte-for-byte), the website
 ([web/README.md](../web/README.md)), and the sign-off on every commit of a pull request (`dco.yml`).
@@ -332,7 +334,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`, `scripts/check-central-upload-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |
@@ -340,6 +342,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 | API reference | Linux | `dokkaGenerate` |
 | Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1); it also builds the app with kcoap's own tests |
 | Android device | Linux, with KVM; one job for each of the API levels 26, 29, 33 and 36 | `scripts/android-emulator <level> scripts/android-device-tests` with the apps of the job before: [kcoap's tests on the device](#on-an-android-device), then the sample in both flavors as R8 shrank it (PL-2) |
+| Multiplatform consumer | Linux, and macOS | `publishToMavenLocal`, then [samples/kmp-consumer](../samples/kmp-consumer/README.md), a build of its own for every target of kcoap: `build`, which compiles for all of them against the published archives, runs EDHOC and OSCORE over CoAP in memory and over UDP, and WebSockets, and fails when a target that the runner can run did not (`verifyTourRan`). On Linux that is the JVM, js, wasmJs and linuxX64, on macOS the JVM, js, wasmJs, macosArm64 and the iOS simulator; there it also links the test program for an iPhone |
 | JVM consumer | Linux | `publishToMavenLocal`, then [samples/jvm-consumer](../samples/jvm-consumer/README.md), a build of its own through `kcoap-bom` alone: `build run`, where `verifyKcoapFromBom` fails when a kcoap module on the runtime classpath has a version the BOM does not set, and `run` executes getting started's tour (a CoAP GET, an OSCORE GET, EDHOC then OSCORE over UDP on loopback) compiled to Java 17 bytecode; then the same program from the POMs alone, as Maven reads them (`pom-only`), where a POM dependency that is missing, has the wrong scope or names a multiplatform root artifact fails it (WP-P1) |
 
 Every job has a time limit well above its slowest run, and a token that can only read. Test reports are uploaded as

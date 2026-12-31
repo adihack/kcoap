@@ -75,7 +75,7 @@ body:
     attributes:
       label: Environment
       description: The versions that matter for this bug.
-      placeholder: JDK 21, Android API 34, Kotlin 2.4.21, Chrome 140
+      placeholder: JDK 21, Android API 34, Kotlin 2.5.0, Chrome 140
   - type: textarea
     id: what-happened
     attributes:

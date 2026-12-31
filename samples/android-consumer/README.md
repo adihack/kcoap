@@ -60,7 +60,7 @@ install on an emulator, and R8's mapping in `app/build/outputs/mapping/`.
 
 ## What an app needs
 
-- **Kotlin 2.3 or newer.** kcoap is built with Kotlin 2.4, and a Kotlin compiler reads metadata at most
+- **Kotlin 2.4 or newer.** kcoap is built with Kotlin 2.5, and a Kotlin compiler reads metadata at most
   one minor version ahead of its own. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build's
   classpath; the sample puts kcoap's version there (`build.gradle.kts`).
 - **Java 17 bytecode** (`compileOptions`): kcoap's jvm classes are Java 17, and Kotlin inlines kcoap's
@@ -111,7 +111,8 @@ baseline for the libraries, and R8 in CI for what a release build keeps.
 ## Verified where
 
 - **Here, without the Android SDK:** the build configures with AGP 9.4.1 and the Kotlin Gradle plugin
-  2.4.21; both release classpaths resolve kcoap from the local Maven repository (through `kcoap-bom`
+  2.4.21, and since 2026-12-31 with 2.5.0;
+  both release classpaths resolve kcoap from the local Maven repository (through `kcoap-bom`
   since WP-P1, which checked the compile and runtime classpaths of both release variants again); each
   variant compiles the intended Kotlin sources; the tour, compiled for the JVM against the published
   artifacts, runs in both flavors (two GETs, one under OSCORE, and a second process restoring sequence

@@ -1,5 +1,6 @@
 package dev.kcoap.edhoc.oscore.fuzz
 
+import dev.kcoap.coap.fuzz.FUZZ_TIMEOUT
 import dev.kcoap.coap.fuzz.fuzz
 import kotlin.test.Test
 import kotlinx.coroutines.test.runTest
@@ -10,7 +11,9 @@ import kotlinx.coroutines.test.runTest
  */
 class EdhocEndpointFuzzTest {
     @Test
-    fun rfc9528AppendixA_2AServerUnderAttackStillRunsHandshakes() = runTest { fuzz("edhoc", 1L..ROUNDS) { edhocRound(it) } }
+    fun rfc9528AppendixA_2AServerUnderAttackStillRunsHandshakes() = runTest(timeout = FUZZ_TIMEOUT) {
+        fuzz("edhoc", 1L..ROUNDS) { edhocRound(it) }
+    }
 
     private companion object {
         const val ROUNDS = 4L

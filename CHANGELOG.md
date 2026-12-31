@@ -200,6 +200,16 @@ Compile everything that uses kcoap again: many constructors and functions have n
 `when` over an enum or event of kcoap; `EndpointEvent.LimitReached.Limit`, `EndpointEvent.SecurityRejected.Reason`,
 `EndpointEvent.ObserverRemoved.Reason` and `OscoreError` have new constants.
 
+What a project needs:
+
+- **Kotlin 2.4 or newer for the JVM and Android, and Kotlin 2.5 for iOS, macOS, Linux, js and wasmJs.** 0.1.0 needed
+  2.3. kcoap builds with Kotlin 2.5 now. *Migration:* update Kotlin first. An older one stops with "compiled with an
+  incompatible version of Kotlin" or "Unsupported Kotlin Archive (.kar) used".
+- **The artifacts of single targets are gone, but for the JVM's**, such as `kcoap-coap-linuxx64` and
+  `kcoap-coap-iosarm64`. Each module has one archive for all of them ([ADR 0024](docs/adr/0024-kotlin-archives.md)).
+  *Migration:* name the module, `dev.kcoap:kcoap-coap`, as Gradle builds usually do. Maven builds keep
+  `kcoap-coap-jvm`.
+
 Requests and resources:
 
 - **`requestTimeout` also covers opening the connection and sending the request.** *Migration:* raise a short one.
@@ -392,7 +402,7 @@ Everything else:
   ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 311 676 bytes (349 727 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 328 944 bytes (358 627 with gzip).
 
 ### Fixed
 

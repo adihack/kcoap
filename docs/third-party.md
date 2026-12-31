@@ -18,11 +18,11 @@ checked at the exact version kcoap uses.
 | [Gradle wrapper](#build-and-test-tooling) | `gradlew`, `gradlew.bat`, `gradle/wrapper/` | No |
 | [Build plugins and test tools](#build-and-test-tooling) | downloaded by Gradle and Yarn when building | No |
 
-A published kcoap module contains kcoap's compiled code (a jar or a klib per target), a sources jar of
-its main source sets, an empty javadoc jar, a POM and Gradle module metadata. The JVM jar of
-`kcoap-crypto-default` also carries a ProGuard/R8 rules file that kcoap wrote. No third-party code is
-copied into any of them, and third-party data only into `kcoap-crypto-testsuite`: the
-[test vectors](#test-vectors) its conformance suites replay.
+A published kcoap module contains kcoap's compiled code (a jar for the JVM, and an archive with the
+klibs of the other targets), a sources jar of its main source sets, an empty javadoc jar, a POM and
+Gradle module metadata. The JVM jar of `kcoap-crypto-default` also carries a ProGuard/R8 rules file
+that kcoap wrote. No third-party code is copied into any of them, and third-party data only into
+`kcoap-crypto-testsuite`: the [test vectors](#test-vectors) its conformance suites replay.
 
 ## Runtime dependencies
 
@@ -53,9 +53,9 @@ use.
 
 | Library | Version | License | Declared in |
 |---|---|---|---|
-| Kotlin standard library (`org.jetbrains.kotlin:kotlin-stdlib`) | 2.4.21 | Apache-2.0 | POM |
+| Kotlin standard library (`org.jetbrains.kotlin:kotlin-stdlib`) | 2.5.0 | Apache-2.0 | POM |
 | kotlinx-coroutines (`org.jetbrains.kotlinx:kotlinx-coroutines-core`) | 1.11.0 | Apache-2.0 | POM |
-| kotlin-test (`org.jetbrains.kotlin:kotlin-test`, `kotlin-test-junit5`) | 2.4.21 | Apache-2.0 | POM |
+| kotlin-test (`org.jetbrains.kotlin:kotlin-test`, `kotlin-test-junit5`) | 2.5.0 | Apache-2.0 | POM |
 | kotlinx-coroutines-test (`org.jetbrains.kotlinx:kotlinx-coroutines-test`) | 1.11.0 | Apache-2.0 | POM |
 | cryptography-kotlin (`dev.whyoleg.cryptography:*`) | 0.6.0 | Apache-2.0 | POM |
 | ktor (`io.ktor:*`) | 3.6.3 | Apache-2.0 | POM |

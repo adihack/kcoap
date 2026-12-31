@@ -7,12 +7,13 @@ same everywhere: every core module is common Kotlin, and only the adapters aroun
 fewer targets ([target-architecture.md](target-architecture.md) §3.10). Which modules a use case needs is in
 [getting started](getting-started.md#which-modules-to-add).
 
-Three sample consumers, each a Gradle build of its own that takes kcoap from Maven Local as an application would,
-are built in CI: [samples/jvm-consumer](../samples/jvm-consumer/README.md) (a JVM application through `kcoap-bom`,
-CoAP, OSCORE and EDHOC over UDP on loopback), [samples/android-consumer](../samples/android-consumer/README.md) (an
-Android app at minSdk 26 with R8) and [samples/js-consumer](../samples/js-consumer/README.md) (a browser page with
-OSCORE over CoAP over WebSockets, its production bundle under a [size budget](#bundle-size) and run in headless
-Chrome).
+Four sample consumers, each a Gradle build of its own that takes kcoap from Maven Local as an application would, are
+built in CI: [samples/jvm-consumer](../samples/jvm-consumer/README.md) (a JVM application through `kcoap-bom`, CoAP,
+OSCORE and EDHOC over UDP on loopback), [samples/android-consumer](../samples/android-consumer/README.md) (an Android
+app at minSdk 26 with R8), [samples/kmp-consumer](../samples/kmp-consumer/README.md) (a library for all of kcoap's
+targets, which runs EDHOC and OSCORE on each that CI can run) and
+[samples/js-consumer](../samples/js-consumer/README.md) (a browser page with OSCORE over CoAP over WebSockets, its
+production bundle under a [size budget](#bundle-size) and run in headless Chrome).
 
 ## Targets and minimum versions
 
@@ -20,16 +21,17 @@ Chrome).
 |---|---|---|---|
 | `jvm` | JVM servers and desktops | Java 17 | The jvm classes are Java 17 bytecode (`jvmTarget`, `-Xjdk-release=17` in `KcoapBuild.kt`): they run on Java 17 or newer, and a consumer compiles to Java 17 or newer, since Kotlin inlines kcoap's inline functions only into bytecode of the same target or newer. CI runs the tests on Java 21, and builds [samples/jvm-consumer](../samples/jvm-consumer/README.md) to Java 17 bytecode against the published artifacts |
 | `jvm` | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml). `checkAndroidApi` checks every jvm jar against the API 26 signature and `checkAndroidApiDependencies` the libraries behind them; CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 with R8 and lint, and runs [kcoap's tests](testing.md#on-an-android-device) and the shrunk sample on emulators at API levels 26, 29, 33 and 36. Not run on a physical device or on ARM |
-| `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.4.21 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
+| `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.5.0 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
 | `linuxX64` | Linux gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider). `linuxArm64` is planned (roadmap E5) |
-| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.4.21 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
+| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
 | `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
-A consuming project needs Kotlin 2.3 or newer: kcoap is built with Kotlin 2.4.21, and a Kotlin compiler reads
-metadata at most one minor version ahead of its own ([versioning](versioning.md#platform-and-toolchain-minimums),
-which also says how a raised minimum is released). Building kcoap itself needs a JDK 17 or newer, and a Mac with
-Xcode for the Apple artifacts.
+A project for the JVM or Android needs Kotlin 2.4 or newer: kcoap is built with Kotlin 2.5.0, and a Kotlin compiler
+reads metadata at most one minor version ahead of its own. A project for any other target needs Kotlin 2.5, the first
+to read the archives that kcoap publishes for them ([ADR 0024](adr/0024-kotlin-archives.md);
+[versioning](versioning.md#platform-and-toolchain-minimums) says how a raised minimum is released). Building kcoap
+itself needs a JDK 17 or newer, and a Mac with Xcode for the Apple artifacts.
 
 Not built ([target-architecture.md](target-architecture.md) §3.10 and §5): `mingwX64` (not without a Windows CI
 runner), tvOS and watchOS (on demand), the x64 Apple targets and `androidNative` (not planned; Android apps use the
@@ -328,17 +330,17 @@ kcoap-transport-ktor-websocket, through `kcoap-bom`), compiled by the Kotlin/JS 
 production mode, and its `checkBundleSize`, part of its `check` and of the CI `js-consumer` job, fails when the bundle
 exceeds the budget in [bundle-budget.properties](../samples/js-consumer/bundle-budget.properties):
 
-| `js` bundle | Measured (0.2.0, 2026-12-25) | Budget |
+| `js` bundle | Measured (0.2.0, 2026-12-31) | Budget |
 |---|---:|---:|
-| Minified, as served | 1 311 676 bytes (1.25 MiB) | 1 377 280 bytes (1 345 KiB) |
-| gzip, level 9 | 349 727 bytes (342 KiB) | 367 616 bytes (359 KiB) |
+| Minified, as served | 1 328 944 bytes (1.27 MiB) | 1 395 712 bytes (1 363 KiB) |
+| gzip, level 9 | 358 627 bytes (350 KiB) | 376 832 bytes (368 KiB) |
 
 - **Margin.** The budget is the measurement plus 5 %, rounded up to a whole KiB: room for the work packages still to
   come in kcoap-coap and for dependency updates, while a new module or library in the bundle (EDHOC adds two) fails
   the check. The measurement is every `.js` file webpack writes, without source maps; gzip is `java.util.zip` at
-  level 9, within a few bytes of `gzip -9`. Kotlin 2.4.21, ktor 3.6.3, webpack 5 as the sample's
+  level 9, within a few bytes of `gzip -9`. Kotlin 2.5.0, ktor 3.6.3, webpack 5 as the sample's
   `kotlin-js-store/yarn.lock` pins it.
-- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 14 % larger (11 % with gzip), most of it
+- **Growth.** 0.1.0 measured 1 149 569 and 316 415 bytes; 0.2.0 is 16 % larger (13 % with gzip), most of it
   kcoap's own code ([the sample's README](../samples/js-consumer/README.md#bundle-size)).
 - **Where the bytes go**, from the source map, approximately: kcoap's modules about 19 %, ktor's client and HTTP code
   10.5 %, kotlinx-coroutines 6 %, kotlinx-serialization and cryptography-kotlin 3 % each, the standard library and

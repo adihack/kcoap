@@ -11,8 +11,9 @@ A release is a tag. Pushing `v0.2.0` (or `v0.2.0-rc1`) runs `.github/workflows/r
 3. **Publish**, in two jobs on macOS runners, because only macOS can build the iOS and macOS artifacts; the same host
    builds the JVM, Linux, JS and Wasm ones. The version is the tag without its `v`.
    - **Maven Central** (`publish-central`) first, when its secrets are configured. `publishToMavenCentral` uploads a
-     deployment and stops: `KcoapPublishing.kt` leaves automatic release off. Publish it by hand once the whole run
-     is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
+     deployment, and `KcoapPublishing.kt` leaves automatic release off. `scripts/check-central-upload` waits until the
+     Portal has checked it; when it is refused, the run stops here and nothing is public. Publish it by hand once the
+     whole run is green: in the [Central Portal](https://central.sonatype.com), open *Deployments*, check that the `dev.kcoap`
      deployment is validated and lists every module and `kcoap-bom`, then press *Publish*. That cannot be undone. The
      artifacts reach Maven Central about 30 minutes later.
    - **GitHub Packages** (`publish-github-packages`) after it, with the workflow's own token. There every artifact is
@@ -72,7 +73,7 @@ Use **Re-run failed jobs** on the run's page. It keeps the jobs that passed and 
 | Failed job | What is out there | What the new attempt does |
 |---|---|---|
 | `notes`, `test` | nothing | runs again. A test that is wrong needs a new commit, and so the tag moved to it: delete the tag and push it again (an administrator, [below](#release-notes)) |
-| `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
+| `publish-central` | perhaps a deployment in the Central Portal, which nobody can use yet. When Maven Central refused it, the job's log has the reasons, and a new attempt needs them fixed: a new commit, and the tag moved to it, as above | uploads a new deployment. **Drop the old one** in the Portal (*Deployments* → *Drop*), so that only one can be published |
 | `publish-github-packages` | some of the artifacts | uploads the ones that are missing and skips the ones that are complete (`GitHubPackages.kt`): GitHub Packages takes a file of a released version once, and answers a second upload with an error |
 | `attest`, `release`, `docs-build`, `docs` | everything | runs again; none publishes artifacts |
 
@@ -242,7 +243,7 @@ them, so a bad one could change them. The version moves with the image, which is
 ### Build provenance
 
 The `attest` job has GitHub sign a statement that this workflow built these files, at which commit and tag. It covers the
-jars, klibs, POMs and module files of the Maven Central deployment, not the sources and javadoc jars, and not what
+jars, archives, POMs and module files of the Maven Central deployment, not the sources and javadoc jars, and not what
 is on GitHub Packages, which another job compiles again. Anybody can check a file with the GitHub CLI:
 
 ```bash
@@ -280,6 +281,28 @@ And `kcoap-bom`, the bill of materials, which applies `kcoap.bom`: a Java platfo
 coordinates scheme and POM, whose constraints are the multiplatform and JVM artifacts of every published module,
 generated from the modules that apply `kcoap.publishing` and checked by `verifyBomConstraints`
 ([ADR 0016](adr/0016-bom-from-published-modules.md)). It has no code, so no ABI dumps and no API reference page.
+
+A module has two publications ([ADR 0024](adr/0024-kotlin-archives.md)): the module itself, whose `.kar.xz` archive
+holds what every target but the JVM needs, and `<module>-jvm` with the jar for the JVM and Android.
+
+### Maven Central's limits
+
+A publisher may put 1,167 files, 78 MB and 7 releases on Maven Central in a calendar month. That was in December 2026,
+on [Sonatype's page](https://central.sonatype.org/publish/maven-central-publishing-limits/); the numbers can change,
+and the *Usage Center* in the Central Portal (under *Publishing*) has the current ones and what is used. A release of
+kcoap has about 760 files, so **one fits into a month and two do not**. This counts them, each with its signature and
+two checksums:
+
+```bash
+./gradlew publishToMavenLocal -Dmaven.repo.local=<an empty directory>
+echo $(( 4 * $(find <that directory>/dev/kcoap -type f ! -name 'maven-metadata*' | wc -l) ))
+```
+
+Going over a limit starts a grace period of 30 days. When it has ended, Maven Central refuses releases that go over
+the limit, and there is a new grace period only after two months in a row within the limits. 0.1.0 used one up with
+its 2,788 files in November 2026. So before a second release in a month, for example after a security report, look at
+the Usage Center. If the release does not fit, write to central-support@sonatype.com before publishing: open source
+projects can ask for a higher limit.
 
 ## ABI dumps
 

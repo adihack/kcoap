@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/adihack/kcoap/actions/workflows/ci.yml"><img src="https://github.com/adihack/kcoap/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin 2.4.21"></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin 2.5.0"></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/platforms-JVM%20%7C%20Android%20%7C%20Apple%20%7C%20Linux%20%7C%20Web-0B6E79" alt="Platforms: JVM, Android, Apple, Linux, Web"></a>
 </p>
 
@@ -74,9 +74,10 @@ dependencies {
 }
 ```
 
-This needs Kotlin 2.3 or newer, and Java 17 or Android 8.0 (API level 26) or newer. For plain CoAP, `kcoap-coap` and
-`kcoap-transport-ktor` are enough. [Getting started](docs/getting-started.md) has the modules for each use case and
-platform, with Kotlin Multiplatform and Maven builds.
+This needs Java 17 or Android 8.0 (API level 26) or newer, and Kotlin 2.4, or 2.5 in a project that also builds for
+other platforms. For plain CoAP, `kcoap-coap` and `kcoap-transport-ktor` are enough. [Getting
+started](docs/getting-started.md) has the modules for each use case and platform, with Kotlin Multiplatform and Maven
+builds.
 
 ## Quick start
 
