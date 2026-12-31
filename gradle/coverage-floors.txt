@@ -6,6 +6,10 @@
 # diff. It leaves a small margin, since a few branches depend on timing or on random input. Floors go up with new
 # tests; lowering one needs a reason in the commit.
 #
+# Kover 0.9.11 counts a branch of an exhaustive "when" that no input can reach as missed, since Kotlin 2.5 compiles it
+# in another way (github.com/Kotlin/kotlinx-kover/issues/845). Three branch floors are one point lower for that:
+# kcoap-transport-ktor, kcoap-coap and kcoap-edhoc-oscore. Raise them with the Kover that knows it.
+#
 # "test-support" marks a module that only tests use. It has floors, but "total", the whole library with the tests of
 # all its modules, leaves it out. "tested-by:<module>" marks one whose tests live in another module: that module's unit
 # tests count for it.
@@ -21,12 +25,12 @@ kcoap-cbor                                   98       92
 kcoap-cose                                   97       87
 kcoap-transport                              98       91
 kcoap-testkit                                94       88  test-support
-kcoap-transport-ktor                         97       90
+kcoap-transport-ktor                         97       89
 kcoap-transport-ktor-websocket               98       93
 kcoap-transport-ktor-websocket-server        97       90  tested-by:kcoap-transport-ktor-websocket
 kcoap-dtls                                   97       84
 kcoap-coap-message                           95       88
-kcoap-coap                                   98       91
+kcoap-coap                                   98       90
 kcoap-oscore                                 98       94
 kcoap-edhoc                                  99       93
-kcoap-edhoc-oscore                           98       91
+kcoap-edhoc-oscore                           98       90
