@@ -22,8 +22,8 @@ kotlin {
         }
         jvmTest { kotlin.srcDir("src/jvmFuzz/kotlin") }
         jvmTest.dependencies {
-            // The Content-Format 272 codec is checked against kcoap-cbor here only: with kcoap-cbor on the
-            // common test classpath, Kotlin/Wasm 2.4.21 emits an invalid module (ConcurrencyStressTest).
+            // The Content-Format 272 codec is checked against kcoap-cbor here only: with kcoap-cbor on the common
+            // test classpath, Kotlin/Wasm 2.4.21 emitted an invalid module (ConcurrencyStressTest). 2.5.0 does not.
             implementation(project(":kcoap-cbor"))
             // The libcoap interop tests talk to coap-server and coap-client over real UDP, TCP and
             // WebSocket sockets.
