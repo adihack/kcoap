@@ -93,6 +93,32 @@ class ObserveTest {
         assertEquals("/counter", removed.path)
     }
 
+    /**
+     * §3.6: what was on its way when the client deregistered does not answer that, so the client goes on until it is
+     * there.
+     */
+    @Test
+    fun aNotificationIsNoAnswerToTheDeregistration() = runTest {
+        val fixture = StackFixture(this)
+        val counter = Counter()
+        val server = fixture.server { add(counter) }
+        var deregistrations = 0
+        fixture.network.filter = { datagram ->
+            val message = UdpMessageCodec.decode(datagram.bytes)
+            // The first one is lost.
+            !(message.isRequest && message.options.observe == 1L && deregistrations++ == 0)
+        }
+        assertEquals("0", fixture.client().observe(fixture.uri(server, "/counter")).first().payloadAsText())
+        runCurrent()
+        assertEquals(1, deregistrations)
+        counter.change(1)
+        runCurrent()
+        assertEquals(1, counter.observerCount)
+        delay(10.seconds)
+        assertEquals(2, deregistrations)
+        assertEquals(0, counter.observerCount)
+    }
+
     @Test
     fun rfc7641Section3_6ForgettingAnObservationResetsTheNextNotification() = runTest {
         val fixture = StackFixture(this)

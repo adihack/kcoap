@@ -425,6 +425,8 @@ CoAP:
 - **Downloads and observations go on when the resource changes meanwhile**, and an observation outlives a large
   notification that cannot be downloaded.
 - **Block-wise bodies with a wrong or missing block are refused.** They were returned shifted or without their start.
+- **A client that ends an observation while a notification arrives still tells the server.** It took the notification
+  for the answer, and if the server had not got the request, it kept the observer until its next notification.
 - **No notification comes late** (RFC 7641 §4.5). A client that registered again while one was prepared could get it
   afterwards, and keep an older state than the server's.
 - **A server that gets no more requests frees what block-wise transfers left behind.** By default up to 64 uploads, of
