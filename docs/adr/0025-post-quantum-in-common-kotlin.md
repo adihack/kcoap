@@ -31,7 +31,8 @@ through the time of a division (KyberSlash) and through a branch that a compiler
   Barrett and Shoup do it, and Keccak works on halves of its words. The code is the same on every target.
 - **No branch, array index or division depends on a secret**, with two exceptions that the
   [README](../../kcoap-crypto-pq/README.md#side-channels) explains. It also says what common Kotlin cannot promise, that
-  the arguments for the exceptions are the project's own, and that nobody outside has audited the module.
+  the argument for one of the two is the project's own and not that of Dilithium's authors, and that nobody outside has
+  audited the module.
 - **ML-DSA signing is hedged, without a switch.** FIPS 204 §3.4 prefers it, and it makes attacks by faults harder.
   `kcoap-crypto-bc` keeps its switch for deterministic signatures.
 - **An expanded private key is checked in all its parts, and an ML-DSA one again for each signature.** FIPS leaves it to

@@ -90,7 +90,8 @@ What the code does:
 - **The re-encrypted ciphertext is compared to the end.** Whether it was the right one stays a number, which becomes the
   mask of that choice, and is never a condition.
 - **Secrets are overwritten** when an operation ends, whether it succeeded or not: seeds, expanded keys, polynomials,
-  the state of the hash functions, and the rejected rounds of a signature.
+  the state of the hash functions, and the rejected rounds of a signature. So is what a verification computes, since a
+  message or a signature may be confidential (FIPS 204 §3.6.3). Public matrices are not.
 
 The two places where time or memory access does depend on something that comes from a secret, and why they are there:
 
@@ -98,15 +99,25 @@ The two places where time or memory access does depend on something that comes f
    seed and drops those that are out of range. *Which* it dropped shows in how the rest is moved together. That says
    nothing of the half bytes it kept, which are the key. It has no branch on the value of a half byte.
 2. **The challenge of a signing round** (`SampleInBall`, Algorithm 29) uses positions from the commitment hash as array
-   indices. For the round that succeeds the hash is part of the signature. For a rejected one it is a hash of a
-   commitment that nobody sees, so somebody who read the positions from the cache would still have to find what was
-   hashed.
+   indices. For the round that succeeds the hash is part of the signature. For a rejected one nobody publishes it, but
+   somebody could read the positions from the cache. The authors of Dilithium, which became ML-DSA, allow this in their
+   own code (§5.5 of their
+   [specification](https://pq-crystals.org/dilithium/data/dilithium-specification-round3-20210208.pdf), round 3): the
+   challenge tells nothing about the key as long as the hash behaves like a random oracle and the commitment `w1` is hard
+   to guess. This holds for the challenge alone. Who also learns the response `z` of enough rejected rounds can compute
+   the key. Here no branch and no index depends on `z`, and it is wiped. On a microcontroller both were read from the
+   power consumption ([Zhou et al., 2025](https://eprint.iacr.org/2025/214), after
+   [Karabulut et al., 2021](https://eprint.iacr.org/2022/494), who read the signs of rejected challenges).
 
 How many rounds a signature takes, and which check a round failed, shows too. With hedged signing that comes from fresh
 randomness and not from the key
 ([draft-connolly-cfrg-ml-dsa-security-considerations](https://datatracker.ietf.org/doc/draft-connolly-cfrg-ml-dsa-security-considerations/) §3.2.2).
-FIPS 204 says nothing about the two places above: the arguments are the project's own, and nobody outside has checked
-them.
+FIPS 204 says nothing about the two places above. The argument for the second is that of Dilithium's authors. The one for
+the first is the project's own, and nobody outside has checked it.
+
+**`verify` is not in constant time.** Its branches, array indices and divisions depend on the message, the signature and
+the public key, never on a private key. In EDHOC the signature and the credential of the peer travel encrypted, so
+somebody who can watch a verification that closely may learn something about them.
 
 What common Kotlin cannot promise:
 
@@ -129,11 +140,11 @@ Kotlin 2.5.0, with new random keys each time. A first recording showed that LLVM
 the shared secret and the rejection secret, although the source had none. The mask is read from a volatile field since.
 The code as it is now was recorded again, with the address in memory that each instruction used:
 
-- **ML-KEM, all three sets**: at least four key generations, four encapsulations and six decapsulations of each, half of
-  the latter of a changed ciphertext. For one parameter set each operation ran the same instructions with the same
+- **ML-KEM, all three sets**: four key generations, four encapsulations and six decapsulations of each, half of the
+  latter of a changed ciphertext. For one parameter set each operation ran the same instructions with the same
   addresses every time.
-- **ML-DSA**: five signatures with ML-DSA-44, two with ML-DSA-65 and two with ML-DSA-87, of one to seven rounds, and three
-  key generations with ML-DSA-44. All rejected rounds of a parameter set ran the same instructions with the same
+- **ML-DSA**: five signatures with ML-DSA-44, three with ML-DSA-65 and three with ML-DSA-87, of one to seven rounds, and
+  three key generations with ML-DSA-44. All rejected rounds of a parameter set ran the same instructions with the same
   addresses. The signatures differed in the number of rounds, in the rejection sampling of the key, and in writing the
   hint, which is part of the signature.
 - The only divisions in the module's machine code are in the expansion of the public matrix and in the verification of a
