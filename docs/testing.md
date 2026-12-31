@@ -432,14 +432,16 @@ KCOAP_ARM64_EMULATOR="/path/qemu-aarch64-static -p 16384 -L /path/arm64" scripts
 ```
 
 `/path/arm64` is a directory with the glibc of an ARM system (the packages `libc6`, `libgcc-s1` and `libcrypt1`), and
-`-p` the size of the memory pages. On a fast desktop machine the 17 programs take 3 minutes to link and 7 in the
-emulator, 4 of them for kcoap-coap.
+`-p` the size of the memory pages that the emulator tells the program. On a fast desktop machine the 17 programs take 3
+minutes to link and 7 in the emulator, 4 of them for kcoap-coap.
 
 - **These are release programs**, unlike the debug ones of the other native targets. Applications ship that kind, and for
   this target Kotlin links it in another way, without the code that nothing calls. A debug program is also so slow in an
   emulator that some tests run into `runTest`'s limit of a minute.
 - **An emulated run says nothing about memory order.** ARM processors reorder what x64 does not, and the emulator on x64
-  does not show it. The stress tests on CI's ARM machine and on macOS do.
+  does not show it. Only the stress tests on a real ARM processor can: CI's ARM machine, or a Mac.
+- **Nor does it say whether a kernel would load the program.** The emulator starts one that is aligned to 4 KB with every
+  `-p`. For a Raspberry Pi 5 only the script's check of the alignment counts.
 - **What CI runs is linked on x64 Linux from this build.** Releases are built on a Mac. `kmp-consumer` links the sample for
   ARM Linux there, from the Mac's archives, and nothing runs that program.
 - The cross-tests with other implementations do not run on ARM.
