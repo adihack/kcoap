@@ -60,7 +60,8 @@ under load and against peers that somebody else wrote.
 
 ## Not in 0.2.0
 
-The [roadmap](roadmap.md#next) has these: CoAP proxies and multicast, protected signaling (RFC 8613 §4.3), post-quantum
-algorithms on every target, packages for Swift and npm, `linuxArm64`, and DTLS, which comes last. One point stands here
-only: a forged message_3 that seems to come from the client's address ends the client's EDHOC session. Going on would
-need a change of the Responder's state machine for little gain, since the client can run EDHOC again.
+The [roadmap](roadmap.md#next) has these: CoAP proxies and multicast, post-quantum algorithms on every target, packages
+for Swift and npm, `linuxArm64`, and DTLS, which comes last. Protected signaling (RFC 8613 §4.3) is left out
+([ADR 0027](adr/0027-oscore-rederivation.md)). One point stands here only: a forged message_3 that seems to come from
+the client's address ends the client's EDHOC session. Going on would need a change of the Responder's state machine for
+little gain, since the client can run EDHOC again.

@@ -476,7 +476,7 @@
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="3" width="4.5" height="4.5" rx="1.2"/><rect x="9.75" y="3" width="4.5" height="4.5" rx="1.2"/><rect x="17" y="3" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="16.5" width="4.5" height="4.5" rx="1.2"/><rect x="9.75" y="16.5" width="4.5" height="4.5" rx="1.2"/><rect x="17" y="16.5" width="4.5" height="4.5" rx="1.2"/><path d="M4.75 9.5v5M12 9.5v5M19.25 9.5v5"/></svg></div>
           <h3>Sequence numbers</h3>
-          <p>Pre-shared keys need a durable store, and kcoap has no default: you choose one. Every Partial IV is durable before its nonce is used.</p>
+          <p>Pre-shared keys need new keys after each restart (Appendix B.2), or a durable store. kcoap has no default for that: you choose one. With a store, every Partial IV is durable before its nonce is used.</p>
         </article>
         <article class="card">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2.75v2.5M12 18.75v2.5M2.75 12h2.5M18.75 12h2.5M5.45 5.45l1.77 1.77M16.78 16.78l1.77 1.77M5.45 18.55l1.77-1.77M16.78 7.22l1.77-1.77"/></svg></div>
