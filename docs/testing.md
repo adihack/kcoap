@@ -152,6 +152,7 @@ the job's summary page:
 | `scripts/test interop-strict` | one cross-test without its image, which must fail | Docker |
 | `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
+| `scripts/test linux-arm64 [part of a name]` | the common tests as programs for 64-bit ARM Linux, [on an ARM machine or in an emulator](#on-arm-linux) | on x64 Linux a JDK; on ARM Linux the linked programs |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |
 | `scripts/test browser [command]` | the js tests of `kcoap-transport-ktor-websocket` in a headless browser against a JVM listener, then the `js` and `wasmJs` tests of every other module that has them in the same browser ([below](#the-same-tests-on-every-target)) | Chrome, Chromium or Firefox |
 | `scripts/test android [part of a name]` | the JVM and common tests of every module, and the sample app, [on an Android device or emulator](#on-an-android-device) | the Android SDK, and a device or `scripts/android-emulator` |
@@ -334,7 +335,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 
 | Job | Runner | Runs |
 |---|---|---|
-| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/check-release-tag-test`, `scripts/check-central-upload-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
+| Unit tests, build checks and coverage | Linux | `scripts/test unit` (with `checkKotlinAbi`, `verifyCommonOnly`, `verifyNoServerEngine`, `checkAndroidApi`, `checkAndroidApiDependencies` and the build-logic tests), the tests of the scripts (`scripts/summary-test`, `scripts/linux-arm64-tests-test`, `scripts/check-release-tag-test`, `scripts/check-central-upload-test`), then the [coverage floors](#coverage); the coverage of every module goes to the job summary |
 | Interop | Linux | `scripts/test interop` with freshly built images, then `scripts/test interop-strict` |
 | Native tests | macOS | `scripts/test apple`, `checkKotlinAbi` included, then `scripts/test swift`: Swift builds a `CoapClientConfig` and catches a request timeout and a malformed URI as `NSError` |
 | Tests in headless browsers | Linux, with the runner's Chrome and Firefox | `scripts/test browser google-chrome`: the js tests of `kcoap-transport-ktor-websocket` in Chrome against a JVM `KtorWebSocketListener` (`BrowserAgainstJvmListenerTest`), then the `js` and `wasmJs` tests of every other module; then the latter again in Firefox (`scripts/browser-tests firefox`) |
@@ -371,7 +372,7 @@ On Demand.
 
 ## The same tests on every target
 
-The common tests are one suite for every target: `linuxX64`, `js` and `wasmJs` run the same ones, but for
+The common tests are one suite for every target: `linuxX64`, `linuxArm64`, `js` and `wasmJs` run the same ones, but for
 the few of a platform's own (the job summary has the numbers). The JVM adds its own, such as the
 differential and interop tests. Gradle downloads Node.js for the web tests; the browser test tasks are
 off, because a browser run would need a headless browser wherever `check` runs. In browsers the same compiled
@@ -403,6 +404,43 @@ handshake succeeds. On WebCrypto that leaves out:
 
 What must work everywhere is asserted, not probed: the mandatory AEADs, the classical key types and
 signatures, EDHOC suites 2 and 3 (`PlatformAeadTest`, `CapabilitiesTest`, `CipherSuiteTest`).
+
+## On ARM Linux
+
+Kotlin/Native has no compiler that runs on ARM Linux, and Gradle has no test task for `linuxArm64`. So the test programs
+are linked on x64 and run elsewhere. `allTests` leaves the target out; `check` and `build` compile for it and link nothing.
+
+```bash
+scripts/test linux-arm64                          # links all programs, then runs them in an emulator
+scripts/test linux-arm64 HandshakeTest            # only the tests with that in their name
+
+./gradlew :kcoap-oscore:linkReleaseTestLinuxArm64 # one module
+scripts/linux-arm64-tests kcoap-oscore            # as it was linked last
+```
+
+[`scripts/linux-arm64-tests`](../scripts/linux-arm64-tests) runs the program of every module that builds for Linux, one
+after the other, and writes the results as JUnit XML. It fails when a test fails, and also when a program is missing, ran
+no test, ended before its last test, or is not aligned for memory pages of 64 KB: a Raspberry Pi 5, with pages of 16 KB,
+could not start it, and GitHub's machine, with pages of 4 KB, would not notice. On ARM Linux, where CI runs it, the
+programs run as they are. On x64 Linux it takes the emulator and the glibc 2.25 that Kotlin downloads with its compiler for
+the target. `KCOAP_ARM64_EMULATOR` names others:
+
+```bash
+KCOAP_ARM64_EMULATOR="/path/qemu-aarch64-static -p 16384 -L /path/arm64" scripts/linux-arm64-tests kcoap-coap
+```
+
+`/path/arm64` is a directory with the glibc of an ARM system (the packages `libc6`, `libgcc-s1` and `libcrypt1`), and
+`-p` the size of the memory pages. On a fast desktop machine the 17 programs take 3 minutes to link and 7 in the
+emulator, 4 of them for kcoap-coap.
+
+- **These are release programs**, unlike the debug ones of the other native targets. Applications ship that kind, and for
+  this target Kotlin links it in another way, without the code that nothing calls. A debug program is also so slow in an
+  emulator that some tests run into `runTest`'s limit of a minute.
+- **An emulated run says nothing about memory order.** ARM processors reorder what x64 does not, and the emulator on x64
+  does not show it. The stress tests on CI's ARM machine and on macOS do.
+- **What CI runs is linked on x64 Linux from this build.** Releases are built on a Mac. `kmp-consumer` links the sample for
+  ARM Linux there, from the Mac's archives, and nothing runs that program.
+- The cross-tests with other implementations do not run on ARM.
 
 ## On an Android device
 

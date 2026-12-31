@@ -42,6 +42,7 @@ jobs:
       - name: Tests of the summary scripts and of the release's checks
         run: |
           scripts/summary-test
+          scripts/linux-arm64-tests-test
           scripts/check-release-tag-test
           scripts/check-central-upload-test
       # --continue: every module below its floor is named, and every module gets into the table.

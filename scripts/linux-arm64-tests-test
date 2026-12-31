@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Tests scripts/linux-arm64-tests on made-up modules in a temporary directory, with a stand-in for the emulator that
+# runs a shell script in place of each program.
+#
+#   scripts/linux-arm64-tests-test
+#
+# Exits 0 when every case passes. Needs bash and python3.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/scripts" "$tmp/gradle"
+cp "$here/linux-arm64-tests" "$here/test-summary" "$tmp/scripts"
+echo 'kotlin = "9.9.9"' >"$tmp/gradle/libs.versions.toml"
+cd "$tmp"
+
+cat >emulator <<'SH'
+#!/usr/bin/env bash
+program=$1
+shift
+. "${program%/*}/run"
+SH
+chmod +x emulator
+export KCOAP_ARM64_EMULATOR="$tmp/emulator"
+
+failures=0
+cases=0
+
+# expect <exit status> <description> <text the output must contain> <command>...
+expect() {
+  local want=$1 description=$2 needle=$3 output status=0
+  shift 3
+  cases=$((cases + 1))
+  output=$("$@" 2>&1) || status=$?
+  if [ "$status" -ne "$want" ]; then
+    printf 'FAILED %s: exit %s, expected %s\n%s\n' "$description" "$status" "$want" "$output"
+    failures=$((failures + 1))
+  elif ! grep -qF -- "$needle" <<<"$output"; then
+    printf 'FAILED %s: no "%s" in\n%s\n' "$description" "$needle" "$output"
+    failures=$((failures + 1))
+  fi
+}
+
+# program <module> [<machine> <alignment> <address>]: a module with a program of one segment, by default one for ARM
+# that every kernel can load. What it does when it runs comes from standard input.
+program() {
+  local module=$1 directory=$1/build/bin/linuxArm64/releaseTest
+  mkdir -p "$directory"
+  printf 'plugins {\n    id("kcoap.kmp-library")\n}\n' >"$module/build.gradle.kts"
+  python3 - "$directory/test.kexe" "${2:-183}" "${3:-0x10000}" "${4:-0x210000}" <<'PYTHON'
+import struct, sys
+machine, alignment, address = (int(argument, 0) for argument in sys.argv[2:])
+header = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + struct.pack("<HHIQQQIHHHHHH", 3, machine, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+open(sys.argv[1], "wb").write(header + struct.pack("<IIQQQQQQ", 1, 5, 0, address, address, 120, 120, alignment))
+PYTHON
+  cat >"$directory/run"
+}
+
+# passes <module> <test>...: a program whose tests pass.
+passes() {
+  local module=$1
+  shift
+  {
+    for test in "$@"; do printf 'echo "[ RUN      ] dev.%s"; echo "[       OK ] dev.%s (5 ms)"\n' "$test" "$test"; done
+    echo "echo '[==========] $# tests from 1 test cases ran. (9 ms total)'; echo '[  PASSED  ] $# tests.'"
+  } | program "$module"
+}
+
+run=(scripts/linux-arm64-tests)
+summary=(scripts/test-summary --markdown '*/build/test-results/linuxArm64Test')
+
+expect 2 "wants a module" "No module here builds for Linux" "${run[@]}"
+
+passes kcoap-a ATest.one ATest.two
+passes kcoap-b BTest.one
+expect 0 "passes when every test does" "3 tests ran in 2 programs, and 0 failed." "${run[@]}"
+expect 0 "says what each program ran" "kcoap-a: 2 passed, 0 failed, 0 skipped" "${run[@]}"
+expect 0 "writes results that the summary adds up" "| linuxArm64Test | 3 | 0 | 0 |" "${summary[@]}"
+expect 0 "names a test's class and its time" 'name="two" classname="dev.ATest" time="0.005"' \
+  cat kcoap-a/build/test-results/linuxArm64Test/TEST-linuxArm64.xml
+expect 0 "keeps what the program printed" "[       OK ] dev.ATest.two (5 ms)" cat kcoap-a/build/linux-arm64/tests.txt
+expect 0 "makes a program executable, which an artifact of GitHub's is not" "" \
+  test -x kcoap-a/build/bin/linuxArm64/releaseTest/test.kexe
+expect 0 "runs the named modules only" "1 tests ran in 1 programs" "${run[@]}" kcoap-b
+expect 2 "refuses an unknown flag" "scripts/linux-arm64-tests" "${run[@]}" --parts one
+
+mkdir kcoap-jvm kcoap-sockets
+echo 'plugins { id("kcoap.kmp-jvm-library") }' >kcoap-jvm/build.gradle.kts
+printf 'plugins {\n    id("kcoap.kmp-jvm-native-library")\n}\n' >kcoap-sockets/build.gradle.kts
+expect 1 "fails when a program is missing" "test.kexe is missing" "${run[@]}"
+expect 1 "and runs the others" "3 tests ran in 3 programs, and 1 failed." "${run[@]}"
+expect 0 "shows it in the summary" "- failed: \`kcoap-sockets.the test program\`" "${summary[@]}"
+rm -r kcoap-jvm kcoap-sockets
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.fails'
+echo 'kotlin.AssertionError: expected <1>, actual <2>'
+printf 'a byte \001 that XML has no place for\n'
+echo '[  FAILED  ] dev.CTest.fails (7 ms)'
+echo '[ RUN      ] dev.CTest.failsToo'
+echo '[  FAILED  ] dev.CTest.failsToo (7 ms)'
+echo '[ RUN      ] dev.CTest.passes'
+echo '[       OK ] dev.CTest.passes (7 ms)'
+echo '[==========] 3 tests from 1 test cases ran. (21 ms total)'
+echo '[  PASSED  ] 1 tests.'
+echo '[  FAILED  ] 2 tests, listed below:'
+echo '[  FAILED  ] dev.CTest.fails'
+echo '[  FAILED  ] dev.CTest.failsToo'
+exit 1
+SH
+expect 1 "fails when a test does" "kcoap-c: 1 passed, 2 failed, 0 skipped" "${run[@]}"
+expect 1 "says why it failed" "expected <1>, actual <2>" "${run[@]}"
+expect 1 "names every test that failed" "FAILED dev.CTest.failsToo" "${run[@]}"
+expect 0 "the summary names it too" "- failed: \`dev.CTest.fails\`" "${summary[@]}"
+expect 0 "and counts the others" "| linuxArm64Test | 6 | 2 | 0 |" "${summary[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.crashes'
+kill -SEGV $$
+SH
+expect 1 "names the test in which the program crashed" "FAILED dev.CTest.crashes" "${run[@]}"
+expect 1 "and how" "The program ended in this test: killed by SIGSEGV." "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.leaves'
+exit 0
+SH
+expect 1 "does not take exit status 0 for success" "FAILED dev.CTest.leaves" "${run[@]}"
+
+program kcoap-c <<'SH'
+echo "version 'GLIBC_2.25' not found"
+exit 1
+SH
+expect 1 "says why a program did not start" "version 'GLIBC_2.25' not found" "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.passes'
+echo '[       OK ] dev.CTest.passes (7 ms)'
+echo '[==========] 1 tests from 1 test cases ran. (7 ms total)'
+exit 3
+SH
+expect 1 "fails when only the program does" "No test failed, but the program did: exit status 3." "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.passes'
+echo '[       OK ] dev.CTest.passes (7 ms)'
+echo '[==========] 2 tests from 1 test cases ran. (7 ms total)'
+SH
+expect 1 "fails when it did not see every test" "says that 2 tests ran, and 1 were seen" "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.hangs'
+sleep 60
+SH
+expect 1 "stops a program that hangs" "The program ended in this test: it was stopped after 1 seconds." \
+  timeout 30 env KCOAP_ARM64_TIMEOUT=1 "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.printsWithoutANewline'
+echo 'progress 3/3[       OK ] dev.CTest.printsWithoutANewline (0 ms)'
+echo '[==========] 2 tests from 1 test cases ran. (7 ms total)'
+echo '[  PASSED  ] 1 tests.'
+echo '[  SKIPPED ] 1 test, listed below:'
+echo '[  SKIPPED ] dev.CTest.ignored'
+SH
+expect 0 "takes output without a newline, and an ignored test" "kcoap-c: 1 passed, 0 failed, 1 skipped" "${run[@]}"
+expect 0 "the summary counts it as skipped" "| linuxArm64Test | 5 | 0 | 1 |" "${summary[@]}"
+
+program kcoap-c <<'SH'
+echo '[==========] 1 tests from 1 test cases ran. (7 ms total)'
+echo '[  SKIPPED ] 1 test, listed below:'
+echo '[  SKIPPED ] dev.CTest.ignored'
+SH
+expect 1 "wants a test that ran, not only ignored ones" "The program ran no test." "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[==========] 0 tests from 0 test cases ran. (0 ms total)'
+SH
+expect 1 "wants every program to have tests" "The program ran no test." "${run[@]}"
+expect 0 "but not one that --part leaves out" "3 tests ran in 3 programs, and 0 failed." "${run[@]}" --part one
+expect 1 "though one has to match" "No test ran." "${run[@]}" --part nothing kcoap-c
+program kcoap-c <<'SH'
+echo "$*"
+SH
+expect 1 "hands the part of a name on" "--ktest_logger=GTEST --ktest_filter=*Name*" "${run[@]}" --part Name kcoap-c
+
+program kcoap-c 62 </dev/null
+expect 1 "refuses a program for x64" "not one for 64-bit ARM" "${run[@]}"
+program kcoap-c 183 0x1000 </dev/null
+expect 1 "refuses segments for pages of 4 KB" "aligned to 4096 bytes" "${run[@]}"
+program kcoap-c 183 0x4000 </dev/null
+expect 1 "refuses segments for pages of 16 KB" "aligned to 16384 bytes" "${run[@]}"
+program kcoap-c 183 0x10000 0x211000 </dev/null
+expect 1 "refuses an address that does not fit the offset" "cannot load it" "${run[@]}"
+head -c 100 kcoap-a/build/bin/linuxArm64/releaseTest/test.kexe >kcoap-c/build/bin/linuxArm64/releaseTest/test.kexe
+expect 1 "refuses a part of a program" "The program is cut off." "${run[@]}"
+
+expect 2 "wants an emulator that exists" "names no program" env KCOAP_ARM64_EMULATOR="$tmp/none -L /" "${run[@]}"
+
+# Without one it takes Kotlin's, for the version in the catalog; there is none here on an ARM machine.
+if [ "$(uname -sm)" = "Linux x86_64" ]; then
+  unset KCOAP_ARM64_EMULATOR
+  export KONAN_DATA_DIR="$tmp/konan"
+  expect 2 "says when there is no emulator" "set KCOAP_ARM64_EMULATOR" "${run[@]}" kcoap-a
+  mkdir -p konan/kotlin-native-prebuilt-linux-x86_64-9.9.9/konan konan/dependencies/{qemu,gcc/sysroot}
+  cat >konan/kotlin-native-prebuilt-linux-x86_64-9.9.9/konan/konan.properties <<'PROPERTIES'
+gccToolchain.linux_arm64 = $toolchainDependency.linux_arm64
+toolchainDependency.linux_arm64 = gcc
+targetSysRoot.linux_arm64 = $gccToolchain.linux_arm64/sysroot
+emulatorExecutable.linux_x64-linux_arm64 = qemu/qemu-aarch64
+PROPERTIES
+  printf '#!/usr/bin/env bash\nshift 2\nexec "%s" "$@"\n' "$tmp/emulator" >konan/dependencies/qemu/qemu-aarch64
+  chmod +x konan/dependencies/qemu/qemu-aarch64
+  expect 0 "takes Kotlin's emulator and its glibc" "qemu/qemu-aarch64 -L $tmp/konan/dependencies/gcc/sysroot" "${run[@]}" kcoap-a
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures of $cases cases failed"
+  exit 1
+fi
+echo "All $cases cases passed"
