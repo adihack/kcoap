@@ -193,11 +193,27 @@ class RederivationTest {
             val second = binding.inContext(context(clientParameters, r2 + id1.hexToBytes()))
             assertEquals(CoapCode.UNAUTHORIZED, OscoreProtection.unprotectResponse(second, response1).first.code)
 
+            // Without an R3 it is no request #2.
+            val (incomplete, _) = OscoreProtection.protectRequest(context(clientParameters, r2), request())
+            val again = assertNotNull(server.unprotectRequest(named(incomplete, Rederivation.wrap(r2)), peer))
+            assertEquals(CoapCode.UNAUTHORIZED, assertNotNull(again.challenge).code)
+
             val id3 = r2 + byteArrayOf(9)
             val (request2, binding2) = OscoreProtection.protectRequest(context(clientParameters, id3), request())
             val known = assertNotNull(server.unprotectRequest(named(request2, Rederivation.wrap(id3)), peer))
             assertNull(known.challenge)
             assertEquals(CoapCode.CONTENT, OscoreProtection.unprotectResponse(binding2, known.answer()).first.code)
+        }
+    }
+
+    /** "Wrapped in a CBOR bstr" is that and nothing after it. Anything else is an ID Context that is not wrapped. */
+    @Test
+    fun rfc8613AppendixB2AWrappedIdIsOneByteString() {
+        val id = ByteArray(24) { it.toByte() }
+        assertContentEquals(id, Rederivation.unwrap(Rederivation.wrap(id)))
+        assertContentEquals(ByteArray(0), Rederivation.unwrap("40".hexToBytes()))
+        for (other in listOf("", "00", "4801", "420102ff", "5f4101ff", "6161", "8141ff", "f6")) {
+            assertNull(Rederivation.unwrap(other.hexToBytes()), other)
         }
     }
 
@@ -246,6 +262,30 @@ class RederivationTest {
             assertTrue(overhead2 <= 60, "kcoap-coap keeps 64 bytes free for it: $overhead2")
             assertTrue(overhead(client.protect().message) < overhead(request2.message))
         }
+    }
+
+    /** §3.2: the algorithms and the replay window are the ones of the parameters, in all three contexts. */
+    @Test
+    fun rfc8613Section3_2EveryContextHasTheAlgorithmsOfTheParameters() = runTest {
+        fun parameters(sender: Int, recipient: Int, id: ByteArray? = null) = SecurityContextParameters(
+            secret, byteArrayOf(sender.toByte()), byteArrayOf(recipient.toByte()), salt, id,
+            AeadAlgorithm.A128GCM, HashAlgorithm.SHA_384, includeIdContext = id != null, replayWindowSize = 5,
+        )
+        val client = OscoreClient(ClientRederivation(parameters(1, 2), crypto))
+        val clients = ServerRederivation(listOf(parameters(2, 1)), crypto)
+        val request1 = client.protect()
+        val r1 = Rederivation.unwrap(kidContextOf(request1.message)!!)!!
+        val byHand = ephemeralContext(parameters(2, 1, r1), crypto)
+        OscoreProtection.unprotectRequest(request1.message) { _, _ -> byHand }
+
+        val first = assertNotNull(clients.find(byteArrayOf(1), kidContextOf(request1.message)))
+        assertEquals(5, first.replayWindowSize)
+        assertEquals(2, exchange(client, OscoreServer(clients)))
+        val third = assertNotNull(clients.find(byteArrayOf(1), null))
+        assertEquals(5, third.replayWindowSize)
+        val request = client.protect()
+        val expected = ephemeralContext(parameters(2, 1, kidContextOf(request.message)), crypto)
+        OscoreProtection.unprotectRequest(request.message) { _, _ -> expected }
     }
 
     @Test
@@ -487,21 +527,26 @@ class RederivationTest {
         assertEquals(1, exchange(client, server), "in the same context")
     }
 
+    /** Of a server that has the Master Secret: another code than 4.01, or an R2 of a length that kcoap does not take. */
     @Test
-    fun rfc8613AppendixB2AVerifiedAnswerWithAnR2ThatIsNo4_01IsDropped() = runTest {
-        val client = OscoreClient(association())
-        val request1 = client.protect()
-        val r1 = Rederivation.unwrap(kidContextOf(request1.message)!!)!!
-        val verified = OscoreProtection.unprotectRequest(request1.message) { _, _ -> context(serverParameters, r1) }
-        val r2 = ByteArray(8) { 7 }
-        val content = OscoreProtection.protectResponse(
-            verified.binding.inContext(context(serverParameters, r2 + r1)),
-            CoapMessage.response(verified.message, CoapCode.CONTENT), newPartialIv = false, Rederivation.wrap(r2),
-        )
+    fun rfc8613AppendixB2AVerifiedAnswerThatIsNoResponse1IsDropped() = runTest {
+        val unusable = listOf(8 to CoapCode.CONTENT, 0 to CoapCode.UNAUTHORIZED, 33 to CoapCode.UNAUTHORIZED)
+        for ((length, code) in unusable) {
+            val client = OscoreClient(association())
+            val request1 = client.protect()
+            val r1 = Rederivation.unwrap(kidContextOf(request1.message)!!)!!
+            val verified = OscoreProtection.unprotectRequest(request1.message) { _, _ -> context(serverParameters, r1) }
+            val r2 = ByteArray(length) { 7 }
+            val answer = OscoreProtection.protectResponse(
+                verified.binding.inContext(context(serverParameters, r2 + r1)),
+                CoapMessage.response(verified.message, code), newPartialIv = false, Rederivation.wrap(r2),
+            )
 
-        assertRefused { request1.verified(content) }
+            assertRefused { request1.verified(answer) }
 
-        assertContentEquals(kidContextOf(request1.message), kidContextOf(client.protect().message), "the same R1 still")
+            val next = kidContextOf(client.protect().message)
+            assertContentEquals(kidContextOf(request1.message), next, "$length bytes, $code: the same R1 still")
+        }
     }
 
     /** A server that repeats the ID Context of the request in its response, wrapped or not, answers like any other. */
@@ -598,6 +643,22 @@ class RederivationTest {
             assertEquals(isAnswered, body.await().getOrNull() == true)
             assertEquals(isAnswered, client.prepareBody(request(CoapCode.PUT), peer, mayWait = false))
         }
+    }
+
+    /** The end of one request counts once, however often it is reported ([ProtectedRequest]). */
+    @Test
+    fun rfc8613AppendixB2ABodyWaitsForEveryRequestUnderWay() = runTest {
+        val client = OscoreClient(association())
+        val server = OscoreServer(repository())
+        val (one, two) = client.protect() to client.protect()
+        val body = async { client.prepareBody(request(CoapCode.PUT), peer, mayWait = true) }
+        repeat(2) { one.onExchangeEnded() }
+        repeat(10) { yield() }
+        assertTrue(body.isActive)
+
+        two.verified(server.unprotect(two).reply())
+
+        assertTrue(body.await())
     }
 
     /** A decorator that does not pass onExchangeEnded on holds a body for a bounded time ([ProtectedRequest]). */
@@ -728,6 +789,37 @@ class RederivationTest {
         assertEquals(4, erased(), "the client is gone")
     }
 
+    /**
+     * A server whose clients are of two kinds has a repository that asks both: this one, and one with contexts that have
+     * a store or come from EDHOC. A client of several servers has an association for each.
+     */
+    @Test
+    fun aRepositoryMayAskThisOneAndAnother() = runTest {
+        val others = InMemoryContextRepository()
+        val clients = repository()
+        val both = SecurityContextRepository { recipientId, idContext ->
+            others.find(recipientId, idContext) ?: clients.find(recipientId, idContext)
+        }
+        val server = OscoreServer(both)
+        val secretOfAnother = ByteArray(16) { 3 }
+        val elsewhere = Endpoint.Udp("192.0.2.2", 5683)
+        others.add(ephemeralContext(SecurityContextParameters(secretOfAnother, byteArrayOf(1), byteArrayOf(2)), crypto))
+        val other = OscoreClient(
+            ephemeralContext(SecurityContextParameters(secretOfAnother, byteArrayOf(2), byteArrayOf(1)), crypto),
+        )
+        val servers = mapOf(peer to association())
+        val client = OscoreClient({ peer, request -> servers[peer]?.contextFor(peer, request) })
+
+        assertEquals(1, exchange(other, server))
+        assertEquals(2, exchange(client, server))
+        assertEquals(1, exchange(other, server))
+        val registrations = listOf(client, other).map { server.unprotect(it.protect()) }
+        assertEquals(listOf(true, true), registrations.map { it.isCurrent() })
+        assertEquals(2, exchange(OscoreClient(association()), server))
+        assertEquals(listOf(false, true), registrations.map { it.isCurrent() })
+        assertRefused { client.protectRequest(request(), elsewhere) }
+    }
+
     @Test
     fun aClientMayBeAddedReplacedAndRemoved() = runTest {
         val clients = ServerRederivation(emptyList(), crypto, clock)
@@ -819,6 +911,10 @@ class RederivationTest {
 
         assertEquals(context, clients.find(byteArrayOf(0x0a), null), "the client keeps its context")
         assertEquals(1, exchange(client, server))
+
+        val registration = server.unprotect(client.protect())
+        exchange(OscoreClient(association()), server)
+        assertEquals(0, cost { assertEquals(false, registration.isCurrent()) }, "an observation of the context before")
     }
 
     /** How many contexts are derived: each begins with the HMAC of HKDF-Extract over the salt. */

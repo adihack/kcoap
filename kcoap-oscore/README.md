@@ -209,8 +209,14 @@ nothing that does not verify. For a server that answers only unprotected errors,
 call `ClientRederivation.renew()` when requests keep failing.
 
 `ServerRederivation.add` and `remove` change the clients while the server runs. All of them are in memory: it does not
-look clients up in a database. It is a repository of its own, so an `OscoreServer` has either this or the contexts of
-EDHOC, unless you write a `SecurityContextRepository` that asks both.
+look clients up in a database. It is a repository of its own. A server that has contexts with a store or from EDHOC as
+well needs a `SecurityContextRepository` that asks for those first, and Recipient IDs that no two clients share:
+
+```kotlin
+val both = SecurityContextRepository { recipientId, idContext ->
+    contexts.find(recipientId, idContext) ?: clients.find(recipientId, idContext)
+}
+```
 
 ### Writing a durable store
 

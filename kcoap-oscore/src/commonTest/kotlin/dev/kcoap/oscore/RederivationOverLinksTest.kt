@@ -294,6 +294,15 @@ abstract class RederivationOverLinksTest {
         assertEquals(ObserverRemoved.Reason.SECURITY_CONTEXT_GONE, removed.reason)
         assertEquals(emptyList(), setup.wire, "the client is not told")
         assertEquals(listOf("0", "1"), values)
+
+        // RFC 8613 Appendix B.1.3: it registers again, with a new Notification Number.
+        val again = mutableListOf<String>()
+        backgroundScope.launch { client.observe(setup.uri("/counter")).collect { again += it.payloadAsText() } }
+        delay(1.seconds)
+        setup.counter.change()
+        delay(1.seconds)
+        assertEquals(listOf("2", "3"), again)
+        assertEquals(listOf("0", "1"), values, "nothing on the registration before")
     }
 
     /** RFC 9175 §2.3: a resource that wants fresh requests asks once more, and the client answers both. */
