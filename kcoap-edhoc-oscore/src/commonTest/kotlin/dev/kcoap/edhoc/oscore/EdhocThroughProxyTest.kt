@@ -2,28 +2,38 @@ package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.Gateway
+import dev.kcoap.coap.OptionSet
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.edhoc.ConnectionIdentifier
+import dev.kcoap.edhoc.ConnectionIdentifierProvider
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
 import dev.kcoap.oscore.InMemoryContextRepository
 import dev.kcoap.oscore.MutableSecurityContextRepository
 import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.oscore.OscoreOptionValue
 import dev.kcoap.oscore.SecurityContext
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.CoapScheme
+import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -51,6 +61,7 @@ class EdhocThroughProxyTest {
     private suspend fun TestScope.behindAProxy(
         front: InMemoryLink.Connections? = null,
         repository: MutableSecurityContextRepository = InMemoryContextRepository(),
+        identifiers: ConnectionIdentifierProvider = ConnectionIdentifierProvider.Random,
     ): Behind {
         val network = InMemoryNetwork(backgroundScope, Random(1))
         lateinit var gateway: Gateway
@@ -59,6 +70,10 @@ class EdhocThroughProxyTest {
             proxy = { server ->
                 gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server, front)
                 gateway.uri
+            },
+            edhoc = { them, contexts ->
+                val config = them.responderConfig(connectionIdentifiers = identifiers)
+                EdhocServer(config, crypto, contexts, timeSource = testScheduler.timeSource)
             },
         )
         return Behind(network, stack, gateway)
@@ -228,5 +243,62 @@ class EdhocThroughProxyTest {
         assertEquals(4, stack.contexts.added)
         assertEquals(0, behind.proxy.server.stats().proxiedExchanges)
         stack.close()
+    }
+
+    /** One request for each C_R of one byte, with a message_3 that is none. */
+    private suspend fun TestScope.continueEverySession(behind: Behind, isForged: Boolean) {
+        val base = behind.stack.base
+        val proxy = Endpoint.Udp(checkNotNull(behind.proxy.uri.host), checkNotNull(behind.proxy.uri.port))
+        val stranger = CoapClient(
+            behind.network.attach(), backgroundScope, CoapClientConfig { this.proxy = behind.proxy.uri },
+            CoapEndpointConfig { timeSource = testScheduler.timeSource },
+        )
+        val message3 = "4a00010203040506070809".hexToBytes()
+        repeat(256) { guess ->
+            val id = ConnectionIdentifier(byteArrayOf(guess.toByte()))
+            if (isForged) {
+                val options = OptionSet.build {
+                    uriHost(base.host)
+                    uriPort(base.port)
+                    proxyScheme("coap")
+                    edhoc()
+                    oscore(OscoreOptionValue(byteArrayOf(0), id.bytes, null).encode())
+                }
+                val request = CoapMessage(
+                    CoapMessageType.NON, CoapCode.POST, guess, byteArrayOf(guess.toByte()), options,
+                    message3 + ByteArray(20),
+                )
+                behind.network.spoof(Endpoint.Udp("192.0.2.1", 1024 + guess), proxy, UdpMessageCodec.encode(request))
+            } else {
+                val answer = stranger.post(behind.stack.uri("/.well-known/edhoc"), id.encode() + message3)
+                assertEquals(CoapCode.BAD_REQUEST, answer.code)
+            }
+            delay(1.milliseconds)
+        }
+        stranger.close()
+    }
+
+    /**
+     * To the server every message comes from the proxy, so one that somebody made up ends a handshake of another client
+     * (RFC 9528 §6) if its C_R is right. By default that is one byte, and 256 requests have them all, also from forged
+     * addresses, since the proxy forwards OSCORE requests of clients that did not show theirs.
+     */
+    @Test
+    fun aLongerCrKeepsOthersFromEndingAHandshake() = runTest {
+        val sixBytes = ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }
+        for (isForged in listOf(true, false)) {
+            val byDefault = behindAProxy().also { it.stack.startCombined() }
+            continueEverySession(byDefault, isForged)
+            assertEquals(0, byDefault.stack.edhoc.pendingSessions())
+            assertFailsWith<CoapException> { byDefault.stack.client.get(byDefault.stack.uri("/lights")) }
+            byDefault.stack.close()
+
+            val withSixBytes = behindAProxy(identifiers = sixBytes).also { it.stack.startCombined() }
+            continueEverySession(withSixBytes, isForged)
+            assertEquals(1, withSixBytes.stack.edhoc.pendingSessions(), "forged: $isForged")
+            assertEquals("on", withSixBytes.stack.client.get(withSixBytes.stack.uri("/lights")).payloadAsText())
+            assertEquals(256 + 2, withSixBytes.toServer.size, "all of them reached the server")
+            withSixBytes.stack.close()
+        }
     }
 }

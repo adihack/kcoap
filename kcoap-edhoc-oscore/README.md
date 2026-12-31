@@ -62,7 +62,8 @@ make it keep (RFC 9528 §9.7):
   only if its Recipient ID is still free (`MutableSecurityContextRepository.addIfAbsent`), so when another writer
   of the repository took it meanwhile (a second `EdhocServer` for another application profile, RFC 9668
   §5, or the application), the handshake fails with "Connection identifier in use" and that writer's
-  context stays.
+  context stays. It is one random byte while there are free ones. A `ConnectionIdentifierProvider` of your own in
+  `EdhocResponderConfig.connectionIdentifiers` is asked up to 16 times for one that is free.
 - **Peer binding.** A session continues only for the peer that sent message_1 (for DTLS, the same
   session in any epoch). A message_3, an error message or a combined request from any other peer gets
   the answer for an unknown C_R, costs no cryptography and leaves the session waiting
@@ -97,8 +98,9 @@ make it keep (RFC 9528 §9.7):
 So a flood of message_1 from spoofed addresses costs the cryptography of 32 handshakes per 93 s with the defaults, and
 an HMAC per message beyond that; the other 32 places stay free for clients that answer. A threshold of 0 asks every
 client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never
-asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it; the Echo passes
-through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
+asks. Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it, and choose C_R of 6
+random bytes, or anybody there ends the handshakes of the others by trying all 256
+([operating](../docs/operating.md#a-coap-proxy-for-devices)); the Echo passes through a proxy. `EdhocResource` hands the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource
 of your own does the same, or its clients cannot get in while the server is busy. A message_1 sent block-wise, which a large
 EAD_1 or a small block size needs, is asked for once the server has all of it; kcoap's client then sends all its blocks
 again with the value. A client that repeats only the last one gets a 4.08.

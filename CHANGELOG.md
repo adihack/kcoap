@@ -529,6 +529,10 @@ OSCORE and EDHOC:
 - **The EDHOC + OSCORE request (RFC 9668) no longer loses the handshake** when the first request is lost, cancelled or
   too large. *Migration:* make the first request a short, Confirmable one, since the others wait for its answer. That
   wait does not count towards `requestTimeout`, so put a `withTimeout` around a call that must end in time.
+- **`EdhocServer` takes C_R from `connectionIdentifiers` of its configuration**, which it ignored. A server behind a proxy
+  wants a longer one than the random byte that is the default, or anybody can end the handshakes of others there
+  ([operating](docs/operating.md#a-coap-proxy-for-devices)). *Migration:* a server whose configuration has a `fixed` one
+  completes one handshake only; leave it out.
 - **With Q-Block on, the first request after an EDHOC handshake can have a large body**, for one more round trip. The
   handshake was lost, or the upload refused, since blocks got to the server before the last EDHOC message.
 - **A transfer in blocks ends in the security context it began in** when a new EDHOC handshake replaces that meanwhile.

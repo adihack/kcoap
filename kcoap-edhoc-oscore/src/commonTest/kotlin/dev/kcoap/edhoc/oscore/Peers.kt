@@ -55,11 +55,13 @@ internal class Peers private constructor(
         eadHandler: EadHandler = EadHandler.None,
         ephemeralKeys: EphemeralKeySource = EphemeralKeySource.Random,
         credentialResolver: CredentialResolver = trustingClient(),
+        connectionIdentifiers: ConnectionIdentifierProvider = ConnectionIdentifierProvider.Random,
     ) = EdhocResponderConfig(
         methods = setOf(method),
         cipherSuites = suites,
         credentials = listOf(server),
         credentialResolver = credentialResolver,
+        connectionIdentifiers = connectionIdentifiers,
         eadHandler = eadHandler,
         ephemeralKeys = ephemeralKeys,
     )

@@ -376,6 +376,17 @@ kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handsh
 (`EdhocServer(maxPendingSessionsPerPeer)`), so one client can keep the others from observing or from getting keys. Raise
 both on devices behind a proxy. Clients that observe the same thing without OSCORE need only one place.
 
+Nor can a device tell who goes on with a handshake. It knows it by the identifier C_R alone, one random byte by default,
+and a wrong message ends it. So somebody who sends all 256 through the proxy, for which a forged address is enough, ends
+every handshake in progress. Give devices behind a proxy an `EdhocResponderConfig` with
+
+```kotlin
+connectionIdentifiers = ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }
+```
+
+which nobody guesses. Each request of the client under the new keys is 5 bytes longer then. Somebody who reads the
+messages between the client and the proxy sees the identifier, and can still end the handshake.
+
 **When a device was restarted**, it has forgotten its observers, and over UDP nobody is told. The proxy registers again
 when the next client asks for the same thing after the last notification's Max-Age. The clients that were waiting have to
 [start again](guide-client-server.md#observing-for-good) themselves, as without a proxy.

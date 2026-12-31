@@ -243,6 +243,39 @@ class EdhocServerSessionsTest {
         assertServerContextMatches(contexts, session)
     }
 
+    /** RFC 9668 §4.1.2 holds for the identifiers of the application too: what is taken is not used, but asked for again. */
+    @Test
+    fun theProviderOfTheConfigurationChoosesCr() = runTest {
+        val peers = Peers.create(crypto)
+        val contexts = InMemoryContextRepository()
+        contexts.add(contextWithRecipientId(byteArrayOf(1)))
+        var asked = 0
+        // C_I, the Recipient ID of a context, and one that is free, until a session waits under it.
+        val provider = ConnectionIdentifierProvider { _, initiatorId ->
+            val choices = listOf(checkNotNull(initiatorId), id(1), id(0, 0, 0, 0, 0, 2))
+            choices[asked++ % choices.size]
+        }
+        val config = peers.responderConfig(connectionIdentifiers = provider)
+        val server = EdhocServer(config, crypto, contexts)
+
+        val alices = initiator(peers)
+        alices.processMessage2(server.start(alice, alices).payload)
+        assertEquals(3, asked)
+
+        val refused = server.start(bob, initiator(peers))
+        assertEquals(CoapCode.BAD_REQUEST, refused.code)
+        assertEquals("No free connection identifier", EdhocError.decode(refused.payload).diagnostic)
+        assertEquals(3 + 16, asked, "it is not asked for ever")
+        assertEquals(1, server.pendingSessions(), "the refused session gave its place back")
+
+        val (message3, session) = alices.createMessage3()
+        assertEquals(id(0, 0, 0, 0, 0, 2), session.responderConnectionIdentifier)
+        assertEquals(CoapCode.CHANGED, server.continueWith(alice, id(0, 0, 0, 0, 0, 2), message3).code)
+        assertNotNull(contexts.find(id(0, 0, 0, 0, 0, 2).bytes, null))
+    }
+
+    private fun id(vararg bytes: Byte) = ConnectionIdentifier(bytes)
+
     @Test
     fun noFreeCrIsAnEdhocError() = runTest {
         val peers = Peers.create(crypto)

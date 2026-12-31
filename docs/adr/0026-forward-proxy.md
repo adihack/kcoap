@@ -115,7 +115,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 ## Consequences
 
 - To the servers all clients are one: the proxy. Their limits per peer count it as one, 32 observers and 8 handshakes of
-  EDHOC with kcoap's defaults, and their access policies must not trust its address.
+  EDHOC with kcoap's defaults, and their access policies must not trust its address. Nor does a server know whose message
+  goes on with a handshake of EDHOC: a C_R of 6 random bytes, which the server's configuration has to ask for, keeps
+  others from ending it.
 - The proxy sees everything that OSCORE does not protect, and for protected messages the server, the size and the time.
 - What the proxy says itself is not protected. An OSCORE client ends a request on an unprotected 5.04 with
   `UNVERIFIED_RESPONSE`, but does not believe one that ends an observation, and hears of that only by its silence.

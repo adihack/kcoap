@@ -104,7 +104,7 @@ first libcoap on all three hops, then kcoap at both ends. What it does:
   default) and hold off EDHOC for every other client of that gateway, and a pending session waits for message_3
   from the proxy's address, so any browser behind it can send a continuation for another's pending session.
   That gap is tracked in checklist edhoc-oscore-x2: it needs a per-client discriminator or a documented gateway
-  deployment rule. The CoAP server's per-peer bounds, observers included, count the gateway as one peer as
+  deployment rule (by now there is one: [operating.md](../operating.md#a-coap-proxy-for-devices)). The CoAP server's per-peer bounds, observers included, count the gateway as one peer as
   well, and item 10 fills them with observations nobody receives. On the client's side `PeerSecurity` keys
   protections by the transport endpoint, the proxy, so one client cannot hold protections for two devices
   behind one proxy; `OscoreClient(ClientContextResolver)` sees the request and could route on its Uri-Host
