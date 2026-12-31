@@ -193,20 +193,28 @@ no longer knows, and when either side has used up its sequence numbers.
 | | |
 |---|---|
 | Recorded messages | None is processed, before or after a restart of either side: the new keys need a random string of the side that restarted |
-| Late messages | The request of step 3 is at most 93 seconds old. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
+| Late messages | The request of step 3 is at most three minutes old, by a clock of the server that may stand still while the device sleeps. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
 | Forward secrecy | **None.** Whoever learns the Master Secret can read every session recorded before. EDHOC has it |
 | Random numbers | Both sides depend on them. Without a good source, use a store |
-| Observations | They end with the keys, and no message says so. A client that restarts or gets new keys observes again |
+| Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |
 | A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
-| No-Response for everything, Q-Block | A request that wants no response fails until a response has verified. A Q-Block body waits for a request under way, for 93 seconds at most, or fails, and a restart of the server ends one that is under way |
+| No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP. Ask for a response from time to time |
+| Q-Block | A body waits for a request under way that brings the first keys, for 93 seconds at most, and goes in RFC 7959 blocks if there is none. A restart of the server ends one that is under way |
 | Two processes with one Sender ID | They take the context away from each other with every request |
-| On the wire | 25 bytes in each request, and one more round trip for the first request after a restart |
+| On the wire | 25 bytes in each request, and one more round trip for the first request after a restart; two more with libcoap's server, which asks for an Echo option as well unless `rfc8613_b_1_2` is off |
 
-**What an attacker can cause.** The server keeps one context and one key for each client you added, whatever arrives,
-and only a request that answers the server's own random string replaces a context. A forged request with a known `kid`
-costs it a key derivation and a failed decryption, and a recorded one two derivations and an answer. The client believes
-nothing that does not verify. For a server that answers only unprotected errors, or nothing, once it lost its contexts,
-call `ClientRederivation.renew()` when requests keep failing.
+**What an attacker can cause.** The server keeps one context and two keys at most for each client you added, whatever
+arrives, and only a request that answers the server's own random string replaces a context. A forged request with a
+known `kid` costs it a key derivation and a failed decryption, and a recorded one two derivations and an answer. The
+client believes nothing that does not verify.
+
+**With libcoap**, a restart costs more:
+
+- *Its server restarted.* It answers the next request with an unprotected error or not at all, so that one fails with
+  `UNVERIFIED_RESPONSE` or a timeout. The one after it brings the new keys, but a POST or PATCH fails once more. When
+  requests keep failing, call `ClientRederivation.renew()`.
+- *kcoap's server restarted.* libcoap's client runs the exchange when a session begins, so one that goes on running
+  needs a new session. The interop tests start a new `coap-client` each time and do not cover that.
 
 `ServerRederivation.add` and `remove` change the clients while the server runs. All of them are in memory: it does not
 look clients up in a database. It is a repository of its own. A server that has contexts with a store or from EDHOC as

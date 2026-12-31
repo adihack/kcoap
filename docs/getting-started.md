@@ -208,7 +208,10 @@ suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
   does that by itself.
 - **After a restart of the server, a POST or PATCH may fail once** with `CoapException(UNVERIFIED_RESPONSE)`. The server
   may have run it before it restarted, so the client leaves it to you whether to send it again. The next request works.
-  An observation ends with the old keys, and nobody tells the client: observe again.
+- **An observation ends with the old keys, and nobody tells the client**: `observe` goes on waiting. Observe
+  [again at intervals](guide-client-server.md#observing-for-good).
+- **With libcoap's server** the first request after a restart of the server fails, whatever its method, and the next one
+  brings the new keys ([more](../kcoap-oscore/README.md#keys-that-are-new-after-each-restart)).
 - **One object for each server, and one process for each Sender ID.** Two processes that use the same one take the
   context away from each other with every request.
 - **What it does not give:** whoever learns the Master Secret later can read everything recorded before, and somebody on
@@ -227,7 +230,7 @@ suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
 | | Take it when | What it costs |
 |---|---|---|
 | **EDHOC** ([below](#edhoc-then-oscore)) | you can. Each side has a key of its own, and recorded messages stay secret when one leaks later | a credential for each side, and a handshake after a restart of either |
-| **A pre-shared key with Appendix B.2** (above) | both sides already share a secret, and both have Appendix B.2: kcoap, or libcoap with `rfc8613_b_2` | a round trip after a restart, and 25 bytes in each request |
+| **A pre-shared key with Appendix B.2** (above) | both sides already share a secret, and both have Appendix B.2: kcoap, or libcoap with `rfc8613_b_2` | a round trip after a restart, two with libcoap's server and its defaults, and 25 bytes in each request |
 | **A pre-shared key with a store** (next) | the other side does not have Appendix B.2, or the device has no good random numbers | storage that is durable and never goes back, on every side that restarts |
 
 Never use a pre-shared key with `EphemeralSequenceNumberStore`: after a restart it encrypts other messages with the same

@@ -236,7 +236,7 @@ than GET or FETCH.
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
-| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back; or, with `ClientRederivation`, a POST or PATCH reached a server that had lost the keys | Re-establish the context: run EDHOC, or with `ClientRederivation` send the next request, and call `renew()` if that fails too. The request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
+| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back; or, with `ClientRederivation`, a POST or PATCH reached a server that had lost the keys | Re-establish the context: run EDHOC, or with `ClientRederivation` send the next request, and one more if that fails too; if they keep failing, call `renew()`. The request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
 | `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |
@@ -734,9 +734,10 @@ What a client may do ends in one of two ways, and its observations end with it
   observations, instead of the next notification.
 - **Its context.** `contexts.remove(context)` makes the client unknown: its requests get an unprotected 4.01 "Security
   context not found", and no notification is protected with that context again, nor the rest of a Q-Block body. Its
-  observations end without a message,
-  since the last one would have to be protected with the context that was withdrawn. The client notices at its next
-  request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
+  observations end without a message, since the last one would have to be protected with the context that was withdrawn.
+  The client notices at its next request. A client of EDHOC runs it again and is refused, or not, by the credential
+  resolver. With a `ServerRederivation` it takes `clients.remove(recipientId)`, since a client that only loses its
+  context gets another one.
 
 To do both and tell a client with a pre-shared key, take the steps in this order:
 
@@ -761,6 +762,9 @@ Both halves of the policy count. A request without OSCORE has no identity, and t
 second half alone would let everybody in who does not use OSCORE. The policy governs every resource that has none of its
 own; one with an `access` of its own has to ask for `revoked`, too. The set does not outlive the process, so also take the
 key out of the place that the server reads its keys from when it starts.
+
+**With a `ServerRederivation`** the last step is `clients.remove(recipientId)`. The client has the same identity
+whatever its keys are, `OscoreIdentity(recipientId, null)`, so that is what goes into `revoked`.
 
 **A client of EDHOC** gets new keys, and with them a new `OscoreIdentity`, with every handshake. What stays is its
 credential. So a list of the credentials that are trusted decides about both, the handshake and each request:

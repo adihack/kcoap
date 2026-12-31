@@ -17,11 +17,12 @@ RFC 8613 §4.3 lets the signaling messages of CoAP over TCP and WebSockets be pr
   `OscoreServer` and `OscoreClient` in place of contexts. Nothing changes for contexts with a store or from EDHOC, and a
   server without `ServerRederivation` answers an unknown context with 4.01 as before.
 - **The server knows its clients.** It is given the parameters of each, with `add` and `remove`, and keeps one context
-  and one key K_HMAC for each. So whatever arrives, its state is bounded by what the application added. Nothing is
-  evicted, and the 5.03 of Appendix B.2.1 is not needed. Clients that are looked up in a database are not supported.
-- **R2 with an HMAC** (Appendix B.2.1): S2 and a tag of 8 bytes each, made with one K_HMAC for all runs of a client. It
-  is erased with the first request #2 that verifies, and counts for 93 seconds (MAX_TRANSMIT_WAIT) at most. A copy of
-  request #1 costs the server two derivations and an encryption and leaves nothing else behind.
+  and two keys K_HMAC at most for each. So whatever arrives, its state is bounded by what the application added. Nothing
+  is evicted, and the 5.03 of Appendix B.2.1 is not needed. Clients that are looked up in a database are not supported.
+- **R2 with an HMAC** (Appendix B.2.1): S2 and a tag of 8 bytes each. R2 are made with one K_HMAC for 93 seconds
+  (MAX_TRANSMIT_WAIT), and it verifies them for 93 seconds more. So each R2 counts for 93 seconds at least, whenever
+  somebody had a copy of request #1 make the key, and for 186 at most. The first request #2 that verifies erases both
+  keys. A copy of request #1 costs the server two derivations and an encryption and leaves nothing else behind.
 - **Only a verified request changes anything.** The client's context is replaced by a request #2 with an R2 of this
   server. Several of them may arrive at once, so after a request verified, the server looks under its lock whether the
   client has that context by now. If so, the request goes through its replay window.
@@ -35,13 +36,20 @@ RFC 8613 §4.3 lets the signaling messages of CoAP over TCP and WebSockets be pr
   the server a copy. In a context of R1 alone that cannot be, so any request goes again. In one of R2 and R3 a GET,
   FETCH, PUT, DELETE and iPATCH do, and a POST or PATCH ends with `UNVERIFIED_RESPONSE`, as ADR 0008 has it for a server
   that lost a context of EDHOC.
-- **The client gives a context up only for a verified 4.01.** Anybody can send an unprotected one. For a server that
-  does nothing else, the application calls `renew()`.
-- **What cannot be request #1 is refused**: a request that wants no response, and a Q-Block body, whose messages do not
-  wait for each other. The body waits for a request under way, for 93 seconds at most.
+- **The client gives a context up only for a verified 4.01**, since anybody can send an unprotected one, or when no
+  request used it within 45 seconds (MAX_TRANSMIT_SPAN) of its R2. An R2 that is too old would get another one, and a
+  POST that may not go again would fail with every request.
+- **What cannot be request #1**: a request that wants no response is refused until another one got a response. The
+  messages of a Q-Block body do not wait for each other, so it waits for a request under way, for 93 seconds at most,
+  and goes in RFC 7959 blocks if none brings the first context.
 - **IDs on the wire** as the RFC has them: 'kid context' is a CBOR byte string until a response verified, and the ID
   itself from then on. An R2 of kcoap's server never begins like a CBOR byte string, so the two cannot be confused. The
   client takes an R2 of 1 to 32 bytes.
+- **The ID is wrapped again after a request that got no verified answer.** Step 2 does not say how a server tells
+  request #1 from others, and one may go by the wrapping alone, as libcoap's does. Such a server lets the first request
+  after its restart fail, and the next one brings the new context. An ID that is always wrapped would save that request,
+  but the RFC wraps it during the protocol only, and a server that takes each wrapped one for request #1 would never
+  leave it.
 
 ## Decision: signaling stays unprotected
 
@@ -64,9 +72,13 @@ that matters.
 - The first request after a restart of either side costs one round trip more, and every request carries 25 bytes of ID
   Context.
 - One process for each Sender ID: two that use the same one take the context from each other with every request.
-- There is no forward secrecy, and no proof that a request is recent: request #2 is at most 93 seconds old, and a later
+- There is no forward secrecy, and no proof that a request is recent: request #2 is at most 186 seconds old, and a later
   one may have been held back for as long as its context lives. `RequestFreshness` (ADR 0021) is for that.
-- An observation ends with its context, without a message, as it does when a server restarts.
+- The times are those of a monotonic clock, which may stand still while a device sleeps. On the server request #2 may be
+  older by that. A client may take an old R2 for a new one, which costs one more POST or PATCH after a restart.
+- An observation ends with its context, without a message, as it does when a server restarts. The application is not
+  told of a new context: a server that restarted sends nothing either, so a client that must not miss a change has to
+  observe again at intervals in any case.
 - A forged request with a known 'kid' costs the server one derivation instead of a lookup. `maxConcurrentRequests`
   limits how many run at once.
 - A server that restarts during a Q-Block upload ends it. An upload in Block1 begins again.

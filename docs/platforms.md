@@ -388,6 +388,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
 - **A response cache may think too little time has passed.** A client with `CoapClientConfig.responseCache` ages what it
   keeps by the endpoint's monotonic clock, which on Android stands still in deep sleep and may elsewhere, so what was
   fresh before a long sleep can still look fresh after it.
+- **So may the limits of OSCORE without a store** (`ServerRederivation`, `ClientRederivation`). The server takes the
+  request that brings new keys for three minutes at most, and a sleep does not count. On the client a POST or PATCH may
+  fail once more after a long sleep.
 
 **What the app must do.**
 
