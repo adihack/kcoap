@@ -34,6 +34,8 @@ internal class RequestBinding(
      * the request instead ([OscoreClient]).
      */
     val allowsSeveralResponses: Boolean,
+    /** On the client, how the request names a context of a [ClientRederivation]; null for any other. */
+    val form: ClientRederivation.Run.Form? = null,
 ) {
     /** For the 4.01 that Appendix B.2 protects in another context than the request's, with the nonce of the request. */
     fun inContext(other: SecurityContext): RequestBinding =
@@ -61,10 +63,11 @@ internal object OscoreProtection {
         val aad = additionalData(context, requestKid = senderId, requestPiv = piv)
         val ciphertext = context.senderAead.encrypt(nonce, plaintext, aad)
 
+        val form = context.clientRun?.form
         val optionValue = OscoreOptionValue(
             partialIv = piv,
             kid = senderId,
-            kidContext = context.kidContext(),
+            kidContext = context.kidContext(form),
         )
         val isObserve = request.options.observe != null
         val protected = request.toBuilder().apply {
@@ -77,6 +80,7 @@ internal object OscoreProtection {
             context, senderId, piv, nonce,
             isObserveRegistration = request.options.observe == 0L,
             allowsSeveralResponses = carriesQBlock(request.options),
+            form = form,
         )
         return protected to binding
     }

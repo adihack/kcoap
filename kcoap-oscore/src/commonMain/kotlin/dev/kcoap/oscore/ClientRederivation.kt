@@ -3,10 +3,9 @@ package dev.kcoap.oscore
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.transport.Endpoint
-import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.update
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,13 +106,24 @@ public class ClientRederivation(
         private val isFirst: Boolean,
         private val derived: TimeMark,
     ) {
-        private val verified = AtomicLong(0)
+        /**
+         * What a request goes out with, both values of the same moment: how many [answers] verified in the context, and
+         * whether the ID is [wrapped][isWrapped].
+         *
+         * It is wrapped in a CBOR byte string while the protocol runs, and later after a request with the bare ID that
+         * nobody answered so that it verified. The server may have lost the context then, and one may know request #1 by
+         * the wrapping only. Another one that has it may know it by the bare ID only, so after a wrapped ID without an
+         * answer the bare one is next.
+         */
+        class Form(val answers: Long, val isWrapped: Boolean)
 
-        /** How many responses verified in the context. */
-        val answers: Long get() = verified.load()
+        private val current = AtomicReference(Form(answers = 0, isWrapped = true))
+
+        /** For the next request, which passes it to [ended]. */
+        val form: Form get() = current.load()
 
         /** Whether a response verified in the context, so that the server has it (step 5). */
-        val isConfirmed: Boolean get() = answers > 0
+        val isConfirmed: Boolean get() = form.answers > 0
 
         /** Whether the server is known to process no request in the context. */
         val isUseless: Boolean get() = isFirst && !isConfirmed
@@ -124,25 +134,12 @@ public class ClientRederivation(
         /** Whether that R2 may be too old for another request (Appendix B.2.1), which would get another R2 then. */
         val isStale: Boolean get() = isUntaken && derived.elapsedNow() >= Rederivation.MAX_TRANSMIT_SPAN
 
-        /**
-         * Whether requests carry the ID wrapped in a CBOR byte string: while the protocol runs, and later after a
-         * request with the bare ID that nobody answered so that it verified. The server may have lost the context then,
-         * and one may know request #1 by the wrapping only. Another one that has it may know it by the bare ID only, so
-         * after a wrapped ID without an answer the bare one is next.
-         */
-        @Volatile
-        var isWrapped: Boolean = true
-            private set
-
         /** A response verified in the context. */
-        fun answered() {
-            verified.incrementAndFetch()
-            isWrapped = false
-        }
+        fun answered(): Unit = current.update { Form(it.answers + 1, isWrapped = false) }
 
-        /** A request ended that wanted a response. It went out after [answersBefore], and [wasWrapped] or not. */
-        fun ended(answersBefore: Long, wasWrapped: Boolean) {
-            if (isConfirmed && answers == answersBefore) isWrapped = !wasWrapped
+        /** A request ended that wanted a response. It went out as [sent]. */
+        fun ended(sent: Form): Unit = current.update {
+            if (it.answers > 0 && it.answers == sent.answers) Form(it.answers, !sent.isWrapped) else it
         }
     }
 
