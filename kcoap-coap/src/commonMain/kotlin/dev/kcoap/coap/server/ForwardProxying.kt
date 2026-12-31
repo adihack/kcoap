@@ -255,8 +255,12 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
-            if (!slot.isEvicted) throw e
-            return limited(context.peer, Limit.PROXIED_EXCHANGES)
+            return when (slot.end) {
+                null -> throw e
+                ProxySlots.End.GAVE_WAY -> limited(context.peer, Limit.PROXIED_EXCHANGES)
+                // Nobody gets it.
+                ProxySlots.End.CLIENT_IS_GONE -> busy()
+            }
         } finally {
             work.cancel()
             withContext(NonCancellable) { slots.free(slot) }

@@ -428,6 +428,7 @@ class ForwardProxyTest {
         runCurrent()
         assertEquals(0, server.stats().proxiedExchanges)
         assertEquals(0, upstream.stats().exchanges)
+        assertTrue(web.events.none { it is EndpointEvent.LimitReached }, "a client that leaves is at no limit")
         call.join()
     }
 

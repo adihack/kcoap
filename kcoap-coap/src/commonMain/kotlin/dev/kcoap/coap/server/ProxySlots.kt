@@ -19,7 +19,10 @@ import kotlinx.coroutines.sync.withLock
  * never held across a suspension; what has to make room is cancelled after it.
  */
 internal class ProxySlots(private val config: ForwardProxyConfig) {
-    /** A request of [peer], forwarded in [work], which is cancelled when it has to give its place to another. */
+    /** Why a request is not forwarded any longer. */
+    enum class End { GAVE_WAY, CLIENT_IS_GONE }
+
+    /** A request of [peer], forwarded in [work], which is cancelled when it [ends][end] before its answer came. */
     class Slot(val peer: Endpoint, val isUnverified: Boolean, private val work: Job) {
         /**
          * Who the request counts for. Behind one address a client may use any number of ports. A request that may
@@ -30,12 +33,13 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
         /** The server it goes to, once that is known; under the lock. */
         var origin: Endpoint? = null
 
+        /** Null for as long as nothing ended it. */
         @Volatile
-        var isEvicted = false
+        var end: End? = null
             private set
 
-        fun evict() {
-            isEvicted = true
+        fun cancel(why: End) {
+            end = why
             work.cancel()
         }
     }
@@ -71,7 +75,7 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
             size = slots.size
             null
         }
-        if (refusal == null) evicted.forEach { it.evict() }
+        if (refusal == null) evicted.forEach { it.cancel(End.GAVE_WAY) }
         return refusal
     }
 
@@ -88,7 +92,7 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
             slot.origin = origin
             null
         }
-        evicted?.evict()
+        evicted?.cancel(End.GAVE_WAY)
         return refusal
     }
 
@@ -110,6 +114,6 @@ internal class ProxySlots(private val config: ForwardProxyConfig) {
 
     /** Ends every request of [peer], whose session or connection is over, so nobody waits for the answers. */
     suspend fun forget(peer: Endpoint) {
-        lock.withLock { slots.filter { it.peer == peer } }.forEach { it.evict() }
+        lock.withLock { slots.filter { it.peer == peer } }.forEach { it.cancel(End.CLIENT_IS_GONE) }
     }
 }
