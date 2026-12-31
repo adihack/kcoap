@@ -203,10 +203,11 @@ only the cipher suites that run there.
 - **Android** has no Ed25519, and X25519 only on the newest versions. EDHOC runs suites 2, 3 and 24 there,
   5 from Android 10 on, and the others with [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) added. An app needs no R8
   rules of its own ([sample](samples/android-consumer/README.md)).
-- **Browsers** have no UDP, so a page reaches devices through a proxy, a
-  [kcoap server](docs/guide-client-server.md#a-proxy-for-other-servers) or libcoap's `coap-server`, with OSCORE and
-  EDHOC end to end ([how](docs/architecture.md#browsers), [sample](samples/js-consumer/README.md)). WebCrypto has no
-  ChaCha20/Poly1305, so EDHOC suites 4 and 5 do not run there.
+- **Browsers** have no UDP, so a page reaches devices through a proxy, a [kcoap
+  server](docs/guide-client-server.md#a-proxy-for-other-servers) or, for devices on the proxy's own port, libcoap's
+  `coap-server`, with OSCORE and EDHOC end to end ([how](docs/architecture.md#browsers),
+  [sample](samples/js-consumer/README.md)). WebCrypto has no ChaCha20/Poly1305, so EDHOC suites 4 and 5 do not run
+  there.
 - **Post-quantum EDHOC** runs on the JVM and Android only, with `kcoap-crypto-bc`.
 - **Windows** is not tested.
 

@@ -129,7 +129,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   default. `CoapClientConfig.proxy` sends a client's requests through a proxy and keeps what it knows about a server per
   server. `CoapServerConfig.proxy` makes a server forward requests over UDP to the servers its `ProxyPolicy` permits;
   there is no policy by default. Block-wise, tokens and transports are each side's own, one observation serves all
-  clients that ask for the same thing, protected requests go on as they are, and Hop-Limit ends a loop. It has no cache.
+  clients that ask for the same thing, protected requests go on as they are, and Hop-Limit ends a loop. Requests,
+  observations and messages are shared out between clients. It has no cache.
   How to set it up is in the [guide](../docs/guide-client-server.md#a-proxy-for-other-servers).
 - **RFC 9175 Echo**: a request answered by a 4.01 with Echo is repeated with the value, at most twice and never with the
   value it just had, under message security only after a verified one; the blocks of an upload go on with it, and a value
@@ -317,9 +318,10 @@ itself (RFC 8516 §3 leaves it to the application).
   observer registry, the connection pool, requests racing an idle Release.
 - The forward proxy between a client and a server on virtual time, over datagrams and connections: what it forwards and
   what it refuses (`ForwardProxyTest`, `ProxyTargetsTest`, `ProxyAddressCheckTest`), its limits (`ProxyLimitsTest`),
-  blocks (`ProxyBlockwiseTest`), observations (`ProxyObserveTest`), Hop-Limit (`ProxyHopLimitTest`) and hostile input
-  (`ProxyHostileInputTest`); in the endpoint fuzzer; over real sockets (`ProxyLoopbackTest`); and with libcoap's client
-  and server on its two sides (`LibcoapClientThroughKcoapProxyTest`). The client's half is `ClientProxyTest`.
+  blocks (`ProxyBlockwiseTest`), observations (`ProxyObserveTest`, `ProxyProtectedObserveTest`), Hop-Limit
+  (`ProxyHopLimitTest`) and hostile input (`ProxyHostileInputTest`); in the endpoint fuzzer; over real sockets
+  (`ProxyLoopbackTest`); and with libcoap's client and server on its two sides (`LibcoapClientThroughKcoapProxyTest`).
+  The client's half is `ClientProxyTest`.
 - Q-Block (RFC 9177): every figure of §10 and Appendices A–B as a script on virtual time
   (`QBlockFiguresTest`), the server, the client and both together at 10 % and 30 % loss (`QBlockTest`),
   Observe (`QBlockObserveTest`), Q-Block bodies on real threads (`QBlockStressTest`), and libcoap

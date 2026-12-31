@@ -673,9 +673,10 @@ network. So:
 | The client gets | When |
 |---|---|
 | 5.05 Proxying Not Supported | the policy, or a rule of the proxy, does not permit the server, or its name leads nowhere. It never says which |
-| 5.04 Gateway Timeout | the server did not answer within `requestTimeout` (2 minutes) or the whole answer took longer than `exchangeTimeout` (4 minutes) |
+| 5.04 Gateway Timeout | the server did not answer within `requestTimeout` (2 minutes) or the whole answer took longer than `exchangeTimeout` (4 minutes). Or a POST or PATCH went out and then lost its place to another request: whether it ran is not known |
 | 5.02 Bad Gateway | the server refused the request with a Reset, or its answer cannot be passed on, for example because it is larger than `maxResponseBodySize` (256 KiB) |
-| 5.03, 4.29 with Max-Age | the proxy is [at a limit](operating.md#a-coap-proxy-for-devices), or this client is |
+| 5.03, 4.29 with Max-Age | the proxy is [at a limit](operating.md#a-coap-proxy-for-devices), or this client is. Also as the last notification, when the observation made room for another client |
+| 4.00 Bad Request | the request leaves out the host or port, and the proxy has several `addresses` that it may have been sent to |
 | 4.01 with Echo | the client came over UDP and has to show that it receives at its address; `CoapClient` answers by itself |
 | 4.02 Bad Option | the request has an option that the proxy does not know and must not pass on, such as Q-Block |
 | 5.08 Hop Limit Reached | it went through too many proxies (RFC 8768); the text names them |
@@ -729,6 +730,8 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
   sends one block per ACK. A Non-confirmable body holds one NSTART slot towards the peer while it lasts.
 - **Observe.** Where both sides have Q-Block on, `observe` registers with Q-Block2 and every
   notification comes as a Q-Block2 body, emitted once it is whole.
+- **Behind a proxy** (`CoapClientConfig.proxy`) the client keeps Q-Block off, whatever `mode` says: a proxy that does
+  not know its options has to refuse them (RFC 9177 §4.1).
 - **TCP and WebSockets.** The client keeps Q-Block off there (`onReliableTransports = false`), since
   BERT does the same with fewer messages; the server takes it (`QBlockServerConfig.onReliableTransports`).
 - **OSCORE.** Q-Block under message security is opt-in on both sides: `withMessageSecurity = true` in

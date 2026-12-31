@@ -234,21 +234,20 @@ own keys and keeps working, also while message_3 is still pending, and the sessi
 suite stay readable. With `keepsSessionKeys = true`, on `EdhocClientHandshake` and on `EdhocServer`, PRK_out and
 PRK_exporter stay in the `EdhocSession`; whoever got it calls `destroy()` once no more keys are to come from it.
 
-`PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go
-to; `install(client, uri, protection)` finds that endpoint with the client's own resolver. After a new handshake,
-`install` replaces the old protection and drops its context, whose C_I is free again. Behind a proxy
-(`CoapClientConfig.proxy`) all servers have the proxy's endpoint, so there it keeps one per server, by the host and port
-that the request names; `remove(client, uri)` and `isProtected(client, uri)` go with it. A request to a
-server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
-of `PeerSecurity`) instead of going out in plaintext, except
-for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain CoAP
-on purpose, but never the rest of a call that began protected, nor a request for a server behind a proxy when only the
-proxy's own address has a protection: that one was installed without `CoapClientConfig.proxy`, by mistake. Discovery before the
-handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain client or
-`PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
-another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with
-`QBlockMode.PROBE` and `withMessageSecurity` runs EDHOC as it is: its Q-Block probe is not sent before `install`, and
-the first request after it probes.
+`PeerSecurity` holds one protection per server, keyed by the transport endpoint the client's requests go to;
+`install(client, uri, protection)` finds that endpoint with the client's own resolver. After a new handshake, `install`
+replaces the old protection and drops its context, whose C_I is free again. Behind a proxy (`CoapClientConfig.proxy`)
+all servers have the proxy's endpoint, so there it keeps one per server, by the host and port that the request names;
+`remove(client, uri)` and `isProtected(client, uri)` go with it. A request to a server without a protection fails with
+`CoapException.Reason.SECURITY` (its cause the `MessageSecurityException` of `PeerSecurity`) instead of going out in
+plaintext, except for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain
+CoAP on purpose, but never the rest of a call that began protected, nor a request for a server behind a proxy when only
+the proxy's own address has a protection: that one was installed without `CoapClientConfig.proxy`, by mistake. Discovery
+before the handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain
+client or `PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
+another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with `QBlockMode.PROBE`
+and `withMessageSecurity` runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the first request
+after it probes.
 
 ## Verified by
 

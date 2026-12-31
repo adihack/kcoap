@@ -46,15 +46,31 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   places of their own, give way to everybody else and never take the place of a client that did show it.
 - **Places for requests in progress**: 128 in total, 16 per client, 8 per server. At a full limit that clients share,
   the oldest request of the client with the most gives way, if it has more than the newcomer would. So one client cannot
-  shut the others out, and a quiet server cannot take all places. A UDP client counts by its address without the port.
+  shut the others out, and a quiet server cannot take all places. A UDP client counts by its address without the port,
+  and with IPv6 by the first 64 bits, of which one party has all the rest. What gave way gets 5.03, but 5.04 when it is
+  a POST or PATCH that went out: 5.03 has clients send again, and the server may have run it.
+- **A share of the messages** (RFC 7252 §4.4). To a server the proxy is one endpoint with 65,536 Message IDs in 247
+  seconds, and places alone do not keep a fast client from using them up. So a client gets a quarter, for one server and
+  for all, and then 4.29 until its time is over. What is under way may take as many again, so that a body does not break
+  off just because it was the last one begun.
 - **Observe: one registration per resource and server** (RFC 7641 §5, a MUST), held by the proxy's client. A client
   that joins gets a fresh answer of its own by a plain GET, not the state that the others have had for a while. When
   that state is past its Max-Age, the proxy registers again on the same token, since the server may have restarted.
   Max-Age goes down by the time a representation was here. Under OSCORE every client has a registration of its own,
   because nobody else can read the notifications, and only its own protected deregistration ends it at the server
-  (RFC 8613 §4.1.3.5.1).
+  (RFC 8613 §4.1.3.5.1). A GET with a body and a request with If-None-Match share none either, as the server may answer
+  them differently.
+- **A deregistration under OSCORE goes on over the token of the observation**, if it names the same server and the
+  policy permits it now, and is else a request like any other. The proxy cannot read whether it is genuine, but the
+  server can: the observation ends when the answer is protected, and goes on when it is not.
+- **An OSCORE registration without a place is refused with 5.03.** Forwarded without its outer Observe option it would
+  still register at the server, as the option is also inside (RFC 8613 §4.1.3.5.1), and the client would wait for
+  notifications that nobody passes on.
 - **At the limit of observations the one that was silent longest goes**, after a day at least. Nobody can tell whether
-  anybody is still there on either side of it.
+  anybody is still there on either side of it. Without such a one the rule is that for requests: the oldest one of the
+  client with the most, and those of unverified clients, which have a limit of their own, first.
+- **A client that asks again causes no notifications to others.** The proxy renews one registration at most once a
+  minute, however short its Max-Age is, and passes an answer to that on only if the state changed.
 - **Hop-Limit** (RFC 8768) is checked, counted down and added, 16 if there is none. A 5.08 gets this proxy's name in
   front, and one that has it already is a loop and goes no further. The name is random unless it is set, as it tells
   strangers something about the operator.
@@ -88,6 +104,13 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 - Over UDP nothing tells the proxy that a server was restarted and has forgotten its registration. Clients see that
   Max-Age has passed, and have to register again, as without a proxy.
 - A notification of more than 64 KiB ends the observation with its representation, which has no Observe option.
+- An OSCORE message may come from a forged address, and what the server answers goes there. The proxy cuts off what is
+  not protected and much larger than the request, but cannot tell a replayed request with a large protected answer.
+- The proxy fetches a whole body before the client gets its first block, up to `maxResponseBodySize`, so a small request
+  may cost a slow network much. Passing single blocks on would cost less there, but Block-wise is each side's own here,
+  and a client that asks for a later block of a body that is not kept any more has it fetched again.
+- A request without Uri-Host or Uri-Port is for where it was sent to, which no transport here says. Where several of the
+  proxy's `addresses` may be meant it gets 4.00.
 - A WebSocket or TCP client counts per connection. Whoever may open many connections has as many clients' places, so a
   proxy that strangers reach needs a bound on connections in front of it.
 - The upstream client does not use Q-Block, and Q-Block options lead to 4.02 (RFC 9177 marks them unsafe).

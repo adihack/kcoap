@@ -362,12 +362,13 @@ Everything else:
   `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
   cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
   for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
-  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in `PeerSecurity`
-  that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set `proxy` instead
-  of the options, and install the protection with the URI of the server.
+  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in
+  `PeerSecurity` that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set
+  `proxy` instead of the options, and install the protection with the URI of the server.
 - **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
   `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
-  that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server.
+  that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server,
+  also for observations and for the messages that a client may cause.
   Observe, transfers in blocks, No-Response and Hop-Limit (RFC 8768) work through it, and OSCORE and EDHOC end to end.
   No cache, no HTTP and no reverse proxy ([guide](docs/guide-client-server.md#a-proxy-for-other-servers)).
 - **`CoapClient.send`** for a request whose answer nobody needs (No-Response, RFC 7967), such as a measurement that the
@@ -467,6 +468,8 @@ CoAP:
   paths led to one resource.
 - **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
 - **`CoapUri.parse` keeps emoji** next to a percent-encoding, and does not read `coap://h:80x/` as port 80.
+- **`CoapUri.toString` encodes every host that is no address.** One with a colon, which a peer can put into Uri-Host, went
+  into logs as it was, line breaks included.
 - **With several log sinks, one that throws no longer keeps the record from the others.**
 
 OSCORE and EDHOC:
