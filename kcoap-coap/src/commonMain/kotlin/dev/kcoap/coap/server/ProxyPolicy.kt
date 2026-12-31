@@ -18,9 +18,11 @@ import dev.kcoap.transport.Endpoint
  * **An own policy** should permit what it knows and nothing else. Whatever it says, the proxy does not forward to
  * `0.0.0.0/8`, `::`, multicast and broadcast addresses, nor to `240.0.0.0/4`, to an address with an IPv6 zone, to one
  * of its own [ForwardProxy.addresses], or to an IPv6 address with one of these or a loopback or link-local IPv4 address
- * inside (IPv4-compatible, 6to4, Teredo, NAT64). Everything else is up to the policy, in particular loopback
+ * inside (IPv4-compatible, IPv4-translated, 6to4, Teredo, NAT64 with the prefix `64:ff9b::/96`), nor to any in
+ * `64:ff9b:1::/48`, where it cannot tell (RFC 8215). Everything else is up to the policy, in particular loopback
  * (`127.0.0.0/8`, `::1`), where services listen that trust their own host, link-local addresses (`169.254.0.0/16`,
- * `fe80::/10`), private networks, and the other addresses of the proxy's own host, which the proxy does not know.
+ * `fe80::/10`), private networks, the NAT64 prefix of your own network, behind which is all of IPv4, and the other
+ * addresses of the proxy's own host, which the proxy does not know.
  *
  * To tell clients apart, ask a [ProxyTargets] after a rule of your own:
  *

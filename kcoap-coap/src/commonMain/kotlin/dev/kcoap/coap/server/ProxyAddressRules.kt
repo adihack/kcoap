@@ -19,9 +19,17 @@ internal object ProxyAddressRules {
      * first byte.
      */
     private val WITH_IPV4 = listOf(
-        // IPv4-compatible (RFC 4291 §2.5.5.1), NAT64 (RFC 6052 §2.1), 6to4 (RFC 3056 §2).
-        IpNetwork.of("::/96") to 12, IpNetwork.of("64:ff9b::/96") to 12, IpNetwork.of("2002::/16") to 2,
+        // IPv4-compatible (RFC 4291 §2.5.5.1), IPv4-translated (RFC 2765 §2.1), NAT64 (RFC 6052 §2.1), 6to4 (RFC 3056
+        // §2).
+        IpNetwork.of("::/96") to 12, IpNetwork.of("::ffff:0:0:0/96") to 12, IpNetwork.of("64:ff9b::/96") to 12,
+        IpNetwork.of("2002::/16") to 2,
     )
+
+    /**
+     * NAT64 inside one network (RFC 8215). Where in such an address the IPv4 one is depends on the length of the prefix
+     * that its operator took (RFC 6052 §2.2), so nobody here can tell which one that is.
+     */
+    private val LOCAL_NAT64 = IpNetwork.of("64:ff9b:1::/48")
 
     /** Teredo has the client's IPv4 address with every bit inverted (RFC 4380 §4). */
     private val TEREDO = IpNetwork.of("2001::/32")
@@ -31,7 +39,7 @@ internal object ProxyAddressRules {
 
     /** Whether no request goes to [address] at all. */
     fun isNeverPermitted(address: ByteArray): Boolean {
-        if (NO_HOST.any { address in it }) return true
+        if (address in LOCAL_NAT64 || NO_HOST.any { address in it }) return true
         // What is inside only ever refuses: a policy that permits it has permitted the IPv4 address, not this one.
         return embedded(address)?.let { inside -> (NO_HOST + HOST_OR_LINK).any { inside in it } } == true
     }
