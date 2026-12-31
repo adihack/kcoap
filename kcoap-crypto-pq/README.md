@@ -198,9 +198,9 @@ but had not run on Apple's targets, in Chrome or on older Android
   1024 come from Bouncy Castle. The 10,000 operations of ML-DSA-65 and 87 run only when `-Pkcoap.fuzz` is set, to any
   number, as the nightly workflow does.
 - **Bouncy Castle** on the JVM (`BouncyCastleDifferentialTest`): 1,000 rounds for each ML-KEM set and 500 for each
-  ML-DSA set, with new random keys. Each side generates, encapsulates and signs for the other, and expanded keys,
-  ciphertexts, secrets and signatures are compared byte for byte. Then a bit of a key, ciphertext or signature is
-  changed, and both must do the same with it.
+  ML-DSA set, each with random keys of its own, the same in every run. Each side generates, encapsulates and signs for
+  the other, and expanded keys, ciphertexts, secrets and signatures are compared byte for byte. Then a bit of a public
+  key, ciphertext or signature is changed, and both must do the same with it.
 - **Every value** where there are few enough: rounding and compression of all 3,329 coefficients of ML-KEM, on every
   target, and the decomposition of all 8,380,417 of ML-DSA on the JVM (`DecompositionOfEveryValueTest`). Tests of the
   number-theoretic transforms, hints and samplers against plain versions of the standard's formulas.

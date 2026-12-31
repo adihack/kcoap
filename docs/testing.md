@@ -39,8 +39,8 @@ them logs the report of its own machine.
 
 On the JVM, kcoap's own code is compared with Bouncy Castle on random inputs: AES-CCM for every tag
 and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHA-3, SHAKE and KMAC256, and ML-KEM and ML-DSA, where
-each side generates, encapsulates and signs for the other, and both must refuse the same changed keys and signatures and
-make the same secret of a changed ciphertext.
+each side generates, encapsulates and signs for the other, and both must refuse the same changed public keys and
+signatures and make the same secret of a changed ciphertext.
 
 Certificate chains are judged twice more: by the JDK's PKIX validation, over thousands of chains made in the test that are
 signed correctly and odd in some field (`PkixDifferentialTest`), and by OpenSSL, whose chains and verdicts are committed
