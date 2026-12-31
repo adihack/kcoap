@@ -9,6 +9,7 @@ import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.transport.ktor.KtorTcpConnector
 import dev.kcoap.transport.ktor.KtorTcpListener
 import dev.kcoap.transport.ktor.KtorUdpTransport
@@ -21,11 +22,13 @@ import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
@@ -113,17 +116,19 @@ class ProxyLoopbackTest {
     @Test
     fun aTcpClientUsesADeviceOnUdp() = through(overWebSocket = false) { usesTheDevice() }
 
-    /** A page that is closed says nothing: its connection ends what it observed, at the proxy and at the device. */
+    /** A page that is closed deregisters nothing: its connection ends what it observed, at the proxy and the device. */
     @Test
     fun aConnectionThatClosesTakesItsObservationWithIt() = through(overWebSocket = true) {
-        val scope = CoroutineScope(Dispatchers.IO)
         val seen = Collections.synchronizedList(mutableListOf<String>())
-        scope.launch { client.observe("$device/time").collect { seen += it.payloadAsText() } }
+        val scope = CoroutineScope(Dispatchers.IO)
+        val page = scope.async {
+            assertFailsWith<CoapException> { client.observe("$device/time").collect { seen += it.payloadAsText() } }
+        }
         while (seen.size < 2) delay(20.milliseconds)
         assertEquals(1, clock.observerCount)
 
         client.endpoint.close()
+        assertEquals(CoapException.Reason.CLOSED, page.await().reason)
         while (clock.observerCount != 0 || proxy.stats().proxiedObservations != 0) delay(20.milliseconds)
-        scope.cancel()
     }
 }
