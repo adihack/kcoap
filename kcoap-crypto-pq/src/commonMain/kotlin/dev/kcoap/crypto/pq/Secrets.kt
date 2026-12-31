@@ -2,6 +2,7 @@ package dev.kcoap.crypto.pq
 
 import dev.kcoap.common.wipe
 import dev.kcoap.crypto.KeccakSponge
+import kotlin.concurrent.Volatile
 
 /** The coefficients of a polynomial, in ML-KEM and in ML-DSA. */
 internal const val N = 256
@@ -14,6 +15,14 @@ internal class Secrets {
     private val bytes = mutableListOf<ByteArray>()
     private val numbers = mutableListOf<IntArray>()
     private val sponges = mutableListOf<KeccakSponge>()
+
+    /**
+     * A mask, all ones or all zeros, for a loop that selects one of two buffers with it. In a local variable LLVM found
+     * out that there are only these two and wrote two loops, with a branch between them on the secret behind the mask.
+     * It has to read a volatile field again each time, and can assume nothing about its value.
+     */
+    @Volatile
+    var mask: Int = 0
 
     fun bytes(size: Int): ByteArray = ByteArray(size).also { bytes += it }
 
@@ -30,6 +39,7 @@ internal class Secrets {
         bytes.forEach { it.wipe() }
         numbers.forEach { it.fill(0) }
         sponges.forEach { it.wipe() }
+        mask = 0
     }
 }
 

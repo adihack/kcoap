@@ -84,7 +84,8 @@ internal fun mlDsaNtt(w: IntArray) {
     var m = 0
     var length = 128
     while (length >= 1) {
-        for (start in 0 until N step 2 * length) {
+        var start = 0
+        while (start < N) {
             m++
             val zeta = zetas[m]
             val quotient = quotients[m]
@@ -93,6 +94,7 @@ internal fun mlDsaNtt(w: IntArray) {
                 w[j + length] = w[j] - t + 2 * Q
                 w[j] = w[j] + t
             }
+            start += 2 * length
         }
         length = length shr 1
     }
@@ -110,7 +112,8 @@ internal fun mlDsaInverseNtt(w: IntArray) {
     var length = 1
     var bound = Q
     while (length < N) {
-        for (start in 0 until N step 2 * length) {
+        var start = 0
+        while (start < N) {
             m--
             // The standard multiplies by -ζ: here the difference has the other sign.
             val zeta = zetas[m]
@@ -121,6 +124,7 @@ internal fun mlDsaInverseNtt(w: IntArray) {
                 w[j] = t + u
                 w[j + length] = product(u - t + bound, zeta, quotient)
             }
+            start += 2 * length
         }
         length = length shl 1
         bound = bound shl 1

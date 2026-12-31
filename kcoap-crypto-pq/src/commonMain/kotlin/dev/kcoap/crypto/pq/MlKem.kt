@@ -104,9 +104,10 @@ internal enum class MlKem(
         // Whether the ciphertexts are equal is a secret (§6.3): it becomes a mask and never a Boolean.
         var difference = 0
         for (i in ciphertext.indices) difference = difference or (ciphertext[i].toInt() xor expected[i].toInt())
-        val isEqual = ((difference and 0xFF) - 1) shr 31
+        secrets.mask = ((difference and 0xFF) - 1) shr 31
         for (i in secret.indices) {
-            secret[i] = (secret[i].toInt() xor (isEqual and (secret[i].toInt() xor keyAndSeed[i].toInt()))).toByte()
+            val change = secrets.mask and (secret[i].toInt() xor keyAndSeed[i].toInt())
+            secret[i] = (secret[i].toInt() xor change).toByte()
         }
         secret
     }

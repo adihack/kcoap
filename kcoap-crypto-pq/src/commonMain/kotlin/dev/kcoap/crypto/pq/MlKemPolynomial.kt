@@ -64,13 +64,15 @@ internal fun ntt(f: IntArray) {
     var k = 1
     var length = 128
     while (length >= 2) {
-        for (start in 0 until N step 2 * length) {
+        var start = 0
+        while (start < N) {
             val zeta = zetas[k++]
             for (j in start until start + length) {
                 val t = montgomeryReduce(zeta * f[j + length])
                 f[j + length] = f[j] - t
                 f[j] = f[j] + t
             }
+            start += 2 * length
         }
         length = length shr 1
     }
@@ -83,13 +85,15 @@ internal fun inverseNtt(f: IntArray) {
     var k = 127
     var length = 2
     while (length <= 128) {
-        for (start in 0 until N step 2 * length) {
+        var start = 0
+        while (start < N) {
             val zeta = zetas[k--]
             for (j in start until start + length) {
                 val t = f[j]
                 f[j] = barrettReduce(t + f[j + length])
                 f[j + length] = montgomeryReduce(zeta * (f[j + length] - t))
             }
+            start += 2 * length
         }
         length = length shl 1
     }
