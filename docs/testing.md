@@ -439,8 +439,8 @@ KCOAP_ARM64_EMULATOR="/path/qemu-aarch64-static -p 16384 -L /path/arm64" scripts
 ```
 
 `/path/arm64` is a directory with the glibc of an ARM system (the packages `libc6`, `libgcc-s1` and `libcrypt1`), and
-`-p` the size of the memory pages that the emulator tells the program. On a fast desktop machine the 17 programs take 3
-minutes to link and 7 in the emulator, 4 of them for kcoap-coap.
+`-p` the size of the memory pages that the emulator tells the program. On a fast desktop machine the 18 programs take 3
+minutes to link and 8 in the emulator, 4 and a half of them for kcoap-coap.
 
 - **These are release programs**, unlike the debug ones of the other native targets. Applications ship that kind, and for
   this target Kotlin links it in another way, without the code that nothing calls. A debug program is also so slow in an

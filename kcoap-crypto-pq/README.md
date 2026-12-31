@@ -185,8 +185,8 @@ things. Take them as orders of magnitude:
 ## Verified by
 
 The common tests are made for every target, and CI runs them there. On 2026-12-31, before CI had run them for the first
-time, they had passed on the JVM, on Linux, on Node.js and in Firefox (js and wasmJs), and on an emulator of Android 16,
-but had not run on Apple's targets, in Chrome or on older Android
+time, they had passed on the JVM, on Linux (on x64, and for ARM in an emulator), on Node.js and in Firefox (js and
+wasmJs), and on an emulator of Android 16, but had not run on Apple's targets, in Chrome or on older Android
 ([kmp-8](../docs/checklist.md#kotlin-multiplatform) has the present state).
 
 - The conformance suites of [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) on every target: the capability
