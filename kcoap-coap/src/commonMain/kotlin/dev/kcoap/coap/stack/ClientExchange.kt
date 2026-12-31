@@ -30,11 +30,11 @@ import kotlinx.coroutines.selects.SelectClause1
  * (RFC 7252 §5.3.2, §9.1.2), and on a connection only on the [link] it went on (RFC 8323 §3.3). How the
  * request's delivery ends comes from the link as a [DeliveryOutcome]: an ACK, perhaps with the response
  * piggybacked, a Reset or a timeout over datagrams, or a failure on any link, such as a closed connection.
- * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the
- * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody
- * listens any longer, [ResponseMode.Stream] keeps it open
- * for every notification of an observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to
- * the inbox of a Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
+ * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the exchange with the first one,
+ * [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody listens any longer,
+ * [ResponseMode.Stream] keeps it open for every notification of an observation (RFC 7641 §3.2), and
+ * [ResponseMode.Inbox] reports responses and outcomes to the inbox of a Q-Block body, which may get several responses on
+ * one token (RFC 9177 §4.3, §4.4).
  *
  * Every response is [inspect]ed before the endpoint answers it at the messaging layer: verified by the
  * [ProtectedRequest] of the request, here between the messaging layer and the layers above, where RFC 8613
