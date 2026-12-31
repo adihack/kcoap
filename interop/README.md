@@ -27,6 +27,7 @@ docker build -t kcoap/libcoap:v4.3.5b interop/libcoap     # once
 | `LibcoapClientAgainstKcoapTest` | `coap-client -B 10 -v 6 -w ...` | GET (`-N` too); PUT with `-e`, POST, DELETE; a Block1 upload with `-b 64 -f` (46 × 2.31 Continue, then 2.04); Block2 downloads with `-b 128` and with the server's 1024-byte blocks; Observe with `-s 3` of a resource notifying every 500 ms; `/.well-known/core` with and without `?rt=` filtering; an ETag (`-O 4,0x…`) that is still current gets 2.03 without a body, one of the handler and one the server derived; 4.04 and 4.05; the Q-Block fallback with `-L 7 -v 7` (below) |
 | `KcoapClientAgainstLibcoapQBlockTest` | `coap-server -p <port> -L 7 -v 7` (also `-N`, `-l`, `-e`, `-w`, and without `-L`) | the kcoap client with Q-Block (RFC 9177), K1–K10, K12 and the K soak (below) |
 | `LibcoapClientAgainstKcoapAddressVerificationTest` | `coap-client -B 10 -v 7 -o ...` (also `-N`, and `-L 7`) | a kcoap server with `AmplificationPolicy.ALL_RESPONSES` (RFC 9175 §2.4 item 3): a piggybacked 4.01 with Echo, then the whole 3000-byte body in Block2 after libcoap's repeat; a NON 4.01 for `-N`; libcoap's Q-Block probe of `/.well-known/core` answered 4.02 at once, never challenged |
+| `LibcoapClientThroughKcoapProxyTest` | `coap-client -B 10 -v 6 -P <proxy> ...`, and `coap-server -p <port> -d 10 -v 4` behind the proxy | kcoap's forward proxy with libcoap at both ends: GET over UDP, where libcoap answers the proxy's 4.01 with Echo, and over TCP and WebSockets; blocks of 64 and 128 bytes on the client's side and of 1024 on the server's; an Observe of `/time` with its deregistration; `-H`, and 5.08 when it is used up; 5.05 for a server that is not listed. Also kcoap's own client on a WebSocket with libcoap's server on UDP |
 | `LibcoapClientAgainstKcoapQBlockTest` | `coap-client -L 7 -v 7 ...` (also `-L 15`, `-N`, `-l`) | a kcoap server with Q-Block on, over UDP, TCP and WebSockets (below) |
 
 ### Q-Block (RFC 9177)
@@ -543,14 +544,15 @@ pin what libcoap does:
 A browser has only WebSockets, so it reaches devices on UDP through a gateway. `BrowserTopologyInteropTest`
 (`kcoap-edhoc-oscore/src/jvmTest/.../interop/`, WP-I1, [ADR 0009](../docs/adr/0009-browser-topology-interop.md))
 puts libcoap v4.3.5b in that place, between two kcoap endpoints: a kcoap client with only
-`KtorWebSocketConnector`, then `coap-server -A 127.0.0.1 -p <port> -w <ws port> -X 1152 -v 7 -P ,kcoap-proxy`
-as a forward-proxy (RFC 7252 §5.7.2) that takes `coap+ws` in and sends `coap` out, then a kcoap `CoapServer` on
-UDP port 5683 of a loopback address of the test's own (127.a.b.c, chosen at random; Linux routes all of
-127.0.0.0/8 to the loopback interface). Each request names the device with Proxy-Scheme `coap` and that address
-as Uri-Host (RFC 7252 §5.10.2); under OSCORE those stay outside as Class U options and the path goes inside
-(RFC 8613 §4.1.3.3). Uri-Port is left out, although RFC 7252 §6.4 step 7 calls for Uri-Port 5683 in a request
-sent to a proxy on another port (§6.5 reads a missing one as the proxy's own): libcoap 4.3.5b would repeat it
-(below), and it reads a missing Uri-Port as the Proxy-Scheme's default port. OSCORE and EDHOC run end to end
+`KtorWebSocketConnector` and `CoapClientConfig.proxy`, then
+`coap-server -A <host> -p <port> -w 5683 -X 1152 -v 7 -P ,kcoap-proxy` as a forward-proxy (RFC 7252 §5.7.2) that
+takes `coap+ws` in and sends `coap` out, then a kcoap `CoapServer` on UDP port 5683. The proxy and the device each have
+a loopback address of the test's own (127.a.b.c, chosen at random; Linux routes all of 127.0.0.0/8 to the loopback
+interface). Each request names the device with Proxy-Scheme `coap` and that address as Uri-Host (RFC 7252 §5.10.2);
+under OSCORE those stay outside as Class U options and the path goes inside (RFC 8613 §4.1.3.3). There is no Uri-Port
+in them, since the proxy has the device's port (§6.4 step 7, §6.5): libcoap 4.3.5b would repeat it (below), so these
+runs do not show what it makes of the Uri-Port that kcoap sends to a proxy on another port, except in the `upstream…`
+test of that. kcoap's own proxy takes it (`ForwardProxyTest`). OSCORE and EDHOC run end to end
 between the two kcoap sides, and the device authorizes on who the client is, never on the peer address, which
 is the proxy's for every client. The proxy's log is kept in
 `kcoap-edhoc-oscore/build/interop-logs/<test>-proxy.log`.
@@ -563,7 +565,7 @@ written, and stops by itself after ten minutes (`timeout`), for a test JVM that 
 
 ```bash
 ./gradlew :kcoap-edhoc-oscore:jvmTest --tests '*BrowserTopologyInteropTest*'
-interop/libcoap/coap.sh coap-server -A 127.0.0.1 -p 5690 -w 8080 -X 1152 -v 7 -P ,kcoap-proxy
+interop/libcoap/coap.sh coap-server -A 127.0.0.2 -p 5690 -w 5683 -X 1152 -v 7 -P ,kcoap-proxy
 ```
 
 | Test | What crosses the proxy |
@@ -602,8 +604,7 @@ What the runs showed about libcoap 4.3.5b's proxy (details and source lines in A
   2.4 KB message_3 the device then fails to decrypt. Response bodies cross intact.
 - Through the proxy every client reaches the device from the proxy's address, so `EdhocServer`'s per-peer bound
   on pending sessions, and the binding of a pending session to the peer that sent message_1, cover the whole
-  gateway (checklist edhoc-oscore-x2), and on the client `PeerSecurity` keys protections by the proxy's
-  endpoint.
+  gateway (checklist edhoc-oscore-x2).
 - libcoap logs a message after handling it, block-buffered when its output is not a terminal; the proxy runs
   with `docker run -t` so its log has each message at once.
 
