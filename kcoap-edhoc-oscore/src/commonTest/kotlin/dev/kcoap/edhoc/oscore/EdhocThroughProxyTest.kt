@@ -9,13 +9,18 @@ import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.oscore.EdhocStack.Companion.edhocStack
 import dev.kcoap.oscore.OscoreClient
+import dev.kcoap.testkit.InMemoryConnections
+import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.CoapScheme
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.TestScope
@@ -33,13 +38,14 @@ class EdhocThroughProxyTest {
         val toServer: List<CoapMessage> get() = proxy.serverSide.filter { it.isRequest }.distinctBy { it.messageId }
     }
 
-    private suspend fun TestScope.behindAProxy(): Behind {
+    /** The server is on datagrams, and so is the client, unless it is on the connections of [front]. */
+    private suspend fun TestScope.behindAProxy(front: InMemoryLink.Connections? = null): Behind {
         val network = InMemoryNetwork(backgroundScope, Random(1))
         lateinit var gateway: Gateway
         val stack = edhocStack(
-            crypto, udp = network,
+            crypto, udp = network, front = front,
             proxy = { server ->
-                gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server)
+                gateway = Gateway.start(backgroundScope, network, testScheduler.timeSource, server, front)
                 gateway.uri
             },
         )
@@ -85,6 +91,51 @@ class EdhocThroughProxyTest {
         assertEquals(1, behind.toServer.count { it.options.edhoc })
         assertTrue(behind.toServer.drop(1).all { it.options.oscore != null }, "only message_1 went without OSCORE")
         assertSeesNoResource(behind.toServer)
+        stack.close()
+    }
+
+    /** What the proxy is for: a browser, which has connections only, and a device on UDP. */
+    @Test
+    fun aClientOnAWebSocketRunsBothWorkflowsWithAServerOnDatagrams() = runTest {
+        val body = ByteArray(3_000) { (it % 251).toByte() }
+        for (isCombined in listOf(false, true)) {
+            val behind = behindAProxy(InMemoryLink.Connections(InMemoryConnections(), CoapScheme.COAP_WS))
+            val stack = behind.stack
+            assertEquals(CoapScheme.COAP_WS, behind.proxy.uri.scheme)
+            if (isCombined) {
+                stack.startCombined()
+            } else {
+                stack.security.install(stack.client, stack.base, OscoreClient(stack.handshake().run().oscore))
+            }
+            assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+            assertEquals(CoapCode.CHANGED, stack.client.put(stack.uri("/firmware"), body).code)
+            assertContentEquals(body, stack.client.get(stack.uri("/firmware")).payload)
+            assertEquals(1, stack.contexts.added)
+            assertEquals(if (isCombined) 1 else 0, behind.toServer.count { it.options.edhoc })
+            assertSeesNoResource(behind.toServer)
+            stack.close()
+        }
+    }
+
+    @Test
+    fun bothWorkflowsSurviveLossOnBothSides() = runTest {
+        val behind = behindAProxy()
+        val stack = behind.stack
+        behind.network.conditions =
+            LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = 10.milliseconds, jitter = 40.milliseconds)
+        val body = ByteArray(3_000) { (it % 251).toByte() }
+        repeat(4) { round ->
+            if (round % 2 == 0) {
+                stack.security.install(stack.client, stack.base, OscoreClient(stack.handshake().run().oscore))
+            } else {
+                stack.startCombined()
+            }
+            assertEquals("on", stack.client.get(stack.uri("/lights")).payloadAsText())
+            assertEquals(CoapCode.CHANGED, stack.client.put(stack.uri("/firmware"), body).code)
+        }
+        assertEquals(4, stack.contexts.added, "one session for each handshake")
+        assertEquals(4, stack.stored.size)
+        assertEquals(0, behind.proxy.server.stats().proxiedExchanges)
         stack.close()
     }
 

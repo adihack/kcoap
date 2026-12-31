@@ -96,6 +96,7 @@ internal class EdhocStack private constructor(
             link: InMemoryLink = InMemoryLink.Datagrams(InMemoryNetwork(backgroundScope, Random(1))),
             peers: Peers? = null,
             udp: InMemoryNetwork? = null,
+            front: InMemoryLink? = null,
             via: suspend (String) -> String = { it },
             proxy: suspend (String) -> CoapUri? = { null },
             edhocName: String = "edhoc",
@@ -147,7 +148,7 @@ internal class EdhocStack private constructor(
             }
             val sent = mutableListOf<CoapMessage>()
             val received = mutableListOf<CoapMessage>()
-            val clientSide = if (udp == null) link.client() else null
+            val clientSide = front?.client() ?: if (udp == null) link.client() else null
             val clientEndpointConfig = CoapEndpointConfig {
                 clientLimits()
                 timeSource = testScheduler.timeSource

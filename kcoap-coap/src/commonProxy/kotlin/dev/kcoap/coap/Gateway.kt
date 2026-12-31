@@ -8,6 +8,7 @@ import dev.kcoap.coap.server.ProxyTargets
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.MessageInterceptor
+import dev.kcoap.testkit.InMemoryLink
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
@@ -28,22 +29,32 @@ internal class Gateway private constructor(
     val clientSide: List<CoapMessage>,
 ) {
     companion object {
-        /** Starts one on [network] that forwards to the server at [target], a `coap` URI, and to nothing else. */
+        /**
+         * Starts one on [network] that forwards to the server at [target], a `coap` URI, and to nothing else. Its
+         * clients are on [network] too, or on [front], connections as a browser has them.
+         */
         suspend fun start(
             scope: CoroutineScope,
             network: InMemoryNetwork,
             clock: TimeSource,
             target: String,
+            front: InMemoryLink.Connections? = null,
             configure: ForwardProxyConfig.Builder.() -> Unit = {},
         ): Gateway {
             val serverSide = mutableListOf<CoapMessage>()
             val clientSide = mutableListOf<CoapMessage>()
-            val transport = network.attach()
-            val uri = CoapUri.parse("coap://${transport.localEndpoint.host}:${transport.localEndpoint.port}")
+            val transport = if (front == null) network.attach() else null
+            val side = front?.server()
+            val uri = CoapUri.parse(
+                transport?.localEndpoint?.let { "coap://${it.host}:${it.port}" } ?: checkNotNull(front).uri,
+            )
             val upstream = CoapEndpoint(scope, config(clock, serverSide, seed = 21), network.attach())
             val config = ForwardProxyConfig(configure)
             val proxy = ForwardProxy(listOf(uri), ProxyTargets { server(target) }, upstream, config)
-            val endpoint = CoapEndpoint(scope, config(clock, clientSide, seed = 22), transport)
+            val endpoint = CoapEndpoint(
+                scope, config(clock, clientSide, seed = 22), transport, side?.connectors.orEmpty(),
+                side?.listeners.orEmpty(),
+            )
             return Gateway(uri, CoapServer(endpoint, CoapServerConfig(proxy = proxy)) {}, serverSide, clientSide)
         }
 

@@ -21,6 +21,7 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.testkit.InMemoryNetwork
+import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
 import kotlin.random.Random
@@ -30,6 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -108,7 +110,7 @@ class OscoreThroughProxyTest {
             }
         }
         val uri = transport.localEndpoint.let { "coap://${it.host}:${it.port}" }
-        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, configure)
+        val proxy = Gateway.start(backgroundScope, network, testScheduler.timeSource, uri, configure = configure)
         val protected = List(clients) { index ->
             val client = byteArrayOf(0x0a, index.toByte())
             val server = byteArrayOf(0x0b)
@@ -187,6 +189,86 @@ class OscoreThroughProxyTest {
         val ends = setup.toServer.filter { it.options.observe == 1L }
         assertEquals(2, ends.size, "one deregistration of each client")
         assertTrue(ends.all { it.options.oscore != null }, "which the server can verify")
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 8613 §4.1.3.5.1: the proxy cannot make a deregistration that the server takes. When a client is gone without
+     * a word, the proxy forgets the token, and the server learns it from the Reset to its next notification (RFC 7641
+     * §3.6).
+     */
+    @Test
+    fun aClientThatIsGoneEndsItsObservationAtTheServer() = runTest {
+        val setup = setup(clients = 2)
+        val received = List(2) { mutableListOf<String>() }
+        val jobs = setup.clients.mapIndexed { index, client ->
+            backgroundScope.launch {
+                // The one that goes ends its own collector with it.
+                runCatching { client.observe("${setup.uri}/counter").collect { received[index] += it.payloadAsText() } }
+            }
+        }
+        delay(1.seconds)
+        setup.clients.first().endpoint.close()
+        repeat(2) {
+            setup.counter.change()
+            delay(5.minutes)
+        }
+
+        assertEquals(1, setup.counter.observerCount)
+        assertEquals(1, setup.proxy.server.stats().proxiedObservations)
+        assertEquals(emptyList(), setup.toServer.filter { it.options.observe == 1L }, "the proxy made none up")
+        assertEquals("secret-2", received[1].last(), "the other client has its own")
+        jobs.forEach { it.cancel() }
+        delay(1.seconds)
+        assertEquals(0, setup.counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /**
+     * On both sides of the proxy messages get lost, come twice and overtake each other. The proxy repeats what it lost
+     * itself, and never sends a protected request twice as a new one, which the server would take for a replay.
+     */
+    @Test
+    fun survivesLossOnBothSides() = runTest {
+        val setup = setup(clients = 2)
+        setup.network.conditions =
+            LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = 10.milliseconds, jitter = 40.milliseconds)
+        val seen = List(2) { mutableListOf<Int>() }
+        val jobs = setup.clients.mapIndexed { index, client ->
+            backgroundScope.launch {
+                client.observe("${setup.uri}/counter").collect {
+                    seen[index] += it.payloadAsText().removePrefix("secret-").toInt()
+                }
+            }
+        }
+        delay(2.minutes)
+        val bodies = List(2) { index -> ByteArray(5_000) { (it * 7 + index).toByte() } }
+        setup.clients.mapIndexed { index, client ->
+            launch {
+                repeat(3) {
+                    assertEquals(CoapCode.CHANGED, client.put("${setup.uri}/big", bodies[index]).code)
+                    val stored = client.get("${setup.uri}/big").payload
+                    assertTrue(bodies.any { it.contentEquals(stored) }, "one of the two bodies, whole")
+                }
+            }
+        }
+        repeat(10) {
+            setup.counter.change()
+            delay(5.seconds)
+        }
+        delay(5.minutes)
+
+        assertEquals(6, setup.stored.size, "each upload ran once")
+        for (values in seen) {
+            assertEquals(10, values.last())
+            assertEquals(values.sorted(), values, "never an older state after a newer one")
+        }
+        jobs.forEach { it.cancel() }
+        delay(5.minutes)
+        setup.network.conditions = LinkConditions()
+        setup.counter.change()
+        delay(5.minutes)
+        assertEquals(0, setup.counter.observerCount)
         setup.assertIdle()
     }
 

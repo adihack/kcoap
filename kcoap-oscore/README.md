@@ -342,7 +342,7 @@ Not yet: Appendix B.2 (context re-derivation), OSCORE over HTTP (§11).
 - Observations through kcoap-coap's server, over datagrams and connections: they end when their context is removed, replaced
   or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
 - Through kcoap's forward proxy (`OscoreThroughProxyTest`): the Appendix B.1.2 challenge, bodies in blocks, observations
-  of two clients and their deregistration, and requests that want no response.
+  of two clients and their deregistration, a client that is gone, requests that want no response, and loss on both sides.
 - The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
   above DEBUG (`OscoreLoggingTest`).
 - The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,
