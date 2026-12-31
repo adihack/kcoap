@@ -9,7 +9,7 @@ first byte that differs, which pins down the exact step that is wrong.
 
 | Module | Vectors |
 |---|---|
-| `kcoap-crypto` | FIPS 202 (SHAKE256) and NIST CAVP's SHAKE256 vectors around the bounds of its block, NIST SP 800-185 (the three KMAC256 samples) |
+| `kcoap-crypto` | FIPS 202 (SHAKE256) and NIST CAVP's vectors of SHAKE256, SHAKE128, SHA3-256 and SHA3-512 around the bounds of their blocks, NIST SP 800-185 (the three KMAC256 samples) |
 | `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), Project Wycheproof (HKDF with SHA-384), RFC 7748 (X25519 and X448: §5.2 with 1,000 iterations, §6), RFC 8032 §7.1 (Ed25519, all five), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
@@ -37,7 +37,7 @@ them logs the report of its own machine.
 ## 2. Differential tests against independent implementations
 
 On the JVM, kcoap's own code is compared with Bouncy Castle on random inputs: AES-CCM for every tag
-and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHAKE256 and KMAC256.
+and nonce length and the long-AAD encoding, AES-GCM and ChaCha20, SHA-3, SHAKE and KMAC256.
 
 Certificate chains are judged twice more: by the JDK's PKIX validation, over thousands of chains made in the test that are
 signed correctly and odd in some field (`PkixDifferentialTest`), and by OpenSSL, whose chains and verdicts are committed

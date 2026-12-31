@@ -160,3 +160,147 @@ internal val SHAKE256_VECTORS: List<ShakeVector> = listOf(
             "4d58cca49258897d6460",
     ),
 )
+
+/** From NIST CAVP's byte-oriented SHA-3 test vectors: SHAKE128, around the bounds of the 168-byte block. */
+internal val SHAKE128_VECTORS: List<ShakeVector> = listOf(
+    ShakeVector(
+        "ShortMsg, 0 to 16 bytes",
+        "",
+        "7f9c2ba4e88f827d616045507605853e",
+    ),
+    ShakeVector(
+        "ShortMsg, 167 to 16 bytes",
+        "18636f702f216b1b9302e59d82192f4e002f82d526c3f04cbd4f9b9f0bcd2535ed7a67d326da66bdf7fc821ef0fff1a9" +
+            "05d56c81e4472856863908d104301133ad111e39552cd542ef78d9b35f20419b893f4a93aee848e9f86ae3fd53d27fea" +
+            "7fb1fc69631fa0f3a5ff51267785086ab4f682d42baf394b3b6992e9a0bb58a38ce0692df9bbaf183e18523ee1352c5f" +
+            "ad817e0c04a3e1c476be7f5e92f482a6fb29cd4bbf09ea",
+        "b7b9db481898f888e5ee4ed629859844",
+    ),
+    ShakeVector(
+        "ShortMsg, 168 to 16 bytes",
+        "5d9ff9fe63c328ddbe0c865ac6ba605c52a14ee8e4870ba320ce849283532f2551959e74cf1a54c8b30ed75dd92e0766" +
+            "37e4ad5213b3574e73d6640bd6245bc121378174dccdaa769e6e4f2dc650e1166c775d0a982021c0b160fe9438098e86" +
+            "b6cdc786f2a6d1ef68751551f7e99773daa28598d9961002c0b47ab511c8707df69f9b32796b723bf7685251d2c0d085" +
+            "67ad4e8540ddcc1b8a1a01f6c92aaaadcaf42301d9e53463",
+        "f50af2684408915871948779a14c147c",
+    ),
+    ShakeVector(
+        "ShortMsg, 169 to 16 bytes",
+        "38c0be76e7b60f262f1499e328e0519f864bbb9d134d00345d8942d0ab762c3936c0cd1896eca6b77b3c01089dd285e9" +
+            "f61708a62e5ea4bf57c50decda5c215fb18ac149d7ace09ffdfed91e7fbf068d96908e42cf1e7ee7bc001c7ee9e378a3" +
+            "11e44311923de4681f24c92eb5f0fb13d07ef679ded3b733f402168dc050568dbf97fb79afe8db994874783e27ad8d04" +
+            "0ba8e75343c6762c6793a42247eee5a6216b908817f5edbbdf",
+        "e4786ad8f2ea9c8e420a6f50b5feec9a",
+    ),
+    ShakeVector(
+        "ShortMsg, 335 to 16 bytes",
+        "37e780aa7d82aa7a6119556a002c8f9b0a73c51d6120ee54e36406a08334be3c9f4d72678e765bc2780506fa6aa404a6" +
+            "a955e47347b45e7ef57cd101184df0321fadb768134ca5806f8c257f33404d7834b4cab1b6ef1b013c34fe7c9fcf2853" +
+            "5e0e39f5358def7af1b69a428289d0d95299611ed5578da5629375594140d0660578df561bc0a379a48c4d8b8006f691" +
+            "ab0b9004cd761d310ca21fe0252a4f34bbf391d2ef6d2845301526a2543f2767e8123fa9c5d4316fe468e25974140d85" +
+            "298837b2d61ce6a63e5a0ece28bccc25b1b65656e6f7332592eda70b55877220f63eba3ffa5645647661eb5821064b91" +
+            "ad00be535869891cbe39573ff10ae6cfcb1e00be83a2ad467f34a78869a40e7485f75de842b29d1c0f55d83d6f25d158" +
+            "502ef27a9989861602db28a6281e7b95e1a41c5dcc58d5ed2d48144df8609b842c7878ba6292389aa65c58fa85fdfc",
+        "177241c74dc8a061dd66cf2abaab284a",
+    ),
+    ShakeVector(
+        "ShortMsg, 336 to 16 bytes",
+        "5d8f84b2f208b58a68e88ce8efb543a8404f0ec0c9805c760ad359d13faab84d3f8bb1d2a4bb45e72c0ec9245ffda2e5" +
+            "72f94e466cffa44b876d5c5ed914d1ff338e06b74ad1e74d1405d23d759356661b7f3b03a7f7c2dc0d2c2dbe3d608228" +
+            "03408d472b752424ea76af1d79a0e7920388dde0c1903e9364b8d6d7b3b75430754b4d6b91cd83d5740866aab34bdbd0" +
+            "f1bd3dc504f1a1d753ba5f938241ce7f52544e0cc2018cc67b6401ce6abdbc8aafc5629bb643730fa3daced8f425787d" +
+            "61069910073ac760c631876fe81d1127034a544820ad3aa51cbf2d904f8cda936c063561a8a0bd0b1f1801777394630f" +
+            "b6f11cb68a588000861283a2dc9d7d2739ff2ae5ed5af5304cc176cd544a39a99064c1cb3b6bcc88a97ad9f6e381e8a3" +
+            "929781861e91f73516d3ee59d3661b5f584b4b717d0fa7a54da03674ac5fa36d3d76412a826c4c8445f7720337119198",
+        "b4813895ae01b43c9d9ed85a8b03aaf4",
+    ),
+    ShakeVector(
+        "VariableOut, 16 to 16 bytes",
+        "84e950051876050dc851fbd99e6247b8",
+        "8599bd89f63a848c49ca593ec37a12c6",
+    ),
+    ShakeVector(
+        "VariableOut, 16 to 140 bytes",
+        "a8ded9816defca8327c194a48a88ae4e",
+        "ed7397b2215c6c412bf444b1b96fc55c531aef025c6dd13fb4ab53fcc20c91917d82c8d6710a8d7b4c24d18b54150490" +
+            "e98ee01b4a4b9790d1878810a8392d3fa203b066327c0c67cace3a08c57d0d30b62ba43121d8d715637884f055c55ad6" +
+            "689692249885dce01c96979f1a2b309943e14abb0ba8e227bceb381667579e10694bd442b99064aa88501431",
+    ),
+)
+
+/** From NIST CAVP's byte-oriented SHA-3 test vectors: SHA3-256, up to a full 136-byte block and beyond. */
+internal val SHA3_256_VECTORS: List<ShakeVector> = listOf(
+    ShakeVector(
+        "ShortMsg, 0 to 32 bytes",
+        "",
+        "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+    ),
+    ShakeVector(
+        "ShortMsg, 1 to 32 bytes",
+        "e9",
+        "f0d04dd1e6cfc29a4460d521796852f25d9ef8d28b44ee91ff5b759d72c1e6d6",
+    ),
+    ShakeVector(
+        "ShortMsg, 135 to 32 bytes",
+        "b1f6076509938432145bb15dbe1a7b2e007934be5f753908b50fd24333455970a7429f2ffbd28bd6fe1804c4688311f3" +
+            "18fe3fcd9f6744410243e115bcb00d7e039a4fee4c326c2d119c42abd2e8f4155a44472643704cc0bc72403b8a8ab0fd" +
+            "4d68e04a059d6e5ed45033b906326abb4eb4147052779bad6a03b55ca5bd8b140e131bed2dfada",
+        "f82d9602b231d332d902cb6436b15aef89acc591cb8626233ced20c0a6e80d7a",
+    ),
+    ShakeVector(
+        "ShortMsg, 136 to 32 bytes",
+        "56ea14d7fcb0db748ff649aaa5d0afdc2357528a9aad6076d73b2805b53d89e73681abfad26bee6c0f3d20215295f354" +
+            "f538ae80990d2281be6de0f6919aa9eb048c26b524f4d91ca87b54c0c54aa9b54ad02171e8bf31e8d158a9f586e92ffc" +
+            "e994ecce9a5185cc80364d50a6f7b94849a914242fcb73f33a86ecc83c3403630d20650ddb8cd9c4",
+        "4beae3515ba35ec8cbd1d94567e22b0d7809c466abfbafe9610349597ba15b45",
+    ),
+    ShakeVector(
+        "LongMsg, 273 to 32 bytes",
+        "b1caa396771a09a1db9bc20543e988e359d47c2a616417bbca1b62cb02796a888fc6eeff5c0b5c3d5062fcb4256f6ae1" +
+            "782f492c1cf03610b4a1fb7b814c057878e1190b9835425c7a4a0e182ad1f91535ed2a35033a5d8c670e21c575ff43c1" +
+            "94a58a82d4a1a44881dd61f9f8161fc6b998860cbe4975780be93b6f87980bad0a99aa2cb7556b478ca35d1f3746c33e" +
+            "2bb7c47af426641cc7bbb3425e2144820345e1d0ea5b7da2c3236a52906acdc3b4d34e474dd714c0c40bf006a3a1d889" +
+            "a632983814bbc4a14fe5f159aa89249e7c738b3b73666bac2a615a83fd21ae0a1ce7352ade7b278b587158fd2fabb217" +
+            "aa1fe31d0bda53272045598015a8ae4d8cec226fefa58daa05500906c4d85e7567",
+        "cb5648a1d61c6c5bdacd96f81c9591debc3950dcf658145b8d996570ba881a05",
+    ),
+)
+
+/** From NIST CAVP's byte-oriented SHA-3 test vectors: SHA3-512, up to a full 72-byte block and beyond. */
+internal val SHA3_512_VECTORS: List<ShakeVector> = listOf(
+    ShakeVector(
+        "ShortMsg, 0 to 64 bytes",
+        "",
+        "a69f73cca23a9ac5c8b567dc185a756e97c982164fe25859e0d1dcc1475c80a615b2123af1f5f94c11e3e9402c3ac558" +
+            "f500199d95b6d3e301758586281dcd26",
+    ),
+    ShakeVector(
+        "ShortMsg, 1 to 64 bytes",
+        "e5",
+        "150240baf95fb36f8ccb87a19a41767e7aed95125075a2b2dbba6e565e1ce8575f2b042b62e29a04e9440314a821c622" +
+            "4182964d8b557b16a492b3806f4c39c1",
+    ),
+    ShakeVector(
+        "ShortMsg, 71 to 64 bytes",
+        "b0de0430c200d74bf41ea0c92f8f28e11b68006a884e0d4b0d884533ee58b38a438cc1a75750b6434f467e2d0cd9aa40" +
+            "52ceb793291b93ef83fd5d8620456ce1aff2941b3605a4",
+        "9e9e469ca9226cd012f5c9cc39c96adc22f420030fcee305a0ed27974e3c802701603dac873ae4476e9c3d57e5552448" +
+            "3fc01adaef87daa9e304078c59802757",
+    ),
+    ShakeVector(
+        "ShortMsg, 72 to 64 bytes",
+        "0ce9f8c3a990c268f34efd9befdb0f7c4ef8466cfdb01171f8de70dc5fefa92acbe93d29e2ac1a5c2979129f1ab08c0e" +
+            "77de7924ddf68a209cdfa0adc62f85c18637d9c6b33f4ff8",
+        "b018a20fcf831dde290e4fb18c56342efe138472cbe142da6b77eea4fce52588c04c808eb32912faa345245a850346fa" +
+            "ec46c3a16d39bd2e1ddb1816bc57d2da",
+    ),
+    ShakeVector(
+        "LongMsg, 145 to 64 bytes",
+        "664ef2e3a7059daf1c58caf52008c5227e85cdcb83b4c59457f02c508d4f4f69f826bd82c0cffc5cb6a97af6e561c6f9" +
+            "6970005285e58f21ef6511d26e709889a7e513c434c90a3cf7448f0caeec7114c747b2a0758a3b4503a7cf0c69873ed3" +
+            "1d94dbef2b7b2f168830ef7da3322c3d3e10cafb7c2c33c83bbf4c46a31da90cff3bfd4ccc6ed4b310758491eeba603a" +
+            "76",
+        "e5825ff1a3c070d5a52fbbe711854a440554295ffb7a7969a17908d10163bfbe8f1d52a676e8a0137b56a11cdf0ffbb4" +
+            "56bc899fc727d14bd8882232549d914e",
+    ),
+)
