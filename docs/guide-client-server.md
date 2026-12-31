@@ -838,8 +838,8 @@ suspend fun tokenServer(
   token. If several issuers name their devices as they like, use the issuer and the subject together.
 - `ExpiringContexts` also goes by the `exp` of a CCS and by the last day of a certificate, and by those of pinned
   credentials. With a `clockTolerance` in `TrustedIssuers`, give it the same one.
-- **To revoke a token before it expires**, refuse it in the `ExpectedSubject` of `TrustedIssuers`, by its subject or its
-  ID, and in the access policy, and call `recheckObservations()`.
+- **To revoke a token before it expires**, refuse it in the `ExpectedSubject` of `TrustedIssuers`, by its subject, or by
+  its ID if the issuer writes one, and in the access policy, and call `recheckObservations()`.
 - On the client's side nothing ends by itself. A device that should not trust its gateway longer than the gateway's
   token says runs EDHOC again at `session.edhoc.peerCredential.verifiedClaims?.expirationTime`.
 

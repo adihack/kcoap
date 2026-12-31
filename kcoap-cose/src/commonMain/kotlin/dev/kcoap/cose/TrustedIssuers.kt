@@ -55,7 +55,9 @@ import kotlin.time.Instant
  *   token by as much at both ends.
  * @param allowsNoExpiry whether a token without an `exp` claim is accepted, which then is valid as long as the issuer's
  *   key is in [issuers].
- * @throws IllegalArgumentException when there is no issuer, or [clockTolerance] is negative or infinite.
+ * @throws IllegalArgumentException when there is no issuer, or [clockTolerance] is negative or infinite; or when the
+ *   issuers have different names and [subject] is an [ExpectedSubject.named] that says none of them: each could name a
+ *   device of its own like that.
  */
 public class TrustedIssuers(
     private val crypto: CryptoBackend,
@@ -72,6 +74,10 @@ public class TrustedIssuers(
         require(this.issuers.isNotEmpty()) { "Without an issuer no token is trusted" }
         require(!clockTolerance.isNegative() && clockTolerance.isFinite()) {
             "clockTolerance must be neither negative nor infinite"
+        }
+        val hasOneName = this.issuers.distinctBy { it.name }.size == 1
+        require(hasOneName || subject !is NamedSubject || subject.issuer != null) {
+            "Each of these issuers could name a device \"$subject\": say whose it is"
         }
     }
 

@@ -11,14 +11,15 @@ package dev.kcoap.cose
  * ```
  * val gateway = ExpectedSubject.named("gateway.example", issuer = "fleet.example")
  * val devices = ExpectedSubject { claims ->
- *     claims.subject in inventory && revokedIds.none { claims.hasCwtId(it) }
+ *     claims.subject in inventory && claims.cwtId != null && revokedIds.none { claims.hasCwtId(it) }
  * }
  * ```
  *
  * **This is also the place to refuse a revoked token**, since a token stays valid until it expires. Go by the subject
- * or by the `cti` claim ([CwtClaimsSet.hasCwtId]), and refuse a token without the one you go by: a lambda such as
- * `claims.subject !in revoked` accepts one that names nobody. Do not go by a hash of the token. Whoever has it can add
- * an unprotected header parameter, or turn an ECDSA signature into its twin, and has another token that verifies.
+ * or by the `cti` claim ([CwtClaimsSet.hasCwtId]), which the issuer has to write then, and refuse a token without the
+ * one you go by: a lambda such as `claims.subject !in revoked` accepts one that names nobody. Do not go by a hash of
+ * the token. Whoever has it can add an unprotected header parameter, or turn an ECDSA signature into its twin, and has
+ * another token that verifies.
  */
 public fun interface ExpectedSubject {
     /**
@@ -32,30 +33,32 @@ public fun interface ExpectedSubject {
          * The token is about [subject], character for character (RFC 8392 §3.1.2).
          *
          * @param issuer who has to say so. A subject is unique only among those of one issuer (RFC 7519 §4.1.2), so
-         *   name it when [TrustedIssuers] has several. With null, any of them may issue a token for [subject].
+         *   [TrustedIssuers] wants it when its issuers have different names. Null is for the only one there is.
          * @throws IllegalArgumentException when [subject] is empty.
          */
         public fun named(subject: String, issuer: String? = null): ExpectedSubject {
             require(subject.isNotEmpty()) { "An empty subject identifies nobody" }
-            return NamedSubject(subject + issuer?.let { " of $it" }.orEmpty()) { claims ->
-                claims.subject == subject && (issuer == null || claims.issuer == issuer)
-            }
+            return NamedSubject(subject, issuer)
         }
 
         /**
-         * Accepts every subject the issuers vouch for, whoever it is. Right only when that is the whole policy, or when
-         * the application looks at the claims afterwards, before it acts on what the peer sends.
+         * Accepts every subject the issuers vouch for, whoever it is, this side included. Right only when that is the
+         * whole policy, or when the application looks at the claims afterwards, before it acts on what the peer sends.
          */
-        public val NotChecked: ExpectedSubject = NamedSubject("anybody") { true }
+        public val NotChecked: ExpectedSubject = AnySubject
     }
 }
 
-/** An expectation that can say in a message whom it expects. */
-internal class NamedSubject(
-    private val description: String,
-    private val predicate: (CwtClaimsSet) -> Boolean,
-) : ExpectedSubject {
-    override suspend fun matches(claims: CwtClaimsSet): Boolean = predicate(claims)
+/** What [ExpectedSubject.named] makes. */
+internal class NamedSubject(private val subject: String, val issuer: String?) : ExpectedSubject {
+    override suspend fun matches(claims: CwtClaimsSet): Boolean =
+        claims.subject == subject && (issuer == null || claims.issuer == issuer)
 
-    override fun toString(): String = description
+    override fun toString(): String = subject + issuer?.let { " of $it" }.orEmpty()
+}
+
+private object AnySubject : ExpectedSubject {
+    override suspend fun matches(claims: CwtClaimsSet): Boolean = true
+
+    override fun toString(): String = "anybody"
 }

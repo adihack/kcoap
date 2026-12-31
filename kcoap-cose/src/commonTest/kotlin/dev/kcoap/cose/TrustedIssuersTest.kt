@@ -342,8 +342,8 @@ class TrustedIssuersTest {
         val guests = keyPair()
         val issuers = arrayOf(issuer(pair), issuer(guests, "guests.example"))
         val token = signed(claims, pair)
-        trusting(*issuers, subject = ExpectedSubject.named("device-17")).trustedClaims(token)
-        val refusal = trusting(*issuers, subject = ExpectedSubject.named("gateway")).refusal(token)
+        trusting(issuer(pair), subject = ExpectedSubject.named("device-17")).trustedClaims(token)
+        val refusal = trusting(issuer(pair), subject = ExpectedSubject.named("gateway")).refusal(token)
         assertEquals("Refused(SUBJECT: The token is not about the expected subject: gateway)", refusal.toString())
 
         // The same subject, from an issuer that is trusted for something else.
@@ -351,7 +351,11 @@ class TrustedIssuersTest {
             "device-17", issuer = "guests.example", audience = listOf("gateway.example"), expirationTime = now + 1.days,
         )
         val foreign = signed(other, guests)
-        trusting(*issuers, subject = ExpectedSubject.named("device-17")).trustedClaims(foreign)
+        val failure = assertFailsWith<IllegalArgumentException> {
+            trusting(*issuers, subject = ExpectedSubject.named("device-17"))
+        }
+        assertTrue("device-17" in failure.message!!, failure.message)
+        trusting(issuer(pair), issuer(guests), subject = ExpectedSubject.named("device-17")).trustedClaims(token)
         val ofFleet = trusting(*issuers, subject = ExpectedSubject.named("device-17", issuer = "fleet.example"))
         ofFleet.trustedClaims(token)
         assertRefused(CwtRefusal.SUBJECT, ofFleet, foreign)
@@ -381,6 +385,26 @@ class TrustedIssuersTest {
         assertEquals(1, asked, "never for a token that is not valid")
         val unreachable = trusting(issuer(pair), subject = { throw IllegalStateException("database") })
         assertFailsWith<IllegalStateException> { unreachable.validate(token) }
+    }
+
+    /** The example in the KDoc of [ExpectedSubject]: a token without an ID could not be revoked by one. */
+    @Test
+    fun aTokenThatCouldNotBeRevokedIsRefused() = runTest {
+        val pair = keyPair()
+        val inventory = setOf("device-17")
+        val revokedIds = listOf(byteArrayOf(1))
+        val devices = ExpectedSubject { claims ->
+            claims.subject in inventory && claims.cwtId != null && revokedIds.none { claims.hasCwtId(it) }
+        }
+        val validator = trusting(issuer(pair), subject = devices)
+        validator.trustedClaims(signed(claims, pair))
+        for (id in listOf(null, byteArrayOf(1))) {
+            val token = CwtClaimsSet(
+                "device-17", issuer = "fleet.example", audience = listOf("gateway.example"),
+                expirationTime = now + 1.days, cwtId = id,
+            )
+            assertRefused(CwtRefusal.SUBJECT, validator, signed(token, pair), "the ID is ${id?.size} bytes long")
+        }
     }
 
     /**

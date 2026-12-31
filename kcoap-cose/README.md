@@ -84,7 +84,10 @@ the clock is before `exp` and not before `nbf` and `iat`, and the claims are tho
 - **A token must say when it expires and for whom it is.** RFC 8392 leaves both open. `allowsNoExpiry` and
   `audience = null` are for issuers that write tokens without.
 - **It is checked once**, when it is presented. A token that is revoked stays valid until it expires, unless
-  `ExpectedSubject` refuses it, by its subject or its ID (`CwtClaimsSet.hasCwtId`). So issue tokens for a short time.
+  `ExpectedSubject` refuses it, by its subject, or by its ID (`CwtClaimsSet.hasCwtId`) if the issuer writes one. So
+  issue tokens for a short time.
+- **Subjects are names of one issuer.** With issuers of several names, `ExpectedSubject.named` has to say whose subject
+  it means, and a lambda of yours should look at `claims.issuer`, too.
 - **Times are whole seconds.** RFC 8392 also allows a fraction, a floating-point value. kcoap reads none
   ([ADR 0017](../docs/adr/0017-own-cbor.md)), so it refuses a token that has one anywhere, also in a claim that it
   would ignore. Have the issuer write whole seconds.

@@ -35,6 +35,8 @@ application: which algorithms are fine, whether `alg` has to be protected, wheth
   each notification already (0019), so nothing else had to change.
 - **A renewed token is a new credential.** Its bytes are CRED_x. Which tokens belong to one device is the application's to
   say, in `OneContextPerCredential(clientOf)`.
+- **A subject belongs to its issuer.** With issuers of several names, `ExpectedSubject.named` has to say which one it
+  means. Otherwise one issuer could name a device like the gateway of another.
 
 ## Alternatives
 
