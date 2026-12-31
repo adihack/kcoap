@@ -1,6 +1,8 @@
 package dev.kcoap.crypto.pq
 
+import dev.kcoap.common.toHex
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KemAlgorithm
 import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
@@ -43,6 +45,15 @@ class BouncyCastleDifferentialTest {
 
     @Test
     fun mlDsa87() = mlDsa(SignatureAlgorithm.ML_DSA_87)
+
+    @Test
+    fun theSignatureOfManyRoundsIsBouncyCastles() = runTest {
+        val vector = SignatureOfManyRounds
+        val key = SoftwarePrivateKey(vector.algorithm.keyType, vector.seed)
+        val signature = other { ByteArray(it) }.sign(vector.algorithm, key, vector.message)
+        val digest = DefaultCryptoBackend().digest(HashAlgorithm.SHA_256, signature)
+        assertEquals(vector.SIGNATURE_SHA256, digest.toHex())
+    }
 
     private fun mlKem(algorithm: KemAlgorithm) = rounds(ML_KEM_ROUNDS, "$algorithm") { random ->
         val type = algorithm.keyType

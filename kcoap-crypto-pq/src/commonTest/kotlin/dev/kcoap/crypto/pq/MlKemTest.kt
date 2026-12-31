@@ -148,15 +148,66 @@ class MlKemTest {
             assertFailsWith<IllegalArgumentException> { backend.importKeyPair(type, dk, otherKey) }
             for (index in listOf(0, lastOfS)) {
                 val s = dk.coefficient(index)
-                for (value in setOf((s + 1) % ML_KEM_Q, ML_KEM_Q, 4095)) {
-                    val changed = dk.withCoefficient(index, value)
-                    assertFailsWith<IllegalArgumentException> { backend.importKeyPair(type, changed, publicKey) }
-                }
+                val changed = dk.withCoefficient(index, (s + 1) % ML_KEM_Q)
+                assertFailsWith<IllegalArgumentException> { backend.importKeyPair(type, changed, publicKey) }
             }
+            // The same s modulo q, which 12 bits can hold for the small ones only.
+            val small = (0..lastOfS).first { dk.coefficient(it) + ML_KEM_Q <= 4095 }
+            val notReduced = dk.withCoefficient(small, dk.coefficient(small) + ML_KEM_Q)
+            assertFailsWith<IllegalArgumentException> { backend.importKeyPair(type, notReduced, publicKey) }
             val hash = KeccakSponge.sha3(32).apply { absorb(otherT) }.squeeze(32)
             val withOtherT = dk.copyOf(dk.size - 64 - publicKey.size) + otherT + hash + seed.copyOfRange(32, 64)
             assertFailsWith<IllegalArgumentException> { backend.importKeyPair(type, withOtherT, otherT) }
         }
+    }
+
+    /**
+     * What key generation makes has no coefficient of s or of e = t - A * s further from zero than eta1. The first
+     * coefficient of one of them is moved here step by step, and all that follows from it with it: exactly the keys that
+     * leave it within eta1 are taken.
+     */
+    @Test
+    fun theNoiseOfAnExpandedKeyIsWithinItsBound() = runTest {
+        for ((type, eta1) in mapOf(KeyType.ML_KEM_512 to 3, KeyType.ML_KEM_768 to 2, KeyType.ML_KEM_1024 to 2)) {
+            for (inS in listOf(true, false)) {
+                val taken = (-2 * eta1..2 * eta1).count { shift ->
+                    val dk = keyWithOtherNoise(type, shift, inS)
+                    val publicKey = dk.copyOfRange(dk.size - 64 - type.publicKeyLength, dk.size - 64)
+                    try {
+                        backend.importKeyPair(type, dk, publicKey)
+                        true
+                    } catch (_: IllegalArgumentException) {
+                        false
+                    }
+                }
+                assertEquals(2 * eta1 + 1, taken, "$type, ${if (inS) "s" else "e"}")
+            }
+        }
+    }
+
+    /** The expanded key of [seed] with [shift] added to the first coefficient of s or of e: another key, with its hash. */
+    private fun keyWithOtherNoise(type: KeyType, shift: Int, inS: Boolean): ByteArray {
+        val dk = expandedKey(type, seed)
+        val k = (dk.size - 96) / 768
+        val polynomial = IntArray(N)
+        fun add(index: Int, change: (Int) -> Int) {
+            unpackBits(dk, 384 * index, width = 12, into = polynomial)
+            for (i in polynomial.indices) polynomial[i] = (polynomial[i] + change(i)).mod(ML_KEM_Q)
+            packBits(polynomial, width = 12, dk, 384 * index)
+        }
+        // The NTT of a constant has it in every other place (FIPS 203 Algorithm 9), and multiplies by it.
+        add(if (inS) 0 else k) { i -> if (i % 2 == 0) shift else 0 }
+        if (inS) {
+            val rho = dk.copyOfRange(768 * k, 768 * k + 32)
+            val entry = IntArray(N)
+            for (row in 0 until k) {
+                sampleNtt(KeccakSponge.shake128(), rho + byteArrayOf(0, row.toByte()), ByteArray(168), entry)
+                add(k + row) { i -> shift * entry[i] }
+            }
+        }
+        val hash = KeccakSponge.sha3(32).apply { absorb(dk, 384 * k, 384 * k + 32) }
+        hash.squeeze(dk, 768 * k + 32, 32)
+        return dk
     }
 
     /** The key keeps the encoding it was given, and the arguments of every operation stay as they were. */

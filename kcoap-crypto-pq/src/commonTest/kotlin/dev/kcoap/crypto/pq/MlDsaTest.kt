@@ -1,6 +1,8 @@
 package dev.kcoap.crypto.pq
 
 import dev.kcoap.common.hexToBytes
+import dev.kcoap.common.toHex
+import dev.kcoap.crypto.HashAlgorithm
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
@@ -66,6 +68,18 @@ class MlDsaTest {
         val a = backend.sign(SignatureAlgorithm.ML_DSA_44, key, message)
         val b = backend.sign(SignatureAlgorithm.ML_DSA_44, key, message)
         assertFalse(a.contentEquals(b))
+    }
+
+    /**
+     * ExpandMask (FIPS 204 Algorithm 34) counts the polynomials of y with two bytes. ML-DSA-87 needs the second from its
+     * 37th round on, which one of some 50,000 signatures gets to, and this is one.
+     */
+    @Test
+    fun aSignatureOfManyRoundsIsRight() = runTest {
+        val vector = SignatureOfManyRounds
+        val key = SoftwarePrivateKey(vector.algorithm.keyType, vector.seed)
+        val signature = scriptedBackend(ByteArray(32)).sign(vector.algorithm, key, vector.message)
+        assertEquals(vector.SIGNATURE_SHA256, backend.digest(HashAlgorithm.SHA_256, signature).toHex())
     }
 
     /** FIPS 204 §3.6.2: a signature of another length is wrong, and a key of another length an error of the caller. */
