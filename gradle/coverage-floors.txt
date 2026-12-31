@@ -21,7 +21,7 @@ kcoap-crypto                                 96       91
 kcoap-crypto-default                         96       83
 kcoap-crypto-bc                              96       89
 kcoap-crypto-pq                              99       97
-kcoap-crypto-testsuite                       90       63  test-support
+kcoap-crypto-testsuite                       97       80  test-support
 kcoap-cbor                                   98       92
 kcoap-cose                                   97       87
 kcoap-transport                              98       91
