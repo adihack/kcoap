@@ -14,7 +14,7 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
-| `kcoap-cose` | RFC 9052 Appendix C and the other examples of the COSE Working Group, for one signer or recipient (56 messages); RFC 8392 Appendix A (every token); RFC 8613 C.4 (AAD), RFC 9529 credentials |
+| `kcoap-cose` | RFC 9052 Appendix C and the other examples of the COSE Working Group, for one signer or recipient (70 messages); RFC 8392 Appendix A (every token); RFC 9964 Appendix A.2 (ML-DSA; the signatures on the JVM); RFC 8613 C.4 (AAD), RFC 9529 credentials |
 | `kcoap-coap-message` | the example messages of RFC 7252 Appendix A, RFC 7641 Appendix A, RFC 7959 §3.4 and RFC 8323 (73 messages, written and read), the URIs of RFC 7252 Appendix B, RFC 8613 Appendix C messages (codec) |
 | `kcoap-coap` | the message flows of RFC 7959 §3.1 to §3.3, message by message with their block options; RFC 9177 §10 and Appendices A and B (Q-Block) |
 | `kcoap-oscore` | RFC 8613 Appendix C.1–C.8, every intermediate value, both sides |

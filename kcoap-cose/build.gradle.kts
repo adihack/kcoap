@@ -15,5 +15,9 @@ kotlin {
             // The examples of COSE and CWT need real signatures, HMAC and AES.
             implementation(project(":kcoap-crypto-default"))
         }
+        jvmTest.dependencies {
+            // The ML-DSA messages of RFC 9964.
+            implementation(project(":kcoap-crypto-bc"))
+        }
     }
 }

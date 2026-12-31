@@ -102,9 +102,12 @@ Tokens come without a tag, with the tag of their COSE message, or with tag 61 ar
 
 ## Tests
 
-Every example of the [COSE Working Group](https://github.com/cose-wg/Examples) for one signer or recipient, 56 with those
+The examples of the [COSE Working Group](https://github.com/cose-wg/Examples) for one signer or recipient, 70 with those
 of RFC 9052 Appendix C: verified, recreated byte for byte where the algorithm allows it, or refused for the reason that
-`CoseVectorsTest` names. RFC 8392 Appendix A, every token (`Rfc8392VectorsTest`). RFC 8613 Appendix C (AAD) and RFC 9529
+`CoseVectorsTest` names. Six are left out: five tokens, which come from RFC 8392 itself, and a hash-based signature.
+
+RFC 8392 Appendix A, every token (`Rfc8392VectorsTest`). RFC 9964 Appendix A.2, the messages with ML-DSA: read on every
+target, and verified on the JVM only, with Bouncy Castle (`Rfc9964SignaturesTest`). RFC 8613 Appendix C (AAD) and RFC 9529
 (credentials; its PK_R for the sign bit).
 
 python-cwt 4.0.0 and pycose 1.1.0 read what kcoap writes, and the other way round: signed, MACed and encrypted tokens and

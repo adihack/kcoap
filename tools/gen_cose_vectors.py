@@ -1,10 +1,10 @@
 """Extract the COSE_Sign1, COSE_Mac0 and COSE_Encrypt0 messages of the COSE Working Group's examples
-(https://github.com/cose-wg/Examples, Unlicense) and the tokens of RFC 8392 Appendix A into Kotlin test sources.
+(https://github.com/cose-wg/Examples, Unlicense), the tokens of RFC 8392 Appendix A and the ML-DSA messages of RFC 9964
+Appendix A.2 into Kotlin test sources.
 
-Usage: python3 -I gen_cose_vectors.py --list
-       python3 -I gen_cose_vectors.py <dir-with-examples-and-rfc-txt> <output-kotlin-dir> <examples-commit>
+Usage: python3 -I gen_cose_vectors.py <dir-with-all-examples> <dir-with-rfc-txt> <output-kotlin-dir> <examples-commit>
 
-The first form lists the examples that the second one reads, for regen-cose-vectors.sh to download.
+It takes every example that is such a message, but for those in LEFT_OUT.
 """
 import base64
 import json
@@ -12,31 +12,30 @@ import re
 import sys
 from pathlib import Path
 
-EXAMPLES = [
-    *(f"sign1-tests/sign-{n}" for n in ("pass-01", "pass-02", "pass-03", *(f"fail-0{i}" for i in (1, 2, 3, 4, 6, 7)))),
-    *(f"ecdsa-examples/ecdsa-sig-0{i}" for i in range(1, 5)),
-    *(f"eddsa-examples/eddsa-sig-0{i}" for i in (1, 2)),
-    "RFC8152/Appendix_C_2_1",
-    "mac0-tests/HMac-01",
-    *(f"mac0-tests/mac-{n}" for n in ("pass-01", "pass-02", "pass-03", *(f"fail-0{i}" for i in (1, 2, 3, 4, 6, 7)))),
-    *(f"hmac-examples/HMac-enc-0{i}" for i in range(1, 6)),
-    "RFC8152/Appendix_C_6_1",
-    "encrypted-tests/aes-gcm-01",
-    *(f"encrypted-tests/enc-{n}" for n in ("pass-01", "pass-02", "pass-03", *(f"fail-0{i}" for i in (1, 2, 3, 4, 6, 7)))),
-    *(f"aes-gcm-examples/aes-gcm-enc-0{i}" for i in range(1, 5)),
-    *(f"aes-ccm-examples/aes-ccm-enc-0{i}" for i in range(1, 9)),
-    "RFC8152/Appendix_C_4_1",
-    "RFC8152/Appendix_C_4_2",
-]
-# The examples of RFC 8152 that RFC 9052, which replaces it, still has (C.2.1, C.4.1, C.4.2, C.6.1).
-IN_RFC_9052 = [e for e in EXAMPLES if e.startswith("RFC8152/")]
+KINDS = ("sign0", "mac0", "encrypted")
+LEFT_OUT = {
+    # RFC 8392 has them too, and those are read from its text: the examples differ from it.
+    "CWT/A_3", "CWT/A_4", "CWT/A_5", "CWT/A_6", "CWT/A_7",
+    # A hash-based signature (HSS-LMS, RFC 8778). Its key has no form in RFC 9053.
+    "hashsig/hsssig-sig-01",
+}
 CONTENT = "This is the content."
 WIDTH = 96
 
-if sys.argv[1] == "--list":
-    print("\n".join(EXAMPLES))
-    sys.exit()
-src, out, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+src, rfcs, out, commit = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+
+
+def is_message(path):
+    given = json.loads(path.read_text()).get("input", {})
+    return any(kind in given for kind in KINDS)
+
+
+FOUND = sorted(str(path.relative_to(src).with_suffix("")) for path in src.rglob("*.json") if is_message(path))
+assert LEFT_OUT <= set(FOUND), LEFT_OUT - set(FOUND)
+EXAMPLES = [name for name in FOUND if name not in LEFT_OUT]
+# The examples of RFC 8152 that RFC 9052, which replaces it, still has (C.2.1, C.4.1, C.4.2, C.6.1).
+IN_RFC_9052 = [name for name in EXAMPLES if name.startswith("RFC8152/")]
+assert len(IN_RFC_9052) == 4, IN_RFC_9052
 
 
 def base64url(text):
@@ -73,7 +72,7 @@ def example(name):
     doc = json.loads((src / f"{name}.json").read_text())
     given, steps = doc["input"], doc["intermediates"]
     assert given["plaintext"] == CONTENT, name
-    kind = next(k for k in ("sign0", "mac0", "encrypted") if k in given)
+    kind = next(k for k in KINDS if k in given)
     message = given[kind]
     if kind == "sign0":
         key, private, structure = cose_key(message["key"]), field(message["key"], "d"), steps["ToBeSign_hex"]
@@ -108,7 +107,7 @@ def compact(text):
 
 # The RFC gives its examples in diagnostic notation only: each byte string of the message has to be there, in
 # hexadecimal or as the text it is. The first one is the protected bucket, which the RFC writes as a map.
-appendix = compact(strip_pages((src / "rfc9052.txt").read_text()))
+appendix = compact(strip_pages((rfcs / "rfc9052.txt").read_text()))
 for name in IN_RFC_9052:
     diagnostic = json.loads((src / f"{name}.json").read_text())["output"]["cbor_diag"]
     for value in re.findall(r"h'([0-9A-Fa-f]*)'", diagnostic)[1:]:
@@ -155,7 +154,7 @@ internal const val EXAMPLE_CONTENT: String = "{CONTENT}"
 """)
 
 # ---------------------------------------------------------------- RFC 8392 Appendix A
-text = strip_pages((src / "rfc8392.txt").read_text())
+text = strip_pages((rfcs / "rfc8392.txt").read_text())
 FIGURES = [
     ("CLAIMS", 2, "A.1: a claims set with all seven claims, the payload of A.3 to A.6."),
     ("KEY_128", 4, "A.2.1: the COSE_Key of the 128-bit symmetric key."),
@@ -180,4 +179,43 @@ package dev.kcoap.cose.vectors
 /** The examples of RFC 8392 Appendix A, in hexadecimal. */
 internal object Rfc8392Vectors {
 """ + "\n\n".join(values) + "\n}\n")
-print("cose", {k: len(v) for k, v in rows.items()}, "rfc8392", len(values))
+
+# ---------------------------------------------------------------- RFC 9964 Appendix A.2
+text = (rfcs / "rfc9964.txt").read_text()
+text = text[text.rindex("\nA.2.  COSE\n"):text.rindex("\nAcknowledgments\n")]
+messages = []
+for block, algorithm in re.findall(r"\n(\{\n.*?\n\})\n\n +Figure \d+: (ML_DSA_\d\d)\n", text, re.S):
+    # The RFC wraps the strings, which JSON does not allow.
+    given = json.loads(block.replace("\n", ""))
+    # The COSE_Key has the private seed as its last parameter, -2, which is no part of a public key.
+    private = "215820" + given["priv"]
+    assert given["key"][:2] == "a5" and given["key"].endswith(private) and len(given["priv"]) == 64, algorithm
+    key = "a4" + given["key"][2:-len(private)]
+    assert key.endswith(given["raw_public_key"]) and given["sign1"].endswith(given["raw_signature"]), algorithm
+    arguments = [given["sign1"], given["raw_to_be_signed"], key]
+    messages.append((algorithm, "\n".join(f"        {kotlin(a)}," for a in arguments)))
+assert [name for name, _ in messages] == ["ML_DSA_44", "ML_DSA_65", "ML_DSA_87"], messages
+rows_9964 = "\n".join(f"    Rfc9964Example(\n        SignatureAlgorithm.{n},\n{row}\n    )," for n, row in messages)
+(out / "Rfc9964Vectors.kt").write_text(f"""// Generated from the text of RFC 9964 by gen_cose_vectors.py. Do not edit by hand.
+package dev.kcoap.cose.vectors
+
+import dev.kcoap.crypto.SignatureAlgorithm
+
+/**
+ * A COSE_Sign1 message of RFC 9964 Appendix A.2, in hexadecimal.
+ *
+ * @property structure its Sig_structure.
+ * @property key the signer's public key as a COSE_Key, without the private seed that the RFC has in it.
+ */
+internal class Rfc9964Example(
+    val algorithm: SignatureAlgorithm,
+    val message: String,
+    val structure: String,
+    val key: String,
+)
+
+internal val RFC_9964_EXAMPLES: List<Rfc9964Example> = listOf(
+{rows_9964}
+)
+""")
+print("cose", {k: len(v) for k, v in rows.items()}, "rfc8392", len(values), "rfc9964", len(messages))
