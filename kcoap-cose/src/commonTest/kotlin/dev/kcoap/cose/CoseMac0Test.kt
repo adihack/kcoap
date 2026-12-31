@@ -96,6 +96,19 @@ class CoseMac0Test {
         assertRefused(Reason.CONTENT) { attached.verify(key, algorithm, crypto, detachedPayload = payload) }
     }
 
+    /** What is given and what is returned stays the caller's: changing it changes no message. */
+    @Test
+    fun arraysAreCopied() = runTest {
+        val algorithm = MacAlgorithm.HMAC_256_256
+        val key = keyFor(algorithm)
+        val given = payload.copyOf()
+        val message = CoseMac0.create(given, key, algorithm, crypto)
+        given.fill(0)
+        message.verify(key, algorithm, crypto).fill(0)
+        assertContentEquals(payload, message.verify(key, algorithm, crypto))
+        assertContentEquals(keyFor(algorithm), key)
+    }
+
     /** [message] with a tag of [length] bytes: the start of its own, and zeros behind it. */
     private fun withTag(message: CoseMac0, length: Int): CoseMac0 {
         val parts = (Cbor.decode(message.encode(isTagged = false)) as CborArray).items

@@ -91,6 +91,17 @@ class CoseHeadersTest {
         assertTrue("More than" in assertFailsWith<CborException> { CoseSign1.decode(message(large)) }.message!!)
     }
 
+    /** The number of items is bounded in the whole message, since nobody has authenticated its sender yet. */
+    @Test
+    fun aMessageOfVeryManyItemsIsNotRead() {
+        fun with(items: Int) = CborMap(99.toCbor() to CborArray(List(items) { 0.toCbor() }))
+        assertEquals(500, (CoseSign1.decode(message(encoded(CborMap(alg)), with(500))).headers[99] as CborArray).size)
+        val large = message(encoded(CborMap(alg)), with(2000))
+        for (decode in listOf<(ByteArray) -> Any>({ CoseSign1.decode(it) }, { CoseMac0.decode(it) })) {
+            assertTrue("More than" in assertFailsWith<CborException> { decode(large) }.message!!)
+        }
+    }
+
     /**
      * RFC 9052 §3.1: "if the application does not process the parameter, it is a fatal error in processing the
      * message".

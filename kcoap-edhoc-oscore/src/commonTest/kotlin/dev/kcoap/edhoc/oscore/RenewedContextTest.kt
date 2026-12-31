@@ -188,6 +188,23 @@ class RenewedContextTest {
         assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
     }
 
+    /** The same for a client that comes back with a renewed token, which is another credential of the same client. */
+    @Test
+    fun aContextFromAKeyUpdateIsReplacedByThatOfARenewedCredential() = runTest {
+        val contexts = InMemoryContextRepository()
+        val listener = OneContextPerCredential(contexts, clientOf = { "device-17" })
+        val session = session(Peers.create(crypto), ownId = 1)
+        val old = listener.establish(session, contexts)
+        session.keyUpdate(crypto.randomBytes(16))
+        val updated = session.oscoreContext(crypto)
+        contexts.remove(old)
+        contexts.addIfAbsent(updated)
+
+        val new = listener.establish(session(Peers.create(crypto), ownId = 2), contexts)
+
+        assertEquals(listOf(false, true), listOf(updated, new).map { contexts.has(it) })
+    }
+
     /** A Recipient ID that the repository gave to another client since is that client's. */
     @Test
     fun theContextOfAnotherClientWithTheSameRecipientIdStays() = runTest {

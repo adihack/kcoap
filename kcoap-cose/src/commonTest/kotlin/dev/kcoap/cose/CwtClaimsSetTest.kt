@@ -139,6 +139,10 @@ class CwtClaimsSetTest {
         assertContentEquals(byteArrayOf(1), claims.cwtId)
         assertContentEquals(byteArrayOf(1), claims.confirmationKeyId)
         assertEquals(listOf("a"), claims.audience)
+        val received = claims.encoded
+        val read = CwtClaimsSet.decode(received)
+        received.fill(0)
+        assertContentEquals(claims.encoded, read.encoded)
         assertEquals("a1", CwtClaimsSet(null, audience = listOf("a")).encoded.toHex().take(2))
         assertEquals("a1036161", CwtClaimsSet(null, audience = listOf("a")).encoded.toHex(), "one audience is a text")
         assertEquals(CborArray("a".toCbor(), "b".toCbor()), CwtClaimsSet(null, audience = audience).toCbor()[3])

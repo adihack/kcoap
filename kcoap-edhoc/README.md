@@ -207,7 +207,7 @@ val devices = X509PathValidator(
 ### Tokens: an issuer instead of a list
 
 A CBOR Web Token (CWT, RFC 8392) is a claims set with a peer's name and key that an issuer signed. It does what a
-certificate does, with one signature and in about 200 bytes. The issuer writes one for each peer, for example
+certificate does, with one signature and in about 220 bytes. The issuer writes one for each peer, for example
 when it is commissioned:
 
 ```kotlin

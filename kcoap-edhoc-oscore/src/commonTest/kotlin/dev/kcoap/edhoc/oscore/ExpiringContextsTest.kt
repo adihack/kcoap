@@ -114,12 +114,14 @@ class ExpiringContextsTest {
         val identifier = CredentialIdentifier.X509Chain(listOf(certificate))
         val context = contextOf(LocalCredential.signature(credential, identifier, pair.privateKey))
         val notAfter = credential.certificate!!.notAfter
-        val clock = SettableClock(notAfter)
-        val contexts = ExpiringContexts(InMemoryContextRepository(), clock)
-        assertTrue(contexts.addIfAbsent(context))
-        assertSame(context, contexts.find(context.recipientId, null))
-        clock.now = notAfter + 1.milliseconds
-        assertNull(contexts.find(context.recipientId, null))
+        for (tolerance in listOf(Duration.ZERO, 5.minutes)) {
+            val clock = SettableClock(notAfter + tolerance)
+            val contexts = ExpiringContexts(InMemoryContextRepository(), clock, tolerance)
+            assertTrue(contexts.addIfAbsent(context))
+            assertSame(context, contexts.find(context.recipientId, null))
+            clock.now += 1.milliseconds
+            assertNull(contexts.find(context.recipientId, null))
+        }
     }
 
     /** One without an end, one that nobody but the application knows, and one put in with `add`. */

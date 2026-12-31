@@ -229,6 +229,27 @@ class TrustedIssuersTest {
         same.trustedClaims(signedBy(new, issuerId))
         // A key without an ID takes any.
         trusting(issuer(new)).trustedClaims(signedBy(new, byteArrayOf(3)))
+        // A key of another type says less about a token than one that could have signed it, whichever is first.
+        val other = CwtIssuer("fleet.example", coseKeyOf(crypto.generateKeyPair(KeyType.P256), CoseCurve.P_256))
+        for (issuers in listOf(arrayOf(issuer(old), other), arrayOf(other, issuer(old)))) {
+            assertRefused(CwtRefusal.SIGNATURE, trusting(*issuers), signedBy(new, kid = null))
+        }
+    }
+
+    /** The same for a key that the issuer shares, which stays the caller's to wipe. */
+    @Test
+    fun aSharedKeyIsCopiedAndMayHaveAnId() = runTest {
+        val key = ByteArray(32) { it.toByte() }
+        suspend fun tokenOf(kid: ByteArray?) = Cwt.mac(claims, key, MacAlgorithm.HMAC_256_256, crypto, kid).encode()
+        val tokens = listOf(tokenOf(issuerId), tokenOf(null))
+        val foreign = tokenOf(byteArrayOf(3))
+        val given = key.copyOf()
+        val id = issuerId.copyOf()
+        val validator = trusting(CwtIssuer.withSharedKey("fleet.example", given, MacAlgorithm.HMAC_256_256, id))
+        given.fill(0)
+        id.fill(0)
+        for (token in tokens) validator.trustedClaims(token)
+        assertRefused(CwtRefusal.UNTRUSTED, validator, foreign, "an unknown key named")
     }
 
     /** RFC 7519 §4.1.4 and §4.1.5: valid while exp is after now, from nbf on, to the second. */
