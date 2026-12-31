@@ -9,7 +9,7 @@
 # Released Californium has no EDHOC. The source is pinned by commit, the base images by digest and the libraries by
 # hash; javac builds the five modules the peer needs in a few seconds, where Maven would download its plugins first.
 
-FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS build
+FROM eclipse-temurin:25-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
 
 RUN apk add --no-cache git
 
@@ -40,7 +40,7 @@ RUN cd /src && find peer element-connector/src/main californium-core/src/main sc
         cf-oscore/src/main cf-edhoc/src/main -name '*.java' > /sources.txt \
     && javac -nowarn -d /classes -cp '/jars/*' @/sources.txt
 
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 COPY --from=build /jars /jars
 COPY --from=build /classes /classes
