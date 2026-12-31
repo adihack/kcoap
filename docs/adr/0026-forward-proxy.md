@@ -44,6 +44,9 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 - **A client over UDP shows that it receives at its address first** (RFC 9175 §2.3): 4.01 with Echo, before a name is
   looked up. An OSCORE client must not act on an unprotected 4.01, so those requests go on without, but share a few
   places of their own, give way to everybody else and never take the place of a client that did show it.
+- **That holds for everything a forwarded request takes**, not for its place alone. The blocks of a body come before
+  the place, and the blocks of the answer and the observer after it, so these have places of their own for such
+  requests too. What deduplication remembers of one may go when room is short: its server refuses a copy.
 - **Places for requests in progress**: 128 in total, 16 per client, 8 per server. At a full limit that clients share,
   the oldest request of the client with the most gives way, if it has more than the newcomer would. So one client cannot
   shut the others out, and a quiet server cannot take all places. A UDP client counts by its address without the port,

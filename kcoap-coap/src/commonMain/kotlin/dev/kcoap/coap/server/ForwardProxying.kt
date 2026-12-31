@@ -147,6 +147,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         if (isUnverified && !hasOscore && config.verifiesClientAddresses) {
             return Route.Refused(server.challengeForwarding(inbound))
         }
+        // Not after its body came: its blocks would be kept for a request that goes nowhere.
+        if (isUnverified && config.maxUnverifiedExchanges == 0) {
+            return refused(limited(inbound.peer, Limit.PROXIED_EXCHANGES))
+        }
         return Route.Forward(ProxiedResource(this, request, hopLimit, isUnverified, server.root))
     }
 
@@ -350,7 +354,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             return if (hasOscore) error(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Too large to observe with") else once()
         }
         val link = context.link
-        if (hasOscore && (link == null || !server.hasPlaceFor(link, context.message.token))) return busy()
+        if (hasOscore && (link == null || !server.hasPlaceFor(link, context.message.token, resource))) return busy()
         // What the client observes on this token ends for it once this one is answered, and all of it if it is alone.
         val previous = (server.observations.of(context.peer, context.message.token)?.resource as? ProxiedResource)
             ?.observation

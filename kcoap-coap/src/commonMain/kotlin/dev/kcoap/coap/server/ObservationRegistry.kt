@@ -39,8 +39,8 @@ import kotlinx.coroutines.withContext
  * replaced on every change of that resource, so notifying the observers of a resource touches only them.
  * Once [close]d, after the server stopped, it takes no new observers. It keeps at most
  * [CoapServerConfig.maxObservers], [CoapServerConfig.maxObserversPerPeer] per client endpoint and
- * [CoapServerConfig.maxObserversPerResource] per resource, and with message security as many again that nothing
- * verified.
+ * [CoapServerConfig.maxObserversPerResource] per resource, and as many again of either kind that nothing verified: with
+ * message security, and behind a [ForwardProxy].
  */
 @OptIn(ExperimentalAtomicApi::class)
 internal class ObservationRegistry(private val server: CoapServer) {
@@ -125,8 +125,21 @@ internal class ObservationRegistry(private val server: CoapServer) {
      */
     private val strangers = if (server.config.security == null) verified else Share()
 
+    /**
+     * On a proxy, the observers whose address may be forged ([ProxiedResource.isUnverified]), apart from those that
+     * showed theirs for the same reason.
+     */
+    private val unverified = if (server.config.proxy == null) strangers else Share()
+    private val shares = setOf(verified, strangers, unverified)
+
     private fun shareOf(observation: ServerObservation): Share =
-        if (server.isStranger(observation.unprotected, observation.link)) strangers else verified
+        shareOf(observation.unprotected, observation.link, observation.resource)
+
+    private fun shareOf(unprotected: UnprotectedRequest?, link: PeerLink, resource: ObservableResource): Share = when {
+        (resource as? ProxiedResource)?.isUnverified == true -> unverified
+        server.isStranger(unprotected, link) -> strangers
+        else -> verified
+    }
 
     private var isClosed = false
 
@@ -207,11 +220,11 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     /**
      * What [register] would say now of a registration on [link] with [token] that message security did not verify,
-     * for a resource that nobody else observes; null when it would add it. For one that must not be answered as if it
+     * for [resource], which nobody else observes; null when it would add it. For one that must not be answered as if it
      * were none.
      */
-    suspend fun refusalNow(link: PeerLink, token: ByteArray): Registration? {
-        val share = if (server.isStranger(unprotected = null, link)) strangers else verified
+    suspend fun refusalNow(link: PeerLink, token: ByteArray, resource: ObservableResource): Registration? {
+        val share = shareOf(unprotected = null, link, resource)
         val key = ExchangeKey(link.peer, token.toHex())
         return lock.withLock {
             if (isClosed) Registration.CLOSED else refusal(key, identity = null, share)
@@ -287,7 +300,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         lock.withLock { byKey[ExchangeKey(peer, token.toHex())] }
 
     /** How many observers [peer] has, for tests. */
-    internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }
+    internal suspend fun count(peer: Endpoint): Int = lock.withLock { shares.sumOf { it.of(peer) } }
 
     /** RFC 7641 §3.2: a removed resource sends 4.04 to its observers and forgets them. */
     fun removed(resource: ObservableResource) {
@@ -308,7 +321,7 @@ internal class ObservationRegistry(private val server: CoapServer) {
         val dropped = lock.withLock {
             isClosed = true
             byResource.store(emptyMap())
-            for (share in setOf(verified, strangers)) share.clear()
+            for (share in shares) share.clear()
             size = 0
             byKey.values.toList().also { byKey.clear() }
         }

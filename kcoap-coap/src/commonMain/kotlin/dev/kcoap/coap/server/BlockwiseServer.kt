@@ -103,6 +103,9 @@ internal class BlockwiseServer(
         }
     }
 
+    /** Whether earlier blocks of the upload with [key] are here. */
+    suspend fun hasUpload(key: OperationKey, now: Duration): Boolean = lock.withLock { uploads.get(key, now) != null }
+
     /**
      * Processes one block of a Block1 transfer (RFC 7959 §2.5, Figures 7 and 9). A BERT block (RFC 8323 §6)
      * is a run of 1024-byte blocks starting at its number; it is acknowledged as BERT when [limits] allow
