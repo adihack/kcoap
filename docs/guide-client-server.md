@@ -653,7 +653,9 @@ suspend fun readThroughGateway(scope: CoroutineScope, port: Int, device: String)
 ```
 
 The client asks for the device's URI as if it reached it. Observing, transfers in blocks, the response cache, OSCORE and
-EDHOC work as without a proxy, and `PeerSecurity` keeps a protection for each server.
+EDHOC work as without a proxy, and `PeerSecurity` keeps a protection for each server. Over UDP a Non-confirmable `send`
+may be answered with the question for the client's address, which `CoapClient` answers by sending it again. If that
+question is lost, so is the update, and nobody hears of it: send what matters Confirmable.
 
 **Everybody who reaches the proxy reaches what its policy permits**, with the proxy's address and from inside your
 network. So:

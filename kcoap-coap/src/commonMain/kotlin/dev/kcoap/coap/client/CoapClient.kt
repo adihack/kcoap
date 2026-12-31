@@ -34,13 +34,16 @@ import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -263,6 +266,10 @@ public class CoapClient private constructor(
      * unless [dev.kcoap.coap.stack.TransmissionParameters.probingRate] says otherwise, since nothing tells that it gets
      * them: this waits for its turn. A resource that asks for fresh requests (RFC 9175 §2.3) needs a Confirmable one,
      * whose ACK can bring the Echo value.
+     *
+     * A [proxy][CoapClientConfig.proxy] over UDP may ask for that value too, before it forwards anything. Then a
+     * Non-confirmable request goes out again with it, after this returned, unless [CoapClientConfig.echoRetry] is off.
+     * If the question is lost the request is too, and nothing tells.
      *
      * @throws IllegalArgumentException for a request whose No-Response option leaves a class of responses open.
      */
@@ -698,6 +705,10 @@ public class CoapClient private constructor(
     ): CoapMessage? {
         val mode = if (request.options.wantsNoResponse) ResponseMode.Unwanted else ResponseMode.Single
         var echo = carried?.echo ?: keptEcho(peer, request).also { carried?.echo = it }
+        if (mode == ResponseMode.Unwanted && !confirmable && security == null && mayAskForAddress(peer)) {
+            sendOverhearing(peer, request, isRecognized, echo)
+            return null
+        }
         var repeats = 0
         while (true) {
             val exchange = openExchange(
@@ -712,6 +723,60 @@ public class CoapClient private constructor(
             log.debug { "4.01 with Echo from $peer; repeating the request with it" }
             carried?.echo = echo
             repeats++
+        }
+    }
+
+    /**
+     * Whether [peer] may answer a request that wants no response all the same, to find out if the client receives at
+     * its address: a proxy that did not forward it, which a `ForwardProxy` with `verifiesClientAddresses` is.
+     */
+    private fun mayAskForAddress(peer: Endpoint): Boolean =
+        config.proxy != null && config.echoRetry && !endpoint.capabilities(peer).verifiesAddress
+
+    /**
+     * Sends the Non-confirmable [request], which wants no response, and returns once it went out. If its peer asks for
+     * an Echo value in the time that a Confirmable one would wait for its ACK, the request goes out once more with
+     * that, or it would be lost, and every later one too.
+     */
+    private suspend fun sendOverhearing(
+        peer: Endpoint,
+        request: CoapMessage,
+        isRecognized: (Int) -> Boolean,
+        echo: BoundEcho?,
+    ) {
+        val mode = ResponseMode.Overheard(CompletableDeferred())
+        val exchange = openExchange(
+            peer, request, confirmable = false, mode, isRecognized = isRecognized, echo = echo, security = null,
+        )
+        var early: ChannelResult<CoapMessage>? = null
+        try {
+            withTimeoutOrNull(requestTimeout) {
+                select<Unit> {
+                    mode.wentOut.onAwait { }
+                    exchange.onReceiveCatching { early = it }
+                }
+            } ?: throw exchange.responseTimeout(requestTimeout)
+            early?.exceptionOrNull()?.let { throw it }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { exchange.cancel() }
+            throw e
+        }
+        endpoint.launchGuarded("repeat an update with the Echo value it was asked for") {
+            val wait = endpoint.parameters.run { ackTimeout * ackRandomFactor }
+            val response = try {
+                (early ?: withTimeoutOrNull(wait) { exchange.receiveCatching() })?.getOrNull()
+            } finally {
+                withContext(NonCancellable) { exchange.finish() }
+            }
+            val asked = response?.let { echoToReturn(exchange, it, repeats = 0) } ?: return@launchGuarded
+            try {
+                openExchange(
+                    peer, request, confirmable = false, ResponseMode.Unwanted, isRecognized = isRecognized,
+                    echo = asked, security = null,
+                )
+            } catch (e: CoapException) {
+                log.debug { "An update to $peer was not repeated with the Echo value it was asked for: ${e.message}" }
+            }
         }
     }
 

@@ -31,7 +31,8 @@ import kotlinx.coroutines.selects.SelectClause1
  * request's delivery ends comes from the link as a [DeliveryOutcome]: an ACK, perhaps with the response
  * piggybacked, a Reset or a timeout over datagrams, or a failure on any link, such as a closed connection.
  * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the
- * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Stream] keeps it open
+ * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody
+ * listens any longer, [ResponseMode.Stream] keeps it open
  * for every notification of an observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to
  * the inbox of a Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
  *
@@ -135,12 +136,12 @@ internal class ClientExchange(
 
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
-        ResponseMode.Single, ResponseMode.Unwanted -> Channel(Channel.CONFLATED)
+        ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> Channel(Channel.CONFLATED)
         ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
         is ResponseMode.Inbox -> null
     }
 
-    override val hearsOfSending: Boolean get() = mode == ResponseMode.Unwanted
+    override val hearsOfSending: Boolean get() = mode == ResponseMode.Unwanted || mode is ResponseMode.Overheard
 
     override suspend fun onOutcome(delivery: Delivery, outcome: DeliveryOutcome) {
         when (outcome) {
@@ -153,7 +154,7 @@ internal class ClientExchange(
                 // Also after a piggybacked response that failed verification: the ACK says that the request arrived.
                 if (mode == ResponseMode.Unwanted) finish()
             }
-            DeliveryOutcome.Sent -> finish()
+            DeliveryOutcome.Sent -> if (mode is ResponseMode.Overheard) mode.wentOut.complete(Unit) else finish()
             DeliveryOutcome.Rejected -> endUnanswered(
                 delivery,
                 CoapException("Request rejected with RST by $peer", CoapException.Reason.RESET),
@@ -341,7 +342,7 @@ internal class ClientExchange(
         log.debug { "Response ${response.code}" }
         hasVerifiedResponse = true
         when (mode) {
-            ResponseMode.Single, ResponseMode.Unwanted -> {
+            ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> {
                 close()
                 responses?.trySend(response)
                 responses?.close()
@@ -447,11 +448,11 @@ internal class ClientExchange(
     }
 
     /**
-     * Ends a [ResponseMode.Unwanted] exchange without a response. Its delivery stays with the link, so that a
+     * Ends an exchange whose response nobody wants, or no longer. Its delivery stays with the link, so that a
      * Non-confirmable request holds its NSTART slot for as long as PROBING_RATE asks, though nobody waits for it (RFC
      * 7252 §4.7).
      */
-    private suspend fun finish() {
+    suspend fun finish() {
         if (!isOpen) return
         close()
         responses?.close()

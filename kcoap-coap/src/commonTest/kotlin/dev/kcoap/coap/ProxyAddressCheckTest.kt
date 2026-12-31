@@ -10,6 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -58,6 +60,38 @@ class ProxyAddressCheckTest {
         val challenges =
             setup.stack.traffic.count { it.from == ProxyFixture.PROXY && it.message?.code == CoapCode.UNAUTHORIZED }
         assertEquals(1, challenges)
+    }
+
+    /**
+     * An update that wants no answer gets there as well (RFC 7967 §2.1): the client that sent it takes the proxy's
+     * question, though its call is over, and sends the update again. The address has to be shown once in an hour.
+     */
+    @Test
+    fun updatesWithoutAnAnswerPassTheCheckToo() = runTest {
+        for (isConfirmable in listOf(true, false)) {
+            val setup = proxied { }
+            val received = mutableListOf<String>()
+            setup.origin {
+                resource("r") {
+                    put {
+                        received += payloadAsText()
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val client = setup.client()
+            repeat(14) {
+                val update = CoapRequest.Builder(CoapCode.PUT, CoapUri.parse("coap://10.20.0.7/r")).payload("$it")
+                update.isConfirmable = isConfirmable
+                val before = setup.stack.now
+                assertNull(client.send(update.build()))
+                if (!isConfirmable) assertEquals(before, setup.stack.now, "it waits for nothing")
+                delay(10.minutes)
+            }
+            assertEquals(List(14) { "$it" }, received)
+            assertEquals(0, client.endpoint.stats().exchanges)
+            setup.assertIdle()
+        }
     }
 
     /** What may not be reached is said at once: it costs the servers nothing, and is no larger than the request. */
