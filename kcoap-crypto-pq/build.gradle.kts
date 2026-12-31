@@ -15,13 +15,13 @@ kotlin {
         commonTest.dependencies {
             // The classical backend the tests wrap, as an application does.
             implementation(project(":kcoap-crypto-default"))
-            // The conformance suites: the capability contract, and NIST's vectors.
+            // The conformance suites: the capability contract, and the vectors of NIST and Wycheproof.
             implementation(project(":kcoap-crypto-testsuite"))
             // Stress.run, for one backend on many threads.
             implementation(project(":kcoap-testkit"))
         }
         jvmTest.dependencies {
-            // An independent ML-KEM for differential tests, behind the same CryptoBackend, and its library
+            // An independent ML-KEM and ML-DSA for differential tests, behind the same CryptoBackend, and its library
             // for what that does not offer: the expanded private keys.
             implementation(project(":kcoap-crypto-bc"))
             implementation(libs.bouncycastle.prov)

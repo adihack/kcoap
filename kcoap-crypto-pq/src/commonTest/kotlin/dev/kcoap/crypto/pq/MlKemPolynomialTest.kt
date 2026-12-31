@@ -69,7 +69,7 @@ class MlKemPolynomialTest {
         }
     }
 
-    /** The sum of products of the largest coefficients that the KDoc allows does not leave the range of the reduction. */
+    /** The sum of products of the largest coefficients that the KDoc allows stays in the range of the reduction. */
     @Test
     fun fourProductsFitTheReduction() {
         val largest = (0 until 16).map { signs ->

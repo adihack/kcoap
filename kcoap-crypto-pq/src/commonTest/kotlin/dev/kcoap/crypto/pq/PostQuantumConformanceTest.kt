@@ -7,7 +7,7 @@ import dev.kcoap.crypto.testsuite.HostileInputConformanceTest
 
 /**
  * The backend keeps the capability contract on every target (kcoap-crypto-testsuite, ADR 0001): it answers yes for
- * ML-KEM and runs it, and every other question is the classical backend's.
+ * ML-KEM and ML-DSA and runs them, and every other question is the classical backend's.
  */
 class PostQuantumConformanceTest : CryptoBackendConformanceTest() {
     override fun createBackend(): CryptoBackend = PostQuantumCryptoBackend(DefaultCryptoBackend())

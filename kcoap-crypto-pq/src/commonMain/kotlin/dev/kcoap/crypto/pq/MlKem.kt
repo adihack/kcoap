@@ -143,9 +143,6 @@ internal enum class MlKem(
      * a buffer of [secrets].
      */
     internal fun expand(seed: ByteArray, secrets: Secrets): ByteArray {
-        require(seed.size == keyType.seedLength) {
-            "$keyType seed must be ${keyType.seedLength} bytes, got ${seed.size}"
-        }
         // (ρ, σ) = G(d || k)
         val g = secrets.sponge(KeccakSponge.sha3(64))
         g.absorb(seed, 0, 32)
@@ -180,7 +177,7 @@ internal enum class MlKem(
         return dk
     }
 
-    /** K-PKE.Encrypt (Algorithm 14): [m] under a checked [ek], with the noise from the last 32 bytes of [keyAndSeed]. */
+    /** K-PKE.Encrypt (Algorithm 14): [m] under a checked [ek], the noise from the last 32 bytes of [keyAndSeed]. */
     private fun encrypt(ek: ByteArray, m: ByteArray, keyAndSeed: ByteArray, ciphertext: ByteArray, secrets: Secrets) {
         val matrix = Matrix(ek, vectorLength)
         val noise = Noise(keyAndSeed, secrets)
