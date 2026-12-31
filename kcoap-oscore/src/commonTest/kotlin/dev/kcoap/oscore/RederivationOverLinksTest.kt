@@ -172,6 +172,9 @@ abstract class RederivationOverLinksTest {
 
         /** How many requests a client sent since the last call. */
         fun newRequests(): Int = wire.count { it.isRequest }.also { wire.clear() }
+
+        /** Whether the body of 5 blocks since the last call was in Q-Block, where not every block is answered. */
+        fun wasInQBlock(): Boolean = (wire.count { it.isResponse } < 5).also { wire.clear() }
     }
 
     private fun association() = ClientRederivation(clientParameters, crypto)
@@ -353,13 +356,10 @@ abstract class RederivationOverLinksTest {
         val big = body(5_000)
         val association = association()
         val client = setup.client(association, qBlock = QBlockMode.ASSUME_SUPPORTED)
-        val refused = assertFailsWith<CoapException> { client.put(setup.uri("/body"), big) }
-        assertEquals(CoapException.Reason.SECURITY, refused.reason)
-        assertTrue("send a request of one message first" in refused.message.orEmpty(), refused.message)
-        assertEquals(0, setup.newRequests())
-
-        client.post(setup.uri("/button"))
         assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), big).code)
+        assertEquals(false, setup.wasInQBlock(), "RFC 7959")
+        assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), big).code)
+        assertEquals(true, setup.wasInQBlock())
         assertContentEquals(big, client.get(setup.uri("/body")).payload)
 
         association.renew()
@@ -371,8 +371,11 @@ abstract class RederivationOverLinksTest {
         assertEquals(CoapCode.CHANGED, client.put(setup.uri("/body"), big).code)
         assertEquals(CoapCode.CHANGED, underWay.await())
 
+        assertEquals(true, setup.wasInQBlock())
+
         assertEquals(CoapCode.CHANGED, setup.client(qBlock = QBlockMode.PROBE).put(setup.uri("/body"), big).code)
-        assertEquals(3, setup.stored.size)
+        assertEquals(true, setup.wasInQBlock())
+        assertEquals(4, setup.stored.size)
         setup.stored.forEach { assertContentEquals(big, it) }
     }
 

@@ -420,7 +420,6 @@
 1 no-unused-imports build-logic/src/test/kotlin/InteropModeTest.kt
 1 no-unused-imports kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
 3 no-unused-imports kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/EdgeCaseTest.kt
-1 no-unused-imports kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/SecurityHooksTest.kt
 1 no-unused-imports kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/Rfc9529TraceTest.kt
 1 no-unused-imports kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreMessageSizeTest.kt
 1 semicolon kcoap-coap-message/src/commonTest/kotlin/dev/kcoap/coap/CoapModelTest.kt

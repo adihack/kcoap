@@ -142,18 +142,20 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `CoapException(UNVERIFIED_RESPONSE)`. A security layer that cannot protect a request it should throws
   instead of sending plaintext, and the client fails the request with `CoapException(SECURITY)`; plaintext is
   an explicit choice (`allowUnprotected`, the EDHOC path).
-- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets
-  the largest message the link carries unfragmented, and may suspend or send something of its own first;
-  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
-  OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
-  answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
+- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets the
+  largest message the link carries unfragmented, and may suspend or send something of its own first;
+  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC + OSCORE
+  needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified answer, and
+  message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
   (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. The messages of a
   Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
   holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
-  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
-  asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
-  all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
-  compiler asks a decorator for each.
+  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot
+  it asks once more, and gives the slot back if a new handshake came in between. If the layer cannot get the server
+  ready, as before the first request of OSCORE without a store ([ADR 0027](adr/0027-oscore-rederivation.md)), the body
+  goes with RFC 7959, whose blocks do wait for each other. A decorator of either interface passes all three on. The
+  SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the compiler asks a
+  decorator for each.
 - **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
   that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
   the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
@@ -490,7 +492,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
 | Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
 | `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
-| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
+| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent; but after a `MessageSecurityException` from `prepareBody` the body goes with RFC 7959, unless it registers an observation |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |

@@ -8,6 +8,7 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.BodyLease
 import dev.kcoap.coap.stack.BoundEcho
@@ -72,15 +73,17 @@ import kotlinx.coroutines.withContext
  * transport nothing is asked for again (Appendix B), so the inbox there has room for every block of the
  * largest body ([ExchangeInbox.forReliableBody]) and never drops one.
  *
- * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not
- * take Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with
- * RFC 7959 ([send] returns null), and [QBlockSupport.rejected] is told. A protected POST or PATCH is not sent again for
- * a Reset, which anyone can send, but fails with [CoapException.Reason.RESET]. Anything else counts first: a 2.31, a
- * 4.08 or a block shows that the server took Q-Block, so a later 4.02 rejected some other option and is the
- * answer. A 4.01 with Echo (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers
- * separately sends before its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers
- * the request acknowledged first, or comes while blocks are still unsent; one to a later block once all are sent is
- * the answer, since a server that rejects Q-Block had said so to the first.
+ * **Fallback.** A 4.02 or a Reset that answers a body before anything else did shows a server that does not take
+ * Q-Block after all; such a request was not processed (RFC 7252 §5.4.1), so it is sent again with RFC 7959 ([send]
+ * returns null), and [QBlockSupport.rejected] is told. A protected POST or PATCH is not sent again for a Reset, which
+ * anyone can send, but fails with [CoapException.Reason.RESET]. Anything else counts first: a 2.31, a 4.08 or a block
+ * shows that the server took Q-Block, so a later 4.02 rejected some other option and is the answer. A 4.01 with Echo
+ * (RFC 9175 §2.3) does not count. Nor does an Empty ACK by itself, which a server that answers separately sends before
+ * its 4.02 (RFC 7252 §5.2.2). After Empty ACKs alone a 4.02 rejects Q-Block when it answers the request acknowledged
+ * first, or comes while blocks are still unsent; one to a later block once all are sent is the answer, since a server
+ * that rejects Q-Block had said so to the first. A body that message security cannot get the server ready for goes with
+ * RFC 7959 as well: its messages wait for each other, so that the first one can bring what the others need, and message
+ * security decides on each of them whether it is sent (ADR 0008).
  *
  * **Echo.** A 4.01 with Echo to the request of a download, or to a Continue or a request for missing blocks,
  * has that request sent again once with the Echo value, which every later message of the body carries too. An upload
@@ -184,7 +187,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 support.rejected(peer, isProtected, outcome.reason, outcome.isVerified)
                 null
             }
-            is Outcome.Rfc7959 -> null
+            is Outcome.Rfc7959, Outcome.NotReady -> null
         }
     }
 
@@ -210,6 +213,7 @@ internal class QBlockClient(private val client: CoapClient) {
             }
             // The server answered with Block2: its other blocks are fetched with RFC 7959 only.
             is Outcome.Rfc7959 -> client.blockwise.complete(peer, outcome.followUps, outcome.first, confirmable)
+            Outcome.NotReady -> null
         }
     }
 
@@ -247,6 +251,9 @@ internal class QBlockClient(private val client: CoapClient) {
 
         /** The peer answered with a Block2 body: [first] block, then RFC 7959 follow-ups based on [followUps]. */
         class Rfc7959(val first: CoapMessage, val followUps: CoapMessage) : Outcome
+
+        /** Message security cannot get the peer ready for a body: nothing was sent, the request goes with RFC 7959. */
+        data object NotReady : Outcome
     }
 
     /**
@@ -370,7 +377,18 @@ internal class QBlockClient(private val client: CoapClient) {
             try {
                 val upload = uploadBlockSize()
                 val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
-                if (mode == BodyMode.NON || upload != null) prepare(request, leased.takeIf { mode == BodyMode.NON })
+                if (mode == BodyMode.NON || upload != null) {
+                    try {
+                        prepare(request, leased.takeIf { mode == BodyMode.NON })
+                    } catch (e: CoapException) {
+                        // Any other cause is a failure of what it sent, which would only fail once more. And RFC 7959
+                        // has no registration in blocks.
+                        val isRegistrationInBlocks = observer != null && upload != null
+                        if (e.cause !is MessageSecurityException || isRegistrationInBlocks) throw e
+                        logger.debug { "RFC 7959 for $method: ${e.message}" }
+                        return Outcome.NotReady
+                    }
+                }
                 if (upload != null) startUpload(upload) else startDownload()
                 while (true) {
                     outcome?.let { return it }

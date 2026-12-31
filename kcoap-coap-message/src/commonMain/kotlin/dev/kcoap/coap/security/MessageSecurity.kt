@@ -85,7 +85,9 @@ public interface ClientMessageSecurity {
      * @return whether [peer] can verify the body now; with [mayWait] true, false makes the client call again.
      * Its failures and time limits are those of [protectRequest].
      *
-     * @throws MessageSecurityException when the body cannot be protected so that [peer] verifies it.
+     * @throws MessageSecurityException when the body cannot be protected so that [peer] verifies it. kcoap-coap's
+     *   client then sends the request with RFC 7959, whose first message can bring what the others need, and
+     *   [protectRequest] says for each of them whether it can go.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean
