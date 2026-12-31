@@ -111,8 +111,8 @@ public interface ClientMessageSecurity {
      * It must change nothing, send nothing and take no sequence number. An exception counts as null, and
      * [protectRequest] says then what is wrong. A decorator passes it on, and one that chooses between layers asks the
      * one [protectRequest] would choose: a wrong scope here hands one context's responses to another. What the cache
-     * stores it files under [ProtectedRequest.cacheScope], an Echo value goes out only if that is the same, and nobody
-     * joins a registration that went out in another.
+     * stores it files under [ProtectedRequest.cacheScope], an Echo value goes out only if that is the same, and a
+     * registration is joined by those who would go out in the scope that it went out in.
      */
     @Throws(MessageSecurityException::class, CancellationException::class)
     public suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? = null

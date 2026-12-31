@@ -308,6 +308,26 @@ abstract class RederivationOverLinksTest {
         assertEquals(listOf("0", "1"), values, "nothing on the registration before")
     }
 
+    /**
+     * RFC 7641 §3.1: a client MUST NOT register more than once. The registration that brings the context goes out in
+     * another one than its collector found, and it is the one that later collectors join.
+     */
+    @Test
+    fun rfc7641Section3_1CollectorsShareTheRegistrationThatBroughtTheContext() = test { setup ->
+        val client = setup.client()
+        val collected = List(3) { mutableListOf<String>() }
+        for (values in collected) {
+            backgroundScope.launch { client.observe(setup.uri("/counter")).collect { values += it.payloadAsText() } }
+            delay(1.seconds)
+        }
+        assertEquals(1, setup.counter.observerCount)
+
+        setup.counter.change()
+        delay(1.seconds)
+
+        assertEquals(List(3) { listOf("0", "1") }, collected)
+    }
+
     /** RFC 9175 §2.3: a resource that wants fresh requests asks once more, and the client answers both. */
     @Test
     fun rfc8613AppendixB2AResourceMayAskForFreshnessAsWell() = test { setup ->
