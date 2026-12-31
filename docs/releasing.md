@@ -242,7 +242,7 @@ them, so a bad one could change them. The version moves with the image, which is
 ### Build provenance
 
 The `attest` job has GitHub sign a statement that this workflow built these files, at which commit and tag. It covers the
-jars, klibs, POMs and module files of the Maven Central deployment, not the sources and javadoc jars, and not what
+jars, archives, POMs and module files of the Maven Central deployment, not the sources and javadoc jars, and not what
 is on GitHub Packages, which another job compiles again. Anybody can check a file with the GitHub CLI:
 
 ```bash
@@ -280,6 +280,28 @@ And `kcoap-bom`, the bill of materials, which applies `kcoap.bom`: a Java platfo
 coordinates scheme and POM, whose constraints are the multiplatform and JVM artifacts of every published module,
 generated from the modules that apply `kcoap.publishing` and checked by `verifyBomConstraints`
 ([ADR 0016](adr/0016-bom-from-published-modules.md)). It has no code, so no ABI dumps and no API reference page.
+
+A module has two publications ([ADR 0024](adr/0024-kotlin-archives.md)): the module itself, whose `.kar.xz` archive
+holds what every target but the JVM needs, and `<module>-jvm` with the jar for the JVM and Android.
+
+### Maven Central's limits
+
+A publisher may put 1,167 files, 78 MB and 7 releases on Maven Central in a calendar month. That was in December 2026,
+on [Sonatype's page](https://central.sonatype.org/publish/maven-central-publishing-limits/); the numbers can change,
+and the *Usage Center* in the Central Portal (under *Publishing*) has the current ones and what is used. A release of
+kcoap has about 760 files, so **one fits into a month and two do not**. This counts them, each with its signature and
+two checksums:
+
+```bash
+./gradlew publishToMavenLocal -Dmaven.repo.local=<an empty directory>
+echo $(( 4 * $(find <that directory>/dev/kcoap -type f ! -name 'maven-metadata*' | wc -l) ))
+```
+
+Going over a limit starts a grace period of 30 days. When it has ended, Maven Central refuses releases that go over
+the limit, and there is a new grace period only after two months in a row within the limits. 0.1.0 used one up with
+its 2,788 files in November 2026. So before a second release in a month, for example after a security report, look at
+the Usage Center. If the release does not fit, write to central-support@sonatype.com before publishing: open source
+projects can ask for a higher limit.
 
 ## ABI dumps
 

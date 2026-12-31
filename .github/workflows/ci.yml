@@ -272,6 +272,40 @@ jobs:
           name: android-device-${{ matrix.level }}
           path: build/android/
 
+  kmp-consumer:
+    name: Multiplatform consumer (kcoap's archives on every target, ${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            tasks: build
+          # Releases are built on a Mac, so the archives it writes are used here too. An iPhone's test program is
+          # linked, and nothing here can run it.
+          - system: macOS
+            runner: macos-latest
+            tasks: build linkDebugTestIosArm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/image-jdk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # kcoap from this commit into ~/.m2, where samples/kmp-consumer, a build of its own, takes it. kcoap publishes one
+      # archive per module for every target but the JVM (docs/adr/0024-kotlin-archives.md), which kcoap's own build and
+      # tests never read. build compiles the sample for every target, runs its tests on those that the runner can run,
+      # and fails when one of these ran none (verifyTourRan).
+      - run: ./gradlew --console=plain publishToMavenLocal
+      - run: ./gradlew --console=plain -p samples/kmp-consumer ${{ matrix.tasks }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: kmp-consumer-${{ matrix.system }}
+          path: samples/kmp-consumer/build/reports/
+
   jvm-consumer:
     name: JVM consumer (kcoap-bom from Maven Local, CoAP, OSCORE and EDHOC on loopback)
     runs-on: ubuntu-latest

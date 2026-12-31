@@ -106,7 +106,7 @@ jobs:
   publish-central:
     name: Upload to Maven Central
     needs: [notes, test]
-    # Apple artifacts (iOS, macOS klibs) can only be built on macOS; the same host builds the rest.
+    # What is for iOS and macOS can only be built on macOS; the same host builds the rest.
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -137,7 +137,7 @@ jobs:
           ./gradlew publishToMavenCentral -Pkcoap.version="$KCOAP_VERSION"
           echo "The Central deployment of $KCOAP_VERSION is uploaded, not published: publish it in the Central Portal (docs/releasing.md). If an earlier attempt of this release left one, drop that one." >> "$GITHUB_STEP_SUMMARY"
       # For the attest job, from the bundle that was uploaded. Without the sources, the empty javadoc jars and the
-      # signatures there are about 400 files; an attestation takes 1024. A failure here shows, but does not stop the
+      # signatures there are about 100 files; an attestation takes 1024. A failure here shows, but does not stop the
       # release: a new attempt of this job would upload everything again.
       - id: checksums
         name: Checksums of what was uploaded
@@ -147,7 +147,7 @@ jobs:
           mkdir "$RUNNER_TEMP/bundle"
           unzip -q build/publish/*.zip -d "$RUNNER_TEMP/bundle"
           cd "$RUNNER_TEMP/bundle"
-          find dev -type f \( -name '*.jar' -o -name '*.klib' -o -name '*.pom' -o -name '*.module' \) \
+          find dev -type f \( -name '*.jar' -o -name '*.kar.xz' -o -name '*.pom' -o -name '*.module' \) \
               ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec shasum -a 256 {} + > "$RUNNER_TEMP/checksums.txt"
           wc -l "$RUNNER_TEMP/checksums.txt"
           test -s "$RUNNER_TEMP/checksums.txt"

@@ -176,6 +176,7 @@ run leaves it out nor `-Pkcoap.interop=required` watches it.
 ```
 
 The sample consumers are builds of their own, against `./gradlew publishToMavenLocal`:
+`./gradlew -p samples/kmp-consumer build` ([samples/kmp-consumer](../samples/kmp-consumer/README.md)),
 `./gradlew -p samples/jvm-consumer build run` and, from the POMs alone, `./gradlew -p samples/jvm-consumer/pom-only
 build run` ([samples/jvm-consumer](../samples/jvm-consumer/README.md)),
 `./gradlew -p samples/js-consumer build` with `-Pkcoap.browser=<browser command>` for its browser run
@@ -340,6 +341,7 @@ Three more workflows do not need a build either: the [test vectors](#1-rfc-test-
 | API reference | Linux | `dokkaGenerate` |
 | Android consumer | Linux, with the runner's Android SDK | `publishToMavenLocal`, then [samples/android-consumer](../samples/android-consumer/README.md), a build of its own: `assembleRelease lint test` with AGP 9.4.1 at minSdk 26, R8 on the release variants of both flavors (classical, post-quantum) with no app rules, lint on the default variant, and the unit tests, which run the sample's tour on the JVM (PL-1); it also builds the app with kcoap's own tests |
 | Android device | Linux, with KVM; one job for each of the API levels 26, 29, 33 and 36 | `scripts/android-emulator <level> scripts/android-device-tests` with the apps of the job before: [kcoap's tests on the device](#on-an-android-device), then the sample in both flavors as R8 shrank it (PL-2) |
+| Multiplatform consumer | Linux, and macOS | `publishToMavenLocal`, then [samples/kmp-consumer](../samples/kmp-consumer/README.md), a build of its own for every target of kcoap: `build`, which compiles for all of them against the published archives, runs EDHOC and OSCORE over CoAP in memory and over UDP, and WebSockets, and fails when a target that the runner can run did not (`verifyTourRan`). On Linux that is the JVM, js, wasmJs and linuxX64, on macOS the JVM, js, wasmJs, macosArm64 and the iOS simulator; there it also links the test program for an iPhone |
 | JVM consumer | Linux | `publishToMavenLocal`, then [samples/jvm-consumer](../samples/jvm-consumer/README.md), a build of its own through `kcoap-bom` alone: `build run`, where `verifyKcoapFromBom` fails when a kcoap module on the runtime classpath has a version the BOM does not set, and `run` executes getting started's tour (a CoAP GET, an OSCORE GET, EDHOC then OSCORE over UDP on loopback) compiled to Java 17 bytecode; then the same program from the POMs alone, as Maven reads them (`pom-only`), where a POM dependency that is missing, has the wrong scope or names a multiplatform root artifact fails it (WP-P1) |
 
 Every job has a time limit well above its slowest run, and a token that can only read. Test reports are uploaded as

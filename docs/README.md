@@ -28,6 +28,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [EDHOC with OSCORE over CoAP](../kcoap-edhoc-oscore/README.md) | The EDHOC resource and server, the client handshake, the combined request and what handlers learn about the peer |
 | [JVM application](../samples/jvm-consumer/README.md) | A sample application through `kcoap-bom` that runs getting started's tour: CoAP, OSCORE and EDHOC over UDP on loopback |
 | [Android app](../samples/android-consumer/README.md) | A sample app at minSdk 26 with R8, what an app needs, and the API-level findings for kcoap's libraries |
+| [Multiplatform library](../samples/kmp-consumer/README.md) | A sample library for all of kcoap's targets, with a client and a server in common code and tests that run them on each |
 | [Browser page](../samples/js-consumer/README.md) | A sample page with OSCORE over CoAP over WebSockets, keys new for each page load, and the size of its production bundle |
 | [Browsers](architecture.md#browsers) | What runs in a browser, how it reaches UDP devices through a WebSocket proxy, and what WebCrypto lacks |
 | [Mobile lifecycle](platforms.md#mobile-lifecycle) | What kcoap does when a phone suspends the app or changes networks, and what the app must do on Android and iOS |
@@ -64,6 +65,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0021](adr/0021-fresh-requests.md) | A resource asks for fresh requests, which the server and the client settle with an Echo value |
 | [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
+| [ADR 0024](adr/0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, within Maven Central's limits |
 
 ## Protocol compliance and interop
 
