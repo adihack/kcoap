@@ -137,7 +137,7 @@ The TLS tests are on the JVM and on [Android emulators](../docs/testing.md#on-an
 test writes in DER. `TlsStreamTest` runs two `TlsStream`s against
 each other in memory: records in single bytes, cut off, changed and too long, new keys and renegotiations, a handshake
 that stalls, client certificates and resumed sessions. It runs for every pair of the JDK's TLS and Android's, which is
-Conscrypt built for a JVM (2.5.2, a test dependency; skipped where its native library does not load, and required on
+Conscrypt built for a JVM (2.10.0, a test dependency; skipped where its native library does not load, and required on
 Linux x86-64). `AndroidTlsTest` has the connector and the listener on it, and that certificates are not checked on the
 caller's thread, and `TlsEngineStatesTest` what older versions of its engine say. `KtorTlsConnectorTest` has the
 connector against the JDK's `SSLSocket`: TLS 1.2 and 1.3 with ECDSA and RSA, the validated path, untrusted,
