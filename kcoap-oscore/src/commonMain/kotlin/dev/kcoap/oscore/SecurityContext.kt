@@ -205,6 +205,9 @@ public class SecurityContext private constructor(
      */
     private var pendingEcho: ByteArray? = null
 
+    /** The highest Partial IV of the requests that were answered with the [pendingEcho] instead of being processed. */
+    private var highestChallenged: Long = -1
+
     /** Whether [sequence] from the peer was already accepted (or is too old for the window). */
     internal suspend fun isReplay(sequence: Long): Boolean = recipientLock.withLock { replayWindow.isReplay(sequence) }
 
@@ -220,17 +223,22 @@ public class SecurityContext private constructor(
     /**
      * Admits an authenticated request with Partial IV [sequence] and inner Echo [echo] (RFC 8613 §7.4,
      * Appendix B.1.2). Checking and updating the replay window is atomic.
+     *
+     * Appendix B.1.2 makes the Partial IV of the request that proves its freshness the lower limit of the window. That
+     * of a request that was challenged before is one as well: its client was told that it was not processed, and sends
+     * it again, so that whoever recorded it must not get it processed too.
      */
     internal suspend fun admit(sequence: Long, echo: ByteArray?): Admission = recipientLock.withLock {
         val admission = when {
             isFresh -> if (replayWindow.accept(sequence)) Admission.Accepted else Admission.Replay
             echo != null && pendingEcho?.let { constantTimeEquals(it, echo) } == true -> {
-                replayWindow.initializeAt(sequence)
+                replayWindow.initializeAt(maxOf(sequence, highestChallenged))
                 isFresh = true
                 pendingEcho = null
                 Admission.Accepted
             }
             else -> {
+                highestChallenged = maxOf(highestChallenged, sequence)
                 val outstanding = pendingEcho ?: crypto.randomBytes(ECHO_LENGTH).also { pendingEcho = it }
                 Admission.Challenge(outstanding.copyOf())
             }

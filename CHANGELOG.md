@@ -117,6 +117,10 @@ OSCORE (kcoap-oscore):
   context that was derived twice used nonces twice even without a restart. A context now fails when its store holds
   another value than its own. *Migration:* give each server a store of its own, such as a directory. Where two of them
   shared one, make new keys as well, since an empty store starts at zero and the number in the old one may be too low.
+- **After a restart, a server with a durable `SequenceNumberStore` could run a request twice.** It asks the client to
+  prove first that it is there (RFC 8613 Appendix B.1.2). A request that it had answered in that way, and that the
+  client then sent again, could still run when somebody sent a recorded copy of it, if an earlier request brought the
+  proof.
 - **A client whose security context was removed or replaced went on receiving notifications**, protected with the old
   one, and the rest of a Q-Block body. Its observations and such a body end now, without a message to it ([revoking a
   client](docs/guide-client-server.md#revoking-a-client)). (also kcoap-coap)
