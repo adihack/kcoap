@@ -10,6 +10,10 @@ The default `CryptoBackend`, on [cryptography-kotlin](https://github.com/whyoleg
 | `linuxX64`, `linuxArm64` | OpenSSL 3 (prebuilt, linked in) |
 | `js`, `wasmJs` (browsers, Node.js) | WebCrypto |
 
+On Linux the OpenSSL in your program reads the system's `/etc/ssl/openssl.cnf` if there is one. Where that file allows FIPS
+algorithms only, `supports` says no to everything but SHAKE256, and OSCORE and EDHOC fail. Start the program with
+`OPENSSL_CONF=/dev/null` in its environment there.
+
 ```kotlin
 val crypto = DefaultCryptoBackend()
 // A durable SequenceNumberStore for pre-shared keys: see kcoap-oscore/README.md.

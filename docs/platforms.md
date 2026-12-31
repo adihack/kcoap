@@ -110,7 +110,7 @@ started](getting-started.md#add-kcoap-to-a-build) shows. What the file needs of 
 |---|---|---|
 | System | a 64-bit one with glibc 2.25 or newer, such as Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS (`dpkg --print-architecture` says `arm64`) | the symbols that the program asks for: `getentropy`, for OpenSSL, is of 2.25. In an emulator kcoap's tests ran with the glibc of 2.25, 2.27 and 2.39; with 2.23 those that link OpenSSL do not start. Not musl, so not Alpine or OpenWrt |
 | Libraries | glibc's own, `libgcc_s.so.1` and `libcrypt.so.1`, as on x64 | Debian and Ubuntu have them installed. Some other systems have `libcrypt.so.1` in a package of its own |
-| OpenSSL | nothing | 3.6.0 is linked in |
+| OpenSSL | nothing installed | 3.6.0 is linked in. As on x64, it reads the system's `/etc/ssl/openssl.cnf` if there is one. Where that file allows FIPS algorithms only, OSCORE and EDHOC fail: start the program with `OPENSSL_CONF=/dev/null` in its environment there |
 | Kernel | Linux 4.9 or newer | what Kotlin's toolchain is made for; the program says so itself. Not tried with a kernel that old |
 | Memory pages | 4, 16 or 64 KB | the parts of the program are aligned to 64 KB, which `scripts/linux-arm64-tests` reads from every test program; neither the emulator nor CI's machine would refuse one that is not. With 4 KB alignment a program would not start on a Raspberry Pi 5, whose usual kernel has pages of 16 KB |
 | Processor | any 64-bit ARM one (ARMv8.0-A) | the instructions beyond that are all in OpenSSL, such as those for AES and SHA and the vectors of SVE, and it asks the kernel first. A Raspberry Pi 4 and older ones have none for AES, so encryption is slower there |

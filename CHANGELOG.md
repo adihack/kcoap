@@ -191,8 +191,8 @@ TLS for `coaps+tcp`, JVM and Android (kcoap-transport-ktor):
   The chain now ends at a trust anchor. `CertificatePinner.publicKeySha256` was not affected.
 
 Every library that ships with kcoap is checked for known vulnerabilities each day now.
-[SECURITY.md](SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses) says why kcoap reaches none of the 61 in the
-OpenSSL that comes with it on Linux native, and how to replace that.
+[SECURITY.md](SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses) says what that means for the 61 in the OpenSSL
+that comes with it on Linux native, and how to replace that.
 
 ### Changed (breaking)
 
