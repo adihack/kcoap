@@ -59,7 +59,7 @@ use.
 | kotlinx-coroutines-test (`org.jetbrains.kotlinx:kotlinx-coroutines-test`) | 1.11.0 | Apache-2.0 | POM |
 | cryptography-kotlin (`dev.whyoleg.cryptography:*`) | 0.6.0 | Apache-2.0 | POM |
 | ktor (`io.ktor:*`) | 3.6.3 | Apache-2.0 | POM |
-| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.86 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
+| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.87 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
 
 These libraries bring others with them. The versions below are those kcoap's build resolves for the
 JVM; an application's build may resolve different ones.
@@ -172,9 +172,9 @@ None of these ship in kcoap's artifacts.
 |---|---|---|
 | Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`) | committed, unmodified | Apache-2.0, copyright the original authors (Gradle, Inc.); declared in the scripts' headers and in `META-INF/LICENSE` of the jar, which has no NOTICE file |
 | Gradle plugins: Kotlin, Kover, Dokka, vanniktech maven-publish | downloaded at build time | Apache-2.0 (POMs) |
-| animal-sniffer 1.28 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
+| animal-sniffer 1.30.0 (`checkAndroidApi`) | downloaded at build time | MIT (parent POM) |
 | Android API 26 signature (`net.sf.androidscents.signature:android-api-level-26`) | downloaded at build time | **unconfirmed** (its POM declares none) |
-| Conscrypt 2.5.2 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
+| Conscrypt 2.10.0 (`org.conscrypt:conscrypt-openjdk-uber`), which holds a build of BoringSSL | jvmTest of `kcoap-transport-ktor`, downloaded at build time | Apache-2.0 (POM); the terms of the BoringSSL inside are **unconfirmed**, the jar has no licence file |
 | Micrometer 1.18.1 (`io.micrometer:micrometer-core`) | jvmTest of `kcoap-edhoc-oscore`, downloaded at build time | Apache-2.0 (POM) |
 | `ktor-client-okhttp`, with OkHttp and Okio | jvmTest of `kcoap-transport-ktor-websocket`, downloaded at build time | Apache-2.0 (POMs) |
 | Node.js, Yarn, mocha and other npm test tools | downloaded at build time; `kotlin-js-store/yarn.lock` pins the npm packages | their own licenses |
