@@ -56,7 +56,13 @@ application: which algorithms are fine, whether `alg` has to be protected, wheth
 ## Consequences
 
 - Some messages that other libraries accept are refused: `alg` unprotected or missing, a token without `exp` or `aud`, one
-  with a fraction in it, claims in the header (RFC 9597).
+  with an `iat` in the future, claims in the header (RFC 9597).
+- What kcoap's CBOR does not read refuses the whole message, wherever it is: a floating-point value, an integer beyond
+  2^63 - 1, a length that is left open, an integer or a length that is not in its shortest form. RFC 9052 §9 fixes only
+  the encoding of what is signed, and RFC 8392 §3 has a receiver ignore a claim it does not know. This fails closed, and
+  the issuer can write another encoding, so [0017](0017-own-cbor.md) stands.
+- A countersignature is ignored, and refuses the message when `crit` names it. RFC 9052 §3.1 wants new implementations to
+  understand it. Taking a critical parameter for checked that nobody checked would be worse.
 - `CwtClaimsSet.confirmationKey` can be null, since a token needs no key outside of EDHOC.
 - Nothing revokes a token before it expires but the application, in `ExpectedSubject` and in its access policy.
 - Observations of a resource that does not change outlive the token until `CoapServer.recheckObservations()` is called.

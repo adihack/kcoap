@@ -23,7 +23,7 @@ COSE (RFC 9052 / 9053): signed, authenticated and encrypted messages for one sig
 ## Messages
 
 ```kotlin
-val bytes = CoseSign1.sign(payload, keys.privateKey, crypto).encode()
+val bytes = CoseSign1.sign(content, keys.privateKey, crypto).encode()
 // On the other side, which knows the signer's public key, a CoseKey:
 val payload = CoseSign1.decode(bytes).verify(publicKey, crypto)
 ```
@@ -36,6 +36,11 @@ val payload = CoseSign1.decode(bytes).verify(publicKey, crypto)
   libraries accept messages here that kcoap does not.
 - Decoding is strict: a label that is there twice, also once in each bucket, an unknown `crit` parameter and another tag
   are refused. A caller that processes a critical parameter of its own passes its label in `understood`.
+- **Some messages that RFC 9052 allows are not read.** It asks for one encoding of the structures that are signed (§9),
+  and leaves that of the message open. kcoap wants integers and lengths in their shortest form and no length left open,
+  in the whole message, and no floating-point value and no integer beyond 2^63 - 1 in a header, also in one that it
+  would ignore ([ADR 0017](../docs/adr/0017-own-cbor.md)). A countersignature that is marked as critical (label 7) is
+  refused, though §3.1 wants new implementations to understand it. One that is not is ignored.
 - Malformed bytes are a `CborException`. A message that can be read and does not verify is a `CoseException`, whose
   `reason` tells the cases apart. Both are a `KcoapException`.
 - `externalAad`, and for `CoseSign1` and `CoseMac0` a detached payload, are supported.
@@ -88,14 +93,16 @@ the clock is before `exp` and not before `nbf` and `iat`, and the claims are tho
   issue tokens for a short time.
 - **Subjects are names of one issuer.** With issuers of several names, `ExpectedSubject.named` has to say whose subject
   it means, and a lambda of yours should look at `claims.issuer`, too.
-- **Times are whole seconds.** RFC 8392 also allows a fraction, a floating-point value. kcoap reads none
-  ([ADR 0017](../docs/adr/0017-own-cbor.md)), so it refuses a token that has one anywhere, also in a claim that it
-  would ignore. Have the issuer write whole seconds.
+- **Times are whole seconds.** RFC 8392 also allows a fraction, a floating-point value. kcoap reads none, and no integer
+  beyond 2^63 - 1, no length that is left open and nothing in a longer form than needed
+  ([ADR 0017](../docs/adr/0017-own-cbor.md)). It refuses a token that has one anywhere, also in a claim that RFC 8392 §3
+  would have it ignore. Have the issuer write whole seconds.
 - **A device needs a clock.** One that was never set believes that it is 1970, when no token has expired. It refuses
-  tokens with an `iat`, which come from its future, and cannot tell with others, so have the issuer write `iat`.
+  tokens with an `iat`, which come from its future, and cannot tell with others, so have the issuer write `iat`. No RFC
+  asks for that: where the issuer's clock is ahead, set `clockTolerance`.
 - `CwtIssuer.withSharedKey` is for tokens with a MAC. Whoever can check these can issue them.
 - Claims in the header (RFC 9597) are refused, and an encrypted token has to be decrypted first, with `CoseEncrypt0`.
-- Claims that kcoap does not know refuse nothing. They are in `CwtClaimsSet.otherClaims`.
+- Claims that kcoap can read and does not know refuse nothing. They are in `CwtClaimsSet.otherClaims`.
 
 Tokens come without a tag, with the tag of their COSE message, or with tag 61 around it. kcoap reads all three;
 `encode(isTagged = false)`, `encode()` and `Cwt.tagged` write them.

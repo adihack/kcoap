@@ -342,12 +342,13 @@ Security:
   know, it refuses ([certificates](kcoap-crypto/README.md#certificates)). `X509Certificate` exposes serial number,
   validity, names and uses, and `TrustedCredentials(certificateChains = ...)` finds chains by `x5t`.
 - **COSE messages** (RFC 9052) for one signer or recipient: `CoseSign1`, `CoseMac0` and `CoseEncrypt0`. The key decides
-  on the algorithm, never the message, and a message whose algorithm is not protected is refused
-  ([messages](kcoap-cose/README.md#messages)).
+  on the algorithm, never the message, and a message whose algorithm is not protected is refused. So are some encodings
+  that RFC 9052 allows ([messages](kcoap-cose/README.md#messages)).
 - **CBOR Web Tokens** (CWT, RFC 8392): `Cwt` signs and MACs them, and `TrustedIssuers` validates them by the keys of the
   issuers you name, with the audience, the times and the subject. **No revocation**, and a token with a floating-point
-  time is refused ([tokens](kcoap-cose/README.md#tokens), [ADR 0029](docs/adr/0029-cwt-credentials.md)). `CwtClaimsSet`
-  has every claim of RFC 8392 now, and a key ID alone in `cnf`.
+  value in any claim is refused ([tokens](kcoap-cose/README.md#tokens),
+  [ADR 0029](docs/adr/0029-cwt-credentials.md)). `CwtClaimsSet` has every claim of RFC 8392 now, and a key ID alone in
+  `cnf`.
 - **Tokens as EDHOC credentials** (`kcwt`, RFC 9528 §3.5): a server trusts the issuer of its devices instead of a list
   of their keys, with `TrustedCredentials(cwtValidator = TrustedIssuers(...))`. What the issuer says about a peer is in
   `EdhocSession.peerCredential.verifiedClaims` ([example](kcoap-edhoc/README.md#tokens-an-issuer-instead-of-a-list)).
