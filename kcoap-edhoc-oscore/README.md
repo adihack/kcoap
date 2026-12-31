@@ -242,7 +242,8 @@ that the request names; `remove(client, uri)` and `isProtected(client, uri)` go 
 server without a protection fails with `CoapException.Reason.SECURITY` (its cause the `MessageSecurityException`
 of `PeerSecurity`) instead of going out in plaintext, except
 for `unprotectedPaths` (the EDHOC resource); `PeerSecurity(allowUnprotected = true)` sends it in plain CoAP
-on purpose, but never the rest of a call that began protected. Discovery before the
+on purpose, but never the rest of a call that began protected, nor a request for a server behind a proxy when only the
+proxy's own address has a protection: that one was installed without `CoapClientConfig.proxy`, by mistake. Discovery before the
 handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain client or
 `PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
 another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with

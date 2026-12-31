@@ -362,6 +362,9 @@ Everything else:
   `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
   cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
   for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
+  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in `PeerSecurity`
+  that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set `proxy` instead
+  of the options, and install the protection with the URI of the server.
 - **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
   `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
   that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server.

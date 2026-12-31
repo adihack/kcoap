@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
@@ -94,6 +95,34 @@ class PeerSecurityProxyTest {
         // A client without the proxy talks to the address itself, and gets what is installed for that.
         assertTrue(security.isProtected(peer))
         assertFalse(security.isProtected(client, gateway))
+    }
+
+    /**
+     * Whoever writes the options for a proxy itself has the protection installed for the proxy's address, which is the
+     * wrong one. The request fails, also where servers without a protection are asked in plaintext: what was meant to
+     * be protected never goes out without.
+     */
+    @Test
+    fun aProtectionForTheProxyInsteadOfTheServerIsAnError() = runTest {
+        val lenient = PeerSecurity(allowUnprotected = true)
+        val peer = Endpoint.Udp("192.0.2.1", 5700)
+        val request = CoapMessage.request(CoapCode.GET) {
+            options { proxyScheme("coap").uriHost("device-1.example.org") }
+        }
+        assertNull(lenient.protectRequest(request, peer, 1152))
+        lenient.install(peer, Named("the proxy itself"))
+
+        for (security in listOf(lenient, PeerSecurity().apply { install(peer, Named("the proxy itself")) })) {
+            val failure = assertFailsWith<MessageSecurityException> { security.protectRequest(request, peer, 1152) }
+            assertTrue("coap://device-1.example.org" in failure.message.orEmpty(), failure.message)
+            assertTrue("CoapClientConfig.proxy" in failure.message.orEmpty(), failure.message)
+            assertFailsWith<MessageSecurityException> { security.cacheScope(request, peer) }
+            assertFailsWith<MessageSecurityException> { security.prepareBody(request, peer, mayWait = true) }
+        }
+        val own = CoapMessage.request(CoapCode.GET) { options { uriPath("lights") } }
+        assertEquals("the proxy itself", assertFailsWith<MessageSecurityException> {
+            lenient.protectRequest(own, peer, 1152)
+        }.message)
     }
 
     @Test

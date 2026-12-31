@@ -38,7 +38,9 @@ import kotlinx.coroutines.sync.withLock
  * **Behind a proxy** ([dev.kcoap.coap.client.CoapClientConfig.proxy]) that peer is the proxy for every server, so there
  * they are kept per server as well, by what each request says of it ([proxiedOrigin]). Use the functions that take the
  * client and a [CoapUri]; the ones with an [Endpoint] are for requests that go to no proxy. A request for a server without
- * a protection never gets the one of another, nor one installed for the proxy itself.
+ * a protection never gets the one of another, nor one installed for the proxy itself. A request whose application wrote
+ * the options for the proxy is one like that: without `CoapClientConfig.proxy`, [install] cannot know of the server
+ * behind, and takes the protection for the proxy's own. Such a request fails, with [allowUnprotected] too.
  *
  * A request to a server without a protection fails with [MessageSecurityException] before anything is sent,
  * which the client reports as `CoapException.Reason.SECURITY` with it as cause, also after [remove], so a
@@ -62,10 +64,11 @@ import kotlinx.coroutines.sync.withLock
  *
  * @param unprotectedPaths Uri-Paths always sent unprotected, by default the EDHOC resource.
  * @param allowUnprotected whether requests to a server without a protection go out unprotected; false by
- *   default, which fails them. **Take care with host names:** a protection covers one address, and a client whose
- *   resolver looks names up, such as kcoap-transport-ktor's `DnsEndpointResolver`, sends a request to whatever address
- *   the name has then. When that changes, this setting lets requests to the same URI go out in plaintext, without an
- *   error, until a handshake with the new address; with the default they fail.
+ *   default, which fails them. Not those through a proxy that has a protection itself, which fail all the same.
+ *   **Take care with host names:** a protection covers one address, and a client whose resolver looks names up, such
+ *   as kcoap-transport-ktor's `DnsEndpointResolver`, sends a request to whatever address the name has then. When that
+ *   changes, this setting lets requests to the same URI go out in plaintext, without an error, until a handshake with
+ *   the new address; with the default they fail.
  * @property contexts the contexts of the protections installed and of the handshakes that [EdhocClientHandshake.over]
  *   makes with this client, whose C_I differ (RFC 9668 §4.1.1).
  */
@@ -125,7 +128,9 @@ public class PeerSecurity(
      * with `UNRESOLVED_HOST` and that failure as cause, which Swift catches as an `NSError`. Nothing is installed
      * then.
      *
-     * @return the endpoint the requests go to, which is the proxy's for a client that has one.
+     * @return the endpoint the requests go to, which is the proxy's for a client that has one. Then it does not stand
+     * for
+     *   this protection: take [remove] and [isProtected] with [client] and [server], which are right in either case.
      * @throws dev.kcoap.coap.stack.CoapException with `UNRESOLVED_HOST` when the host of [server] cannot be resolved.
      */
     @Throws(KcoapException::class, CancellationException::class)
@@ -152,6 +157,8 @@ public class PeerSecurity(
      * Removes the protection for [peer], and its context from [contexts] as [install] does: requests to it fail again,
      * unless [allowUnprotected]. Also with that, a call or an observation that began under the protection sends nothing
      * without it: it fails with `CoapException.Reason.SECURITY` when it needs a further block.
+     *
+     * What is installed for a server behind [peer], a proxy, stays: that goes with the client and the server's URI.
      */
     public suspend fun remove(peer: Endpoint): Unit = remove(Server(peer, origin = null))
 
@@ -181,7 +188,10 @@ public class PeerSecurity(
         else -> null
     }
 
-    /** Whether a protection is installed for the requests that go to [peer] and no further. */
+    /**
+     * Whether a protection is installed for the requests that go to [peer] and no further. It says nothing of the
+     * servers behind [peer], when that is a proxy: ask for those with the client and the server's URI.
+     */
     public suspend fun isProtected(peer: Endpoint): Boolean = isProtected(Server(peer, origin = null))
 
     /**
@@ -198,7 +208,9 @@ public class PeerSecurity(
      * The installed protection's answer for [peer]; null for [unprotectedPaths], and for a server without a
      * protection when [allowUnprotected] is set.
      *
-     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
+     * has one
+     *   but the request goes on from there to a server without.
      */
     override suspend fun protectRequest(request: CoapMessage, peer: Endpoint, maxMessageSize: Int): ProtectedRequest? =
         protectionFor(request, peer)?.protectRequest(request, peer, maxMessageSize)
@@ -208,7 +220,9 @@ public class PeerSecurity(
      * server without a protection when [allowUnprotected] is set. A protection installed once the body is under way is not
      * asked any more: the rest of the body goes out in the context it began in ([install]).
      *
-     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
+     * has one
+     *   but the request goes on from there to a server without.
      */
     override suspend fun prepareBody(request: CoapMessage, peer: Endpoint, mayWait: Boolean): Boolean =
         protectionFor(request, peer)?.prepareBody(request, peer, mayWait) ?: true
@@ -218,7 +232,9 @@ public class PeerSecurity(
      * on purpose. The context of every session has a scope of its own, so once the protection of a new session is
      * installed, a client with a response cache serves nothing that came under the old one.
      *
-     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set.
+     * @throws MessageSecurityException when [peer] has no protection and [allowUnprotected] is not set, or when it
+     * has one
+     *   but the request goes on from there to a server without.
      */
     override suspend fun cacheScope(request: CoapMessage, peer: Endpoint): CacheScope? {
         val security = protectionFor(request, peer) ?: return CacheScope.Unprotected
@@ -234,7 +250,17 @@ public class PeerSecurity(
             throw MessageSecurityException("The request does not say which server behind $peer it is for", cause = e)
         }
         val server = Server(peer, origin)
-        val security = lock.withLock { protections[server] }
+        val (security, isOnlyForPeer) = lock.withLock {
+            val found = protections[server]
+            found to (found == null && origin != null && Server(peer, origin = null) in protections)
+        }
+        if (isOnlyForPeer) {
+            // Whoever installed it meant to have these requests protected, so they never go out in plaintext.
+            throw MessageSecurityException(
+                "No message security installed for $server, only for the proxy itself: " +
+                    "set CoapClientConfig.proxy and install it with the URI of the server",
+            )
+        }
         if (security == null && !allowUnprotected) throw MessageSecurityException("No message security installed for $server")
         return security
     }
