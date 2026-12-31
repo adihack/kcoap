@@ -160,10 +160,10 @@ Every target (the UNIVERSAL tier): the suites are common code (the build checks 
 kotlinx-coroutines-test, which they build on, run everywhere, so a backend runs the same suite wherever it
 runs. kcoap-crypto-default runs it wherever kcoap's tests run: the JVM, Linux, JS and Wasm on Node.js, and
 macOS and the iOS simulator (`scripts/test apple`, CI's macOS job); browser test tasks are off in kcoap's
-build. kcoap-crypto-pq runs it, with the post-quantum suites, on the same targets, and kcoap-crypto-bc on the JVM. A check of an algorithm the platform lacks passes when the backend
-says so, such as X448 on Apple's CryptoKit or ChaCha20/Poly1305 on WebCrypto. On the
-JVM the suites use JUnit 5 (`kotlin-test-junit5`), the platform kcoap's own tests run on; a test task there
-needs `useJUnitPlatform()`.
+build. kcoap-crypto-pq runs it, with the post-quantum suites, on the same targets, and kcoap-crypto-bc on the
+JVM. A check of an algorithm the platform lacks passes when the backend says so, such as X448 on Apple's
+CryptoKit or ChaCha20/Poly1305 on WebCrypto. On the JVM the suites use JUnit 5 (`kotlin-test-junit5`), the
+platform kcoap's own tests run on; a test task there needs `useJUnitPlatform()`.
 
 The module brings `kcoap-crypto`, `kotlin-test` and `kotlinx-coroutines-test` (`api`), since the suites'
 signatures use them.

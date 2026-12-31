@@ -384,7 +384,9 @@ Everything else:
   request (RFC 9668) in both roles against Eclipse Californium and aiocoap. libcoap and aiocoap also run over a path
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
 - **For authors of a crypto backend**: `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
-  Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override.
+  Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override. The
+  suites for ML-KEM and ML-DSA ask for more, too: 98 of Wycheproof's cases for rare values and bounds, and that every
+  second encoding of a signature's hint is refused.
 
 ### Changed
 

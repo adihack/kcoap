@@ -290,7 +290,7 @@ holds what every target but the JVM needs, and `<module>-jvm` with the jar for t
 A publisher may put 1,167 files, 78 MB and 7 releases on Maven Central in a calendar month. That was in December 2026,
 on [Sonatype's page](https://central.sonatype.org/publish/maven-central-publishing-limits/); the numbers can change,
 and the *Usage Center* in the Central Portal (under *Publishing*) has the current ones and what is used. A release of
-kcoap has about 760 files, so **one fits into a month and two do not**. This counts them, each with its signature and
+kcoap has about 800 files, so **one fits into a month and two do not**. This counts them, each with its signature and
 two checksums:
 
 ```bash

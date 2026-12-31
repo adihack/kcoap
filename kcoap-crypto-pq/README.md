@@ -87,7 +87,8 @@ What the code does:
   KyberSlash made use of elsewhere. Message bits and the choice between the shared secret and the rejection secret go
   through masks made of whole integers, not through a condition that a compiler could turn into a branch, as happened
   to the C reference code of ML-KEM (Clangover).
-- **The re-encrypted ciphertext is compared to the end**, with kcoap's constant-time comparison.
+- **The re-encrypted ciphertext is compared to the end.** Whether it was the right one stays a number, which becomes the
+  mask of that choice, and is never a condition.
 - **Secrets are overwritten** when an operation ends, whether it succeeded or not: seeds, expanded keys, polynomials,
   the state of the hash functions, and the rejected rounds of a signature.
 
@@ -184,8 +185,8 @@ things. Take them as orders of magnitude:
 - **EDHOC**: suite -24 with this backend on both sides on every target (`PostQuantumHandshakeTest`,
   `PostQuantumCombinedFlowTest`), with Bouncy Castle on the other side on the JVM, and live against libedhoc, whose
   ML-KEM and ML-DSA are liboqs's, in both roles.
-- Every refused input, damaged expanded keys part by part, the wiping of drawn randomness, and one backend on many
-  threads.
+- Every refused input, damaged expanded keys part by part, the wiping of drawn randomness and of the buffers of an
+  operation (`SecretsTest`), and one backend on many threads.
 
 ```bash
 ./gradlew :kcoap-crypto-pq:allTests
