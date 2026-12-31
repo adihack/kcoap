@@ -236,7 +236,7 @@ than GET or FETCH.
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
-| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
+| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back; or, with `ClientRederivation`, a POST or PATCH reached a server that had lost the keys | Re-establish the context: run EDHOC, or with `ClientRederivation` send the next request, and one more if that fails too; if they keep failing, call `renew()`, and with libcoap's server also open a new `CoapClient`. The request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
 | `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |
@@ -382,10 +382,11 @@ fun report(server: CoapServer) {
   suppressed the answer, the OSCORE identity, and the duration. The endpoint answers some requests before a server
   sees them: duplicates, from its deduplication cache, and the 5.03 of an overload, which `LimitReached` with
   `CONCURRENT_REQUESTS` counts.
-- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected,
-  RFC 8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613
-  Appendix B.1.2). `REQUEST_NOT_FRESH` is the answer of a resource that asks for [fresh requests](#fresh-requests); the
-  first request of every client gets it, so do not alarm on it.
+- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected, RFC
+  8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613 Appendix
+  B.1.2, and the first request in a context that a `ServerRederivation` does not know). `REQUEST_NOT_FRESH` is the
+  answer of a resource that asks for [fresh requests](#fresh-requests); the first request of every client gets it, so do
+  not alarm on it.
 - `ResponseRejected` comes on the client for a response it did not act on: `VERIFICATION_FAILED`, dropped as RFC
   8613 §8.4 asks, and `UNVERIFIED`, an error without OSCORE. It is the only sign of a bad notification, which
   does not end an observation.
@@ -419,7 +420,7 @@ val limits = CoapEndpointConfig {
 |---|---|---|
 | `maxDeduplicationEntries`, `maxDeduplicationEntriesPerPeer` | 50 000, 10 000 | The oldest message RFC 7252 §4.5 lets the endpoint process again makes room: an answered GET, PUT, DELETE, FETCH or iPATCH (under OSCORE any request, but only 45 s after its answer, when its client no longer sends it again; the replay window refuses a later copy, RFC 8613 §7.4), a message answered with a Reset, a request refused or dropped before anything acted on it and before message security verified it. Otherwise the new message is dropped without an answer. POSTs take three quarters at most, so a POST flood never keeps out a GET, nor the responses to the endpoint's own requests |
 | `maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | A request or separate response that needs a new Message ID is refused, since §4.4 forbids reusing one within EXCHANGE_LIFETIME, and a notification goes later with the latest state, the observer kept. Responses to Non-confirmable requests, which a flood from forged addresses draws, are refused already at three quarters, so the rest stays free for what the endpoint must send. Piggybacked responses need none |
-| `maxExchanges`, `maxExchangesPerPeer` | 16 384, 256 | In total, the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up, as a spoofed source never acknowledges; otherwise a request fails with `IDENTIFIERS_EXHAUSTED`, a separate response is not sent, and a notification goes later with the latest state |
+| `maxExchanges`, `maxExchangesPerPeer` | 16 384, 256 | In total, the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up, as a spoofed source never acknowledges; blocks of a Q-Block1 upload over TCP or WebSockets that hardly get its response make room, too; otherwise a request fails with `IDENTIFIERS_EXHAUSTED`, a separate response is not sent, and a notification goes later with the latest state |
 | `maxConcurrentRequests` | 256 | A Confirmable request gets a piggybacked 5.03 with Max-Age 2, a Non-confirmable one is dropped |
 
 The observer bounds are in `CoapServerConfig` (`maxObservers`, `maxObserversPerPeer`,
@@ -733,9 +734,10 @@ What a client may do ends in one of two ways, and its observations end with it
   observations, instead of the next notification.
 - **Its context.** `contexts.remove(context)` makes the client unknown: its requests get an unprotected 4.01 "Security
   context not found", and no notification is protected with that context again, nor the rest of a Q-Block body. Its
-  observations end without a message,
-  since the last one would have to be protected with the context that was withdrawn. The client notices at its next
-  request. A client of EDHOC runs it again and is refused, or not, by the credential resolver.
+  observations end without a message, since the last one would have to be protected with the context that was withdrawn.
+  The client notices at its next request. A client of EDHOC runs it again and is refused, or not, by the credential
+  resolver. With a `ServerRederivation` it takes `clients.remove(recipientId)`, since a client that only loses its
+  context gets another one.
 
 To do both and tell a client with a pre-shared key, take the steps in this order:
 
@@ -760,6 +762,9 @@ Both halves of the policy count. A request without OSCORE has no identity, and t
 second half alone would let everybody in who does not use OSCORE. The policy governs every resource that has none of its
 own; one with an `access` of its own has to ask for `revoked`, too. The set does not outlive the process, so also take the
 key out of the place that the server reads its keys from when it starts.
+
+**With a `ServerRederivation`** the last step is `clients.remove(recipientId)`. The client has the same identity
+whatever its keys are, `OscoreIdentity(recipientId, null)`, so that is what goes into `revoked`.
 
 **A client of EDHOC** gets new keys, and with them a new `OscoreIdentity`, with every handshake. What stays is its
 credential. So a list of the credentials that are trusted decides about both, the handshake and each request:

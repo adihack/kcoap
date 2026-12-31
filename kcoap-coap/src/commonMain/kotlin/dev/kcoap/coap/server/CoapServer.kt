@@ -339,11 +339,12 @@ public class CoapServer private constructor(
                 return
             }
         }
-        inbound.isVerified = unprotected != null
         val request = unprotected?.message ?: inbound.message
         val challenge = unprotected?.challenge
         if (unprotected != null && challenge != null) {
-            // RFC 8613 Appendix B.1.2: the security layer answers instead of the resource.
+            // RFC 8613 Appendix B.1.2 and B.2: the security layer answers instead of the resource. It recorded nothing, so
+            // a copy is answered like this again. One recorded request must not fill the deduplication cache for others.
+            inbound.isRepeatable = true
             log.debug { "Security challenge ${challenge.code} for ${inbound.peer}" }
             endpoint.report(EndpointEvent.SecurityRejected(inbound.peer, SecurityRejected.Reason.FRESHNESS_CHALLENGE, challenge.code))
             val answer = try {
@@ -357,6 +358,7 @@ public class CoapServer private constructor(
             completed(inbound, request.code, null, unprotected.identity, answer, started)
             return
         }
+        inbound.isVerified = unprotected != null
         var resource: CoapResource? = null
         val reply = try {
             val target = lookUp(request.options.uriPath)

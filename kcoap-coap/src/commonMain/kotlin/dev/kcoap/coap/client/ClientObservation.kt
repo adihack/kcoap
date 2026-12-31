@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
 internal class ClientObservation(
     private val client: CoapClient,
     val peer: Endpoint,
-    val key: Key,
+    key: Key,
     private val registration: CoapMessage,
     private val confirmable: Boolean,
     private val log: Logger,
@@ -80,6 +80,10 @@ internal class ClientObservation(
      * which its client hears nothing (RFC 8613 §8.3). For the response cache ADR 0020 says the same.
      */
     data class Key(val operation: OperationKey, val scope: CacheScope?)
+
+    /** What later collectors find it by; [CoapClient] changes it under its lock ([CoapClient.shareIn]). */
+    @Volatile
+    var key: Key = key
 
     sealed interface Event {
         class Notification(val response: CoapResponse) : Event
@@ -375,11 +379,11 @@ internal class ClientObservation(
 
     /**
      * The registration went out in [scope], null when nobody tells. That is another one than the collectors looked up
-     * ([Key]) when the context changed in between, and then nobody else joins this observation, as the response cache
-     * keeps nothing of such a call ([ScopeWitness]).
+     * ([Key]) when the context changed in between, as it does when the registration itself brings a new one (RFC 8613
+     * Appendix B.2). From then on those join this observation who would go out in [scope] as well.
      */
     private suspend fun wentOutIn(scope: CacheScope?) {
-        if (key.scope != null && scope != null && scope !== key.scope) client.stopSharing(this)
+        if (key.scope != null && scope != null && scope !== key.scope) client.shareIn(this, scope)
     }
 
     /**

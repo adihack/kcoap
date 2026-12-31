@@ -519,7 +519,8 @@ public sealed interface EndpointEvent {
 
             /**
              * The request verified, but the security layer answered it with a challenge instead of passing it on,
-             * such as OSCORE's protected 4.01 with Echo after a reboot (RFC 8613 Appendix B.1.2).
+             * such as OSCORE's protected 4.01 with Echo after a reboot (RFC 8613 Appendix B.1.2). A client that
+             * derives new keys with a server (Appendix B.2) causes one each time.
              */
             FRESHNESS_CHALLENGE,
 

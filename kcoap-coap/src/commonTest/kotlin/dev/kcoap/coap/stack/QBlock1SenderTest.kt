@@ -396,13 +396,13 @@ class QBlock1SenderTest {
     }
 
     @Test
-    fun rfc9177AppendixBOnAReliableTransportOnlyBlock0AndTheLastBlockKeepTheirTokens() {
+    fun rfc9177AppendixBOnAReliableTransportBlock0AndTheLastBlocksKeepTheirTokens() {
         val sender = sender(size = 300 * 64, mode = BodyMode.RELIABLE)
         val actions = sender.start(Duration.ZERO)
 
         assertEquals(300, actions.sent().size)
-        assertEquals((1..298).toList(), actions.released(), "intermediate blocks get no response")
-        // Each block's token goes once the next block is out, so a body never holds more than three.
+        assertEquals((1..259).toList(), actions.released(), "the server is done with these before the last one arrives")
+        // Four sets of tokens, that of block 0 and that of the block just sent.
         var held = 0
         var most = 0
         for (action in actions) {
@@ -410,10 +410,10 @@ class QBlock1SenderTest {
             if (action is QBlockAction.Release<*>) held -= action.refs.size
             most = maxOf(most, held)
         }
-        assertEquals(3, most)
+        assertEquals(42, most)
         val early = sender.onResponse(1.seconds, 0, response(CoapCode.REQUEST_ENTITY_TOO_LARGE))
         assertIs<QBlockAction.Deliver<Int>>(early.first(), "an early error on block 0 still arrives")
-        assertEquals(listOf(299), early.released())
+        assertEquals((260..299).toList(), early.released())
     }
 
     @Test

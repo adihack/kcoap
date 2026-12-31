@@ -118,6 +118,9 @@ public class CoapEndpoint private constructor(
      */
     private val reservedPlaces = HashSet<Endpoint>()
 
+    /** Those of [exchanges] that go before a new one is refused ([markSpare]), the oldest first; under [lock]. */
+    private val spareExchanges = LinkedHashSet<ClientExchange>()
+
     /** The size of [exchanges], written under [lock] and read without it by [stats]. */
     @Volatile
     private var exchangeCount = 0
@@ -317,19 +320,27 @@ public class CoapEndpoint private constructor(
         val link = if (isOnConnection(peer)) connections.reservedLinkFor(peer) else datagramLinkTo(peer)
         val exchange = try {
             link.checkPacing(confirmable, pacing)
-            var refusal: EndpointEvent.LimitReached.Limit? = null
-            lock.withLock {
-                // Checked under the lock that the terminal transition takes, so no exchange is added after they
-                // were all failed: it fails at once instead of waiting for a response that never comes.
-                ensureOpen()
-                val takesReserved = isForSecurity && peer !in reservedPlaces
-                refusal = if (takesReserved) null else exchangeBound(peer, token)
-                if (refusal == null) {
-                    register(link, token, mode, recognizedOptions, awaitsProtection = security != null, takesReserved)
-                } else {
-                    null
+            var registered: ClientExchange? = null
+            while (registered == null) {
+                var refusal: EndpointEvent.LimitReached.Limit? = null
+                var spare: ClientExchange? = null
+                lock.withLock {
+                    // Checked under the lock that the terminal transition takes, so no exchange is added after they
+                    // were all failed: it fails at once instead of waiting for a response that never comes.
+                    ensureOpen()
+                    val takesReserved = isForSecurity && peer !in reservedPlaces
+                    refusal = if (takesReserved) null else exchangeBound(peer, token)
+                    when (val limit = refusal) {
+                        null -> {
+                            val awaitsProtection = security != null
+                            registered = register(link, token, mode, recognizedOptions, awaitsProtection, takesReserved)
+                        }
+                        else -> spare = takeSpare(peer, limit)
+                    }
                 }
-            } ?: throw tooManyExchanges(peer, checkNotNull(refusal))
+                refusal?.let { (spare ?: throw tooManyExchanges(peer, it)).cancel() }
+            }
+            registered
         } catch (e: Throwable) {
             withContext(NonCancellable) { link.exchangeClosed(null) }
             throw e
@@ -464,9 +475,23 @@ public class CoapEndpoint private constructor(
         return exchange
     }
 
+    /**
+     * [exchange] waits for a response that most likely comes on another one, so it is given up when a new exchange
+     * finds no room ([CoapEndpointConfig.maxExchangesPerPeer], [CoapEndpointConfig.maxExchanges]).
+     */
+    internal suspend fun markSpare(exchange: ClientExchange): Unit = lock.withLock {
+        if (exchanges[exchange.key] === exchange) spareExchanges += exchange
+    }
+
+    /** Called under [lock]: the oldest spare exchange that makes room below [limit] for one with [peer], or null. */
+    private fun takeSpare(peer: Endpoint, limit: EndpointEvent.LimitReached.Limit): ClientExchange? =
+        spareExchanges.firstOrNull { limit == EndpointEvent.LimitReached.Limit.EXCHANGES || it.peer == peer }
+            ?.also { spareExchanges -= it }
+
     /** Called under [lock]: [exchange] leaves the registry. */
     private fun unregister(exchange: ClientExchange) {
         exchanges.remove(exchange.key)
+        spareExchanges -= exchange
         exchangeCount = exchanges.size
         if (exchange.hasReservedPlace) {
             reservedPlaces -= exchange.peer

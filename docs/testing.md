@@ -83,6 +83,7 @@ and separate responses under way. Half of the clients have a response cache, and
 | `datagramChanges` | the same without the attacker, and messages are changed: type, code, token, Message ID, options added, dropped, repeated and resized, block numbers, sizes and M bits, Observe, payloads, bytes |
 | `connections`, `connectionChanges` | the same two over TCP or WebSocket framing (RFC 8323): frames cut and joined, signaling messages put between them, connections refused and reset |
 | `oscore` | `datagramChanges` with OSCORE in front, sometimes with a restarted server, or a client whose context has another key; resources that ask for fresh requests (RFC 9175); replays of any age |
+| `rederivation` | the same, but nobody stores a context (RFC 8613 Appendix B.2): the server loses all of them again and again, and clients give theirs up |
 | `edhoc` | the clients get their OSCORE context from an EDHOC handshake over that network, sequential or combined (RFC 9668), while an attacker POSTs message_1, true and changed; fresh requests as well |
 
 Every body says which request it answers and which part of it each 16 bytes are, so an answer that reaches another

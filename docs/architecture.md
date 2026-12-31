@@ -144,18 +144,20 @@ closed in both roles ([ADR 0008](adr/0008-fail-closed-message-security.md)):
   `CoapException(UNVERIFIED_RESPONSE)`. A security layer that cannot protect a request it should throws
   instead of sending plaintext, and the client fails the request with `CoapException(SECURITY)`; plaintext is
   an explicit choice (`allowUnprotected`, the EDHOC path).
-- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets
-  the largest message the link carries unfragmented, and may suspend or send something of its own first;
-  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC +
-  OSCORE needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified
-  answer, and message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
+- **A security layer may hold a request back, and hears how it ended.** `ClientMessageSecurity.protectRequest` gets the
+  largest message the link carries unfragmented, and may suspend or send something of its own first;
+  `ProtectedRequest.onExchangeEnded` says that a request takes no further response, however it ended. EDHOC + OSCORE
+  needs both (RFC 9668 §3.2): only one request at a time carries message_3, the others wait for its verified answer, and
+  message_3 goes alone when it does not fit. Neither counts towards the time the held request has to go out
   (`SendLimit`), but a layer that hangs, in its sequence number store for example, ends the call. The messages of a
   Q-Block body cannot be held back like that: the later blocks do not wait for the first, and a Non-confirmable body
   holds the NSTART slot (RFC 9177 §7.2) of the request it would wait for. So the client calls
-  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot it
-  asks once more, and gives the slot back if a new handshake came in between. A decorator of either interface passes
-  all three on. The SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the
-  compiler asks a decorator for each.
+  `ClientMessageSecurity.prepareBody` before such a body takes the slot, and message_3 goes ahead of it; with the slot
+  it asks once more, and gives the slot back if a new handshake came in between. If the layer cannot get the server
+  ready, as before the first request of OSCORE without a store ([ADR 0027](adr/0027-oscore-rederivation.md)), the body
+  goes with RFC 7959, whose blocks do wait for each other. A decorator of either interface passes all three on. The
+  SPI's members are abstract except for the two `cacheScope`s, which are safe to forget, so the compiler asks a
+  decorator for each.
 - **A call and an observation stay in the context they began in.** The server ends an observation only for the identity
   that made it, and takes the rest of a body only from the one that began it (ADR 0008). So the client protects both, and
   the requests for the rest of a notification, with `ProtectedRequest.protectInSameContext` of the first request, also
@@ -360,7 +362,7 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapEndpointConfig.maxReservedMessageIds`, `maxReservedMessageIdsPerPeer` | 262 144, 65 536 | a request or separate response that needs a new Message ID is refused: §4.4 forbids reusing one early; a refused notification goes later with the latest state and keeps its observer. Responses to Non-confirmable requests are refused already at three quarters, so the endpoint keeps a quarter for what it must send. Piggybacked responses need none |
 | `CoapEndpointConfig.maxConcurrentRequests` | 256 | a CON gets a piggybacked 5.03 with Max-Age, a NON is dropped, a connection gets 5.03 |
 | `CoapEndpointConfig.maxConcurrentRequestsPerConnection` | half of `maxConcurrentRequests` | 5.03 with Max-Age, so that one connection never keeps the other peers waiting. Over UDP a source address proves nothing, so there is no such bound there |
-| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own |
+| `CoapEndpointConfig.maxExchangesPerPeer` | 256 | a request fails with `IDENTIFIERS_EXHAUSTED`; a separate response queued behind NSTART is not sent, a notification goes later. One more to each peer is kept for a request that message security sends while it protects another one, such as EDHOC message_3 on its own. The blocks of a Q-Block1 upload over TCP or WebSockets that hardly get its response, all but the first and the last, make room first |
 | `CoapEndpointConfig.maxExchanges` | 16 384 | the oldest Non-confirmable message kept only for a Reset is forgotten, then the oldest Confirmable one still unacknowledged after a retransmission is given up; otherwise as `maxExchangesPerPeer` |
 | `CoapServerConfig.maxObservers`, `maxObserversPerPeer`, `maxObserversPerResource` | 10 000, 32, 1 000; with message security as many again for clients that nothing verified, at public resources | the registration is served without Observe (RFC 7641 §4.1); re-registrations do not count again |
 | `ReliableTransportConfig.maxPendingConnections` | 128 | an accepted connection that has not sent its CSM yet is closed at once |
@@ -492,7 +494,7 @@ release, so a `when` over it keeps an `else` branch ([versioning](versioning.md#
 | `MessageSecurityException` from `unprotectResponse`: the response is dropped (RFC 8613 §8.4) | `ResponseRejected`; if nothing verifies in time, `RESPONSE_TIMEOUT` with the last of them as cause and their count in the message |
 | Any other exception from `unprotectResponse`, a fault on this side: the response counts as unverified | The same, and an ERROR record with the exception. The connection and the other exchanges go on |
 | `SessionEndedException`, a closed connection, one whose transport failed or cancelled a read or write | `SESSION_ENDED`, `CONNECTION_CLOSED` |
-| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent |
+| Any exception from `ClientMessageSecurity.protectRequest` or `prepareBody`, such as `MessageSecurityException` | `SECURITY`, nothing sent; but after a `MessageSecurityException` from `prepareBody` the body goes with RFC 7959, unless it registers an observation |
 | `ResponseVerification.Unverified` as the only answer | `UNVERIFIED_RESPONSE` |
 | `MessageSecurityException` from `unprotectRequest` on the server | An unprotected error response (RFC 8613 §8.2), and `SecurityRejected` |
 | `CoapResponseException` from a resource handler | Its response, as if returned; any other exception of a handler, its own expired `withTimeout` included, is a bare 5.00 |
@@ -1007,7 +1009,9 @@ benchmarks and deployments ask for them.
   ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where
   EDHOC adds them) and persisted sequence numbers (RFC 8613 Appendix B.1.1), supplied by the application
-  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)); replay windows, EDHOC state between messages and DTLS
+  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)). With `ServerRederivation` and `ClientRederivation` there
+  is nothing to store: the two sides derive new keys after a restart (Appendix B.2,
+  [ADR 0027](adr/0027-oscore-rederivation.md)). Replay windows, EDHOC state between messages and DTLS
   session tickets are not persistable yet.
 - **Credentials**: resolvers for EDHOC credentials, PSKs and raw public keys; one `CertificateValidator`
   shared by EDHOC (`x5chain`) and DTLS/TLS. Certificates and raw public keys are parsed in kcoap-crypto's
@@ -1077,7 +1081,7 @@ benchmarks and deployments ask for them.
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
-| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
+| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; signaling stays unprotected ([ADR 0027](adr/0027-oscore-rederivation.md)) |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25 and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |

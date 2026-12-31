@@ -66,6 +66,8 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 | [ADR 0024](adr/0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, within Maven Central's limits |
+| [ADR 0025](adr/0025-post-quantum-in-common-kotlin.md) | ML-KEM and ML-DSA in common Kotlin, in a module of their own; Bouncy Castle stays the advice for the JVM and Android |
+| [ADR 0027](adr/0027-oscore-rederivation.md) | OSCORE with pre-shared keys and no stored state (Appendix B.2); signaling messages stay unprotected |
 | [ADR 0029](adr/0029-cwt-credentials.md) | Tokens (CWT): the receiver's keys decide on the algorithm, and only validated claims authorize |
 
 ## Protocol compliance and interop

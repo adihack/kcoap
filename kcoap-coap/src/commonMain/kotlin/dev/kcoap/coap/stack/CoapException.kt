@@ -111,6 +111,9 @@ public class CoapException(
          * change what it knows about the server (ADR 0008). The request may have been processed or not, so
          * repeating a request that is not idempotent may run it twice; a server that lost its security context
          * answers this way too, and running the key establishment again, such as EDHOC, is the usual remedy.
+         *
+         * With kcoap-oscore's `ClientRederivation` it also ends a POST or PATCH that a server answered with a new
+         * context, since it no longer knew that of the request (RFC 8613 Appendix B.2). The next request works.
          */
         UNVERIFIED_RESPONSE,
 

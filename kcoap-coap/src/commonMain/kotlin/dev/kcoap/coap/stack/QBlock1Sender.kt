@@ -58,8 +58,10 @@ import kotlin.time.Duration
  *   would hold a token per block and run into the endpoint's limit of exchanges per peer. A body that
  *   waits so and hears nothing for the whole retry ladder (124 s by default) fails with
  *   [CoapException.Reason.RESPONSE_TIMEOUT], as after its last block.
- * - On a reliable transport only the last block is answered, or block 0 with an early error such as a
- *   4.13 (Appendix B), so every other block's request is released as soon as the next block is sent.
+ * - On a reliable transport only the block that completes the body is answered, or block 0 with an early error such as
+ *   a 4.13 (Appendix B). A server that verifies protected blocks at the same time may complete the body with an earlier
+ *   block than the last, which §4.3 allows. So the requests of block 0 and of the last [maxTokens] blocks are held, but
+ *   those between block 0 and the last one only while no other exchange needs their room ([CoapEndpoint.markSpare]).
  *
  * Not thread safe: the driver serializes all calls.
  *
@@ -68,7 +70,8 @@ import kotlin.time.Duration
  * @param allowsBert whether a response may carry SZX 7: only on a connection whose CSMs both indicated BERT
  *   (RFC 8323 §6).
  * @param maxTokens how many requests a Non-confirmable body holds at most before a set waits for the server;
- *   at least two sets' worth, so a set always fits next to the one a 2.31 or a 4.08 answers.
+ *   at least two sets' worth, so a set always fits next to the one a 2.31 or a 4.08 answers. On a reliable transport,
+ *   how many it holds besides that of block 0.
  * @param maySendAgain whether a 4.01 with Echo to a block that had a value may start the upload over.
  */
 internal class QBlock1Sender(
@@ -146,9 +149,8 @@ internal class QBlock1Sender(
             BodyMode.CON -> repeat(minOf(timing.parameters.nstart.toLong(), count).toInt()) { sendNext(now, actions) }
             BodyMode.RELIABLE -> while (nextUnsent < count) {
                 sendNext(now, actions)
-                // Appendix B: the block before this one gets no response, unless it is block 0.
-                val previous = numbers.size - 2
-                if (previous > 0) release(listOf(previous), actions)
+                val old = numbers.size - 1 - maxTokens
+                if (old > 0) release(listOf(old), actions)
             }
         }
         return actions

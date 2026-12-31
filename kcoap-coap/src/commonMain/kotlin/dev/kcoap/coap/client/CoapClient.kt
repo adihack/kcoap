@@ -821,10 +821,25 @@ public class CoapClient private constructor(
         if (last) observation.stop()
     }
 
-    /** Later collectors do not join [observation]: it ended, or shows what another context than theirs may see. */
+    /** Later collectors do not join [observation]: it ended. */
     internal suspend fun stopSharing(observation: ClientObservation) {
         observationLock.withLock {
             if (observations[observation.key] === observation) observations.remove(observation.key)
+        }
+    }
+
+    /**
+     * The registration of [observation] went out in [scope]: later collectors join it there and no more where it was
+     * looked up. Nobody else joins it when another one has that place by now.
+     */
+    internal suspend fun shareIn(observation: ClientObservation, scope: CacheScope) {
+        observationLock.withLock {
+            if (observations[observation.key] !== observation) return
+            observations.remove(observation.key)
+            val key = observation.key.copy(scope = scope)
+            if (key in observations) return
+            observation.key = key
+            observations[key] = observation
         }
     }
 

@@ -43,9 +43,10 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
 - **The API may still change.** Until 1.0, a minor release may break it, with a migration note in the changelog
   ([versioning](docs/versioning.md)).
 - **There is no DTLS, so no `coaps://`.** Over UDP, OSCORE protects the messages.
-- **OSCORE with pre-shared keys needs a store for its sequence numbers that you bring**
-  ([recipes](kcoap-oscore/README.md#writing-a-durable-store)), and a client needs one for each server. Whoever starts
-  from zero again with the same keys breaks the encryption. EDHOC makes new keys each time and needs no store.
+- **OSCORE with pre-shared keys has no forward secrecy**: whoever learns the key can read what was recorded before.
+  EDHOC has it. With a peer that lacks Appendix B.2 of OSCORE you also need a store for the sequence numbers
+  ([which way to take](docs/getting-started.md#which-way-to-take)): whoever starts from zero again with the same keys
+  breaks the encryption.
 - **TLS depends on the platform.** `coaps+tcp` has a client and a server on the JVM and Android, with certificates only,
   and neither on Apple and Linux native. `coaps+ws` has a client, on Apple and the web by default and elsewhere with an
   `HttpClient` of yours that checks the server's name; a server needs something in front that ends TLS
@@ -53,7 +54,7 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
 - **Certificates** can be pinned or validated up to an authority of yours in EDHOC, and CBOR Web Tokens likewise.
   [Revocation is not checked](kcoap-crypto/README.md#certificates), and RSA is not supported there.
 - **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more.
-- **Missing from the RFCs:** proxying and multicast in CoAP, Appendix B.2 of OSCORE, and the reverse message flow
+- **Missing from the RFCs:** proxying and multicast in CoAP, OSCORE over HTTP, and the reverse message flow
   in EDHOC. The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
 ## Installation
@@ -103,15 +104,15 @@ fun main() = runBlocking {
 }
 ```
 
-That is not protected. With OSCORE, both sides have a security context, made from a key that they share
-([how](docs/getting-started.md#oscore-with-pre-shared-keys)):
+That is not protected. With OSCORE, both sides share a key, and derive new ones from it after each restart, so that they
+have nothing to store ([how](docs/getting-started.md#oscore-with-pre-shared-keys)):
 
 ```kotlin
-val contexts = InMemoryContextRepository().apply { add(serverContext) }
+val clients = ServerRederivation(listOf(serverParameters), crypto) // the key and the IDs of each client
 val server = CoapServer(
     KtorUdpTransport.bind("0.0.0.0", 5683),
     scope,
-    CoapServerConfig(security = OscoreServer(contexts)),
+    CoapServerConfig(security = OscoreServer(clients)),
 ) {
     resource("lights") { // OSCORE requests only, the default with `security`
         get { CoapResponse.content("on for ${securityIdentity?.description}") }
@@ -125,7 +126,7 @@ val server = CoapServer(
 val client = CoapClient(
     KtorUdpTransport.bind(),
     scope,
-    CoapClientConfig { security = OscoreClient(clientContext) },
+    CoapClientConfig { security = OscoreClient(ClientRederivation(clientParameters, crypto)) },
 )
 println(client.get("coap://192.0.2.1/lights").payloadAsText())
 ```
@@ -167,7 +168,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 | Echo, Request-Tag | 9175 | done: address verification against amplification, opt-in for single responses; resources that ask for fresh requests (§2.3) | `MessageSecurityTest`, `BlockwiseTest`, `AmplificationTest`, `RequestFreshnessTest`, `EchoReuseTest`; libcoap |
 | Hop-Limit | 8768 | partial: the option and 5.08 exist; the processing belongs to proxies, which kcoap does not have yet | `CoapModelTest` |
 | CoAP over TCP and WebSockets: CSM, Ping/Pong, Release, Abort, BERT, Observe | 8323 | partial: `coaps+tcp` on the JVM and Android only, client and server, with certificates; `coaps+ws` as a client only, on the ktor engine's TLS where it authenticates the server (by default Apple and browsers; on the JVM with an application's `HttpClient`); both cross-tested ([platforms](docs/platforms.md#tls-support-per-runtime)) | RFC 8323 figures byte for byte; in-memory and loopback tests; libcoap both directions over TCP and WebSockets |
-| OSCORE | 8613 | partial: protected signaling over TCP, proxies, HTTP and Appendix B.2 to do | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack |
+| OSCORE | 8613 | partial: a proxy of its own and HTTP to do; signaling over TCP stays unprotected ([ADR 0027](docs/adr/0027-oscore-rederivation.md)) | every Appendix C vector byte for byte; libcoap both directions, raw and through the stack, Appendix B.2 included |
 | EDHOC: methods 0–3, suites 0–6 and 24 | 9528 | partial: suite 25 and C509 credentials to do | both RFC 9529 traces byte for byte, all §4 invalid messages; libedhoc and Californium both roles |
 | Post-quantum EDHOC: KEM-based key exchange (private suite -24) | draft-ietf-lake-pqsuites §3 | done | handshakes with real ML-KEM and ML-DSA in the common tests; libedhoc (liboqs) both roles, from the JVM |
 | EDHOC over CoAP, EDHOC→OSCORE, combined request | 9528 App. A, 9668 | partial: forward flow and combined request work end to end, also through a proxy that fragments them; reverse flow (App. A.2.2) to do | RFC 9668 Figure 4 byte for byte; full-stack tests; aiocoap and Californium both roles |

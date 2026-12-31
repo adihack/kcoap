@@ -16,8 +16,8 @@ import dev.kcoap.oscore.SequenceNumberStore
 import dev.kcoap.transport.ktor.KtorUdpTransport
 import kotlinx.coroutines.CoroutineScope
 
-// docs/getting-started.md, "OSCORE with pre-shared keys" (RFC 8613): client and server derive their contexts from
-// the same Master Secret, each with the other's Sender ID as its Recipient ID (§3).
+// docs/getting-started.md, "OSCORE with pre-shared keys", "With stored sequence numbers" (RFC 8613): client and server
+// derive their contexts from the same Master Secret, each with the other's Sender ID as its Recipient ID (§3).
 
 /** The platform's cryptography: the JDK's providers through cryptography-kotlin. */
 val crypto = DefaultCryptoBackend()

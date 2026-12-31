@@ -242,13 +242,62 @@ class SecurityHooksTest {
         }
     }
 
+    /**
+     * A layer that cannot get the server ready for messages that do not wait for each other gets the ones of RFC 7959,
+     * which do. It decides on each of them, so a request that it does not protect is not sent (ADR 0008).
+     */
+    @Test
+    fun aLayerThatRefusesABodyIsAskedForEveryBlockOfRfc7959() = runTest {
+        val refusal = MessageSecurityException("No context")
+        var isProtecting = true
+        val security = Recording { if (!isProtecting) throw refusal }
+        security.onPrepare = { throw refusal }
+        val setup = withQBlock(security)
+        for (confirmable in listOf(true, false)) {
+            val response = setup.client.put("${setup.base}/r", ByteArray(3 * BLOCK)) {
+                if (!confirmable) nonConfirmable()
+            }
+            assertEquals(CoapCode.CHANGED, response.code)
+        }
+        assertEquals(6, security.limits.size)
+        assertEquals(emptyList(), security.prepared)
+        assertEquals(0, setup.client.endpoint.leaseCount())
+
+        isProtecting = false
+        val sent = setup.fixture.traffic.size
+        val failure = assertFailsWith<CoapException> { setup.client.put("${setup.base}/r", ByteArray(3 * BLOCK)) }
+        assertEquals(CoapException.Reason.SECURITY, failure.reason)
+        assertEquals(sent, setup.fixture.traffic.size)
+        setup.client.close()
+    }
+
+    /** kcoap registers an observation in several blocks with Q-Block only, so there is nothing to fall back to. */
+    @Test
+    fun aRegistrationInBlocksEndsWhenTheLayerRefusesIt() = runTest {
+        val refusal = MessageSecurityException("No context")
+        val security = Recording()
+        security.onPrepare = { throw refusal }
+        val setup = withQBlock(security)
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse("${setup.base}/clock")).apply {
+            payload = ByteArray(3 * BLOCK)
+            contentFormat(ContentFormat.OCTET_STREAM)
+        }.build()
+
+        val failure = assertFailsWith<CoapException> { setup.client.observe(request).first() }
+
+        assertEquals(CoapException.Reason.SECURITY, failure.reason)
+        assertEquals(refusal.message, failure.cause?.message)
+        assertTrue(setup.fixture.traffic.isEmpty())
+        setup.client.close()
+    }
+
     @Test
     fun aLayerThatFailsOrHangsBeforeABodyEndsTheCallAndSendsNothing() = runTest {
         val security = Recording()
         val setup = withQBlock(security)
-        val refusal = MessageSecurityException("No context")
         for ((onPrepare, reason) in listOf<Pair<suspend () -> Unit, CoapException.Reason>>(
-            suspend { throw refusal } to CoapException.Reason.SECURITY,
+            suspend { throw CoapException("No answer", CoapException.Reason.RESPONSE_TIMEOUT) } to
+                CoapException.Reason.SECURITY,
             suspend { withTimeout(1.seconds) { awaitCancellation() } } to CoapException.Reason.SECURITY,
             suspend { awaitCancellation() } to CoapException.Reason.RESPONSE_TIMEOUT,
         )) {

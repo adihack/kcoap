@@ -472,6 +472,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
 - **A response cache may think too little time has passed.** A client with `CoapClientConfig.responseCache` ages what it
   keeps by the endpoint's monotonic clock, which on Android stands still in deep sleep and may elsewhere, so what was
   fresh before a long sleep can still look fresh after it.
+- **So may the limits of OSCORE without a store** (`ServerRederivation`, `ClientRederivation`). The server takes the
+  request that brings new keys for 186 seconds at most, and a sleep does not count. On the client a POST or PATCH may
+  fail once more after a long sleep.
 
 **What the app must do.**
 
@@ -483,7 +486,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
   `SecurityContext` per process; an app with several servers needs a store for each
   ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);
-  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). EDHOC-derived contexts are
+  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). With `ClientRederivation` the
+  app stores nothing, if the server has Appendix B.2 too
+  ([getting started](getting-started.md#oscore-with-pre-shared-keys)). EDHOC-derived contexts are
   fresh per handshake and use `EphemeralSequenceNumberStore`; after a restart the app runs EDHOC again.
 - **Android.** In Doze and App Standby the system suspends network access outside maintenance windows, so
   retransmissions run out and requests fail with `TRANSMISSION_TIMEOUT` or `RESPONSE_TIMEOUT`; observations wait

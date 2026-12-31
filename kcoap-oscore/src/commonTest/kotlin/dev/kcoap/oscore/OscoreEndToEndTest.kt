@@ -289,6 +289,7 @@ class OscoreEndToEndTest {
     fun resolverMayDeclineToProtectWhereUnprotectedRequestsAreAllowed() = runTest {
         val client = OscoreClient(ClientContextResolver { _, _ -> null }, allowUnprotected = true)
         assertNull(client.protectRequest(request(), peer))
+        assertTrue(client.prepareBody(request(), peer, mayWait = false), "nothing to wait for")
     }
 
     /**

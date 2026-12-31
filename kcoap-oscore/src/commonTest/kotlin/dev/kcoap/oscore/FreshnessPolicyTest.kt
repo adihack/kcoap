@@ -2,12 +2,16 @@ package dev.kcoap.oscore
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -66,6 +70,40 @@ class FreshnessPolicyTest {
         val server = SecurityContext.derive(serverParameters, crypto, DurableStore())
         assertEquals(0, server.peekSequenceNumber())
         assertTrue(challengesFirstRequest(server), "an earlier run may have accepted requests without persisting anything")
+    }
+
+    /**
+     * Appendix B.1.2: "the Partial IV of the second request is set as the lower limit of the Replay Window". A request
+     * above that limit that was only challenged before is sent again by its client, so whoever recorded it must not get
+     * it processed as well: here the answer to one request is held back while another one is challenged.
+     */
+    @Test
+    fun rfc8613AppendixB1_2ARequestThatWasChallengedIsNeverProcessedLater() = runTest {
+        val context = SecurityContext.derive(
+            serverParameters, crypto, EphemeralSequenceNumberStore(), freshness = FreshnessPolicy.REQUIRE_PROOF,
+        )
+        val server = OscoreServer(InMemoryContextRepository().apply { add(context) })
+        val client = OscoreClient(ephemeralContext(clientParameters, crypto))
+        suspend fun protect(echo: ByteArray? = null) = client.protectRequest(
+            CoapMessage.request(CoapCode.POST) {
+                options {
+                    uriPath("x")
+                    echo?.let { echo(it) }
+                }
+            },
+            peer,
+        )!!.message
+        val echo = assertNotNull(server.unprotectRequest(protect(), peer)?.challenge?.options?.echo)
+        val firstAgain = protect(echo)
+        val second = protect()
+        assertNotNull(server.unprotectRequest(second, peer)?.challenge)
+        val secondAgain = protect(echo)
+
+        assertNull(server.unprotectRequest(firstAgain, peer)!!.challenge)
+        assertFailsWith<MessageSecurityException>("a copy of the second") { server.unprotectRequest(second, peer) }
+        assertNull(server.unprotectRequest(secondAgain, peer)!!.challenge)
+        assertFailsWith<MessageSecurityException> { server.unprotectRequest(firstAgain, peer) }
+        assertNull(server.unprotectRequest(protect(), peer)!!.challenge)
     }
 
     @Test
