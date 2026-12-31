@@ -79,19 +79,13 @@
 
   <section class="section">
     <div class="container doc-layout">
-      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#status">Install status</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-client-and-server">First client and server</a></li><li><a href="#security">Securing it</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
+      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-client-and-server">First client and server</a></li><li><a href="#security">Securing it</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>A JDK 17 or newer, to build and run your application.</li>
           <li>Kotlin 2.4 or newer in your project. The samples use 2.5.0, the version kcoap is built with.</li>
         </ul>
-
-        <h2 id="status">Install status</h2>
-        <div class="callout callout-status">
-          <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.2.0 is on Maven Central under <code>dev.kcoap</code>. The build file below takes it from <code>mavenCentral()</code>, which also has every library kcoap depends on.</p>
-        </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
@@ -299,11 +293,11 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
         <p class="code-note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.25 12.25 2.5 2.5 5-5.25"/></svg><span>The test is <code>GuideExamplesTest.greets</code>, which runs in CI, with its lines wrapped and its last assertion split in two here. It needs <code>kotlinx-coroutines-test</code> and <code>kotlin("test")</code> as test dependencies.</span></p>
 
         <h2 id="security">Securing it</h2>
-        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows both. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them.</p>
+        <p>OSCORE and EDHOC work the same on every platform; the <a href="https://github.com/adihack/kcoap/blob/main/README.md#quick-start">quick start</a> shows both. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them. Nobody outside the project has <a href="/features/#audit">audited kcoap</a>.</p>
         <ul>
           <li><strong>EDHOC, when you can.</strong> Each side has a key of its own, and each handshake makes new OSCORE keys. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 contexts from EDHOC and drops the one not used for longest, but never one with an observation; <code>maxEstablishedContexts</code> sets another bound.</li>
           <li><strong>Many devices:</strong> trust the issuer of their tokens instead of a list of keys, with <code>TrustedIssuers</code>. A token is checked at the handshake only, so wrap the repository in <code>ExpiringContexts</code>, which ends the access with the token (<a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#clients-with-a-token">clients with a token</a>).</li>
-          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, which derive new keys after a restart. Both sides need Appendix B.2 of OSCORE for that. Whoever learns the key can read what was recorded. For a client without Appendix B.2, keep the sequence numbers in a durable store: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM recipe</a> forces a file to disk and moves it into place.</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, which derive new keys after a restart. Both sides need Appendix B.2 of OSCORE for that, and good random numbers. Whoever learns the key can read what was recorded. For a client that lacks one of the two, keep the sequence numbers in a durable store: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the JVM recipe</a> forces a file to disk and moves it into place.</li>
           <li><strong>Post-quantum EDHOC:</strong> pass <code>BouncyCastleCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-bc</code> and configure <code>CipherSuite.SUITE_PQC_1</code> (suite −24). <a href="/features/#post-quantum">What is verified</a>.</li>
         </ul>
         <h2 id="notes">Platform notes</h2>

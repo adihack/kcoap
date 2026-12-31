@@ -200,8 +200,8 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <h2 id="security">Keys and state</h2>
         <ul>
           <li><strong>EDHOC</strong> derives new keys for each session and needs no durable store. Cipher suite 2 (P-256) runs on every platform; Node.js’s WebCrypto has the same gaps as browsers.</li>
-          <li><strong>A pre-shared key</strong> needs no store with <code>ClientRederivation</code>, if the server has Appendix B.2 of OSCORE too. Whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>). Otherwise it needs a durable <code>SequenceNumberStore</code>; for Node.js there is only <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">a description of one</a>, not tested code.</li>
-          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ClientRederivation</code>, if the server has Appendix B.2 of OSCORE too and both have good random numbers. Whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>). Otherwise it needs a durable <code>SequenceNumberStore</code>; for Node.js there is only <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">a description of one</a>, not tested code.</li>
+          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code. <a href="/features/#audit">Like the rest of kcoap</a> it was not audited from outside.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
@@ -213,6 +213,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <ul>
           <li>UDP and TCP adapters for Node.js (deferred).</li>
           <li>An npm package with TypeScript declarations, for use from JavaScript.</li>
+          <li>A test of <code>coaps+ws</code> against a TLS server.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>

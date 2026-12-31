@@ -224,7 +224,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     }
 }</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>The client calls are the guide’s, and the scope is that of <a href="https://github.com/adihack/kcoap/blob/main/samples/js-consumer/README.md">samples/js-consumer</a>, a page that reads a resource with OSCORE over a WebSocket. This file itself is not compiled in CI.</span></p>
-        <p>Run it with the Kotlin Gradle plugin’s development server, <code>./gradlew jsBrowserDevelopmentRun</code> or <code>wasmJsBrowserDevelopmentRun</code>, and open the browser console. The development server takes port 8081 while the CoAP server has 8080; if it prints another address, put that one into <code>allowedOrigins</code>. A page served over HTTPS can open only <code>wss://</code> WebSockets, so a deployed page uses <code>coaps+ws://</code> URIs, with TLS from the browser.</p>
+        <p>Run it with the Kotlin Gradle plugin’s development server, <code>./gradlew jsBrowserDevelopmentRun</code> or <code>wasmJsBrowserDevelopmentRun</code>, and open the browser console. The development server takes port 8081 while the CoAP server has 8080; if it prints another address, put that one into <code>allowedOrigins</code>. A page served over HTTPS can open only <code>wss://</code> WebSockets, so a deployed page uses <code>coaps+ws://</code> URIs, with TLS from the browser. On the server’s side an HTTPS reverse proxy that forwards WebSockets ends the TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of the listener</a>.</p>
         <p>To observe a resource, collect the cold <code>Flow</code> that <code>client.observe(uri)</code> returns; it registers when collected and deregisters when the collector stops, for example after <code>take(3)</code>.</p>
 
         <h2 id="security">EDHOC and OSCORE in the page</h2>
@@ -244,9 +244,9 @@ peers.<span class="tok-f">install</span>(client, device, protection)
 <span class="tok-f">println</span>(client.<span class="tok-f">get</span>(<span class="tok-s">"coap://10.20.0.7/lights"</span>).<span class="tok-f">payloadAsText</span>())</code></pre></div>
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>Names checked. <code>EdhocThroughProxyTest</code> runs these calls on js and wasmJs, in Chrome and Firefox too, but over an in-memory network. Nobody has run EDHOC over a real WebSocket in a browser, or a real browser through the proxy.</span></p>
         <ul>
-          <li><strong>What the gateway sees:</strong> which device you ask, how much and when. It cannot read what OSCORE protects, but it can drop it. The device needs message security of its own, since the gateway forwards for everybody who may use it.</li>
-          <li><strong>Suite 2</strong> (P-256) needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so every browser runs it.</li>
-          <li><strong>Prefer EDHOC to pre-shared keys.</strong> A user can clear a site’s storage at any time, so a browser is a bad place for the sequence numbers of a pre-shared key. If you have one, <code>ClientRederivation</code> stores nothing. Its server needs Appendix B.2 of OSCORE too, and whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
+          <li><strong>What the gateway sees:</strong> which device you ask, how much and when. It cannot read what OSCORE protects, but it can drop it. The device needs OSCORE, with EDHOC or a pre-shared key, since the gateway forwards for everybody who may use it. It needs no kcoap: any CoAP server over UDP will do.</li>
+          <li><strong>Suite 2</strong> (P-256) needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so it should run in every current browser. kcoap’s tests run in Chrome and Firefox, not in Safari.</li>
+          <li><strong>Prefer EDHOC to pre-shared keys.</strong> A user can clear a site’s storage at any time, so a browser is a bad place for the sequence numbers of a pre-shared key. If you have one, <code>ClientRederivation</code> stores nothing. Its server needs Appendix B.2 of OSCORE too, and good random numbers, and whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
           <li><strong>libcoap’s proxy</strong> works too, within limits: devices on port 5683, and request bodies of one message, which keeps post-quantum EDHOC out (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0009-browser-topology-interop.md">ADR 0009</a>).</li>
         </ul>
         <h2 id="notes">Platform notes</h2>
@@ -255,13 +255,14 @@ peers.<span class="tok-f">install</span>(client, device, protection)
           <li>ChaCha20-Poly1305, so EDHOC suites 4 and 5 are neither offered nor accepted in a browser.</li>
           <li>AES-ECB: the AES block under CCM comes from AES-CTR, one asynchronous call per block.</li>
           <li>192-bit AES keys in Chromium, and X25519 and Ed25519 in browsers that predate them.</li>
-          <li>ML-KEM and ML-DSA. <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code> adds them, and with them post-quantum EDHOC. It is kcoap’s own code, which nobody outside has audited, and a signature <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-pq/README.md#speed">blocks the page</a> for some milliseconds.</li>
+          <li>ML-KEM and ML-DSA. <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code> adds them, and with them post-quantum EDHOC. It is kcoap’s own code, <a href="/features/#audit">like the rest of kcoap</a> not audited from outside, and a signature <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-pq/README.md#speed">blocks the page</a> for some milliseconds.</li>
         </ul>
         <p>kcoap asks the backend before it offers anything: <code>crypto.supports(...)</code> and <code>CipherSuite.isSupportedBy(crypto, method)</code> answer the same question on every platform. <a href="/features/#crypto">How capability checks work</a>.</p>
         <h3>Not done yet in browsers</h3>
         <ul>
           <li>An npm package, <code>@JsExport</code> and TypeScript declarations, for use from JavaScript.</li>
           <li>A test of the proxy from a real browser, and of the <code>wasmJs</code> WebSocket engine against a real server.</li>
+          <li>A test of <code>coaps+ws</code> against a TLS server.</li>
           <li>OSCORE over HTTP.</li>
         </ul>
 
@@ -274,7 +275,7 @@ peers.<span class="tok-f">install</span>(client, device, protection)
           <dt>The WebSocket connection fails</dt>
           <dd>The server must accept the subprotocol <code>coap</code> at <code>/.well-known/coap</code> (RFC 8323). kcoap’s listener and libcoap’s WebSocket server do. kcoap’s listener also answers 403 to a page whose origin <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a> does not list; its log names the origin.</dd>
           <dt>The browser refuses a <code>ws://</code> connection</dt>
-          <dd>A page served over HTTPS may open only <code>wss://</code>. Use a <code>coaps+ws://</code> URI with a server behind TLS.</dd>
+          <dd>A page served over HTTPS may open only <code>wss://</code>. Use a <code>coaps+ws://</code> URI, and end TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of the server</a>.</dd>
           <dt>EDHOC finds no common cipher suite</dt>
           <dd>Offer suite 2. Suites 4 and 5 never run in a browser, and 0 and 1 need X25519 and Ed25519.</dd>
         </dl>

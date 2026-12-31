@@ -67,7 +67,7 @@
       </ol></nav>
       <p class="eyebrow">Get started · Linux</p>
       <h1>Linux gateways</h1>
-      <p class="lede">A program with kcoap compiles to one native file for x86-64 or 64-bit ARM Linux, with OpenSSL 3 linked in: the gateway needs neither a JVM nor a system OpenSSL. The same common code as everywhere else, with UDP, TCP and WebSockets.</p>
+      <p class="lede">A program with kcoap compiles to one native file for x86-64 or 64-bit ARM Linux, with OpenSSL 3 linked in: the gateway needs neither a JVM nor a system OpenSSL. The same common code as everywhere else, with UDP, TCP and WebSockets. CI runs every common test as native code on x64 and on an ARM server, over real UDP and TCP sockets too.</p>
       <ul class="fact-tiles" aria-label="Linux at a glance">
         <li class="fact-tile"><span class="fact-tile-label">Targets</span><span class="fact-tile-value"><code>linuxX64</code>, <code>linuxArm64</code></span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, WebSocket client and server</span></li>
@@ -79,7 +79,7 @@
 
   <section class="section">
     <div class="container doc-layout">
-      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#status">Install status</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-server">A first server</a></li><li><a href="#security">Keys and state on a gateway</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
+      <nav class="toc" aria-labelledby="toc-title"><p class="toc-title" id="toc-title">On this page</p><ol><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#setup">Set up</a></li><li><a href="#first-server">A first server</a></li><li><a href="#security">Keys and state on a gateway</a></li><li><a href="#notes">Platform notes</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next steps</a></li></ol></nav>
       <div class="doc-body prose">
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
@@ -87,12 +87,6 @@
           <li>Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>A gateway to run on: x86-64, or <a href="#arm">64-bit ARM with a 64-bit system</a>.</li>
         </ul>
-
-        <h2 id="status">Install status</h2>
-        <div class="callout callout-status">
-          <span class="callout-title">On Maven Central</span>
-          <p>kcoap 0.2.0 is on Maven Central, its Linux artifacts included. CI runs every common test as native Linux code on x64 and on an ARM server, over real UDP and TCP sockets too.</p>
-        </div>
 
         <h2 id="setup">Set up</h2>
         <ol class="steps">
@@ -197,22 +191,23 @@ scp build/bin/linuxArm64/releaseExecutable/gateway.kexe pi@raspberrypi:
 ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre></div>
         <p>Ask it from another machine with <code>client.get("coap://&lt;address&gt;/hello")</code>, as in the <a href="/start/jvm/#first-client-and-server">JVM guide</a>.</p>
         <h3 id="browsers">For browsers, and as a proxy</h3>
-        <p>A gateway that serves browsers adds the WebSocket listener: <code>kcoap-transport-ktor-websocket-server</code> with <code>io.ktor:ktor-server-cio:3.6.3</code>, whose CIO engine runs natively on Linux. List the origins of the web pages in <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a>, or the listener refuses them. The <a href="/start/jvm/#tcp-and-websockets">TCP and WebSocket example</a> is the same code. With a <a href="/features/#proxy"><code>ForwardProxy</code></a> the gateway also passes requests on to the UDP devices behind it.</p>
+        <p>A gateway that serves browsers adds the WebSocket listener: <code>kcoap-transport-ktor-websocket-server</code> with <code>io.ktor:ktor-server-cio:3.6.3</code>, whose CIO engine runs natively on Linux. List the origins of the web pages in <a href="https://github.com/adihack/kcoap/blob/main/docs/guide-client-server.md#web-pages"><code>allowedOrigins</code></a>, or the listener refuses them. The <a href="/start/jvm/#tcp-and-websockets">TCP and WebSocket example</a> is the same code. With a <a href="/features/#proxy"><code>ForwardProxy</code></a> the gateway also passes requests on to the UDP devices behind it. They need no kcoap, which does not run on microcontrollers: any CoAP server over UDP will do, such as libcoap’s. Each needs OSCORE, with EDHOC or a pre-shared key, since the gateway asks for everybody who may use it.</p>
+        <p>A page served over HTTPS may open only <code>wss://</code>, and kcoap’s listener has no TLS on Linux. Put an HTTPS reverse proxy that forwards WebSockets <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of it</a>.</p>
         <h2 id="security">Keys and state on a gateway</h2>
         <ul>
           <li><strong>EDHOC</strong> makes new keys for each session and stores nothing. <code>InMemoryContextRepository</code> keeps at most 20&nbsp;000 security contexts from EDHOC; lower <code>maxEstablishedContexts</code> on a gateway with little memory.</li>
-          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, if both sides have Appendix B.2 of OSCORE. Whoever learns the key can read what was recorded. Otherwise it needs a durable <code>SequenceNumberStore</code>: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the POSIX recipe</a> writes with <code>fsync</code>, and CI runs it on real files. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them.</li>
-          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code, which nobody outside the project has audited.</li>
+          <li><strong>A pre-shared key</strong> needs no store with <code>ServerRederivation</code> and <code>ClientRederivation</code>, if both sides have Appendix B.2 of OSCORE and good random numbers. Whoever learns the key can read what was recorded. Otherwise it needs a durable <code>SequenceNumberStore</code>: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the POSIX recipe</a> writes with <code>fsync</code>, and CI runs it on real files. <a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">Which way to take</a> compares them.</li>
+          <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code. <a href="/features/#audit">Like the rest of kcoap</a> it was not audited from outside.</li>
         </ul>
 
         <h2 id="notes">Platform notes</h2>
         <h3>OpenSSL</h3>
-        <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updates of that OpenSSL come with kcoap’s cryptography-kotlin version.</p>
+        <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updating the system does not update it: a fixed OpenSSL comes with a newer cryptography-kotlin, which you can ask for in your own build too, and with a new build of your program. <a href="https://github.com/adihack/kcoap/blob/main/SECURITY.md#vulnerabilities-in-the-libraries-kcoap-uses">SECURITY.md</a> says which version is linked in, and what the vulnerabilities known in it mean for kcoap.</p>
         <h3 id="arm">What an ARM device needs</h3>
         <p>A 64-bit system with glibc 2.25 or newer: Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS, where <code>dpkg --print-architecture</code> says <code>arm64</code>. Not a 32-bit system, and not one on musl, such as Alpine or OpenWrt.</p>
         <p>By that it should run on every Raspberry Pi with a 64-bit system, from the 3 on. <strong>No such board was tested:</strong> the tests run on an ARM server in CI and in an emulator. The Raspberry Pi 4 and older ones have no instructions for AES, so encryption is slower there. <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#a-device-with-arm-linux">A device with ARM Linux</a> has the details.</p>
         <h3>TLS</h3>
-        <p>There is no TLS on Linux native: ktor has none there, so neither a <code>coaps+tcp</code> client nor <code>coaps+ws</code> runs on the gateway. Terminate TLS in a proxy in front of it, such as stunnel or nginx’s <code>stream</code> module, as <a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a> recommends for native gateways. DTLS for <code>coaps://</code> comes last.</p>
+        <p>There is no TLS on Linux native: ktor has none there, so neither a <code>coaps+tcp</code> client nor <code>coaps+ws</code> runs on the gateway. Terminate TLS <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#terminating-tls-in-front-of-kcoap">in front of it</a>, for TCP with stunnel or nginx’s <code>stream</code> module, for WebSockets with an HTTPS reverse proxy, as <a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a> recommends for native gateways. DTLS for <code>coaps://</code> comes last.</p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
