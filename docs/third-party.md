@@ -30,8 +30,8 @@ that kcoap wrote. No third-party code is copied into any of them, and third-part
 
 The targets are those of each module's tier
 ([target architecture](target-architecture.md#21-tiers-build-logic-plugin-ids-unchanged) §2.1): **all**
-means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `js` and
-`wasmJs`; **sockets** means all of these except `js` and `wasmJs`.
+means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `linuxArm64`,
+`js` and `wasmJs`; **sockets** means all of these except `js` and `wasmJs`.
 
 | Module | Targets | Third-party libraries it depends on directly |
 |---|---|---|
@@ -84,7 +84,7 @@ JVM; an application's build may resolve different ones.
 cryptography: the JDK's providers on the JVM and Android, CryptoKit and CommonCrypto on Apple targets,
 and WebCrypto in browsers and Node.js. Those are part of the platform and are not redistributed.
 
-On `linuxX64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
+On `linuxX64` and `linuxArm64` the provider is `cryptography-provider-openssl3-prebuilt`, whose klib contains OpenSSL
 3.6.0 as a static library (`libcrypto.a`, Apache-2.0). It does not ship in kcoap's artifacts, but it is
 linked into every Linux executable that uses `kcoap-crypto-default`, so whoever distributes such an
 executable also distributes OpenSSL. Nothing in kcoap's metadata says so; [SECURITY.md](../SECURITY.md) says how its

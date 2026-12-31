@@ -23,7 +23,8 @@ production bundle under a [size budget](#bundle-size) and run in headless Chrome
 | `jvm` | Android | API level 26 (Android 8.0) | `android-minSdk` in [gradle/libs.versions.toml](../gradle/libs.versions.toml). `checkAndroidApi` checks every jvm jar against the API 26 signature and `checkAndroidApiDependencies` the libraries behind them; CI builds [samples/android-consumer](../samples/android-consumer/README.md) at minSdk 26 with R8 and lint, and runs [kcoap's tests](testing.md#on-an-android-device) and the shrunk sample on emulators at API levels 26, 29, 33 and 36. Not run on a physical device or on ARM |
 | `iosArm64`, `iosSimulatorArm64` | iPhone, and the simulator on Apple-silicon Macs | none set by kcoap | The build sets no deployment target, so Kotlin/Native's default for Kotlin 2.5.0 applies and the app's own deployment target governs; the minimum iOS version is an open decision. Arm64 only: no `iosX64` or `macosX64` |
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
-| `linuxX64` | Linux gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider). `linuxArm64` is planned (roadmap E5) |
+| `linuxX64` | Linux servers and gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider) |
+| `linuxArm64` | Linux gateways with a 64-bit ARM processor and a 64-bit system, such as a Raspberry Pi | glibc 2.25 | As `linuxX64`, from the same code. Built on x64 Linux or a Mac; CI runs the common tests on an ARM server ([testing](testing.md#on-arm-linux)). [What a device needs](#a-device-with-arm-linux) |
 | `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
 | `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
@@ -43,10 +44,30 @@ would ship to browsers.
 | Tier | Targets | Modules |
 |---|---|---|
 | UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
-| SOCKETS | `jvm`, the Apple targets, `linuxX64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
+| SOCKETS | `jvm`, the Apple targets, `linuxX64`, `linuxArm64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
 | JVM_LIBRARY | `jvm` | kcoap-crypto-bc |
 
 kcoap-bom has no code; kcoap-dtls (UNIVERSAL) is built and tested but not published until its engine exists.
+
+### A device with ARM Linux
+
+Kotlin has no compiler that runs on ARM Linux. A project builds its program for `linuxArm64` on x64 Linux or on a Mac,
+with `./gradlew linkReleaseExecutableLinuxArm64`, and copies one file to the device. That file needs:
+
+| | Needs | How that is known |
+|---|---|---|
+| System | a 64-bit one with glibc 2.25 or newer, such as Debian from version 10 on, Ubuntu from 18.04 on, or the 64-bit Raspberry Pi OS (`dpkg --print-architecture` says `arm64`) | the symbols that the program asks for: `getentropy`, for OpenSSL, is of 2.25. kcoap's tests ran with the glibc of 2.25, 2.27 and 2.39, and do not start with 2.23. Not musl, so not Alpine or OpenWrt |
+| Libraries | glibc's own, `libgcc_s.so.1` and `libcrypt.so.1`, as on x64 | Debian and Ubuntu have them installed. Some other systems have `libcrypt.so.1` in a package of its own |
+| OpenSSL | nothing | 3.6.0 is linked in |
+| Kernel | Linux 4.9 or newer | what Kotlin's toolchain is made for; the program says so itself. Not tried on an older one |
+| Memory pages | 4, 16 or 64 KB | the parts of the program are aligned to 64 KB, which `scripts/linux-arm64-tests` checks for every test program. With 4 KB alignment a program would not start on a Raspberry Pi 5, whose usual kernel has pages of 16 KB |
+| Processor | any 64-bit ARM one (ARMv8.0-A) | the only instructions beyond that are in OpenSSL, for AES and SHA, and it asks the kernel first. A Raspberry Pi 4 and older ones have none for AES, so encryption is slower there |
+
+By this it should run on every Raspberry Pi with a 64-bit system: the 3, 4, 5, 400, 500, Zero 2 W and the Compute
+Modules from 3 on. **No such board was tested**: the tests run on a server's ARM processor in CI, and in an emulator. It
+does not run on the older boards, nor on a 32-bit Raspberry Pi OS, which many of the newer ones have. For Kotlin,
+`linuxArm64` is a target of tier 2, which JetBrains builds but may not test
+([Kotlin's list](https://kotlinlang.org/docs/native-target-support.html)).
 
 ## Algorithms and EDHOC suites per target
 
@@ -62,7 +83,8 @@ copied from runs of
 ./gradlew :kcoap-crypto-bc:jvmTest --tests 'dev.kcoap.crypto.bc.BouncyCastleConformanceTest'
 ```
 
-on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3):
+on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3). Those of `linuxArm64` came later, with the
+target, from `scripts/linux-arm64-tests kcoap-crypto-default` in an emulator:
 
 ```
 [jvmTest] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM, CHACHA20_POLY1305; no none
@@ -75,6 +97,11 @@ on Linux x86-64 with JDK 21.0.13, at the commit that wrote this page (WP-C3):
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: KEMs yes none; no ML_KEM_512, ML_KEM_768, ML_KEM_1024
 [linuxX64Test] kcoap-crypto capabilities of DefaultCryptoBackend: hashes yes SHA_256, SHA_384, SHAKE256; no none
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM, CHACHA20_POLY1305; no none
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: key types yes X25519, X448, P256, P384, ED25519; no ML_KEM_512, ML_KEM_768, ML_KEM_1024, ML_DSA_44, ML_DSA_65, ML_DSA_87
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: KEMs yes none; no ML_KEM_512, ML_KEM_768, ML_KEM_1024
+[linuxArm64Test] kcoap-crypto capabilities of DefaultCryptoBackend: hashes yes SHA_256, SHA_384, SHAKE256; no none
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: AEAD yes AES_CCM_16_64_128, AES_CCM_16_64_256, AES_CCM_64_64_128, AES_CCM_64_64_256, AES_CCM_16_128_128, AES_CCM_16_128_256, AES_CCM_64_128_128, AES_CCM_64_128_256, A128GCM, A192GCM, A256GCM; no CHACHA20_POLY1305
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: key types yes X25519, X448, P256, P384, ED25519; no ML_KEM_512, ML_KEM_768, ML_KEM_1024, ML_DSA_44, ML_DSA_65, ML_DSA_87
 [jsNodeTest] kcoap-crypto capabilities of DefaultCryptoBackend: signatures yes ES256, ES384, EDDSA; no ML_DSA_44, ML_DSA_65, ML_DSA_87
@@ -99,7 +126,7 @@ WebCrypto's AES-CTR, and SHAKE256 from the common-code Keccak, on every target.
 The same as a matrix, with the EDHOC cipher suites that follow from it (`CipherSuite.isSupportedBy(crypto, method)`:
 the suite's AEADs, hashes, key exchange and, for a method where a side signs, its signature algorithm):
 
-| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android | Android with `kcoap-crypto-bc` |
+| | JVM (JDK) | JVM with `kcoap-crypto-bc` | `linuxX64`, `linuxArm64` (OpenSSL 3) | `js`, `wasmJs` on Node.js | Apple (CryptoKit, CommonCrypto) | Browsers | Android | Android with `kcoap-crypto-bc` |
 |---|---|---|---|---|---|---|---|---|
 | AES-CCM (all eight COSE variants), AES-GCM 128/192/256 | yes | yes | yes | yes | CI only | yes, but no 192-bit AES keys in Chrome | yes | yes |
 | ChaCha20/Poly1305 | yes | yes | yes | **no** | CI only | **no** (WebCrypto has none) | from Android 10 (API 29) on | **yes** |
@@ -141,7 +168,7 @@ prints its device's answers ([samples/android-consumer](../samples/android-consu
 ## UDP and TCP sockets per target
 
 `kcoap-transport-ktor` offers the same transports on every target that has sockets, and the same tests run on the
-JVM, on `linuxX64` and, in the macOS CI job, on `macosArm64` and the iOS simulator. Underneath they differ:
+JVM, on `linuxX64` and, in CI, on `linuxArm64`, `macosArm64` and the iOS simulator. Underneath they differ:
 
 | | JVM, Android | Linux native, Apple |
 |---|---|---|

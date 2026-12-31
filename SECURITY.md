@@ -120,13 +120,13 @@ The targets for the first assessment are the ones [above](#what-happens-next), c
 
 - **Bouncy Castle** (`kcoap-crypto-bc`, on the JVM) and every other library on the JVM is an ordinary dependency: ask
   for the fixed version in your own build, and Gradle and Maven take it.
-- **OpenSSL** (`kcoap-crypto-default`, on `linuxX64`) is linked into your executable, so updating the system's OpenSSL
-  changes nothing. A fixed one comes with a new version of cryptography-kotlin, which you can ask for in your own build
-  too, and takes a new build of your executable. In December 2026 its newest release, 0.6.0, has OpenSSL 3.6.0. The
-  OpenSSL project lists 61 CVEs for that version and scanners will show them; kcoap reaches none of them. It asks
-  OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and keys on the curves of EDHOC and OSCORE, never for certificates,
-  CMS, PKCS#12 or TLS, and the file above has the reason for each. If your application itself calls OpenSSL or
-  cryptography-kotlin, look at them again for your use.
+- **OpenSSL** (`kcoap-crypto-default`, on `linuxX64` and `linuxArm64`) is linked into your executable, so updating the
+  system's OpenSSL changes nothing. A fixed one comes with a new version of cryptography-kotlin, which you can ask for
+  in your own build too, and takes a new build of your executable. In December 2026 its newest release, 0.6.0, has
+  OpenSSL 3.6.0. The OpenSSL project lists 61 CVEs for that version and scanners will show them; kcoap reaches none of
+  them. It asks OpenSSL for hashes, HMAC, AES, ChaCha20-Poly1305 and keys on the curves of EDHOC and OSCORE, never for
+  certificates, CMS, PKCS#12 or TLS, and the file above has the reason for each. If your application itself calls
+  OpenSSL or cryptography-kotlin, look at them again for your use.
 
 On Apple platforms, Android, JDKs and browsers the cryptography is the platform's, and its updates come with the
 platform.

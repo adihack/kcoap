@@ -7,7 +7,7 @@ The default `CryptoBackend`, on [cryptography-kotlin](https://github.com/whyoleg
 |---|---|
 | `jvm` (servers, Android) | JCA (the JDK's own providers, or the device's, which [lack Ed25519, and X25519 before Android 16](../docs/platforms.md#algorithms-and-edhoc-suites-per-target)) |
 | iOS, macOS | CryptoKit and CommonCrypto |
-| `linuxX64` | OpenSSL 3 (prebuilt, linked in) |
+| `linuxX64`, `linuxArm64` | OpenSSL 3 (prebuilt, linked in) |
 | `js`, `wasmJs` (browsers, Node.js) | WebCrypto |
 
 ```kotlin

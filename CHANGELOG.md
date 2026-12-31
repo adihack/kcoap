@@ -371,6 +371,9 @@ Everything else:
 - **A durable store for the sequence numbers of OSCORE, to copy into an application**: the README of kcoap-oscore has one
   for the JVM and Android and one for iOS, macOS and Linux, both tested
   ([stores](kcoap-oscore/README.md#writing-a-durable-store)).
+- **64-bit ARM Linux**, such as a Raspberry Pi with a 64-bit system, as the target `linuxArm64`: everything that Linux on
+  x64 has, from the same code and dependency lines. The device needs glibc 2.25 or newer. The tests run on an ARM server,
+  not on such a board ([what a device needs](docs/platforms.md#a-device-with-arm-linux)).
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
   `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
