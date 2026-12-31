@@ -13,7 +13,7 @@ first byte that differs, which pins down the exact step that is wrong.
 | `kcoap-crypto-default` | FIPS 197 (the AES block, through ECB and CTR), RFC 3610 (AES-CCM, all 24), RFC 5869 (HKDF), Project Wycheproof (HKDF with SHA-384), RFC 7748 (X25519 and X448: §5.2 with 1,000 iterations, §6), RFC 8032 §7.1 (Ed25519, all five), RFC 8613 Appendix C (AEAD and key derivation), SEC 2 base points (point decompression) |
 | `kcoap-crypto-testsuite` | NIST ACVP ML-KEM and ML-DSA key generation, encapsulation, decapsulation, signing and verification, and one published known answer per classical algorithm (RFC 3610 and the cose-wg examples for AES-CCM, the GCM test cases, RFC 8439, RFC 7748 §6.1 and §6.2, RFC 5903 §8.1 and §8.2, RFC 8032, RFC 6979 §A.2.5 and §A.2.6, FIPS 180-4, FIPS 202, RFC 4231), and a selection of Project Wycheproof, run through each backend that extends its suites |
 | `kcoap-crypto-bc` | The ACVP suites of `kcoap-crypto-testsuite`, through the public backend |
-| `kcoap-crypto-pq` | The same suites on every target; digests over many operations that others published ([CCTV](https://github.com/C2SP/CCTV) for ML-DSA, Go's `crypto/mlkem` for ML-KEM-768): 100 on every target, 10,000 on the JVM |
+| `kcoap-crypto-pq` | The same suites on every target; digests over many operations that others published ([CCTV](https://github.com/C2SP/CCTV) for ML-DSA, Go's `crypto/mlkem` for ML-KEM-768; Bouncy Castle's for the other two sets of ML-KEM): 100 of each set on every target, 10,000 of ML-KEM-768 and ML-DSA-44 on the JVM, and of ML-DSA-65 and 87 every night |
 | `kcoap-cbor` | RFC 8949 Appendix A and F |
 | `kcoap-cose` | RFC 8613 C.4 (AAD), RFC 9529 credentials |
 | `kcoap-coap-message` | the example messages of RFC 7252 Appendix A, RFC 7641 Appendix A, RFC 7959 §3.4 and RFC 8323 (73 messages, written and read), the URIs of RFC 7252 Appendix B, RFC 8613 Appendix C messages (codec) |
@@ -113,6 +113,9 @@ A failure names its target and seed, and the second command runs that seed alone
 event of the round to `<module>/build/fuzz/<target>-<seed>.log`. What a seed does changes with the fuzzer and with the
 code it runs, so a defect it finds gets a test of its own beside the fix. `nightly.yml` runs it for about 20 minutes
 every night. Gradle never reuses the result of a run with `kcoap.fuzz`, since it cannot see that the seeds are others.
+
+One more test reads `kcoap.fuzz`: `AccumulatedVectorsJvmTest` of kcoap-crypto-pq then also makes the 10,000 signatures
+of ML-DSA-65 and of ML-DSA-87, whatever the number is. The nightly run has it, too.
 
 ## 4. Live interop with libcoap and libedhoc
 

@@ -16,9 +16,9 @@ class AccumulatedVectorsJvmTest {
         assertEquals(ML_KEM_768_AFTER_10_000_ROUNDS, actual)
     }
 
-    /** ML-DSA-44 only, which takes a third of a minute; with `-Pkcoap.fuzz=1` all three sets. */
+    /** ML-DSA-44 only, which takes a third of a minute; with `-Pkcoap.fuzz=1`, as every night in CI, all three sets. */
     @Test
-    fun mlDsa() = runTest(timeout = 5.minutes) {
+    fun mlDsa() = runTest(timeout = 15.minutes) {
         val isLong = System.getProperty("kcoap.fuzz") != null
         for ((algorithm, digest) in ML_DSA_AFTER_10_000_ROUNDS) {
             if (algorithm != SignatureAlgorithm.ML_DSA_44 && !isLong) continue

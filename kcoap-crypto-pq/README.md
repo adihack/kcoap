@@ -179,7 +179,7 @@ things. Take them as orders of magnitude:
   100 of each parameter set on every target, 10,000 of ML-KEM-768 and ML-DSA-44 on the JVM. The digests are those of
   [CCTV](https://github.com/C2SP/CCTV) for ML-DSA and of Go's `crypto/mlkem` for ML-KEM-768; those of ML-KEM-512 and
   1024 come from Bouncy Castle. The 10,000 operations of ML-DSA-65 and 87 run with `-Pkcoap.fuzz=1`
-  only.
+  only, which the nightly workflow sets.
 - **Bouncy Castle** on the JVM (`BouncyCastleDifferentialTest`): 1,000 rounds for each ML-KEM set and 500 for each
   ML-DSA set, with new random keys. Each side generates, encapsulates and signs for the other, and expanded keys,
   ciphertexts, secrets and signatures are compared byte for byte. Then a bit of a key, ciphertext or signature is

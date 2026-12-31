@@ -38,8 +38,9 @@ through the time of a division (KyberSlash) and through a branch that a compiler
   the owner. It costs about a key generation, and a signature with a damaged key can give the key away. Generated keys
   are seeds, which cannot be inconsistent.
 - **Tests need a second opinion.** NIST's vectors hold for few inputs. So the module is compared with Bouncy Castle in
-  thousands of random operations, with digests that others published over 10,000 operations, and with Project
-  Wycheproof's cases for rare values, which now belong to the conformance suite for every backend.
+  thousands of random operations, with digests that others published over 10,000 operations (for ML-KEM-768 and the
+  three sets of ML-DSA), and with Project Wycheproof's cases for rare values, which now belong to the conformance suite
+  for every backend.
 
 What else was considered: platform APIs behind the same capability questions, which would need this module all the same
 for suite -24 on Apple and in browsers; a binding of liboqs or mlkem-native, which has assembly and formal proofs but
