@@ -14,7 +14,7 @@ stop is yours to say.
 | Decide | Because |
 |---|---|
 | **Who may do what.** Give the server message security (`CoapServerConfig(security = …)`), which makes every resource refuse requests without it unless its `AccessPolicy` says otherwise | Without `security` the default is `AccessPolicy.Public`: everybody who reaches the port may use every resource ([message security](guide-client-server.md#message-security)) |
-| **Where the sequence numbers live**, if clients have OSCORE keys that outlive the process | A server that starts from zero with the same keys breaks the encryption ([restarts](#oscore-keys-that-outlive-the-process)) |
+| **What happens to pre-shared OSCORE keys at a restart**: new keys each time, or a store for the sequence numbers | A server that starts from zero with the same keys breaks the encryption ([restarts](#oscore-keys-that-outlive-the-process)) |
 | **Which address to bind.** On a host with several addresses, bind the one the clients use: `KtorUdpTransport.bind("192.0.2.7", 5683)` | `0.0.0.0`, the default, receives on all of them, but the system chooses the address a UDP answer leaves from, and a client ignores an answer from an address it did not ask (RFC 7252 §5.3.2) |
 | **`amplification = AmplificationPolicy.ALL_RESPONSES`** for a UDP server that the Internet reaches | A small request with a forged address must not send a large answer to its victim. It is not the default because a client without Echo (RFC 9175) then gets only small answers ([limits under load](guide-client-server.md#limits-under-load)) |
 | **How large the server may get**: the [limits](#size-the-limits) | Their defaults suit some hundred requests a second, and some of them drop what is beyond without an answer |
@@ -248,7 +248,13 @@ longer pauses, and warns in the log.
 
 ### OSCORE keys that outlive the process
 
-A client with a pre-shared Master Secret goes on with the same keys after a restart, so the server has to go on with its
+**With `ServerRederivation`** there is nothing to store or to restore. The first request of each client after a restart
+gets a 4.01 with which the two agree on new keys, for one more round trip. It counts as `FRESHNESS_CHALLENGE`, and the
+client answers it by itself. Observations are gone, as after any restart, and clients register again. A client belongs
+to one running server at a time: two servers with the same parameters, behind a load balancer or during a rolling
+update, take the context away from each other. Give each server clients of its own.
+
+**With a `SecurityContext` of your own** the keys stay the same after a restart, so the server has to go on with its
 sequence numbers, or it encrypts twice under one nonce and gives the plaintexts away.
 
 - **Give the context a durable store.** kcoap-oscore has [recipes](../kcoap-oscore/README.md#writing-a-durable-store).
@@ -318,7 +324,8 @@ contexts yet). What to do for each kind:
 
 | Key | Change it | Without a restart |
 |---|---|---|
-| **OSCORE, pre-shared** | Derive a second context from the new Master Secret, **with a Recipient ID of its own**, and `add` it to the repository. Move the client over, [as below](#move-a-client-to-a-new-key), its observations included. Remove the old context once `RequestCompleted.securityIdentity` shows the new one. With the same Recipient ID, a client that sends no ID Context would find neither of the two | yes |
+| **OSCORE, pre-shared, in a `ServerRederivation`** | `add` the parameters with the new Master Secret, **with a Recipient ID of its own**, move the client over and `remove` the old Recipient ID. Or `add` them with the same one: from then on the server takes the new Master Secret only | yes |
+| **OSCORE, pre-shared, in a context of your own** | Derive a second context from the new Master Secret, **with a Recipient ID of its own**, and `add` it to the repository. Move the client over, [as below](#move-a-client-to-a-new-key), its observations included. Remove the old context once `RequestCompleted.securityIdentity` shows the new one. With the same Recipient ID, a client that sends no ID Context would find neither of the two | yes |
 | **OSCORE, from EDHOC** | The client runs EDHOC again and gets new keys. `InMemoryContextRepository(maxEstablishedContexts, establishedLifetime)` sets how long a session may live at most | yes |
 | **The server's EDHOC credential** | Give the clients the new credential beside the old one first, then start the server with it. `EdhocResponderConfig` is fixed once it is built | no |
 | **What clients the server trusts** | Your `CredentialResolver` decides at each handshake, so it can read a list that changes. Sessions that exist go on: revoke them, too | yes |
@@ -390,7 +397,8 @@ well, or it comes back with the next handshake.
   ([versioning](versioning.md)).
 - **Servers and clients may have different versions.** What goes over the wire follows the RFCs, and a change there is
   in the changelog.
-- **Stop the old server before the new one starts** if clients have pre-shared OSCORE keys ([above](#restart)).
+- **Stop the old server before the new one starts** if clients have pre-shared OSCORE keys ([above](#restart)), with a
+  store or without.
   Everything else that a restart forgets, an upgrade forgets.
 - **Hear of vulnerabilities**: watch the repository on GitHub for security advisories (Watch, Custom, Security alerts).
   [SECURITY.md](../SECURITY.md) says which versions get fixes, and which libraries kcoap brings with it. On Linux native

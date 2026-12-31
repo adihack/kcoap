@@ -95,8 +95,8 @@ A weakness in the CI workflows or the release process should be reported private
   dependency makes them exploitable ([below](#vulnerabilities-in-the-libraries-kcoap-uses))
 - attacks that need control of the device, its keys or its storage
 - features documented as not implemented yet in [RFC compliance](docs/rfc-compliance.md), such as DTLS,
-  TLS for `coaps+tcp` on Apple and Linux targets, revocation checks for certificates, and OSCORE Appendix B.2. A way
-  their absence makes a deployment unsafe that the documentation does not warn about is in scope.
+  TLS for `coaps+tcp` on Apple and Linux targets, and revocation checks for certificates. A way their absence makes a
+  deployment unsafe that the documentation does not warn about is in scope.
 
 ## Vulnerabilities in the libraries kcoap uses
 

@@ -1004,7 +1004,9 @@ benchmarks and deployments ask for them.
   ([ADR 0008](adr/0008-fail-closed-message-security.md)). It is asked for each request and before each notification.
 - **Storage**: OSCORE contexts (`SecurityContextRepository`, and `MutableSecurityContextRepository` where
   EDHOC adds them) and persisted sequence numbers (RFC 8613 Appendix B.1.1), supplied by the application
-  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)); replay windows, EDHOC state between messages and DTLS
+  ([ADR 0013](adr/0013-durable-state-is-the-applications.md)). With `ServerRederivation` and `ClientRederivation` there
+  is nothing to store: the two sides derive new keys after a restart (Appendix B.2,
+  [ADR 0027](adr/0027-oscore-rederivation.md)). Replay windows, EDHOC state between messages and DTLS
   session tickets are not persistable yet.
 - **Credentials**: resolvers for EDHOC credentials, PSKs and raw public keys; one `CertificateValidator`
   shared by EDHOC (`x5chain`) and DTLS/TLS. Certificates and raw public keys are parsed in kcoap-crypto's
@@ -1069,7 +1071,7 @@ benchmarks and deployments ask for them.
 | `kcoap-transport` | Transport interfaces, `Endpoint`, `PeerIdentity`, `CoapScheme`, `IpLiteral`, `DatagramSecurity` | done; `DatagramSecurity` experimental until the DTLS engine |
 | `kcoap-coap-message` | Message model, options, URIs, link format, the UDP and RFC 8323 codecs, the message-security SPI; no coroutines | done |
 | `kcoap-coap` | The endpoint with client and server over UDP and RFC 8323 connections, block-wise and BERT, Observe, Q-Block, Echo and Request-Tag, access policies, `CoapException` | UDP, TCP and WebSocket done |
-| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; protected signaling and Appendix B.2 open |
+| `kcoap-oscore` | RFC 8613 behind the message-security SPI, on `kcoap-coap-message` only | done; signaling stays unprotected ([ADR 0027](adr/0027-oscore-rederivation.md)) |
 | `kcoap-edhoc` | RFC 9528 Initiator and Responder, DH and KEM suites, credentials, EAD | done; suite 25, CWT and C509 credentials open |
 | `kcoap-edhoc-oscore` | RFC 9528 Appendix A, RFC 9668 | forward flow and combined request done; reverse flow open |
 | `kcoap-transport-ktor` | UDP and TCP on ktor-network (on the native targets on kcoap's own socket calls and ktor's selector), a DNS resolver for `coap` host names, and TLS for `coaps+tcp`, client and server, on the platform's JSSE (JVM only); JVM, Apple and Linux (no web targets: ktor-network) | UDP, TCP and TLS on the JVM done ([ADR 0018](adr/0018-tls-from-the-platform.md)); TLS on the native targets at a reverse proxy ([ADR 0010](adr/0010-server-side-tls.md)) |

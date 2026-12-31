@@ -399,7 +399,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
   `SecurityContext` per process; an app with several servers needs a store for each
   ([kcoap-oscore](../kcoap-oscore/README.md#writing-a-durable-store);
-  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). EDHOC-derived contexts are
+  [samples/android-consumer](../samples/android-consumer/README.md#what-an-app-needs)). With `ClientRederivation` the
+  app stores nothing, if the server has Appendix B.2 too
+  ([getting started](getting-started.md#oscore-with-pre-shared-keys)). EDHOC-derived contexts are
   fresh per handshake and use `EphemeralSequenceNumberStore`; after a restart the app runs EDHOC again.
 - **Android.** In Doze and App Standby the system suspends network access outside maintenance windows, so
   retransmissions run out and requests fail with `TRANSMISSION_TIMEOUT` or `RESPONSE_TIMEOUT`; observations wait

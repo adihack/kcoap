@@ -23,7 +23,8 @@ The code (`src/main/kotlin`) is getting started's, one file per section: `FirstC
 `OscoreWithPreSharedKeys.kt` and `EdhocThenOscore.kt`, with the port as a parameter where the document writes 5683,
 servers on `127.0.0.1` instead of every interface, and clients that return the answer instead of printing it, so
 that `Main.kt` can check it. `GettingStartedExamplesTest` in kcoap-edhoc-oscore runs the same code inside kcoap's
-build; this sample runs it from the published artifacts. The Master Secret is new in each run, so an ephemeral
+build; this sample runs it from the published artifacts. OSCORE is the document's variant with stored sequence numbers,
+not the one that derives new keys after a restart. The Master Secret is new in each run, so an ephemeral
 sequence-number store is right; a Master Secret that outlives the process needs a durable one
 ([kcoap-oscore](../../kcoap-oscore/README.md#writing-a-durable-store)).
 

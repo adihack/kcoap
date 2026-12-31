@@ -66,6 +66,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0022](adr/0022-outer-blocks.md) | OSCORE messages that a proxy cut into blocks are put together in the CoAP stack, before anything is decrypted |
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 | [ADR 0024](adr/0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, within Maven Central's limits |
+| [ADR 0027](adr/0027-oscore-rederivation.md) | OSCORE with pre-shared keys and no stored state (Appendix B.2); signaling messages stay unprotected |
 
 ## Protocol compliance and interop
 

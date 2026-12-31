@@ -13,6 +13,7 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
+- OSCORE with a pre-shared key works after a restart without stored state.
 - The client can cache responses, and a [guide](docs/operating.md) tells how to run a server.
 - EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
 - kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
@@ -23,10 +24,9 @@ marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; CoAP proxies and
-multicast. OSCORE with pre-shared keys needs a store for its sequence numbers that the application brings. kcoap has
-run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has audited
-it. The [README](README.md#protocol-support) has the state of each protocol, the [checklist](docs/checklist.md) every
-open point.
+multicast. kcoap has run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the
+project has audited it. The [README](README.md#protocol-support) has the state of each protocol, the
+[checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
@@ -337,6 +337,10 @@ Security:
 - **Resources that ask for fresh requests** (RFC 9175 §2.3), with `freshness = RequestFreshness(within = 30.seconds)`,
   under OSCORE or TLS. `CoapClient` does its part by itself, and only the first of several requests takes one round trip
   more ([guide](docs/guide-client-server.md#fresh-requests)).
+- **OSCORE with a pre-shared key and nothing to store** (RFC 8613 Appendix B.2): with `ServerRederivation` and
+  `ClientRederivation` the two sides derive new keys after a restart of either one, for one more round trip. libcoap has
+  that too, with `rfc8613_b_2`. **No forward secrecy**, which EDHOC has
+  ([guide](docs/getting-started.md#oscore-with-pre-shared-keys)).
 - **OSCORE messages that a proxy cut into blocks are put together before they are decrypted** (Outer Block options, RFC
   8613 §4.1.3.4.2), by servers and clients, the EDHOC + OSCORE request included. Every block failed on its own before.
   `CoapEndpointConfig.maxUnfragmentedSize`, 65 535 bytes by default, bounds one message, and what kcoap protects in one
@@ -466,6 +470,9 @@ OSCORE and EDHOC:
   An upload failed with 4.08, and a download went on as the new identity. Where the old context cannot be used any more,
   the call begins again in the new one, unless a POST or PATCH may have run by then. With Q-Block it fails.
 - **OSCORE works with bodies of 64 KiB and more** where the Max-Message-Size allows them.
+- **After a restart of a server, copies of one recorded request no longer keep out the requests of others.** Each took a
+  place among those that the server remembers for 45 seconds.
+- **An ID Context of more than 255 bytes that requests should carry is refused at once**, not at the first request.
 - **The client tells the server when message_2 or message_4 fails.** The server kept the session for 93 seconds, and
   refused the client after eight failures.
 - **Several credentials with one `kid` are all tried**, also when one of them has a key that is off its curve.

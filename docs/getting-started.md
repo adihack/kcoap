@@ -73,7 +73,7 @@ as dependencies of these. Every artifact below is in `kcoap-bom`.
 | You want | Add | Notes |
 |---|---|---|
 | A CoAP client or server | `kcoap-coap` and a transport (below) | `CoapClient`, `CoapServer`, `CoapEndpoint`; Block-wise, Observe, Q-Block (off by default), Echo, access policies. Brings `kcoap-coap-message` |
-| OSCORE with pre-shared keys | `kcoap-coap`, `kcoap-oscore`, `kcoap-crypto-default` | `OscoreClient`, `OscoreServer`. A pre-shared key needs a durable `SequenceNumberStore` that you supply ([recipes per runtime](../kcoap-oscore/README.md#writing-a-durable-store)) |
+| OSCORE with pre-shared keys | `kcoap-coap`, `kcoap-oscore`, `kcoap-crypto-default` | `OscoreClient` with `ClientRederivation`, `OscoreServer` with `ServerRederivation`: nothing to store ([below](#oscore-with-pre-shared-keys)). With a peer that lacks Appendix B.2, a durable `SequenceNumberStore` that you supply ([recipes per runtime](../kcoap-oscore/README.md#writing-a-durable-store)) |
 | OSCORE without kcoap's stack (a proxy, another CoAP stack) | `kcoap-oscore`, `kcoap-crypto-default` | On `kcoap-coap-message` only; the caller takes over the duties the [kcoap-oscore README](../kcoap-oscore/README.md) lists |
 | EDHOC, then OSCORE, over CoAP | `kcoap-edhoc-oscore`, `kcoap-crypto-default` | `EdhocServer`, `EdhocResource`, `EdhocClientHandshake`, `PeerSecurity`; brings `kcoap-edhoc`, `kcoap-oscore` and `kcoap-coap` |
 | EDHOC over another carrier | `kcoap-edhoc`, `kcoap-crypto-default` | The sans-IO `EdhocInitiator` and `EdhocResponder`, independent of CoAP |
@@ -157,24 +157,25 @@ TCP and WebSockets, Q-Block, endpoint tuning and tests on virtual time.
 
 ## OSCORE with pre-shared keys
 
-Client and server derive their contexts from the same Master Secret, each with the other's Sender ID as its
-Recipient ID (RFC 8613 §3):
+Client and server derive their keys from the same Master Secret, each with the other's Sender ID as its Recipient ID
+(RFC 8613 §3). Here they agree on fresh keys when they first meet, and again after a restart of either one (Appendix
+B.2), so neither stores anything:
 
 ```kotlin
 val crypto = DefaultCryptoBackend()
 
-suspend fun oscoreServer(scope: CoroutineScope, masterSecret: ByteArray, store: SequenceNumberStore): CoapServer {
-    val context = SecurityContext.derive(
-        SecurityContextParameters(
-            masterSecret = masterSecret,
-            senderId = byteArrayOf(0x01),
-            recipientId = byteArrayOf(0x00),
+suspend fun oscoreServer(scope: CoroutineScope, masterSecret: ByteArray): CoapServer {
+    val clients = ServerRederivation(
+        listOf( // one entry for each client, with a Master Secret and a Recipient ID of its own
+            SecurityContextParameters(
+                masterSecret = masterSecret,
+                senderId = byteArrayOf(0x01),
+                recipientId = byteArrayOf(0x00),
+            ),
         ),
         crypto,
-        sequenceStore = store, // durable for a pre-shared key
     )
-    val contexts = InMemoryContextRepository().apply { add(context) }
-    val config = CoapServerConfig(security = OscoreServer(contexts))
+    val config = CoapServerConfig(security = OscoreServer(clients))
     return CoapServer(KtorUdpTransport.bind("0.0.0.0", 5683), scope, config) {
         resource("lights") { get { CoapResponse.content("on") } } // OSCORE only: the default with security
         resource("status") {
@@ -182,6 +183,72 @@ suspend fun oscoreServer(scope: CoroutineScope, masterSecret: ByteArray, store: 
             get { CoapResponse.content("up") }
         }
     }
+}
+
+// Once per process, shared by every client that talks to that server.
+fun lightsServer(masterSecret: ByteArray) = ClientRederivation(
+    SecurityContextParameters(
+        masterSecret = masterSecret,
+        senderId = byteArrayOf(0x00),
+        recipientId = byteArrayOf(0x01),
+    ),
+    crypto,
+)
+
+suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
+    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = OscoreClient(server) })
+    println(client.get("coap://127.0.0.1:5683/lights").payloadAsText())
+    client.close()
+}
+```
+
+- **The Master Secret is 16 random bytes**, from `crypto.randomBytes(16)`, and never a password. Give each client its
+  own: whoever has it can pretend to be either side.
+- **The first request takes one more round trip**, and so does the next one after a restart of either side. The client
+  does that by itself.
+- **After a restart of the server, a POST or PATCH may fail once** with `CoapException(UNVERIFIED_RESPONSE)`. The server
+  may have run it before it restarted, so the client leaves it to you whether to send it again. The next request works.
+  An observation ends with the old keys, and nobody tells the client: observe again.
+- **One object for each server, and one process for each Sender ID.** Two processes that use the same one take the
+  context away from each other with every request.
+- **What it does not give:** whoever learns the Master Secret later can read everything recorded before, and somebody on
+  the path can hold a request back and deliver it late. EDHOC solves the first, and
+  [`RequestFreshness`](guide-client-server.md#fresh-requests) the second. Both sides need good random numbers, which the
+  platform's cryptography has.
+- **It fails closed** ([ADR 0008](adr/0008-fail-closed-message-security.md)). With `security` set, every resource
+  takes OSCORE requests only, unless its `AccessPolicy` says otherwise; a plain request gets 4.01 before any handler
+  runs. A client without a context for a server sends nothing and fails with `CoapException(SECURITY)`, and it acts
+  only on responses it verified.
+
+[ADR 0027](adr/0027-oscore-rederivation.md) has the details.
+
+### Which way to take
+
+| | Take it when | What it costs |
+|---|---|---|
+| **EDHOC** ([below](#edhoc-then-oscore)) | you can. Each side has a key of its own, and recorded messages stay secret when one leaks later | a credential for each side, and a handshake after a restart of either |
+| **A pre-shared key with Appendix B.2** (above) | both sides already share a secret, and both have Appendix B.2: kcoap, or libcoap with `rfc8613_b_2` | a round trip after a restart, and 25 bytes in each request |
+| **A pre-shared key with a store** (next) | the other side does not have Appendix B.2, or the device has no good random numbers | storage that is durable and never goes back, on every side that restarts |
+
+Never use a pre-shared key with `EphemeralSequenceNumberStore`: after a restart it encrypts other messages with the same
+key and nonce, which breaks the encryption.
+
+### With stored sequence numbers
+
+Without Appendix B.2 the keys stay the same, so each side has to remember which sequence numbers it used:
+
+```kotlin
+suspend fun serverContexts(masterSecret: ByteArray, store: SequenceNumberStore): InMemoryContextRepository {
+    val context = SecurityContext.derive(
+        SecurityContextParameters(
+            masterSecret = masterSecret,
+            senderId = byteArrayOf(0x01),
+            recipientId = byteArrayOf(0x00),
+        ),
+        crypto,
+        sequenceStore = store, // durable
+    )
+    return InMemoryContextRepository().apply { add(context) }
 }
 
 // Once per process, shared by every client that talks to that server (below).
@@ -193,15 +260,12 @@ suspend fun clientContext(masterSecret: ByteArray, store: SequenceNumberStore): 
             recipientId = byteArrayOf(0x01),
         ),
         crypto,
-        sequenceStore = store, // durable for a pre-shared key
+        sequenceStore = store, // durable
     )
-
-suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
-    val client = CoapClient(KtorUdpTransport.bind(), scope, CoapClientConfig { security = OscoreClient(context) })
-    println(client.get("coap://127.0.0.1:5683/lights").payloadAsText())
-    client.close()
-}
 ```
+
+The server's security is `OscoreServer(serverContexts(masterSecret, store))` then, and the client's
+`OscoreClient(clientContext(masterSecret, store))`.
 
 - **The sequence-number store has no default.** A pre-shared Master Secret outlives the process, so its sequence
   numbers must too, or a restarted device reuses nonces (RFC 8613 Appendix B.1.1). Supply a store that is durable
@@ -219,10 +283,6 @@ suspend fun oscoreClient(scope: CoroutineScope, context: SecurityContext) {
   client that is `0x00` to two servers, both `0x01`, gives each context a store of its own, such as a directory. Do so
   from the start: in an empty store the numbers begin at zero again, which takes
   [new keys](../kcoap-oscore/README.md#sequence-numbers-and-freshness).
-- **It fails closed** ([ADR 0008](adr/0008-fail-closed-message-security.md)). With `security` set, every resource
-  takes OSCORE requests only, unless its `AccessPolicy` says otherwise; a plain request gets 4.01 before any handler
-  runs. A client without a context for a server sends nothing and fails with `CoapException(SECURITY)`, and it acts
-  only on responses it verified.
 
 ## EDHOC, then OSCORE
 

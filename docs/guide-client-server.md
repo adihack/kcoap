@@ -236,7 +236,7 @@ than GET or FETCH.
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
-| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back | Re-establish the context (run EDHOC); the request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
+| `UNVERIFIED_RESPONSE` | Only an error message security could not verify came back; or, with `ClientRederivation`, a POST or PATCH reached a server that had lost the keys | Re-establish the context: run EDHOC, or with `ClientRederivation` send the next request, and call `renew()` if that fails too. The request may have run. On the first request after `runCombined()` it is usually EDHOC that failed: see `exception.response` ([getting-started](getting-started.md#edhoc-then-oscore)) |
 | `UNRESOLVED_HOST` | The resolver or a connector could not resolve the host | Retry once the network is back; correct the address when the message says that it is neither a host name nor an IP address; set `resolver` when it says that the default one takes no names |
 | `TRANSPORT_UNAVAILABLE` | The endpoint has no transport for the URI's scheme; the scheme is `coaps`, which needs DTLS; or it is `coaps+tcp` or `coaps+ws` without a transport that runs TLS for it, or resolved to a peer not reached over TLS | Give the endpoint that transport; use OSCORE over `coap` until DTLS lands |
 | `TRANSPORT_FAILED`, `CLOSED` | The endpoint's transport failed, or the endpoint was closed | Create a new endpoint |
@@ -382,10 +382,11 @@ fun report(server: CoapServer) {
   suppressed the answer, the OSCORE identity, and the duration. The endpoint answers some requests before a server
   sees them: duplicates, from its deduplication cache, and the 5.03 of an overload, which `LimitReached` with
   `CONCURRENT_REQUESTS` counts.
-- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected,
-  RFC 8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613
-  Appendix B.1.2). `REQUEST_NOT_FRESH` is the answer of a resource that asks for [fresh requests](#fresh-requests); the
-  first request of every client gets it, so do not alarm on it.
+- `SecurityRejected` comes when message security stopped a request: `VERIFICATION_FAILED` (answered unprotected, RFC
+  8613 §8.2; under OSCORE the `error`'s cause is the `OscoreException`) or `FRESHNESS_CHALLENGE` (RFC 8613 Appendix
+  B.1.2, and the first request in a context that a `ServerRederivation` does not know). `REQUEST_NOT_FRESH` is the
+  answer of a resource that asks for [fresh requests](#fresh-requests); the first request of every client gets it, so do
+  not alarm on it.
 - `ResponseRejected` comes on the client for a response it did not act on: `VERIFICATION_FAILED`, dropped as RFC
   8613 §8.4 asks, and `UNVERIFIED`, an error without OSCORE. It is the only sign of a bad notification, which
   does not end an observation.
