@@ -95,6 +95,20 @@ class KeccakTest {
         assertContentEquals(Shake256.digest(data, 40), sponge.squeeze(40))
     }
 
+    /** EDHOC gives them its keys (RFC 9528 §4.1), so the state that has absorbed one does not stay in memory. */
+    @Test
+    fun shake256AndKmac256WipeTheirSponge() {
+        val key = ByteArray(64) { it.toByte() }
+        val shake256 = KeccakSponge.shake256()
+        val cshake256 = KeccakSponge.cshake256()
+
+        Shake256.digest(shake256, key, 32)
+        Kmac256.compute(cshake256, key, ByteArray(100), 32, ByteArray(0))
+
+        assertContentEquals(KeccakSponge.shake256().squeeze(32), shake256.squeeze(32))
+        assertContentEquals(KeccakSponge.cshake256().squeeze(32), cshake256.squeeze(32))
+    }
+
     @Test
     fun aRangeOutsideTheArrayIsRefused() {
         val sponge = KeccakSponge.shake128()

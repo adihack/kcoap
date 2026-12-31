@@ -5,8 +5,11 @@ package dev.kcoap.crypto
  * suites (draft-ietf-lake-pqsuites, libedhoc suite -24) use it as their hash.
  */
 public object Shake256 {
-    public fun digest(data: ByteArray, outputLength: Int): ByteArray {
-        val sponge = KeccakSponge.shake256()
+    public fun digest(data: ByteArray, outputLength: Int): ByteArray =
+        digest(KeccakSponge.shake256(), data, outputLength)
+
+    /** With the [sponge] given, which a test can look at afterwards. */
+    internal fun digest(sponge: KeccakSponge, data: ByteArray, outputLength: Int): ByteArray {
         try {
             sponge.absorb(data)
             return sponge.squeeze(outputLength)
@@ -27,9 +30,18 @@ public object Kmac256 {
      * @param outputLength L in bytes.
      * @param customization S, empty for EDHOC.
      */
-    public fun compute(key: ByteArray, data: ByteArray, outputLength: Int, customization: ByteArray = ByteArray(0)): ByteArray {
+    public fun compute(key: ByteArray, data: ByteArray, outputLength: Int, customization: ByteArray = ByteArray(0)): ByteArray =
+        compute(KeccakSponge.cshake256(), key, data, outputLength, customization)
+
+    /** With the [sponge] given, which a test can look at afterwards. */
+    internal fun compute(
+        sponge: KeccakSponge,
+        key: ByteArray,
+        data: ByteArray,
+        outputLength: Int,
+        customization: ByteArray,
+    ): ByteArray {
         require(outputLength >= 0) { "Negative output length" }
-        val sponge = KeccakSponge.cshake256()
         try {
             // cSHAKE256 prefix: bytepad(encode_string("KMAC") || encode_string(S), rate)
             sponge.absorbPadded(FUNCTION_NAME, customization)
