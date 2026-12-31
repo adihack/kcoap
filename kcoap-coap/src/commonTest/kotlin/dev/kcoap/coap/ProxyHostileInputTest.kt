@@ -50,6 +50,9 @@ class ProxyHostileInputTest {
             val isRefused = response.code.isClientError || response.code == CoapCode.PROXYING_NOT_SUPPORTED
             assertTrue(isRefused, "$host ${response.code}")
         }
+        // In lower case it is longer than a host may be: 254 bytes become 381.
+        val grows = raw.ask { options { proxyScheme("coap").uriHost("\u0130".repeat(127)).uriPort(5683) } }
+        assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, grows.code)
         assertTrue(setup.reached.isEmpty(), "${setup.reached}")
         setup.assertIdle()
         assertEquals(0, setup.proxy.stats().block1Transfers)

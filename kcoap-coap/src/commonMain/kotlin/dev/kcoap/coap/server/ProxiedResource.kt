@@ -71,7 +71,7 @@ internal class ProxiedResource(
     /**
      * The server that is observed, for events: those have no text of the client in them but what the policy permits.
      */
-    val label: String = request.target.run { "${scheme.scheme}://${if (':' in host) "[$host]" else host}:$port" }
+    val label: String = request.target.authorityText
 
     override suspend fun handle(context: RequestContext): CoapResponse =
         if (context.isNotification) current(proxying.now()) else proxying.forward(this, context)

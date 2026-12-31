@@ -17,7 +17,6 @@ import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
 import dev.kcoap.coap.stack.ExchangeKey
 import dev.kcoap.coap.stack.InboundRequest
-import dev.kcoap.coap.stack.PeerLink
 import dev.kcoap.coap.stack.PlatformCsprng
 import dev.kcoap.coap.stack.failureOf
 import dev.kcoap.common.toHex
@@ -25,7 +24,6 @@ import dev.kcoap.transport.CoapScheme
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import dev.kcoap.transport.PeerIdentity
-import dev.kcoap.transport.TransportKind
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
@@ -59,6 +57,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     /** What this proxy is called in a 5.08 (RFC 8768 §4). */
     private val name = config.name ?: ("proxy-" + PlatformCsprng.nextBytes(NAME_BYTES).toHex())
     private val slots = ProxySlots(config)
+    private val addresses = ProxyAddresses(proxy.addresses)
 
     /**
      * It asks the servers. A 4.01 with an Echo option is for the client, which knows what it asked for, so this one
@@ -75,11 +74,6 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         ProxiedOptions::isRecognizedInResponse,
     )
     private val sequence = AtomicLong(0)
-
-    /** The proxy's addresses as IP addresses, which no name leads to. */
-    private val ownAddresses: Set<Endpoint> = proxy.addresses
-        .filter { it.scheme == CoapScheme.COAP && IpLiteral.canonical(it.host) != null }
-        .map { Endpoint.Udp(it.host, it.port) }.toSet()
 
     val exchangeCount: Int get() = slots.size
     val observationCount: Int get() = client.observationsHeld
@@ -119,31 +113,31 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             return Route.Local(null)
         }
         if (!ProxiedOptions.hasReadableTarget(options)) return badOption(options)
-        val target = when (val found = targetOf(options, inbound.link)) {
-            Target.Ambiguous ->
+        val target = when (val found = addresses.targetOf(options, inbound.peer)) {
+            ProxyAddresses.Target.Ambiguous ->
                 return refused(CoapResponse.error(CoapCode.BAD_REQUEST, "Uri-Host or Uri-Port is missing"))
-            Target.Unknown -> return notForwarded(inbound, "its target is not a CoAP URI")
-            is Target.Known -> found.uri
+            ProxyAddresses.Target.Unknown -> return notForwarded(inbound, "its target is not a CoAP URI")
+            is ProxyAddresses.Target.Known -> found.uri
         }
         // RFC 7252 §5.7.2: the proxy "MUST treat the request as a local (non-proxied) request".
-        if (isOwn(target)) return Route.Local(localized(message, target))
+        if (addresses.isOwn(target)) return Route.Local(localized(message, target))
         if (target.scheme != CoapScheme.COAP) return notForwarded(inbound, "${target.scheme.scheme} is not forwarded")
         if ('%' in target.host) return notForwarded(inbound, "the target has a zone")
         val literal = IpLiteral.parse(target.host)
         if (literal != null && ProxyAddressRules.isNeverPermitted(literal)) {
-            return notForwarded(inbound, "no request goes to ${target.host}")
+            return notForwarded(inbound, "no request goes to ${target.authorityText}")
         }
         if (ProxiedOptions.refusedIn(options).isNotEmpty()) return badOption(options)
         val hasOscore = CoapOptions.OSCORE.number in options
         val request = ProxyRequest(message.code, target, inbound.peer, inbound.peerIdentity, hasOscore)
         if (!proxy.policy.permitsTarget(request)) {
-            return notForwarded(inbound, "the policy refuses ${authorityOf(target)}")
+            return notForwarded(inbound, "the policy refuses ${target.authorityText}")
         }
         // RFC 8768 §3: decremented before forwarding, and MUST NOT be forwarded at 0. After the policy, so that the
         // event has only targets that it permits, and not any text that somebody sends.
         val hopLimit = received?.minus(1) ?: config.initialHopLimit
         if (hopLimit == 0) {
-            loops(inbound.peer, "the Hop-Limit of a request to ${authorityOf(target)} is used up")
+            loops(inbound.peer, "the Hop-Limit of a request to ${target.authorityText} is used up")
             return refused(CoapResponse.error(CoapCode.HOP_LIMIT_REACHED, name).withOptions { maxAge(0) })
         }
         val isUnverified = !isAddressKnown(inbound, options)
@@ -172,57 +166,6 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         val observed = server.observations.resourceOf(inbound.peer, inbound.message.token) as? ProxiedResource ?: return
         if (observed.request.hasOscore) observed.handOver(resource)
     }
-
-    private sealed interface Target {
-        class Known(val uri: CoapUri) : Target
-
-        /** The request names no server that this proxy could know. */
-        data object Unknown : Target
-
-        /** The request leaves out what the proxy cannot fill in. */
-        data object Ambiguous : Target
-    }
-
-    /**
-     * The URI that a request on [link] asks for: its Proxy-Uri, which takes precedence over Uri-Host, Uri-Port,
-     * Uri-Path and Uri-Query (RFC 7252 §5.10.2 MUST), or the one its options make with Proxy-Scheme as the scheme.
-     * What those leave out is the address the client sent the request to (§6.5). Neither the transports nor a NAT say
-     * which that was, so it is one of [ForwardProxy.addresses] for the client's transport, and a port only where
-     * these have a single one.
-     */
-    private fun targetOf(options: OptionSet, link: PeerLink): Target {
-        val proxyUri = options.proxyUri
-        val uri = if (proxyUri != null) {
-            CoapUri.parseOrNull(proxyUri)
-        } else {
-            val scheme = options.proxyScheme?.let { CoapScheme.fromScheme(it.lowercase()) } ?: return Target.Unknown
-            val reached = proxy.addresses.filter { it.scheme.kind == link.peer.kind }
-            // Without a Uri-Host it is this proxy itself that is meant, at one address or another.
-            val own = reached.firstOrNull { it.port == options.uriPort } ?: reached.firstOrNull()
-            val at = own.takeIf { options.uriHost == null }
-            val ports = if (at != null) listOf(at.port) else reached.map { it.port }.distinct()
-            if ((options.uriHost == null && at == null) || (options.uriPort == null && ports.size > 1)) {
-                return Target.Ambiguous
-            }
-            val host = at?.let { hostOf(it) }.orEmpty()
-            CoapUri.fromOptionsOrNull(scheme, host, ports.firstOrNull() ?: scheme.defaultPort, options)
-        }
-        if (uri == null) return Target.Unknown
-        return Target.Known(CoapUri(uri.scheme, hostOf(uri), uri.port, uri.pathSegments, uri.querySegments))
-    }
-
-    private val Endpoint.kind: TransportKind
-        get() = when (this) {
-            is Endpoint.Tcp -> TransportKind.BYTE_STREAM
-            is Endpoint.WebSocket -> TransportKind.MESSAGE_STREAM
-            is Endpoint.Udp, is Endpoint.Secure, is Endpoint.Opaque -> TransportKind.DATAGRAM
-        }
-
-    /** The host in the one form in which equal ones are equal (RFC 7252 §6.6). */
-    private fun hostOf(uri: CoapUri): String = IpLiteral.canonical(uri.host) ?: uri.host.lowercase()
-
-    private fun isOwn(target: CoapUri): Boolean =
-        proxy.addresses.any { it.scheme == target.scheme && it.port == target.port && hostOf(it) == target.host }
 
     /** [message] as if its client had asked this server for [target] itself. */
     private fun localized(message: CoapMessage, target: CoapUri): CoapMessage = message.toBuilder().apply {
@@ -289,11 +232,11 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             when {
                 ending != null -> translated(ending.observation.endWith(message(OBSERVE_DEREGISTER)), resource)
                 registers(received) -> observe(resource, context, destination, ::message)
-                received.options.wantsNoResponse ->
-                    // Its response is left out in any case, so what it is matters only to an event.
-                    client.sendSilently(
-                        destination, message(null), confirmable = true,
-                    ) ?: CoapResponse(CoapCode.CHANGED)
+                received.options.wantsNoResponse -> {
+                    // Mostly there is none. One that tells the client something all the same goes to it like any other.
+                    val answer = client.sendSilently(destination, message(null), confirmable = true)
+                    answer?.let { translated(it, resource) } ?: CoapResponse(CoapCode.CHANGED)
+                }
                 else -> translated(client.send(destination, message(null), confirmable = true), resource)
             }
         } catch (thrown: Throwable) {
@@ -317,15 +260,15 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             withTimeoutOrNull(LOOKUP_TIMEOUT) { client.resolvePeer(request.target) }
         } catch (thrown: Throwable) {
             val e = failureOf(thrown)
-            log.debug { "Not forwarded for ${request.peer}: ${e.message}" }
+            log.debug { "Not forwarded for ${request.peer}: ${oneLine(e.message)}" }
             return null
         }
         val address = found as? Endpoint.Udp
         val bytes = address?.let { IpLiteral.parse(it.host) }
         val isPermitted = address != null && bytes != null && !ProxyAddressRules.isNeverPermitted(bytes) &&
-            address !in ownAddresses && proxy.policy.permitsAddress(request, address)
+            !addresses.isOwn(address) && proxy.policy.permitsAddress(request, address)
         if (isPermitted) return address
-        log.debug { "Not forwarded for ${request.peer}: ${authorityOf(request.target)} led to $found" }
+        log.debug { "Not forwarded for ${request.peer}: ${request.target.authorityText} led to $found" }
         return null
     }
 
@@ -441,8 +384,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         }
         if (passed.code != CoapCode.HOP_LIMIT_REACHED) return passed
         return HopLimit.relayed(passed, name) ?: run {
-            val target = authorityOf(resource.request.target)
-            loops(resource.request.peer, "a 5.08 for a request to $target has this proxy's name")
+            loops(resource.request.peer, "a 5.08 for a request to ${resource.label} has this proxy's name")
             error(CoapCode.BAD_GATEWAY, BAD_ANSWER)
         }
     }
@@ -461,7 +403,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     }
 
     private fun failed(code: CoapCode, resource: ProxiedResource, detail: String): CoapResponse {
-        log.debug { "$code for ${resource.request.peer} from ${resource.label}: $detail" }
+        log.debug { "$code for ${resource.request.peer} from ${resource.label}: ${oneLine(detail)}" }
         return when (code) {
             CoapCode.GATEWAY_TIMEOUT -> error(code, "No answer from the server")
             CoapCode.BAD_GATEWAY -> error(code, BAD_ANSWER)
@@ -469,6 +411,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             else -> error(code, null)
         }
     }
+
+    /** [text], in which there may be something of a peer's, without line breaks and what else a log should not have. */
+    private fun oneLine(text: String?): String =
+        text.orEmpty().map { if (it.isISOControl()) ' ' else it }.joinToString("")
 
     /** An error of the proxy itself, which no cache keeps for the next request (RFC 7252 §5.9.3). */
     private fun error(code: CoapCode, diagnostic: String?) =
@@ -503,8 +449,6 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         log.debug { "Requests may go round in a circle: $detail (RFC 8768)" }
         server.endpoint.report(EndpointEvent.ProxyLoop(peer, detail))
     }
-
-    private fun authorityOf(target: CoapUri): String = "${target.host}:${target.port}"
 
     private companion object {
         const val OBSERVE_REGISTER = 0L
