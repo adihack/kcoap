@@ -212,7 +212,8 @@ class PosixSocketTest {
     fun closingEndsAWaitThatWasCancelledAndThoseWhoJoinedIt() = real {
         val selector = CountingSelector(SelectorManager(Dispatchers.IO))
         val udp = KtorUdpTransport.bind("127.0.0.1", selector = selector)
-        assertNull(withTimeoutOrNull(5.milliseconds) { udp.receive() })
+        // On a busy machine the time can be over before the wait has begun.
+        while (selector.waits.load() == 0) assertNull(withTimeoutOrNull(5.milliseconds) { udp.receive() })
         coroutineScope {
             val waiting = List(3) { async(start = CoroutineStart.UNDISPATCHED) { runCatching { udp.receive() } } }
             udp.close()
