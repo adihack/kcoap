@@ -25,10 +25,18 @@ import kotlinx.coroutines.sync.withLock
  * request with [MessageSecurityException] unless it was built with `allowUnprotected`, when null sends the
  * request in plaintext (ADR 0008).
  *
+ * **One context for each server.** Give a context to one [Endpoint] only, and let no two servers share a Master Secret
+ * with the same IDs (RFC 8613 §4.1.3.2: "Different servers SHALL have different security contexts"). OSCORE does not
+ * protect the address, Uri-Host, Uri-Port and Proxy-Scheme of a request. Somebody on the path can therefore send a
+ * request meant for one server to another, and whatever has the same context there runs it. So choose by [peer][contextFor],
+ * and have an unknown one answered with null. A forward-proxy is one peer for many servers; choose by the Uri-Host of the
+ * request then.
+ *
  * A client with a response cache (kcoap-coap's `CoapClientConfig.responseCache`) asks once more for each GET and FETCH,
  * before it looks for a response, so an answer should be quick and change nothing.
  */
 public fun interface ClientContextResolver {
+    /** The context for [request] to [peer], or null for none. */
     public suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext?
 }
 
@@ -118,7 +126,7 @@ public class OscoreClient(
 ) : ClientMessageSecurity {
     private val log = loggerFactory.logger(LogTags.OSCORE).child("client")
 
-    /** Protects every request with [context]. */
+    /** Protects every request with [context], so for a client of one server only ([ClientContextResolver] says why). */
     public constructor(context: SecurityContext, loggerFactory: LoggerFactory = LoggerFactory.Global) :
         this(OnlyContext(context), loggerFactory)
 
