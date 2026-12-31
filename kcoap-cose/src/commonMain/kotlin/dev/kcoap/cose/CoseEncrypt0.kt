@@ -7,6 +7,7 @@ import dev.kcoap.cbor.CborValue
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.KcoapException
 import dev.kcoap.cose.CoseException.Reason
+import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.CryptoBackend
 import kotlin.coroutines.cancellation.CancellationException
@@ -57,8 +58,7 @@ public class CoseEncrypt0 private constructor(private val message: CoseMessage) 
         val nonce = nonceOf(headers, algorithm, contextIv)
             ?: throw CoseException(Reason.CONTENT, "No nonce of ${algorithm.nonceLength} bytes for $algorithm")
         val aad = CoseStructures.encStructure(headers.encodeProtected(), externalAad)
-        // The backend owns the key it is given.
-        return callingBackend { crypto.aead(algorithm, key.copyOf()).decrypt(nonce, ciphertext, aad) }
+        return callingBackend { withAead(algorithm, key, crypto) { it.decrypt(nonce, ciphertext, aad) } }
     }
 
     override fun toString(): String = "CoseEncrypt0($headers, ${message.content?.size ?: "detached"} bytes)"
@@ -131,8 +131,25 @@ public class CoseEncrypt0 private constructor(private val message: CoseMessage) 
                 "$algorithm needs an IV of ${algorithm.nonceLength} bytes, or a Partial IV and the context IV"
             }
             val aad = CoseStructures.encStructure(complete.encodeProtected(), externalAad)
-            val ciphertext = callingBackend { crypto.aead(algorithm, key.copyOf()).encrypt(nonce, plaintext, aad) }
+            val ciphertext = callingBackend {
+                withAead(algorithm, key, crypto) { it.encrypt(nonce, plaintext, aad) }
+            }
             return CoseEncrypt0(CoseMessage(complete, ciphertext, authenticator = null))
+        }
+
+        /** Runs [block] on a copy of [key], which the backend owns meanwhile, and wipes it afterwards. */
+        private suspend inline fun <T> withAead(
+            algorithm: AeadAlgorithm,
+            key: ByteArray,
+            crypto: CryptoBackend,
+            block: (Aead) -> T,
+        ): T {
+            val copy = key.copyOf()
+            return try {
+                block(crypto.aead(algorithm, copy))
+            } finally {
+                copy.fill(0)
+            }
         }
 
         private fun requireLengths(key: ByteArray, algorithm: AeadAlgorithm, contextIv: ByteArray?) {

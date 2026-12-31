@@ -9,7 +9,9 @@ import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseException.Reason
+import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAlgorithm
+import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -143,14 +145,23 @@ class CoseEncrypt0Test {
         }
     }
 
-    /** The key is the caller's, who may use it again or wipe it. */
+    /** The key is the caller's, who may use it again or wipe it. The backend gets a copy, of which nothing stays. */
     @Test
     fun theKeyStaysTheCallers() = runTest {
         val algorithm = AeadAlgorithm.A128GCM
         val key = keyFor(algorithm)
-        val message = CoseEncrypt0.encrypt(plaintext, key, algorithm, crypto)
-        message.decrypt(key, algorithm, crypto)
+        val given = mutableListOf<ByteArray>()
+        val recording = object : CryptoBackend by crypto {
+            override suspend fun aead(algorithm: AeadAlgorithm, key: ByteArray): Aead {
+                given += key
+                return crypto.aead(algorithm, key)
+            }
+        }
+        val message = CoseEncrypt0.encrypt(plaintext, key, algorithm, recording)
+        assertContentEquals(plaintext, message.decrypt(key, algorithm, recording))
+        assertRefused(Reason.AUTHENTICATION) { message.decrypt(key, algorithm, recording, byteArrayOf(1)) }
         assertContentEquals(keyFor(algorithm), key)
+        assertEquals(List(3) { "00".repeat(key.size) }, given.map { it.toHex() })
         assertNotEquals(plaintext.toHex(), ciphertextOf(message).copyOf(plaintext.size).toHex())
     }
 
