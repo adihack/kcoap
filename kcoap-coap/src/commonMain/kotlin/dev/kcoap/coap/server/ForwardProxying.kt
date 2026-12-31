@@ -134,16 +134,17 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             return notForwarded(inbound, "no request goes to ${target.host}")
         }
         if (ProxiedOptions.refusedIn(options).isNotEmpty()) return badOption(options)
-        // RFC 8768 §3: decremented before forwarding, and MUST NOT be forwarded at 0.
-        val hopLimit = received?.minus(1) ?: config.initialHopLimit
-        if (hopLimit == 0) {
-            loops(inbound.peer, "the Hop-Limit of a request to ${authorityOf(target)} is used up")
-            return refused(CoapResponse.error(CoapCode.HOP_LIMIT_REACHED, name).withOptions { maxAge(0) })
-        }
         val hasOscore = CoapOptions.OSCORE.number in options
         val request = ProxyRequest(message.code, target, inbound.peer, inbound.peerIdentity, hasOscore)
         if (!proxy.policy.permitsTarget(request)) {
             return notForwarded(inbound, "the policy refuses ${authorityOf(target)}")
+        }
+        // RFC 8768 §3: decremented before forwarding, and MUST NOT be forwarded at 0. After the policy, so that the
+        // event has only targets that it permits, and not any text that somebody sends.
+        val hopLimit = received?.minus(1) ?: config.initialHopLimit
+        if (hopLimit == 0) {
+            loops(inbound.peer, "the Hop-Limit of a request to ${authorityOf(target)} is used up")
+            return refused(CoapResponse.error(CoapCode.HOP_LIMIT_REACHED, name).withOptions { maxAge(0) })
         }
         val isUnverified = !isAddressKnown(inbound, options)
         if (isUnverified && !hasOscore && config.verifiesClientAddresses) {
