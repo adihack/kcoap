@@ -208,12 +208,18 @@ def run(directory, command, part, limit):
 
     timer = threading.Timer(limit, stop)
     timer.start()
-    with open(log, "wb") as output:
-        for line in process.stdout:
-            output.write(line)
-            outcome.read(line.decode(errors="replace").rstrip("\r\n"))
-    status = process.wait()
-    timer.cancel()
+    try:
+        with open(log, "wb") as output:
+            for line in process.stdout:
+                output.write(line)
+                outcome.read(line.decode(errors="replace").rstrip("\r\n"))
+        status = process.wait()
+    except BaseException:  # Ctrl-C does not reach the program, whose session is its own.
+        stop()
+        process.wait()
+        raise
+    finally:
+        timer.cancel()
     outcome.end(status, limit if stopped.is_set() else None, part)
     return outcome
 

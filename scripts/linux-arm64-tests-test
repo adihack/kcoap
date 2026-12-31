@@ -42,8 +42,9 @@ expect() {
   fi
 }
 
-# program <module> [<machine> <alignment> <address>]: a module with a program of one segment, by default one for ARM
-# that every kernel can load. What it does when it runs comes from standard input.
+# program <module> [<machine> <alignment> <address>]: a module with a program of a note and two segments, by default one
+# for ARM that every kernel can load. The alignment and the address are the second segment's. What it does when it runs
+# comes from standard input.
 program() {
   local module=$1 directory=$1/build/bin/linuxArm64/releaseTest
   mkdir -p "$directory"
@@ -51,8 +52,10 @@ program() {
   python3 - "$directory/test.kexe" "${2:-183}" "${3:-0x10000}" "${4:-0x210000}" <<'PYTHON'
 import struct, sys
 machine, alignment, address = (int(argument, 0) for argument in sys.argv[2:])
-header = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + struct.pack("<HHIQQQIHHHHHH", 3, machine, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
-open(sys.argv[1], "wb").write(header + struct.pack("<IIQQQQQQ", 1, 5, 0, address, address, 120, 120, alignment))
+header = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + struct.pack("<HHIQQQIHHHHHH", 3, machine, 1, 0, 64, 0, 0, 64, 56, 3, 0, 0, 0)
+parts = [(4, 0x40, 0x200040, 4), (1, 0, 0x200000, 0x10000), (1, 0, address, alignment)]
+table = (struct.pack("<IIQQQQQQ", kind, 5, offset, at, at, 64, 64, aligned) for kind, offset, at, aligned in parts)
+open(sys.argv[1], "wb").write(header + b"".join(table))
 PYTHON
   cat >"$directory/run"
 }
@@ -95,8 +98,8 @@ rm -r kcoap-jvm kcoap-sockets
 
 program kcoap-c <<'SH'
 echo '[ RUN      ] dev.CTest.fails'
-echo 'kotlin.AssertionError: expected <1>, actual <2>'
-printf 'a byte \001 that XML has no place for\n'
+echo 'kotlin.AssertionError: expected <1>, actual <2>' >&2
+printf 'a byte \001 that XML has no place for, and \377 that is no text\n'
 echo '[  FAILED  ] dev.CTest.fails (7 ms)'
 echo '[ RUN      ] dev.CTest.failsToo'
 echo '[  FAILED  ] dev.CTest.failsToo (7 ms)'
@@ -157,6 +160,27 @@ expect 1 "stops a program that hangs" "The program ended in this test: it was st
   timeout 30 env KCOAP_ARM64_TIMEOUT=1 "${run[@]}"
 
 program kcoap-c <<'SH'
+echo $$ >pid
+sleep 60
+SH
+expect 0 "ends on Ctrl-C, and the program with it" "KeyboardInterrupt" python3 -c '
+import os, pathlib, signal, subprocess, sys, time
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+script, pid = subprocess.Popen(sys.argv[1:]), pathlib.Path("kcoap-c/pid")
+while script.poll() is None and not (pid.exists() and pid.read_text().strip()):
+    time.sleep(0.05)
+script.send_signal(signal.SIGINT)
+try:
+    script.wait(20)
+finally:
+    script.kill()
+try:
+    os.kill(int(pid.read_text()), signal.SIGKILL)
+except ProcessLookupError:
+    sys.exit(0)
+sys.exit("the program still ran")' "${run[@]}" kcoap-c
+
+program kcoap-c <<'SH'
 echo '[ RUN      ] dev.CTest.printsWithoutANewline'
 echo 'progress 3/3[       OK ] dev.CTest.printsWithoutANewline (0 ms)'
 echo '[==========] 2 tests from 1 test cases ran. (7 ms total)'
@@ -173,6 +197,15 @@ echo '[  SKIPPED ] 1 test, listed below:'
 echo '[  SKIPPED ] dev.CTest.ignored'
 SH
 expect 1 "wants a test that ran, not only ignored ones" "The program ran no test." "${run[@]}"
+
+program kcoap-c <<'SH'
+echo '[ RUN      ] dev.CTest.passes'
+echo 'kcoap-crypto capabilities of CBackend: hashes yes SHA_256; no none'
+echo '[       OK ] dev.CTest.passes (7 ms)'
+echo '[==========] 1 tests from 1 test cases ran. (7 ms total)'
+SH
+expect 0 "shows the capability report, as Gradle does" "[linuxArm64Test] kcoap-crypto capabilities of CBackend: hashes yes" \
+  "${run[@]}" kcoap-c
 
 program kcoap-c <<'SH'
 echo '[==========] 0 tests from 0 test cases ran. (0 ms total)'
@@ -197,12 +230,19 @@ head -c 100 kcoap-a/build/bin/linuxArm64/releaseTest/test.kexe >kcoap-c/build/bi
 expect 1 "refuses a part of a program" "The program is cut off." "${run[@]}"
 
 expect 2 "wants an emulator that exists" "names no program" env KCOAP_ARM64_EMULATOR="$tmp/none -L /" "${run[@]}"
+expect 1 "and leaves no results of an earlier run" "No test ran." scripts/test-summary --require-tests '*/build/test-results/linuxArm64Test'
 
 # Without one it takes Kotlin's, for the version in the catalog; there is none here on an ARM machine.
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
   unset KCOAP_ARM64_EMULATOR
   export KONAN_DATA_DIR="$tmp/konan"
   expect 2 "says when there is no emulator" "set KCOAP_ARM64_EMULATOR" "${run[@]}" kcoap-a
+  # On ARM it starts the program itself. That fails here, and has to count as a failure like any other.
+  expect 1 "wants none on an ARM machine" "kcoap-a: 0 passed, 1 failed" python3 -c '
+import platform, runpy, sys
+platform.machine = lambda: "aarch64"
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")' "${run[@]}" kcoap-a
   mkdir -p konan/kotlin-native-prebuilt-linux-x86_64-9.9.9/konan konan/dependencies/{qemu,gcc/sysroot}
   cat >konan/kotlin-native-prebuilt-linux-x86_64-9.9.9/konan/konan.properties <<'PROPERTIES'
 gccToolchain.linux_arm64 = $toolchainDependency.linux_arm64
