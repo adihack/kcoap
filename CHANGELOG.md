@@ -388,6 +388,10 @@ Everything else:
 - **`KtorUdpTransport.bind(receiveBufferSize = ...)`** asks the system to keep more of the datagrams that arrive in a
   burst, such as the acknowledgements of a thousand observers. *Migration:* a call from Swift has to pass
   `receiveBufferSize: nil`, or a size.
+- **Post-quantum EDHOC on every target**, with the new module [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md):
+  ML-KEM-512/768/1024 and ML-DSA-44/65/87 in common Kotlin, as `PostQuantumCryptoBackend(DefaultCryptoBackend())`. It is
+  kcoap's own code, tested against Bouncy Castle and with the vectors of NIST and Wycheproof, and nobody outside the
+  project has audited it. On the JVM and Android `kcoap-crypto-bc` stays the better choice.
 - **EDHOC suites 0, 1, 4, 5 and 6 on every Android version from 8.0 on**, with Bouncy Castle.
   `BouncyCastleCryptoBackend` also supplies X25519, Ed25519 and ChaCha20/Poly1305 where the platform lacks them. Without
   it, Android has suites 2, 3 and 24, and newer versions some of the others
@@ -404,7 +408,9 @@ Everything else:
   request (RFC 9668) in both roles against Eclipse Californium and aiocoap. libcoap and aiocoap also run over a path
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
 - **For authors of a crypto backend**: `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
-  Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override.
+  Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override. The
+  suites for ML-KEM and ML-DSA ask for more, too: 98 of Wycheproof's cases for rare values and bounds, and that no
+  signature has a second encoding, by another form of its hint or by a byte in front of it.
 
 ### Changed
 

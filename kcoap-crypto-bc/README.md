@@ -7,6 +7,10 @@ supplies X25519, Ed25519 and ChaCha20/Poly1305 where the classical backend lacks
 ([platforms](../docs/platforms.md#algorithms-and-edhoc-suites-per-target)): with it EDHOC runs its cipher suites 0 to 6
 there on every API level.
 
+[`kcoap-crypto-pq`](../kcoap-crypto-pq/README.md#which-module-when) has ML-KEM and ML-DSA for every target, in kcoap's own
+code and with the same key encodings. Where this module runs it is the better choice: Bouncy Castle is faster, and more
+people use and review it.
+
 ```kotlin
 val crypto = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend())   // kcoap-crypto-default
 val responder = crypto.generateKeyPair(KeyType.ML_KEM_512)

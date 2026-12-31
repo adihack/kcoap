@@ -6,15 +6,15 @@ import dev.kcoap.common.hexToBytes
 import dev.kcoap.cose.CoseException.Reason
 import dev.kcoap.cose.vectors.RFC_9964_EXAMPLES
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.bc.BouncyCastleCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** The signatures of the ML-DSA messages in RFC 9964 Appendix A.2, with the ML-DSA of Bouncy Castle. */
+/** The signatures of the ML-DSA messages in RFC 9964 Appendix A.2, with the ML-DSA of `kcoap-crypto-pq`. */
 class Rfc9964SignaturesTest {
-    private val crypto = BouncyCastleCryptoBackend(DefaultCryptoBackend())
+    private val crypto = PostQuantumCryptoBackend(DefaultCryptoBackend())
 
     @Test
     fun rfc9964AppendixAMessagesVerify() = runTest {

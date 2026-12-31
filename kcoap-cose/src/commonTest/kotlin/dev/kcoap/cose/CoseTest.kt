@@ -208,7 +208,7 @@ class CoseTest {
         for (map in listOf(okp(truncated), akp(truncated, 1312), okp("EdDSA".toCbor()), akp(text, 1312))) {
             assertFailsWith<CborException>(map.toString().take(40)) { CoseKey.fromCbor(map) }
         }
-        // RFC 9964 §5: alg fixes the length of pub.
+        // RFC 9964 §7.3: alg fixes the length of pub.
         for ((alg, length) in listOf(-48 to 1312, -49 to 1952, -50 to 2592)) {
             assertEquals(length, CoseKey.fromCbor(akp(alg.toCbor(), length)).x.size)
             val failure = assertFailsWith<CborException> { CoseKey.fromCbor(akp(alg.toCbor(), length - 1)) }

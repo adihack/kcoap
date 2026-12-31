@@ -11,8 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The form of the ML-DSA messages in RFC 9964 Appendix A.2, on every target. Few platforms have ML-DSA, so the
- * signatures are for the JVM (`Rfc9964SignaturesTest`).
+ * The form of the ML-DSA messages in RFC 9964 Appendix A.2. Their signatures are for `Rfc9964SignaturesTest`.
  */
 class Rfc9964VectorsTest {
     @Test

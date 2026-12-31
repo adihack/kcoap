@@ -34,7 +34,7 @@ The latest release is 0.1.0.
 | Item | Examples |
 |---|---|
 | Affected module and version | `kcoap-oscore` 0.1.0, or the commit of `main` |
-| Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc` or your own `CryptoBackend` |
+| Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc`, `kcoap-crypto-pq` or your own `CryptoBackend` |
 | Transport | UDP, TCP, TLS or WebSocket, and the URI scheme |
 | Security mode | no security; OSCORE with its AEAD and HKDF algorithms; EDHOC with its method, cipher suite and credential type; the EDHOC + OSCORE combined request |
 | What an attacker can do | read, forge or replay messages, impersonate a peer, bypass an access policy, exhaust memory, crash the endpoint |

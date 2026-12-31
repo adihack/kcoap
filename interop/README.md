@@ -406,7 +406,7 @@ What interoperates (every row in both roles: kcoap Initiator with libedhoc Respo
 | 2 (P-256, AES-CCM-16-64-128) | 0, 1, 2, 3 | CCS by `kid` | negotiation with error code 2 both ways; tampered message_2/3 and error code 1 both ways |
 | 4 (X25519/Ed25519, ChaCha20-Poly1305) | 0, 1, 2, 3 | CCS by `kid`; Ed25519 `x5chain` (libedhoc Initiator) | |
 | 24 (P-384, A256GCM, SHA-384) | 0, 1, 2, 3 | CCS by `kid` | negotiation from 24 down to 2 |
-| -24 (ML-KEM-512, ML-DSA-44, SHAKE256) | 0 | CCS with an AKP `COSE_Key`; ML-DSA-44 `x5chain` | Bouncy Castle on kcoap's side, liboqs on libedhoc's |
+| -24 (ML-KEM-512, ML-DSA-44, SHAKE256) | 0 | CCS with an AKP `COSE_Key`; ML-DSA-44 `x5chain` | on kcoap's side `kcoap-crypto-pq` and, in runs of its own, Bouncy Castle; liboqs on libedhoc's |
 
 For each suite and method, message_4 is on in one role and off in the other, and integer and byte-string
 connection identifiers and kids alternate across the matrix. Method 3 on suite -24 ends in error code 1

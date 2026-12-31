@@ -265,12 +265,12 @@
 1 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/Peers.kt
 5 max-line-length kcoap-edhoc-oscore/src/commonTest/kotlin/dev/kcoap/edhoc/oscore/fuzz/EdhocProtection.kt
 3 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt
-4 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/PostQuantumCombinedFlowTest.kt
 6 max-line-length kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/ThrowsDeclarationsTest.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocInitiator.kt
 2 max-line-length kcoap-edhoc/src/commonMain/kotlin/dev/kcoap/edhoc/EdhocResponder.kt
 1 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/EdhocFuzzTest.kt
 11 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/ErrorHandlingTest.kt
+2 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/PostQuantumHandshakes.kt
 2 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/Rfc9529InvalidTracesTest.kt
 1 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/RoundTripTest.kt
 12 max-line-length kcoap-edhoc/src/commonTest/kotlin/dev/kcoap/edhoc/SecretWipingTest.kt

@@ -67,7 +67,7 @@
 
 | Tier (renamed from) | Targets | Plugin | Used by |
 |---|---|---|---|
-| `UNIVERSAL` (`ALL`) | jvm, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, js, wasmJs; linuxArm64 later (E5) | `kcoap.kmp-library` | all cores, kcoap-testkit, kcoap-crypto-testsuite, kcoap-crypto-default, kcoap-transport-ktor-websocket |
+| `UNIVERSAL` (`ALL`) | jvm, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, js, wasmJs; linuxArm64 later (E5) | `kcoap.kmp-library` | all cores, kcoap-testkit, kcoap-crypto-testsuite, kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket |
 | `SOCKETS` (`NATIVE_AND_JVM`) | jvm and native only. It never includes js: one js artifact serves browsers and Node, so sockets there would ship to browsers | `kcoap.kmp-jvm-native-library` | kcoap-transport-ktor, kcoap-transport-ktor-websocket-server |
 | `JVM_LIBRARY` (`JVM`) | jvm (servers and Android) | `kcoap.kmp-jvm-library` | kcoap-crypto-bc, a future JVM TLS adapter |
 
@@ -101,6 +101,7 @@ Two plugins are added on top of the tiers:
  ADAPTERS (never a main dependency of a core)
          kcoap-crypto-default ──► kcoap-crypto, impl kcoap-common, impl cryptography-kotlin   UNIVERSAL
          kcoap-crypto-bc      ──► kcoap-crypto, impl kcoap-common, impl bcprov                JVM_LIBRARY
+         kcoap-crypto-pq      ──► kcoap-crypto, impl kcoap-common                             UNIVERSAL
          kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, kcoap-common, ktor-network(-tls)  SOCKETS
          kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core;
                impl engine: Darwin on Apple, CIO on jvm/linux, JS engine on web               UNIVERSAL
@@ -109,7 +110,7 @@ Two plugins are added on top of the tiers:
          kcoap-crypto-testsuite [NEW] ──► kcoap-crypto, kotlin-test         UNIVERSAL, published
          kcoap-bom [NEW]  java-platform, constraints generated from the published-module list
          samples/{jvm,android,js}-consumer [NEW]  included builds, CI only, not published
- PLANNED kcoap-crypto-pq (E3), kcoap-apple (E4), key-store adapters (E7), JVM TLS listener (T1),
+ PLANNED kcoap-apple (E4), key-store adapters (E7), JVM TLS listener (T1),
          Network.framework adapter (E10), HTTP transport (RFC 8613 §11)
 ```
 
@@ -130,6 +131,7 @@ Two plugins are added on top of the tiers:
 | kcoap-dtls | DTLS 1.2 SPIs; later a pure-Kotlin sans-IO engine plus a `DatagramSecurity` decorator | kcoap-transport, kcoap-crypto | UNIVERSAL, core, unpublished |
 | kcoap-crypto-default | cryptography-kotlin adapter: JDK, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | see graph | UNIVERSAL |
 | kcoap-crypto-bc | ML-KEM / ML-DSA decorator; `classical` is required | see graph | JVM_LIBRARY |
+| kcoap-crypto-pq | The same decorator in common Kotlin (E3) | see graph | UNIVERSAL, held to the rules of a core |
 | kcoap-transport-ktor | UDP and TCP on ktor-network; TLS client after T1 | see graph | SOCKETS |
 | kcoap-transport-ktor-websocket | `coap+ws`/`coaps+ws` connector, the browser transport | see graph | UNIVERSAL |
 | kcoap-transport-ktor-websocket-server | WebSocket listener; the application chooses the ktor engine | see graph | SOCKETS |
@@ -162,7 +164,7 @@ Two plugins are added on top of the tiers:
 | ECDSA DER ↔ raw | kcoap-crypto | DTLS; JCA, Android KeyStore and SecKey adapters |
 | X.509 / SPKI parsing | kcoap-crypto `x509` | EDHOC x5chain, DTLS certificate and raw-public-key modes |
 | Constant-time compare, `wipe` | kcoap-common | Everywhere |
-| ML-KEM / ML-DSA | kcoap-crypto-bc now; kcoap-crypto-pq later | Through `supports` |
+| ML-KEM / ML-DSA | kcoap-crypto-pq on every target, kcoap-crypto-bc on the JVM | Through `supports` |
 | IP literals | kcoap-transport `IpLiteral` | Everywhere |
 | TLS | Inside each connector or listener (runtime TLS stack) | Stream transports |
 
@@ -1097,7 +1099,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 |---|---|
 | E1. DTLS 1.2 engine | Pure Kotlin, sans-IO, on `CryptoBackend`; uses A4's x509 package and codec; publishes kcoap-dtls and drops the experimental marker from `DatagramSecurity`. Adds the `DatagramTransport` capability that says a transport runs DTLS (EO-2 item 4) and lifts the client's refusal of `coaps` (B3) for such a transport |
 | E2. `X509PathValidator` | Constrained profile, injected `Clock`, tested against an x509-limbo subset; needed before DTLS certificate mode |
-| E3. kcoap-crypto-pq | ML-DSA verify first; needs a public incremental XOF and SHA3; constant-time rules; must pass C2 on every target |
+| E3. kcoap-crypto-pq | Landed ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)): ML-KEM and ML-DSA whole, not ML-DSA verification first, since suite -24 needs both; the incremental XOF and SHA3 are `@InternalKcoapApi`, not public; C2 passes on the targets that Linux runs |
 | E4. kcoap-apple | Curated Swift facade, owned scope, optional SKIE, XCFramework as an SPM binary target |
 | E5. linuxArm64 | In UNIVERSAL and SOCKETS |
 | E6. Large-body streaming | New functions alongside the ByteArray API |
@@ -1182,7 +1184,6 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 
 | Item | Trigger |
 |---|---|
-| Pure-Kotlin post-quantum (U4, MB-4) | E3, after C2 |
 | Pure-Kotlin X25519, Ed25519, ChaCha20 (U2) | A platform where the mandatory suites cannot run |
 | Message-level CCM on WebCrypto | A browser benchmark |
 | Platform certificate validators (U10) | After E2 |

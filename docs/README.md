@@ -86,6 +86,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [kcoap-crypto](../kcoap-crypto/README.md) | The `CryptoBackend` SPI and its contract, the common-code blocks (AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER), X.509 parsing and path validation, keys in a key store |
 | [kcoap-crypto-default](../kcoap-crypto-default/README.md) | The default backend per platform, its capabilities and fallbacks, and its R8 rules |
 | [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The Bouncy Castle backend: ML-KEM and ML-DSA, and what Android's own providers lack |
+| [kcoap-crypto-pq](../kcoap-crypto-pq/README.md) | ML-KEM and ML-DSA in common Kotlin for every target: when to take it, what it cannot promise, how fast it is |
 | [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) | The conformance suite every crypto backend's tests extend: the capability contract, NIST's ACVP vectors, the capability report per target |
 | [kcoap-cbor](../kcoap-cbor/README.md) | CBOR and CBOR sequences |
 | [kcoap-cose](../kcoap-cose/README.md) | COSE messages, keys and CBOR Web Tokens |

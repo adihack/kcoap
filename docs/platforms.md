@@ -42,7 +42,7 @@ would ship to browsers.
 
 | Tier | Targets | Modules |
 |---|---|---|
-| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
+| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
 | SOCKETS | `jvm`, the Apple targets, `linuxX64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
 | JVM_LIBRARY | `jvm` | kcoap-crypto-bc |
 
@@ -96,6 +96,10 @@ The Bouncy Castle lines are `BouncyCastleCryptoBackend` around `DefaultCryptoBac
 lines are Node.js's WebCrypto (24.16.0 and 26.2.0); the AES-CCM answers there come from the common-code CCM on
 WebCrypto's AES-CTR, and SHAKE256 from the common-code Keccak, on every target.
 
+`PostQuantumCryptoBackend` of [`kcoap-crypto-pq`](../kcoap-crypto-pq/README.md) around any of these backends answers yes
+for the three ML-KEM and the three ML-DSA parameter sets and leaves the other answers as they are. It is common code and
+asks nothing of the platform, so it adds suite -24 on every target.
+
 The same as a matrix, with the EDHOC cipher suites that follow from it (`CipherSuite.isSupportedBy(crypto, method)`:
 the suite's AEADs, hashes, key exchange and, for a method where a side signs, its signature algorithm):
 
@@ -106,9 +110,9 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
 | P-256, P-384 with ECDH and ECDSA | yes | yes | yes | yes | CI only | yes | yes | yes |
 | X25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | on Android 16 (API 36); **no** on 13 and before | **yes** |
 | Ed25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | **no**, on 16 neither | **yes** |
-| ML-KEM-512/768/1024, ML-DSA-44/65/87 | no | **yes** | no | no | CI only | no | no | **yes** |
+| ML-KEM-512/768/1024, ML-DSA-44/65/87 | with `kcoap-crypto-pq` | **yes** | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | **yes** |
 | SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | yes | yes |
-| **EDHOC suites** | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
+| **EDHOC suites**, and -24 wherever `kcoap-crypto-pq` is added | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
 
 - **Apple: CI only.** The Apple targets run the same suite in the CI `apple` job, whose log carries their report
   lines; this page was written on Linux and does not copy them.
@@ -129,8 +133,9 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
   AES keys of 192 bits, which no EDHOC suite needs, and Firefox takes them. Safari is not measured. WebCrypto's
   coverage differs per browser and version, so `supports(...)` asks at runtime, and the backend memoizes per instance.
 - **Suite 25** (X448, Ed448, SHAKE256) runs nowhere: kcoap's crypto layer does not model Ed448. Suite -24 is
-  libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44); a pure-Kotlin ML-KEM and
-  ML-DSA for the other targets is roadmap E3.
+  libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44). No platform has its
+  algorithms through cryptography-kotlin; they come from `kcoap-crypto-pq` on every target, or from `kcoap-crypto-bc` on
+  the JVM and Android ([which when](../kcoap-crypto-pq/README.md#which-module-when)).
 
 EDHOC asks these questions itself: an Initiator offers and a Responder accepts only the suites the backend runs, and
 a Responder that cannot run the selected suite answers with error code 2 and the suites it can

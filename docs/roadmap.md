@@ -13,7 +13,7 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 | 1 | Foundations: logging, hex, coverage rule, `KcoapException` | `kcoap-common`, build | unit tests | done |
 | 2 | Crypto seam: async SPI with capability questions, AES-CCM, HKDF, SHAKE256/KMAC256, SEC1, ECDSA DER, X.509 parsing and path validation; X25519, Ed25519, P-256/384 | `kcoap-crypto`, `kcoap-crypto-default`, `kcoap-crypto-testsuite` | RFC 3610, 5869, 7748, 8032, 8613 C, FIPS 202, SP 800-185, Bouncy Castle; the conformance suite on every target | done; the platform's certificate validators open (13) |
 | 3 | CBOR and COSE | `kcoap-cbor`, `kcoap-cose` | RFC 8949 A, RFC 9052 C, RFC 8392 A, RFC 8613 C.4, RFC 9529 | done, with strict decoding ([ADR 0017](adr/0017-own-cbor.md)), COSE messages for one signer or recipient and CBOR Web Tokens; a `cnf` with an Encrypted_COSE_Key open (checklist foundations-2) |
-| 4 | Post-quantum backend: ML-KEM, ML-DSA | `kcoap-crypto-bc` | FIPS 203/204 vectors (NIST ACVP) through the conformance suite | done (JVM, Android) |
+| 4 | Post-quantum backends: ML-KEM, ML-DSA, from Bouncy Castle on the JVM and Android, and in common Kotlin on every target (E3) | `kcoap-crypto-bc`, `kcoap-crypto-pq` | FIPS 203/204 vectors (NIST ACVP) and Wycheproof's through the conformance suite; the two against each other | done ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)); nobody outside has audited `kcoap-crypto-pq` |
 | 5 | CoAP messages and codecs (UDP and RFC 8323 framing), options, URIs, link format | `kcoap-coap-message` | RFC 7252, 8323, RFC 8613 C, RFC 6690 §5; fuzzing | done |
 | 6 | EDHOC: methods 0–3, suites 0–6 and 24, the post-quantum suite -24 (KEM and ML-DSA), EAD, exporter | `kcoap-edhoc` | RFC 9529 traces (both roles, §4 invalid messages), libedhoc live (both roles, suites 0, 2, 4, 24, -24) | done; suite 25 and C509 credentials open |
 | 7 | OSCORE: context, protect/verify, replay window, Observe, B.1.1, B.1.2 | `kcoap-oscore` | RFC 8613 C, libcoap live | done; B.2 open |
@@ -42,8 +42,7 @@ In order, as far as the order is known:
    |---|---|---|---|---|
    | 13 | Certificate validators on the platform's own trust store (JVM `CertPathValidator`, Android, Apple `SecTrust`), behind `CertificateValidator` | `kcoap-crypto` | the same fixtures | todo. `X509PathValidator` in common code is done (E2): it takes explicit trust anchors, and has no revocation and no RSA |
 
-   Then post-quantum on every target (E3, kcoap-crypto-pq: pure-Kotlin ML-KEM and ML-DSA, ML-DSA verification
-   first), key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
+   Then key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
    WebCrypto keys, PKCS#11), and message-level AES-CCM on WebCrypto only if a browser benchmark asks for it (E8).
 3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
    proxying and multicast (RFC 7252), the companions' gaps, OSCORE's protected signaling over TCP and
@@ -64,9 +63,12 @@ DTLS 1.3 (RFC 9147) follows only when deployed devices need it; the engine inter
 
 libedhoc implements the KEM-based ephemeral exchange of draft-ietf-lake-pqsuites with ML-KEM-512 and ML-DSA-44 as its
 private suite -24. kcoap models the ephemeral exchange as a strategy (Diffie-Hellman or KEM), so the same Initiator
-and Responder run both; `CipherSuite.SUITE_PQC_1` mirrors libedhoc's suite. It runs on real ML-KEM and ML-DSA from
-`kcoap-crypto-bc` on the JVM and Android and interoperates with libedhoc's liboqs-based suite -24 in both roles. On
-other targets EDHOC leaves suite -24 out, because their backends answer `supports` with no. Platform APIs may add the
-algorithms through the same capability mechanism (JDK 24's JCA, OpenSSL 3.5, CryptoKit, WebCrypto), but CryptoKit
-has no ML-KEM-512 or ML-DSA-44, the parameter sets of suite -24, so Apple targets need the common-code
-implementation of E3 even then.
+and Responder run both; `CipherSuite.SUITE_PQC_1` mirrors libedhoc's suite. It runs on every target with
+`kcoap-crypto-pq`, kcoap's own ML-KEM and ML-DSA in common Kotlin, and on the JVM and Android also with Bouncy Castle's
+from `kcoap-crypto-bc`; both interoperate with libedhoc's liboqs-based suite -24 in both roles. Without one of the two
+EDHOC leaves suite -24 out, because the backend answers `supports` with no. Platform APIs may add the algorithms through
+the same capability mechanism (JDK 24's JCA, OpenSSL 3.5, CryptoKit, WebCrypto), but CryptoKit has no ML-KEM-512 or
+ML-DSA-44, the parameter sets of suite -24, so Apple targets need the common code even then.
+
+Not planned yet: SLH-DSA (FIPS 205), hybrids of ML-KEM with a classical key exchange, and further post-quantum suites of
+EDHOC, which wait for the draft.

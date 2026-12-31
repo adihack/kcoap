@@ -1,18 +1,23 @@
-"""Extract a few Wycheproof test cases (https://github.com/C2SP/wycheproof, Apache-2.0) into a Kotlin source of the
+"""Extract a few Wycheproof test cases (https://github.com/C2SP/wycheproof, Apache-2.0) into Kotlin sources of the
 conformance suite (kcoap-crypto-testsuite), which replays them through any backend.
 
-Usage: python3 -I gen_wycheproof_vectors.py <dir-with-testvectors_v1-json> <output-kotlin-file> <wycheproof-commit>
+Usage: python3 -I gen_wycheproof_vectors.py <dir-with-testvectors_v1-json> <output-dir> <output-dir-pq> <commit>
+
+It writes WycheproofVectors.kt, and WycheproofPostQuantumVectors.kt with ML-KEM and ML-DSA; and into the second
+directory MlDsaKeysOutOfRange.kt, for the tests of kcoap-crypto-pq alone, since FIPS 204 asks no backend for that check.
 
 Only the listed tcIds are kept: one or two for each kind of trap, in the sizes COSE uses. Wycheproof names no public
 key for the private keys of its key agreements, which importKeyPair needs, so the script computes them, and each
 shared secret again to be sure of them. A secret of zeros, which Wycheproof calls "acceptable", becomes a refusal:
-CryptoBackend.keyAgreement asks for it (RFC 7748 §6).
+CryptoBackend.keyAgreement asks for it (RFC 7748 §6). Of an ML-DSA signature that signing must give it writes the
+SHA-256 digest, which says the same in 32 bytes.
 """
+import hashlib
 import json
 import sys
 from pathlib import Path
 
-src, out, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+src, out, out_pq, commit = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
 WIDTH = 96  # hex digits per line inside multi-line strings
 
 # (key bits, nonce bits) of the 128-bit-tag cases: RFC 9053 §4.2.
@@ -38,6 +43,25 @@ SIGNATURES = [
     ("ecdsa_secp384r1_sha384_p1363", "ES384",
      [1, 60, 61, 147, 149, 152, 182, 228, 253, 2, 4, 11, 18, 148, 153, 197, 229, 245]),
     ("ed25519", "EDDSA", [1, 2, 84, 119, 10, 31, 33, 42, 63, 67, 85]),
+]
+# A ciphertext that differs from the right one only after a zero byte.
+DECAPSULATIONS = [("mlkem_512", "ML_KEM_512", [1]), ("mlkem_768", "ML_KEM_768", [1]), ("mlkem_1024", "ML_KEM_1024", [1])]
+# Signatures with a value next to each bound of a round, the most rounds, the rare values of the sampling and rounding
+# functions, one that is not deterministic, and two that depend on c * t0, which only a chosen key makes large enough.
+SIGNINGS = [
+    ("mldsa_44_sign_seed", "ML_DSA_44", [39, 41, *range(42, 50), 57, 60, 62, 63, *range(71, 84), 87, 90]),
+    ("mldsa_65_sign_seed", "ML_DSA_65", [43, 45, *range(46, 54), 60, 64, 66, 67, *range(78, 91), 94, 109]),
+    ("mldsa_87_sign_seed", "ML_DSA_87", [34, 36, *range(37, 45), 53, 56, 52, 58, *range(69, 82), 85, 100]),
+    ("mldsa_44_sign_noseed", "ML_DSA_44", [64, 65]),
+]
+# Expanded keys whose s1 or s2 is out of range, although the public key belongs to them.
+KEYS_OUT_OF_RANGE = [("mldsa_44_sign_noseed", "ML_DSA_44", [52, 53])]
+# A coefficient of z exactly at the bound, in both directions, a hint whose counts go back, and one with a position too
+# many.
+VERDICTS = [
+    ("mldsa_44_verify", "ML_DSA_44", [125, 126, 137]),
+    ("mldsa_65_verify", "ML_DSA_65", [138, 160]),
+    ("mldsa_87_verify", "ML_DSA_87", [152]),
 ]
 
 
@@ -168,7 +192,8 @@ def listing(name, type_name, kdoc, rows):
 
 
 def remark(test):
-    return f"{test['result']}: {', '.join(test['flags'])}" + (f" ({test['comment']})" if test["comment"] else "")
+    comment = f" ({test['comment']})" if test.get("comment") else ""
+    return f"{test['result']}: {', '.join(test['flags'])}{comment}"
 
 
 sealings = []
@@ -190,6 +215,42 @@ for file, kind, tc_ids in AGREEMENTS:
             "peerPublicKey": peer, "sharedSecret": shared,
         }))
 
+decapsulations = []
+for file, algorithm, tc_ids in DECAPSULATIONS:
+    for name, group, test in cases(file, tc_ids):
+        assert test["result"] == "valid", name
+        decapsulations.append((remark(test), {
+            "name": name, "algorithm": (f"KemAlgorithm.{algorithm}",), "seed": test["seed"], "ciphertext": test["c"],
+            "sharedSecret": test["K"],
+        }))
+
+signings = []
+for file, algorithm, tc_ids in SIGNINGS:
+    for name, group, test in cases(file, tc_ids):
+        assert not test.get("ctx") and test["result"] == "valid", name
+        signings.append((remark(test), {
+            "name": name, "algorithm": (f"SignatureAlgorithm.{algorithm}",),
+            "privateKey": group.get("privateSeed") or group["privateKey"], "message": test["msg"],
+            "rnd": test.get("rnd"), "signatureSha256": hashlib.sha256(bytes.fromhex(test["sig"])).hexdigest(),
+        }))
+
+keys_out_of_range = []
+for file, algorithm, tc_ids in KEYS_OUT_OF_RANGE:
+    for name, group, test in cases(file, tc_ids):
+        assert test["result"] == "invalid", name
+        keys_out_of_range.append((remark(test), {
+            "name": name, "type": (f"KeyType.{algorithm}",), "privateKey": group["privateKey"],
+        }))
+
+verdicts = []
+for file, algorithm, tc_ids in VERDICTS:
+    for name, group, test in cases(file, tc_ids):
+        assert not test.get("ctx") and test["result"] == "invalid", name
+        verdicts.append((remark(test), {
+            "name": name, "algorithm": (f"SignatureAlgorithm.{algorithm}",), "publicKey": group["publicKey"],
+            "message": test["msg"], "signature": test["sig"], "isValid": False,
+        }))
+
 signatures = []
 for file, algorithm, tc_ids in SIGNATURES:
     for name, group, test in cases(file, tc_ids):
@@ -201,14 +262,17 @@ for file, algorithm, tc_ids in SIGNATURES:
             "isValid": test["result"] == "valid",
         }))
 
+LICENSE = """\
+//
+// Copyright 2016-2026 The Wycheproof Authors. Licensed under the Apache License, Version 2.0; you may obtain a copy at
+// http://www.apache.org/licenses/LICENSE-2.0, and it is this repository's LICENSE file too."""
+
 HEADER = f"""\
 // A subset of Project Wycheproof's test vectors (https://github.com/C2SP/wycheproof, commit
 // {commit}, testvectors_v1), changed in form only: chosen by
 // tools/gen_wycheproof_vectors.py, which lists the cases, and written as Kotlin, with the public key of each private
 // key added. Do not edit by hand.
-//
-// Copyright 2016-2026 The Wycheproof Authors. Licensed under the Apache License, Version 2.0; you may obtain a copy at
-// http://www.apache.org/licenses/LICENSE-2.0, and it is this repository's LICENSE file too.
+{LICENSE}
 package dev.kcoap.crypto.testsuite.vectors
 
 import dev.kcoap.crypto.AeadAlgorithm
@@ -248,11 +312,75 @@ internal class WycheproofSignature(
 )
 """
 
-out.write_text("\n".join([
+PQ_HEADER = f"""\
+// Cases for ML-KEM and ML-DSA of Project Wycheproof's test vectors (https://github.com/C2SP/wycheproof, commit
+// {commit}, testvectors_v1), changed in form only: chosen by
+// tools/gen_wycheproof_vectors.py, which lists the cases, and written as Kotlin, with a digest in the place of each
+// signature that signing must give. Do not edit by hand.
+{LICENSE}
+package dev.kcoap.crypto.testsuite.vectors
+
+import dev.kcoap.crypto.KemAlgorithm
+import dev.kcoap.crypto.SignatureAlgorithm
+
+/** What the key of an ML-KEM [seed] `d || z` makes of a [ciphertext]. */
+internal class WycheproofDecapsulation(
+    val name: String,
+    val algorithm: KemAlgorithm,
+    val seed: String,
+    val ciphertext: String,
+    val sharedSecret: String,
+)
+
+/**
+ * A pure ML-DSA signature with an empty context by a [privateKey], which is the seed or the expanded key, deterministic
+ * unless there is an [rnd].
+ */
+internal class WycheproofSigning(
+    val name: String,
+    val algorithm: SignatureAlgorithm,
+    val privateKey: String,
+    val message: String,
+    val rnd: String?,
+    val signatureSha256: String,
+)
+"""
+
+(out / "WycheproofVectors.kt").write_text("\n".join([
     HEADER,
     listing("WYCHEPROOF_SEALINGS", "WycheproofSealing", "AES-CCM, AES-GCM and ChaCha20/Poly1305.", sealings) + "\n",
     listing("WYCHEPROOF_AGREEMENTS", "WycheproofAgreement",
             "ECDH, X25519 and X448, with points off the curve and of low order.", agreements) + "\n",
     listing("WYCHEPROOF_SIGNATURES", "WycheproofSignature", "ES256, ES384 and Ed25519.", signatures) + "\n",
 ]))
-print(f"{out.name}: {len(sealings)} sealings, {len(agreements)} agreements, {len(signatures)} signatures")
+print(f"WycheproofVectors.kt: {len(sealings)} sealings, {len(agreements)} agreements, {len(signatures)} signatures")
+(out / "WycheproofPostQuantumVectors.kt").write_text("\n".join([
+    PQ_HEADER,
+    listing("WYCHEPROOF_ML_KEM_DECAPSULATIONS", "WycheproofDecapsulation",
+            "Ciphertexts that differ from the right one only after a zero byte.", decapsulations) + "\n",
+    listing("WYCHEPROOF_ML_DSA_SIGNINGS", "WycheproofSigning",
+            "Signatures that need a rare value or many rounds.", signings) + "\n",
+    listing("WYCHEPROOF_ML_DSA_SIGNATURES", "WycheproofSignature",
+            "Signatures that are only just wrong.", verdicts) + "\n",
+]))
+print(f"WycheproofPostQuantumVectors.kt: {len(decapsulations)} decapsulations, {len(signings)} signings, "
+      f"{len(verdicts)} signatures")
+
+PQ_KEYS_HEADER = f"""\
+// Two private keys of Project Wycheproof's test vectors (https://github.com/C2SP/wycheproof, commit
+// {commit}, testvectors_v1), changed in form only: chosen by
+// tools/gen_wycheproof_vectors.py and written as Kotlin. Do not edit by hand.
+{LICENSE}
+package dev.kcoap.crypto.pq.vectors
+
+import dev.kcoap.crypto.KeyType
+
+/** An expanded [privateKey] (FIPS 204 Algorithm 24) that key generation cannot make. */
+internal class MlDsaKeyOutOfRange(val name: String, val type: KeyType, val privateKey: String)
+"""
+(out_pq / "MlDsaKeysOutOfRange.kt").write_text("\n".join([
+    PQ_KEYS_HEADER,
+    listing("ML_DSA_KEYS_OUT_OF_RANGE", "MlDsaKeyOutOfRange", "One with s1 and one with s2 out of range.",
+            keys_out_of_range) + "\n",
+]))
+print(f"MlDsaKeysOutOfRange.kt: {len(keys_out_of_range)} keys")

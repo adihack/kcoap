@@ -34,6 +34,7 @@ below.
 
  adapters  kcoap-crypto-default ──► kcoap-crypto, impl cryptography-kotlin, impl kotlinx-coroutines   UNIVERSAL
            kcoap-crypto-bc ──► kcoap-crypto, impl Bouncy Castle                                 JVM_LIBRARY
+           kcoap-crypto-pq ──► kcoap-crypto                                                     UNIVERSAL
            kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, ktor-network, kotlinx-coroutines    SOCKETS
            kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core, kotlinx-coroutines;
                                     impl the default engine: Darwin on Apple, CIO on JVM and Linux, Js on the web
@@ -54,7 +55,8 @@ Protocol modules depend on SPIs, never on a backend or transport: applications c
 `kcoap-crypto-default` or a backend of their own, and `kcoap-transport-ktor` or their own transport.
 `kcoap-crypto-bc` does not depend on `kcoap-crypto-default` either: it adds ML-KEM and ML-DSA, and on Android the
 X25519, Ed25519 and ChaCha20/Poly1305 that the platform lacks, to whatever classical backend the application passes,
-`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most.
+`BouncyCastleCryptoBackend(DefaultCryptoBackend())` in most. `kcoap-crypto-pq` adds ML-KEM and ML-DSA in the same way, in
+kcoap's own common code, on every target ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)).
 `kcoap-crypto-testsuite` is a test library: every backend's tests extend its conformance suites, which check
 the `supports` contract, NIST's ACVP vectors and hostile input, Wycheproof's cases among it, on each target the
 backend builds for, so no main code depends on it. `kcoap-bom` is the bill of materials: its constraints are generated from the modules the build
@@ -936,7 +938,7 @@ common-code fallbacks where those are small and handle only public data:
 | X25519, Ed25519 | in current browsers and Node.js | used directly; `UnsupportedAlgorithmException` where missing |
 | ChaCha20/Poly1305 | no | `UnsupportedAlgorithmException`: EDHOC suites 4 and 5 cannot run |
 | 192-bit AES keys | not in Chromium | `UnsupportedAlgorithmException` there |
-| ML-KEM, ML-DSA | no | only in `kcoap-crypto-bc` (JVM and Android) |
+| ML-KEM, ML-DSA | no | common code in `kcoap-crypto-pq`, which the application adds |
 
 Applications ask in advance with `crypto.supports(...)` and `CipherSuite.isSupportedBy(crypto, method)`,
 which put the question the same way on every platform; EDHOC asks them itself and offers only the suites
@@ -1068,6 +1070,7 @@ benchmarks and deployments ask for them.
 | `kcoap-crypto` | The `CryptoBackend` SPI with `supports`; AES-CCM, HKDF, SHAKE256/KMAC256, `Sec1`, `EcdsaSignatureCodec`; the `x509` package with `X509PathValidator`; `CertificateValidator` | done |
 | `kcoap-crypto-default` | The default backend on cryptography-kotlin: JCA, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | done |
 | `kcoap-crypto-bc` | ML-KEM and ML-DSA on Bouncy Castle, a decorator of a classical backend, and X25519, Ed25519 and ChaCha20/Poly1305 where that lacks them; JVM and Android | done |
+| `kcoap-crypto-pq` | ML-KEM and ML-DSA in common Kotlin, a decorator of a classical backend, for every target ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)) | done; no outside audit |
 | `kcoap-crypto-testsuite` | Conformance suite for crypto backends, for tests: the `supports` contract, NIST's ACVP ML-KEM and ML-DSA vectors, the capability report per target | done |
 | `kcoap-cbor` | The CBOR of COSE and EDHOC (RFC 8949, without floats and indefinite lengths), strict and deterministic decoding, CBOR sequences (RFC 8742); why it is kcoap's own: [ADR 0017](adr/0017-own-cbor.md) | done |
 | `kcoap-cose` | COSE messages for one signer or recipient, COSE_Key, CBOR Web Tokens (RFC 9052, 9053, 8392) | done |
@@ -1089,7 +1092,6 @@ Planned modules, none of which exists yet ([target-architecture.md](target-archi
 
 | Module | Scope | When |
 |---|---|---|
-| kcoap-crypto-pq | Pure-Kotlin ML-KEM and ML-DSA for every target, ML-DSA verification first | E3 |
 | kcoap-apple | A curated Swift facade and an XCFramework as a SwiftPM binary target | E4, after the first publish |
 | Key-store adapters | Android KeyStore, Secure Enclave and Keychain, non-extractable WebCrypto keys, PKCS#11, as `CryptoBackend` decorators | E7 |
 | A Network.framework adapter | UDP, TCP, TLS and multicast on Apple platforms with the system's network policies | E10 |

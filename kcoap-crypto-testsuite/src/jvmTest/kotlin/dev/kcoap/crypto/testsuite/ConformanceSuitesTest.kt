@@ -2,7 +2,12 @@ package dev.kcoap.crypto.testsuite
 
 import dev.kcoap.crypto.CryptoBackend
 import dev.kcoap.crypto.HashAlgorithm
+import dev.kcoap.crypto.KemAlgorithm
+import dev.kcoap.crypto.KemEncapsulation
+import dev.kcoap.crypto.PrivateKey
+import dev.kcoap.crypto.SignatureAlgorithm
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
+import dev.kcoap.crypto.pq.PostQuantumCryptoBackend
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -39,39 +44,117 @@ class ConformanceSuitesTest {
     /** A known-answer suite never passes vacuously: a backend without the algorithm fails it. */
     @Test
     fun theKnownAnswerSuitesFailABackendWithoutTheirAlgorithm() {
-        val kem = object : MlKemConformanceTest() {
-            override fun createBackend(): CryptoBackend = DefaultCryptoBackend()
-            override fun createBackend(random: ScriptedRandom): CryptoBackend = DefaultCryptoBackend()
+        for (test in testsOf(mlKemSuite { DefaultCryptoBackend() })) {
+            assertContains(failureOf(test), "the backend supports no ML-KEM parameter set", message = test.name)
         }
-        val dsa = object : MlDsaConformanceTest() {
-            override fun createBackend(): CryptoBackend = DefaultCryptoBackend()
-            override fun createBackend(random: ScriptedRandom): CryptoBackend = DefaultCryptoBackend()
-        }
-        val kemTests = listOf(
-            kem::fips203KeyGenMatchesAcvpVectors,
-            kem::fips203SeedAndExpandedDecapsulationKeyAgree,
-            kem::fips203EncapsulationMatchesAcvpVectors,
-            kem::fips203ImplicitRejectionMatchesAcvpVector,
-            kem::fips203ModulusCheckRejectsAcvpEncapsulationKey,
-            kem::fips203HashCheckRejectsAcvpDecapsulationKey,
-            kem::importRejectsADecapsulationKeyOfAnotherEncapsulationKey,
-        )
-        val dsaTests = listOf(
-            dsa::fips204KeyGenMatchesAcvpVectors,
-            dsa::fips204SeedAndExpandedPrivateKeyAgree,
-            dsa::fips204SigGenMatchesAcvpVectors,
-            dsa::fips204SigVerMatchesAcvpVectors,
-            dsa::fips204VerifyRejectsModifiedAndMalformedSignatures,
-            dsa::importChecksThatThePrivateKeyBelongsToThePublicKey,
-        )
-
-        for (test in kemTests) {
-            val failure = assertFailsWith<AssertionError>(test.name) { test() }
-            assertContains(failure.message.orEmpty(), "the backend supports no ML-KEM parameter set")
-        }
-        for (test in dsaTests) {
-            val failure = assertFailsWith<AssertionError>(test.name) { test() }
-            assertContains(failure.message.orEmpty(), "the backend supports no ML-DSA parameter set")
+        for (test in testsOf(mlDsaSuite { DefaultCryptoBackend() })) {
+            assertContains(failureOf(test), "the backend supports no ML-DSA parameter set", message = test.name)
         }
     }
+
+    @Test
+    fun theKnownAnswerSuitesPassABackendThatConforms() {
+        for (test in testsOf(mlKemSuite(::PostQuantumCryptoBackend))) test()
+        for (test in testsOf(mlDsaSuite(::PostQuantumCryptoBackend))) test()
+    }
+
+    /** It passes everything that asks for a valid signature, or for no exception. */
+    @Test
+    fun aVerifierThatTakesEverySignatureIsNoticed() {
+        val suite = mlDsaSuite { classical ->
+            object : CryptoBackend by PostQuantumCryptoBackend(classical) {
+                override suspend fun verify(
+                    algorithm: SignatureAlgorithm,
+                    publicKey: ByteArray,
+                    data: ByteArray,
+                    signature: ByteArray,
+                ): Boolean = true
+            }
+        }
+        for (test in listOf(
+            suite::fips204SigVerMatchesAcvpVectors,
+            suite::fips204VerifyRejectsModifiedAndMalformedSignatures,
+            suite::fips204VerifyRejectsOtherEncodingsOfTheSameHint,
+            suite::wycheproofSignaturesAtTheBoundsAreRejected,
+        )) {
+            assertFailsWith<AssertionError>(test.name) { test() }
+        }
+        suite.fips204SigGenMatchesAcvpVectors()
+    }
+
+    /** Its signatures verify, and it makes them with other randomness than it was given. */
+    @Test
+    fun aSignerWithRandomnessOfItsOwnIsNoticed() {
+        val own = PostQuantumCryptoBackend(DefaultCryptoBackend())
+        val suite = mlDsaSuite { classical ->
+            object : CryptoBackend by PostQuantumCryptoBackend(classical) {
+                override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray) =
+                    own.sign(algorithm, privateKey, data)
+            }
+        }
+        assertFailsWith<AssertionError> { suite.fips204SigGenMatchesAcvpVectors() }
+        assertFailsWith<AssertionError> { suite.wycheproofSignaturesOfRareValuesMatch() }
+        suite.fips204SigVerMatchesAcvpVectors()
+    }
+
+    /** FIPS 203 §6.3: whoever sends a wrong ciphertext gets a secret like any other, and no sign that it was wrong. */
+    @Test
+    fun aDecapsulationThatGivesARejectionAwayIsNoticed() {
+        val suite = mlKemSuite { classical ->
+            val inner = PostQuantumCryptoBackend(classical)
+            object : CryptoBackend by inner {
+                private val sent = mutableListOf<ByteArray>()
+
+                override suspend fun encapsulate(algorithm: KemAlgorithm, publicKey: ByteArray): KemEncapsulation =
+                    inner.encapsulate(algorithm, publicKey).also { sent += it.ciphertext }
+
+                override suspend fun decapsulate(privateKey: PrivateKey, ciphertext: ByteArray): ByteArray {
+                    val isSent = sent.any { it.contentEquals(ciphertext) }
+                    return if (isSent) inner.decapsulate(privateKey, ciphertext) else ByteArray(32)
+                }
+            }
+        }
+        assertFailsWith<AssertionError> { suite.fips203ImplicitRejectionMatchesAcvpVector() }
+        assertFailsWith<AssertionError> { suite.wycheproofCiphertextsAreComparedToTheEnd() }
+        suite.fips203KeyGenMatchesAcvpVectors()
+    }
+
+    private fun mlKemSuite(backend: (CryptoBackend) -> CryptoBackend) = object : MlKemConformanceTest() {
+        override fun createBackend(): CryptoBackend = backend(DefaultCryptoBackend())
+        override fun createBackend(random: ScriptedRandom): CryptoBackend = backend(drawingFrom(random))
+    }
+
+    private fun mlDsaSuite(backend: (CryptoBackend) -> CryptoBackend) = object : MlDsaConformanceTest() {
+        override fun createBackend(): CryptoBackend = backend(DefaultCryptoBackend())
+        override fun createBackend(random: ScriptedRandom): CryptoBackend = backend(drawingFrom(random))
+    }
+
+    private fun drawingFrom(random: ScriptedRandom): CryptoBackend = object : CryptoBackend by DefaultCryptoBackend() {
+        override suspend fun randomBytes(size: Int): ByteArray = random.next(size)
+    }
+
+    private fun testsOf(suite: MlKemConformanceTest) = listOf(
+        suite::fips203KeyGenMatchesAcvpVectors,
+        suite::fips203SeedAndExpandedDecapsulationKeyAgree,
+        suite::fips203EncapsulationMatchesAcvpVectors,
+        suite::fips203ImplicitRejectionMatchesAcvpVector,
+        suite::wycheproofCiphertextsAreComparedToTheEnd,
+        suite::fips203ModulusCheckRejectsAcvpEncapsulationKey,
+        suite::fips203HashCheckRejectsAcvpDecapsulationKey,
+        suite::importRejectsADecapsulationKeyOfAnotherEncapsulationKey,
+    )
+
+    private fun testsOf(suite: MlDsaConformanceTest) = listOf(
+        suite::fips204KeyGenMatchesAcvpVectors,
+        suite::fips204SeedAndExpandedPrivateKeyAgree,
+        suite::fips204SigGenMatchesAcvpVectors,
+        suite::fips204SigVerMatchesAcvpVectors,
+        suite::fips204VerifyRejectsModifiedAndMalformedSignatures,
+        suite::fips204VerifyRejectsOtherEncodingsOfTheSameHint,
+        suite::wycheproofSignaturesOfRareValuesMatch,
+        suite::wycheproofSignaturesAtTheBoundsAreRejected,
+        suite::importChecksThatThePrivateKeyBelongsToThePublicKey,
+    )
+
+    private fun failureOf(test: () -> Unit): String = assertFailsWith<AssertionError> { test() }.message.orEmpty()
 }
