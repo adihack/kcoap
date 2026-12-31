@@ -13,7 +13,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * Only the symmetric primitives are required. Asymmetric operations default to throwing
  * [UnsupportedAlgorithmException], so an OSCORE-only deployment can use a minimal backend. Backends
- * override what they support; see `DefaultCryptoBackend` and `BouncyCastleCryptoBackend`.
+ * override what they support; see `DefaultCryptoBackend`, `PostQuantumCryptoBackend` and `BouncyCastleCryptoBackend`.
  *
  * **Threads.** One backend serves a whole endpoint, so every operation may run many times at once and on any thread.
  * The same holds for the [Aead]s and [AesBlockCipher]s it makes: an OSCORE context has one for each direction and uses
@@ -41,7 +41,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * and [aesBlockCipher], which the backend owns.
  *
  * A decorator (`CryptoBackend by delegate`) forwards `supports` to its delegate, so one that adds
- * algorithms, as `BouncyCastleCryptoBackend` adds ML-KEM and ML-DSA, must also override the matching
+ * algorithms, as `PostQuantumCryptoBackend` adds ML-KEM and ML-DSA, must also override the matching
  * `supports` members.
  */
 public interface CryptoBackend {

@@ -44,7 +44,8 @@ import dev.whyoleg.cryptography.operations.SignatureVerifier
  * Offers everything the classical EDHOC suites and OSCORE need: SHA-2, SHAKE256 (common code),
  * HMAC, AES-CCM (common code on the platform AES block), AES-GCM, ChaCha20/Poly1305, X25519, Ed25519,
  * and P-256/P-384 for ECDH and ECDSA, as far as the platform has them. Post-quantum algorithms come
- * from `BouncyCastleCryptoBackend`.
+ * from `PostQuantumCryptoBackend` of kcoap-crypto-pq on every target, or on the JVM and Android from
+ * `BouncyCastleCryptoBackend` of kcoap-crypto-bc.
  *
  * The code is the same on every platform; what differs is only what the provider offers, and the
  * backend adapts by capability, never by platform:
@@ -72,7 +73,7 @@ import dev.whyoleg.cryptography.operations.SignatureVerifier
  * cannot be wiped.
  *
  * The class is final (docs/adr/0002-delegation-not-subclassing.md). To change or add operations, wrap it in a
- * decorator, `class MyBackend(d: CryptoBackend) : CryptoBackend by d`, as `BouncyCastleCryptoBackend` adds
+ * decorator, `class MyBackend(d: CryptoBackend) : CryptoBackend by d`, as `PostQuantumCryptoBackend` adds
  * ML-KEM and ML-DSA. A decorator overrides the `supports` members of what it changes or adds: the delegate
  * answers them by probing its own operations, never the decorator's.
  *
