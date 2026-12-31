@@ -1,6 +1,7 @@
 package dev.kcoap.crypto
 
 import dev.kcoap.common.wipe
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The single seam between protocol code and cryptography, in the spirit of libedhoc's crypto vtable:
@@ -247,6 +248,7 @@ public interface Aead {
     public suspend fun encrypt(nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray
 
     /** @throws AeadAuthenticationException when the tag does not verify; no plaintext is released. */
+    @Throws(AeadAuthenticationException::class, CancellationException::class)
     public suspend fun decrypt(nonce: ByteArray, ciphertext: ByteArray, associatedData: ByteArray): ByteArray
 }
 

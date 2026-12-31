@@ -1,6 +1,7 @@
 package dev.kcoap.edhoc
 
 import dev.kcoap.cbor.CborWriter
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.cose.CoseKey
 import dev.kcoap.cose.CoseKeyType
@@ -126,6 +127,7 @@ public class AuthenticationCredential private constructor(
          * @throws CertificateFormatException when the certificate cannot be parsed or its key is not one
          *   kcoap supports, for a certificate of this endpoint as for one a peer sent in `x5chain`.
          */
+        @Throws(KcoapException::class)
         public fun x509(der: ByteArray, kid: ByteArray? = null): AuthenticationCredential {
             val certificate = X509Certificate.parse(der)
             val encoded = CborWriter().writeBytes(der).toByteArray()
@@ -149,7 +151,13 @@ public class AuthenticationCredential private constructor(
             )
         }
 
-        /** A CCS credential from its encoding, which becomes CRED_x unchanged. */
+        /**
+         * A CCS credential from its encoding, which becomes CRED_x unchanged.
+         *
+         * @throws dev.kcoap.cbor.CborException when [encoded] cannot be read.
+         * @throws IllegalArgumentException as the overload for a [CwtClaimsSet] does.
+         */
+        @Throws(KcoapException::class, IllegalArgumentException::class)
         public fun ccs(encoded: ByteArray): AuthenticationCredential = ccs(CwtClaimsSet.decode(encoded))
 
         /**
@@ -164,6 +172,7 @@ public class AuthenticationCredential private constructor(
          * @throws IllegalArgumentException when it has no COSE_Key in its 'cnf' claim (RFC 9528 §3.5.3.1), or one that
          *   is not an authentication key kcoap supports.
          */
+        @Throws(KcoapException::class, IllegalArgumentException::class)
         public fun cwt(token: ByteArray): AuthenticationCredential {
             val claims = Cwt.unverifiedClaims(token)
             val key = requireNotNull(claims.confirmationKey) { "A CWT credential needs a COSE_Key in its cnf claim" }

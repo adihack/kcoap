@@ -1,5 +1,8 @@
 package dev.kcoap.oscore
 
+import dev.kcoap.common.KcoapException
+import kotlin.coroutines.cancellation.CancellationException
+
 /**
  * Finds the Recipient Context for an incoming request by its 'kid' and optional 'kid context'
  * (RFC 8613 §8.2 step 2). Implementations may derive a context on demand, as Appendix B.2 and EDHOC do.
@@ -10,7 +13,12 @@ package dev.kcoap.oscore
  * observation. A context with another Recipient ID than the one asked for counts as none.
  */
 public fun interface SecurityContextRepository {
-    /** The context whose Recipient ID is [recipientId] and, if not null, whose ID Context is [idContext], or null. */
+    /**
+     * The context whose Recipient ID is [recipientId] and, if not null, whose ID Context is [idContext], or null.
+     *
+     * @throws OscoreException when it has to be derived first and cannot be, as in [ServerRederivation].
+     */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun find(recipientId: ByteArray, idContext: ByteArray?): SecurityContext?
 }
 
@@ -50,7 +58,11 @@ public interface MutableSecurityContextRepository : SecurityContextRepository {
      * context uses this instead of [add]: `EdhocServer` adds every context it derives this way, and fails the
      * handshake when the Recipient ID was taken meanwhile (RFC 9668 §4.1.2). A bounded repository without room
      * returns false as well.
+     *
+     * @throws KcoapException to refuse the context, which fails the handshake as well: kcoap-edhoc-oscore's
+     *   `ExpiringContexts` does so for a credential that has expired.
      */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun addIfAbsent(context: SecurityContext): Boolean
 
     /**

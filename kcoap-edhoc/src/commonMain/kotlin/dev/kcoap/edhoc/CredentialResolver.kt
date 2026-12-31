@@ -1,10 +1,12 @@
 package dev.kcoap.edhoc
 
+import dev.kcoap.common.KcoapException
 import dev.kcoap.cose.CwtValidation
 import dev.kcoap.cose.CwtValidator
 import dev.kcoap.crypto.CertificateValidation
 import dev.kcoap.crypto.CertificateValidator
 import dev.kcoap.crypto.CryptoBackend
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Turns a received ID_CRED_x into the peer's authentication credential (RFC 9528 §5.3.3 step 5, §5.4.3
@@ -39,7 +41,12 @@ import dev.kcoap.crypto.CryptoBackend
  * [dev.kcoap.cose.CwtClaimsSet] shows how. For a CWT, [dev.kcoap.cose.TrustedIssuers] checks them.
  */
 public fun interface CredentialResolver {
-    /** The trusted credentials [identifier] may refer to, most likely first. */
+    /**
+     * The trusted credentials [identifier] may refer to, most likely first.
+     *
+     * @throws EdhocException to answer the peer with a specific error.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun resolve(identifier: CredentialIdentifier): List<AuthenticationCredential>
 }
 
@@ -107,7 +114,9 @@ public fun interface CredentialResolver {
  *   or [knownCwts] but no [cwtValidator], or one of them without a `kid` in its COSE_Key.
  * @throws dev.kcoap.cbor.CborException when one of the [knownCwts] cannot be read.
  */
-public class TrustedCredentials(
+public class TrustedCredentials
+@Throws(KcoapException::class)
+constructor(
     private val crypto: CryptoBackend,
     credentials: List<AuthenticationCredential>,
     private val certificateValidator: CertificateValidator? = null,

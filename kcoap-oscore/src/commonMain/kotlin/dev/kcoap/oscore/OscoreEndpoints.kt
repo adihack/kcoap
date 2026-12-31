@@ -12,6 +12,7 @@ import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.security.ServerMessageSecurity
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.common.InternalKcoapApi
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.readUnsigned
 import dev.kcoap.common.toHex
 import dev.kcoap.log.LogTags
@@ -20,6 +21,7 @@ import dev.kcoap.transport.Endpoint
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -39,7 +41,12 @@ import kotlinx.coroutines.sync.withLock
  * before it looks for a response, so an answer should be quick and change nothing.
  */
 public fun interface ClientContextResolver {
-    /** The context for [request] to [peer], or null for none. */
+    /**
+     * The context for [request] to [peer], or null for none.
+     *
+     * @throws OscoreException when there should be one and it cannot be derived, as in [ClientRederivation].
+     */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun contextFor(peer: Endpoint, request: CoapMessage): SecurityContext?
 }
 

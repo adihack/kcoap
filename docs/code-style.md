@@ -155,7 +155,9 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
   ([ADR 0011](adr/0011-error-model.md#amendment-wp-b4)).
 - A public suspend entry point that can fail lists `@Throws(KcoapException::class, CancellationException::class)`,
   so Swift gets an `NSError` instead of a crash; an override keeps the `@Throws` of what it overrides, which
-  Kotlin/Native requires.
+  Kotlin/Native requires. A function that reads bytes lists `KcoapException` too, suspending or not, since a peer
+  decides whether it fails. The KDoc names the exception with `@throws`; `ThrowsDeclarationsTest` fails for a public
+  function that has the one without the other.
 - Never leak secret-dependent information through exception messages or timing; compare MACs and tags
   with `constantTimeEquals`.
 

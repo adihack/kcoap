@@ -82,6 +82,7 @@ public class CoseEncrypt0 private constructor(private val message: CoseMessage) 
          *   integer beyond 2^63 - 1. RFC 9052 allows a sender all of these.
          * @throws CoseException when a critical header parameter is not understood.
          */
+        @Throws(KcoapException::class)
         public fun decode(bytes: ByteArray, understood: Set<CborValue> = emptySet()): CoseEncrypt0 {
             val message = CoseMessage.decode(bytes, "COSE_Encrypt0", TAG, size = 3)
             message.headers.requireUnderstood(understood)

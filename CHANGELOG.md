@@ -285,6 +285,9 @@ Names and parameters:
   `loggerFactory`.** *Migration:* pass them by name.
 - **`EdhocServer.handle` needs the Echo option of the request**, so that an EDHOC resource of your own is protected from
   floods too. *Migration:* `handle(payload, peer, request.options.echo)`.
+- **Java has to catch the `KcoapException` of functions that read bytes**, such as `Cbor.decode`, `CoseKey.fromCbor`
+  and `X509Certificate.parse`, and of `resolve` of a `CredentialResolver` or `EndpointResolver`. They list it in `@Throws`
+  now, so Swift can catch it; a malformed message ended the process there. *Migration:* catch or declare it.
 - **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the
   [API reference](https://adihack.github.io/kcoap/) shows each default. It is false for `custody` of `ping` and
   `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and `receiveBufferSize` of

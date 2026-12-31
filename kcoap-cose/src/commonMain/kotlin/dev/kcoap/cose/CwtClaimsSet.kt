@@ -13,6 +13,7 @@ import dev.kcoap.cbor.asLong
 import dev.kcoap.cbor.asMap
 import dev.kcoap.cbor.asText
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import kotlin.time.Instant
 
@@ -212,6 +213,7 @@ public class CwtClaimsSet private constructor(
          *   beyond 2^63 - 1 and no item of indefinite length either (ADR 0017). It refuses a claims set that has one
          *   anywhere, also in a claim without a property here, which RFC 8392 §3 would have it ignore.
          */
+        @Throws(KcoapException::class)
         public fun decode(bytes: ByteArray): CwtClaimsSet {
             val claims = Cbor.decode(bytes, CborStrictness.STRICT, MAX_ITEMS).asMap()
             if (!claims.entries.all { isClaimKey(it.first) }) {

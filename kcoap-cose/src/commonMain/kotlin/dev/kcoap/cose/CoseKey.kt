@@ -10,6 +10,7 @@ import dev.kcoap.cbor.asArray
 import dev.kcoap.cbor.asBytes
 import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
+import dev.kcoap.common.KcoapException
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
@@ -197,6 +198,7 @@ public class CoseKey(
          *   - an `alg` or a `key_ops` value that is not an integer in the Int range: kcoap knows none given as text,
          *     and dropping one would lift the restriction it puts on the key.
          */
+        @Throws(KcoapException::class)
         public fun fromCbor(map: CborMap): CoseKey {
             if (map.hasDuplicateKeys()) throw CborException("COSE_Key with the same label twice")
             val type = map[LABEL_KTY]?.asInt()?.let(CoseKeyType::fromValue)

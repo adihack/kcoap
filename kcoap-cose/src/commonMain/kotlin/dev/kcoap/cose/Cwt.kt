@@ -73,6 +73,7 @@ public object Cwt {
      *
      * @throws CborException when [token] is none, or has no tag of its COSE message, which must be there then.
      */
+    @Throws(KcoapException::class)
     public fun tagged(token: ByteArray): ByteArray {
         val envelope = envelopeOf(token)
         val tag = envelope.messageTag ?: throw CborException("Tag $TAG stands only before the tag of a COSE message")
@@ -85,6 +86,7 @@ public object Cwt {
      * @throws CborException when [token] does not begin like a CWT for one signer or recipient. What follows is not
      *   looked at.
      */
+    @Throws(KcoapException::class)
     public fun untagged(token: ByteArray): ByteArray = envelopeOf(token).message
 
     /**
@@ -93,6 +95,7 @@ public object Cwt {
      *
      * @throws CborException when [token] cannot be read, which an encrypted one cannot.
      */
+    @Throws(KcoapException::class)
     public fun unverifiedClaims(token: ByteArray): CwtClaimsSet = unverifiedClaimsOf(envelopeOf(token).decode())
 
     internal fun unverifiedClaimsOf(message: CoseMessage): CwtClaimsSet =
