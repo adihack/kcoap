@@ -76,6 +76,8 @@ build_images() {
 # Unit tests of every target the host can build; Kotlin's allTests skips what it cannot run here. The
 # build checks run in the same invocation, so a failing test does not hide an ABI or layout problem.
 unit() {
+    # The results of the suites that Gradle does not run. The summary would count those of an earlier run.
+    rm -rf */build/test-results/{linuxArm64Test,jsBrowserTest,wasmJsBrowserTest}
     say "Unit tests and build checks"
     gradle allTests :build-logic:test verifyCommonOnly verifyNoServerEngine checkKotlinAbi checkAndroidApi \
         checkAndroidApiDependencies verifyBomConstraints -Pkcoap.tests=unit --continue "$@"

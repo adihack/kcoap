@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests scripts/test-summary and scripts/coverage-summary on made-up reports in a temporary directory.
+# Tests scripts/test-summary and scripts/coverage-summary on made-up reports in a temporary directory, and which reports
+# `scripts/test unit` counts.
 #
 #   scripts/summary-test
 #
@@ -50,6 +51,27 @@ expect 0 "takes results that ran tests" "jvmTest" "${summary[@]}" --require-test
 expect 1 "wants a test to have run" "No test ran." "${summary[@]}" --require-tests '*/build/test-results/noTest'
 expect 1 "does not count skipped tests as run" "No test ran." "${summary[@]}" --require-tests '*/build/test-results/skippedTest'
 expect 1 "refuses an unknown flag" "scripts/test-summary" "${summary[@]}" --require-test '*/build/test-results/*'
+
+# Gradle runs neither the tests in a browser nor those on ARM Linux, so what is there of them is from an earlier run.
+mkdir scripts
+cp "$here/test" "$here/test-summary" scripts
+printf '#!/bin/sh\necho BUILD SUCCESSFUL\n' >gradlew
+chmod +x gradlew
+suite kcoap-a linuxArm64Test 9 1 0 '<testcase classname="A" name="broke"><failure/></testcase>'
+suite kcoap-a jsBrowserTest 9 0 0
+suite kcoap-a wasmJsBrowserTest 9 0 0
+# lacks <text> <command>...: whether the command's output is without the text, which it then says.
+lacks() {
+  local text=$1
+  shift
+  if "$@" | grep -F -- "$text"; then return 1; fi
+  echo "no $text"
+}
+unit=(env -u GITHUB_STEP_SUMMARY scripts/test unit)
+expect 0 "counts what Gradle ran" "jsNodeTest" "${unit[@]}"
+expect 0 "counts no earlier run on ARM Linux" "no Arm64Test" lacks Arm64Test "${unit[@]}"
+expect 0 "names no test that failed there" "no A.broke" lacks A.broke "${unit[@]}"
+expect 0 "counts no earlier run in a browser" "no BrowserTest" lacks BrowserTest "${unit[@]}"
 
 # report <module or .> <lines covered> <lines missed> <branches covered> <branches missed>
 report() {
