@@ -86,6 +86,37 @@ class CoseSign1Test {
         assertFailsWith<IllegalArgumentException> { CoseSign1.sign(payload, agreement.privateKey, crypto) }
     }
 
+    /**
+     * RFC 9053 §2.1, §2.2: ECDSA needs a key of type EC2, and EdDSA one of type OKP. The `alg` of a key of type AKP can
+     * name them too, and its bytes can be a key of theirs.
+     */
+    @Test
+    fun rfc9053Section2AnAlgorithmKeyPairIsForMlDsaOnly() = runTest {
+        for (algorithm in algorithms.keys) {
+            val pair = crypto.generateKeyPair(algorithm.keyType)
+            val message = CoseSign1.sign(payload, pair.privateKey, crypto)
+            for (id in listOf(algorithm.coseId, algorithm.fullySpecifiedCoseId)) {
+                val key = CoseKey(CoseKeyType.AKP, null, pair.publicKey, algorithm = id)
+                assertRefused(Reason.KEY, "$algorithm as $id") { message.verify(key, crypto) }
+                assertFailsWith<IllegalArgumentException>("$algorithm as $id") { CwtIssuer("fleet.example", key) }
+            }
+        }
+    }
+
+    /**
+     * Under an Ed25519 key of low order, signatures verify that anybody can write. With the identity as the key, the
+     * identity and a zero are one for every message.
+     */
+    @Test
+    fun anEd25519KeyOfLowOrderVerifiesNothing() = runTest {
+        val identity = ByteArray(32).also { it[0] = 1 }
+        val protected = CborMap(CoseHeader.ALG.toCbor() to (-8).toCbor()).encode().toCbor()
+        val forged = CborArray(protected, CborMap(), payload.toCbor(), (identity + ByteArray(32)).toCbor()).encode()
+        val key = CoseKey(CoseKeyType.OKP, CoseCurve.ED25519, identity)
+        assertRefused(Reason.KEY, "the identity") { CoseSign1.decode(forged).verify(key, crypto) }
+        assertFailsWith<IllegalArgumentException> { CwtIssuer("fleet.example", key) }
+    }
+
     /** A key that is no point of its curve verifies nothing, and what the backend says about it stays inside. */
     @Test
     fun aKeyThatIsNoPointVerifiesNothing() = runTest {

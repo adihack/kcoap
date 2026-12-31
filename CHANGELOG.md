@@ -155,6 +155,8 @@ EDHOC, COSE and cryptography:
   has no ChaCha20-Poly1305 or Ed25519, as on old Android versions. (kcoap-crypto-default)
 - **`CryptoBackend.keyAgreement` accepted X25519 and X448 keys of low order**, which give a shared secret of zeros, and
   points off the P-256 and P-384 curves. EDHOC had a check of its own. (kcoap-crypto-default)
+- **An EDHOC credential could have an Ed25519 key of low order**, under which signatures verify that anybody can write,
+  so whoever copied the credential could use it. No key generation makes such keys. They are refused now. (kcoap-edhoc)
 
 Sockets and WebSockets (kcoap-transport-ktor):
 

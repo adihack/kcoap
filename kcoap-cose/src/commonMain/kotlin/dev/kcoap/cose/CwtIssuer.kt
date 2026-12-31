@@ -21,7 +21,8 @@ public class CwtIssuer private constructor(
      * An issuer that signs, by its public key.
      *
      * @param key when it has a `kid`, a token that names another one is not tried with it.
-     * @throws IllegalArgumentException when [key] cannot verify a signature: by its type, `alg` or `key_ops`.
+     * @throws IllegalArgumentException when [key] cannot verify a signature: by its type, `alg` or `key_ops`, or as an
+     *   Ed25519 key of low order, under which anybody can sign.
      */
     public constructor(name: String?, key: CoseKey) : this(name, IssuerKey.Public(key)) {
         requireNotNull(key.verificationAlgorithm) { "$key verifies no signatures" }

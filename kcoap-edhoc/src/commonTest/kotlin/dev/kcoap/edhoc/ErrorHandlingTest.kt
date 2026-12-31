@@ -405,7 +405,8 @@ class ErrorHandlingTest {
             val responder = EdhocResponder(responderConfig, backend)
             responder.processMessage1(initiator.createMessage1())
             val failure = assertFailsWith<EdhocException> { initiator.processMessage2(responder.createMessage2()) }
-            assertEquals("The keyUsage, key_ops or alg of the peer credential do not allow SIGNATURE", failure.message)
+            val reason = "The key of the peer credential, or its keyUsage, key_ops or alg, does not allow SIGNATURE"
+            assertEquals(reason, failure.message)
             assertEquals(authenticationFailed, failure.error, "the peer is not told why")
         }
     }

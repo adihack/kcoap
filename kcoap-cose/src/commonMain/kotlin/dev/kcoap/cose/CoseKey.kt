@@ -14,6 +14,7 @@ import dev.kcoap.common.toHex
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.Sec1
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.isEd25519KeyOfLowOrder
 
 /** COSE key types (RFC 9053 §7, RFC 9052 §7). */
 public enum class CoseKeyType(public val value: Int) {
@@ -23,7 +24,7 @@ public enum class CoseKeyType(public val value: Int) {
     /** Elliptic curve with x and y: P-256, P-384, P-521. */
     EC2(2),
 
-    /** Algorithm Key Pair, used for ML-DSA keys (draft-ietf-cose-dilithium). */
+    /** Algorithm Key Pair, used for ML-DSA keys (RFC 9964 §3). */
     AKP(7),
     ;
 
@@ -50,8 +51,8 @@ public enum class CoseCurve(public val value: Int, public val keyType: KeyType) 
  * A public COSE_Key (RFC 9052 §7). Private parts are never modelled: private keys live in a
  * [dev.kcoap.crypto.CryptoBackend].
  *
- * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (draft-ietf-cose-dilithium) have no
- * curve and carry their public key as `pub` under label -1 instead. The order of [encode] follows the
+ * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (RFC 9964 §3) have no curve and
+ * carry their public key as `pub` under label -1 instead. The order of [encode] follows the
  * examples in RFC 9529 (kty, kid, crv, x, y), so credentials built from this class match the traces byte
  * for byte.
  */
@@ -110,11 +111,15 @@ public class CoseKey(
 
     /**
      * The one algorithm that this key verifies signatures with, or null when its type, `alg` or `key_ops` allow none.
+     * An Ed25519 key of low order has none either: anybody can write signatures that verify under it.
      */
     internal val verificationAlgorithm: SignatureAlgorithm?
         get() {
-            val signature = SignatureAlgorithm.entries.firstOrNull {
-                if (keyType == CoseKeyType.AKP) it.coseId == algorithm else it.keyType == curve?.keyType
+            if (curve == CoseCurve.ED25519 && isEd25519KeyOfLowOrder(xBytes)) return null
+            val signature = if (keyType == CoseKeyType.AKP) {
+                akpAlgorithm(algorithm)
+            } else {
+                SignatureAlgorithm.entries.firstOrNull { it.keyType == curve?.keyType }
             }
             return signature?.takeIf { permitsVerification && permitsAlgorithm(it) }
         }
@@ -166,6 +171,10 @@ public class CoseKey(
         private const val OPERATION_DERIVE_KEY = 7
         private const val OPERATION_DERIVE_BITS = 8
 
+        /** The algorithms that RFC 9964 §5 defines for keys of type AKP. */
+        private val AKP_ALGORITHMS =
+            listOf(SignatureAlgorithm.ML_DSA_44, SignatureAlgorithm.ML_DSA_65, SignatureAlgorithm.ML_DSA_87)
+
         /**
          * Parses a COSE_Key map. Unknown parameters are ignored, as RFC 9052 §7 allows.
          *
@@ -193,7 +202,7 @@ public class CoseKey(
             if (type == CoseKeyType.AKP) {
                 val pub = map[LABEL_AKP_PUB]?.asBytes() ?: throw CborException("AKP COSE_Key without pub")
                 if (algorithm == null) throw CborException("AKP COSE_Key without alg")
-                val length = SignatureAlgorithm.fromCoseId(algorithm)?.keyType?.publicKeyLength
+                val length = akpAlgorithm(algorithm)?.keyType?.publicKeyLength
                 if (length != null && pub.size != length) {
                     throw CborException("AKP COSE_Key pub has ${pub.size} bytes, alg $algorithm needs $length")
                 }
@@ -217,6 +226,12 @@ public class CoseKey(
             }
             return CoseKey(type, curve, x, y, kid, algorithm, operations)
         }
+
+        /**
+         * The algorithm of an AKP key whose `alg` is [id]. Those of the other key types are none for it: RFC 9053 §2.1
+         * and §2.2 say which type they need.
+         */
+        private fun akpAlgorithm(id: Int?): SignatureAlgorithm? = AKP_ALGORITHMS.firstOrNull { it.coseId == id }
 
         /** The key type of [curve] (RFC 9053 §7.1, Table 18). */
         private fun keyTypeOf(curve: CoseCurve): CoseKeyType = when (curve) {

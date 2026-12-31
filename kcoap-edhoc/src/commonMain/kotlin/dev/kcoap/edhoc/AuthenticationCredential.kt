@@ -8,6 +8,7 @@ import dev.kcoap.cose.Cwt
 import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
+import dev.kcoap.crypto.isEd25519KeyOfLowOrder
 import dev.kcoap.crypto.x509.CertificateFormatException
 import dev.kcoap.crypto.x509.KeyUsage
 import dev.kcoap.crypto.x509.X509Certificate
@@ -73,8 +74,12 @@ public class AuthenticationCredential private constructor(
      * 9528 Appendix D.1) and the `key_ops` and the `alg` of a COSE_Key can forbid it. Each signature key has one
      * algorithm in EDHOC. Static DH has none in COSE: its suites name a curve, and COSE's ECDH-SS algorithms derive
      * keys in another way (RFC 9053 §6.3.1), so a key with an `alg` is for something else.
+     *
+     * An Ed25519 key of low order is for nothing: anybody can write signatures that verify under it, so whoever copied
+     * the credential could use it.
      */
     internal fun permits(kind: AuthenticationKind): Boolean {
+        if (keyType == KeyType.ED25519 && isEd25519KeyOfLowOrder(publicKeyBytes)) return false
         val usages = certificate?.keyUsage
         val needed = if (kind == AuthenticationKind.SIGNATURE) KeyUsage.DIGITAL_SIGNATURE else KeyUsage.KEY_AGREEMENT
         if (usages != null && needed !in usages) return false

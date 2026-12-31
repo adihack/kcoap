@@ -276,6 +276,24 @@ class CwtHandshakeTest {
         }
     }
 
+    /**
+     * A token whose key is an Ed25519 point of low order: whoever copied it could prove to have that key, since one
+     * signature, the point and a zero, verifies under it for every message.
+     */
+    @Test
+    fun aTokenWithAKeyOfLowOrderAuthenticatesNobody() = runTest {
+        val issuer = issuer()
+        val identity = ByteArray(32).also { it[0] = 1 }
+        val token = issuer.sign(issuer.claims(DEVICE, GATEWAY, Fixtures.coseKey(KeyType.ED25519, identity)))
+        val trust = trusting(issuer.validator(GATEWAY, DEVICE))
+        val refused = assertFailsWith<EdhocException> {
+            Handshake.resolvePeer(
+                trust, CredentialIdentifier.Kcwt(token), AuthenticationKind.SIGNATURE, CipherSuite.SUITE_0,
+            )
+        }
+        assertEquals("Authentication failed", refused.error.diagnostic)
+    }
+
     /** Every device of a fleet has a token of the same issuer, so a device has to look at the name of its gateway. */
     @Test
     fun aDeviceIsNotTheGateway() = runTest {
