@@ -23,7 +23,7 @@ public enum class CoseKeyType(public val value: Int) {
     /** Elliptic curve with x and y: P-256, P-384, P-521. */
     EC2(2),
 
-    /** Algorithm Key Pair, used for ML-DSA keys (draft-ietf-cose-dilithium). */
+    /** Algorithm Key Pair, used for ML-DSA keys (RFC 9964 §3). */
     AKP(7),
     ;
 
@@ -50,7 +50,7 @@ public enum class CoseCurve(public val value: Int, public val keyType: KeyType) 
  * A public COSE_Key (RFC 9052 §7). Private parts are never modelled: private keys live in a
  * [dev.kcoap.crypto.CryptoBackend].
  *
- * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (draft-ietf-cose-dilithium) have no
+ * Map labels: kty 1, kid 2, alg 3, key_ops 4, crv -1, x -2, y -3. AKP keys (RFC 9964 §3) have no
  * curve and carry their public key as `pub` under label -1 instead. The order of [encode] follows the
  * examples in RFC 9529 (kty, kid, crv, x, y), so credentials built from this class match the traces byte
  * for byte.

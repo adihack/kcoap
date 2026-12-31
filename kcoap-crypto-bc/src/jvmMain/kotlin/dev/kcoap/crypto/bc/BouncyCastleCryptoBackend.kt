@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
  *  - [importKeyPair] accepts the seed or the expanded FIPS encoding (`dk` of 768k + 96 bytes, `sk` of 2560, 4032
  *    or 4896 bytes), told apart by length, and keeps the private key in the encoding it was given.
  *
- * ML-DSA is pure ML-DSA (not HashML-DSA) with an empty context string, as COSE uses it (draft-ietf-cose-dilithium).
+ * ML-DSA is pure ML-DSA (not HashML-DSA) with an empty context string, as COSE uses it (RFC 9964 §5).
  *
  * The `supports` members answer for ML-KEM and ML-DSA without probing, since Bouncy Castle always has them,
  * and ask [classical] about everything else (docs/adr/0001-crypto-capabilities.md). They ask it once per instance

@@ -14,7 +14,7 @@ import java.security.SecureRandom
 
 /**
  * The ML-DSA parameter sets (FIPS 204 §4) on Bouncy Castle's lightweight API: pure ML-DSA, not HashML-DSA, with
- * the empty context string, as COSE uses it (draft-ietf-cose-dilithium).
+ * the empty context string, as COSE uses it (RFC 9964 §5).
  *
  * Every function here is deterministic: the caller draws the randomness FIPS 204 asks for (`ξ` for key
  * generation, `rnd` for hedged signing) and passes it in, which is what lets NIST's vectors replay through the

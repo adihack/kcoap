@@ -59,7 +59,7 @@ class CoseTest {
         val akp = CoseKey(CoseKeyType.AKP, curve = null, x = ByteArray(1312), algorithm = -48)
         assertEquals(akp, CoseKey.fromCbor(akp.toCbor()))
         assertEquals(-48, CoseKey.fromCbor(akp.toCbor()).algorithm)
-        // draft-ietf-cose-dilithium: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
+        // RFC 9964 §3: { 1: 7 (AKP), 3: -48 (ML-DSA-44), -1: pub }
         assertEquals(listOf(1L, 3L, -1L), akp.toCbor().entries.map { (it.first as CborInt).value })
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), 3.toCbor() to (-48).toCbor())) }
         assertFailsWith<CborException> { CoseKey.fromCbor(CborMap(1.toCbor() to 7.toCbor(), (-1).toCbor() to ByteArray(4).toCbor())) }
@@ -192,7 +192,7 @@ class CoseTest {
         for (map in listOf(okp(truncated), akp(truncated, 1312), okp("EdDSA".toCbor()), akp(text, 1312))) {
             assertFailsWith<CborException>(map.toString().take(40)) { CoseKey.fromCbor(map) }
         }
-        // draft-ietf-cose-dilithium: alg fixes the length of pub.
+        // RFC 9964 §7.3: alg fixes the length of pub.
         for ((alg, length) in listOf(-48 to 1312, -49 to 1952, -50 to 2592)) {
             assertEquals(length, CoseKey.fromCbor(akp(alg.toCbor(), length)).x.size)
             val failure = assertFailsWith<CborException> { CoseKey.fromCbor(akp(alg.toCbor(), length - 1)) }
