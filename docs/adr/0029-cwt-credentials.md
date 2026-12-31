@@ -37,6 +37,8 @@ application: which algorithms are fine, whether `alg` has to be protected, wheth
   say, in `OneContextPerCredential(clientOf)`.
 - **A subject belongs to its issuer.** With issuers of several names, `ExpectedSubject.named` has to say which one it
   means. Otherwise one issuer could name a device like the gateway of another.
+- **An EDHOC client refuses its own key.** A node that is client and server and trusts its whole fleet would accept its own
+  messages, sent back to it (RFC 9528 §9.2).
 
 ## Alternatives
 

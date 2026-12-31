@@ -294,6 +294,36 @@ class CwtHandshakeTest {
         assertEquals("Authentication failed", refused.error.diagnostic)
     }
 
+    /**
+     * RFC 9528 §9.2: a session shows that somebody else took part "as long as the Initiator does not have its own
+     * identity in the set of Responder identities it is allowed to communicate with". A node that is client and server
+     * has it there when it trusts its whole fleet, and somebody on the way can send its messages back to it.
+     */
+    @Test
+    fun rfc9528Section9_2ANodeDoesNotTakeItselfForItsPeer() = runTest {
+        val issuer = issuer()
+        for (method in listOf(EdhocMethod.SIGNATURE_SIGNATURE, EdhocMethod.STATIC_DH_STATIC_DH)) {
+            val node = issuer.peer(DEVICE, FLEET, method.initiatorAuthentication)
+            val another = issuer.peer(OTHER, FLEET, method.initiatorAuthentication)
+            val fleet = trusting(
+                TrustedIssuers(
+                    backend, listOf(issuer.trusted()), FLEET,
+                    ExpectedSubject { it.subject in setOf(DEVICE, OTHER) }, clock,
+                ),
+            )
+            Fixtures.handshake(backend, configs(method, CipherSuite.SUITE_2, node, another, fleet, fleet))
+
+            val configs = configs(method, CipherSuite.SUITE_2, node, node, fleet, fleet)
+            val initiator = EdhocInitiator(configs.first, backend)
+            val responder = EdhocResponder(configs.second, backend)
+            responder.processMessage1(initiator.createMessage1())
+            val message2 = responder.createMessage2()
+            val failure = assertFailsWith<EdhocException>("$method") { initiator.processMessage2(message2) }
+            assertEquals(EdhocException.authenticationFailed("").error, failure.error)
+            assertEquals(EdhocPhase.ABORTED, initiator.phase)
+        }
+    }
+
     /** Every device of a fleet has a token of the same issuer, so a device has to look at the name of its gateway. */
     @Test
     fun aDeviceIsNotTheGateway() = runTest {
@@ -609,5 +639,6 @@ class CwtHandshakeTest {
         const val GATEWAY = "gateway.example"
         const val PEER = "peer.example"
         const val OTHER = "other.example"
+        const val FLEET = "fleet.example/devices"
     }
 }

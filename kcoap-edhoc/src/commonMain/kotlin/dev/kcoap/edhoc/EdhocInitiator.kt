@@ -154,7 +154,9 @@ public class EdhocInitiator(
     /**
      * Processes message_2 (RFC 9528 §5.3.3): decrypts PLAINTEXT_2, hands EAD_2 to the [EadHandler], resolves
      * ID_CRED_R through the [CredentialResolver] and verifies Signature_or_MAC_2. A C_R equal to C_I fails with error
-     * code 1 (RFC 9668 §4.1.3), as the two become the Sender IDs of an OSCORE context.
+     * code 1 (RFC 9668 §4.1.3), as the two become the Sender IDs of an OSCORE context. So does a Responder that
+     * authenticates with the key of one of this side's own credentials, however trusted that is: it may be this very
+     * endpoint, whose messages somebody sends back to it (RFC 9528 §9.2).
      *
      * An error message in reply to message_1 throws [EdhocPeerErrorException]. With error code 2 and a
      * SUITES_R naming a suite this Initiator prefers and runs, its [EdhocPeerErrorException.retryWith] is
@@ -194,6 +196,9 @@ public class EdhocInitiator(
             if (responderId == waiting.connectionIdentifier) throw EdhocException.unspecified("C_R must differ from C_I")
             config.eadHandler.receive(EdhocMessage.MESSAGE_2, received.ead)
             val verified = verifyMessage2(waiting, received, th2, prk2e, secrets)
+            if (config.credentials.any { it.credential.publicKey.contentEquals(verified.credential.publicKey) }) {
+                throw EdhocException.authenticationFailed("The Responder has the key of a credential of this side")
+            }
             val th3 = keySchedule.nextTranscriptHash(th2, plaintext2, verified.credential.encoded)
             record("PRK_3e2m", verified.prk)
             record("MAC_2", verified.mac)

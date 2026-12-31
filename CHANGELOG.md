@@ -157,6 +157,9 @@ EDHOC, COSE and cryptography:
   points off the P-256 and P-384 curves. EDHOC had a check of its own. (kcoap-crypto-default)
 - **An EDHOC credential could have an Ed25519 key of low order**, under which signatures verify that anybody can write,
   so whoever copied the credential could use it. No key generation makes such keys. They are refused now. (kcoap-edhoc)
+- **An EDHOC client that trusted its own credential could take itself for the server**, when somebody sent its messages
+  back to it (RFC 9528 §9.2). It refuses a server that has the key of one of its own credentials. *Migration:* give each
+  side a credential of its own, also in tests. (kcoap-edhoc)
 
 Sockets and WebSockets (kcoap-transport-ktor):
 

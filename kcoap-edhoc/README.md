@@ -267,6 +267,9 @@ After the handshake `EdhocSession.peerCredential.verifiedClaims` has what the is
 - **Authorize on `verifiedClaims`**, and not on `claimsSet`. The first is there only when a `CwtValidator` accepted the
   token in this session. The second is there for every CCS and CWT, whoever wrote it.
 - **The key in the token has to be the peer's.** EDHOC proves that, so a token that somebody copied is of no use to them.
+- **A node that is client and server leaves its own name out** of the subjects it expects. Otherwise somebody on the way
+  can send its messages back to it, and it takes itself for the peer (RFC 9528 §9.2). `EdhocInitiator` refuses a peer
+  with the key of one of its own credentials, and so notices that unless the node has a key for each role.
 - **A pinned CWT is trusted as it is**, like a pinned certificate: nobody checks its signature or its times, and it has no
   `verifiedClaims`.
 - **A `kid` can name a token without sending it.** `TrustedCredentials(knownCwts = ...)` takes the tokens this side

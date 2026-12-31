@@ -20,6 +20,10 @@ package dev.kcoap.cose
  * one you go by: a lambda such as `claims.subject !in revoked` accepts one that names nobody. Do not go by a hash of
  * the token. Whoever has it can add an unprotected header parameter, or turn an ECDSA signature into its twin, and has
  * another token that verifies.
+ *
+ * **A node that is client and server leaves out its own name.** Where its peer may be any device of a fleet and it is
+ * one of them, somebody on the way can send its messages back to it, and it takes itself for the peer (RFC 9528 §9.2).
+ * kcoap-edhoc notices that by the key, so not when the node has one for each role.
  */
 public fun interface ExpectedSubject {
     /**
