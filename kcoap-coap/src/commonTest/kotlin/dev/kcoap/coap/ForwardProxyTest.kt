@@ -283,6 +283,20 @@ class ForwardProxyTest {
         setup.assertIdle()
     }
 
+    /** Blocks cut a body, not options, so a request may fit the client's side of the proxy and not the other. */
+    @Test
+    fun optionsThatDoNotFitTheInnerSideAreTooLarge() = runTest {
+        val setup = proxied(upstreamDatagramSize = 300)
+        setup.origin { resource("r") { get { CoapResponse.content("${query.size}") } } }
+        val client = setup.client()
+        suspend fun code(parameters: Int) =
+            client.get("coap://10.20.0.7/r?" + List(parameters) { "x".repeat(100) }.joinToString("&")).code
+        assertEquals(CoapCode.CONTENT, code(1))
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, code(4))
+        assertEquals(1, setup.forwarded.size)
+        setup.assertIdle()
+    }
+
     @Test
     fun aClosedUpstreamEndpointIsAnOverload() = runTest {
         val setup = proxied()

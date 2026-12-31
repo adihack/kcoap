@@ -31,6 +31,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
@@ -553,6 +554,82 @@ class ProxyObserveTest {
         assertEquals(2, setup.proxy.stats().proxiedObservations)
         watched.forEach { it.job.cancel() }
         delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** A server that takes OSCORE messages, which nobody on the way can read, and answers each on its own. */
+    private suspend fun ProxyFixture.protectingOrigin() = scriptedOrigin { request ->
+        CoapMessage.response(request, if (request.isObservation) CoapCode.CONTENT else CoapCode.CHANGED) {
+            options {
+                oscore(byteArrayOf())
+                if (request.isObservation) observe(1)
+            }
+            payload = "answer to ${request.payload.decodeToString()}".encodeToByteArray()
+        }
+    }
+
+    private val CoapMessage.isObservation: Boolean get() = options.observe == 0L
+
+    private suspend fun ProxyFixture.Raw.askProtected(observe: Long, text: String): CoapMessage =
+        ask(CoapCode.FETCH) {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.7").observe(observe).oscore(byteArrayOf(9, 1, 1)) }
+            payload = text.encodeToByteArray()
+        }
+
+    /**
+     * RFC 8613 §4.1.3.5.1: a proxy cannot make a deregistration that the server takes, so the one of the client goes
+     * on, on the token that the server knows. Its answer is protected too and goes back.
+     */
+    @Test
+    fun rfc8613Section4_1_3_5_1AProtectedDeregistrationReachesTheServer() = runTest {
+        val setup = proxied()
+        setup.protectingOrigin()
+        val raw = setup.raw()
+        val registered = raw.askProtected(observe = 0, "first")
+        assertEquals("answer to first", registered.payload.decodeToString())
+        assertNotNull(registered.options.observe)
+        assertEquals(1, setup.proxy.stats().proxiedObservations)
+
+        val end = raw.askProtected(observe = 1, "second")
+        assertEquals("answer to second", end.payload.decodeToString())
+        assertNull(end.options.observe)
+        val (registration, deregistration) = setup.forwarded
+        assertEquals(1, deregistration.options.observe)
+        assertEquals("second", deregistration.payload.decodeToString())
+        assertEquals(registration.tokenHex, deregistration.tokenHex)
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** RFC 8613 §4.1.3.5.1: whoever does not protect it ends the observation here and not at the server. */
+    @Test
+    fun aPlainDeregistrationDoesNotGoToAServerThatWouldRefuseIt() = runTest {
+        val setup = proxied()
+        setup.protectingOrigin()
+        val raw = setup.raw()
+        raw.askProtected(observe = 0, "first")
+        raw.ask {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.7").observe(1) }
+        }
+        delay(1.seconds)
+        assertEquals(emptyList(), setup.deregistrations)
+        setup.assertIdle()
+    }
+
+    /** RFC 7641 §4.1: a registration may be answered without Observe, and this one has a body that takes blocks. */
+    @Test
+    fun aRegistrationThatDoesNotFitOnTheInnerSideIsAnsweredOnce() = runTest {
+        val setup = proxied(upstreamDatagramSize = 300)
+        val size = object : ObservableResource("size") {
+            override suspend fun handle(context: RequestContext) = CoapResponse.content("${context.payload.size}")
+        }
+        setup.origin { add(size) }
+        val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse("coap://10.20.0.7/size"))
+            .payload("x".repeat(600)).contentFormat(ContentFormat.TEXT_PLAIN).build()
+        assertEquals(listOf("600"), setup.client().observe(request).toList().map { it.payloadAsText() })
+        assertEquals(0, size.observerCount)
         setup.assertIdle()
     }
 

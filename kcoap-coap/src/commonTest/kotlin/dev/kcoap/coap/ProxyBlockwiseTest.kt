@@ -110,6 +110,20 @@ class ProxyBlockwiseTest {
         setup.assertIdle()
     }
 
+    /** RFC 7252 §5.9.2.9: a body in one message is measured too, before it goes anywhere. */
+    @Test
+    fun aBodyInOneMessageThatIsTooLargeIsRefused() = runTest {
+        val setup = proxied(serverConfig = { CoapServerConfig(maxRequestBodySize = 100, proxy = it) })
+        setup.origin { resource("r") { put { CoapResponse.changed() } } }
+        val client = setup.client()
+        val refused = client.put("coap://10.20.0.7/r", body(101))
+        assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, refused.code)
+        assertEquals(100, refused.options.size1)
+        assertTrue(setup.reached.isEmpty())
+        assertEquals(CoapCode.CHANGED, client.put("coap://10.20.0.7/r", body(100)).code)
+        setup.assertIdle()
+    }
+
     @Test
     fun aResponseBodyThatIsTooLargeIsNotPassedOn() = runTest {
         val setup = proxied {
