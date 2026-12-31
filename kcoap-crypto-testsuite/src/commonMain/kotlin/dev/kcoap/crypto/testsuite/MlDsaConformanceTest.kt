@@ -123,8 +123,9 @@ public abstract class MlDsaConformanceTest {
 
     /**
      * Changes to NIST's valid signatures are rejected with false, never an exception: the commitment `c~`, the
-     * response `z`, an extra or a missing byte, and a hint encoding that HintBitUnpack (FIPS 204 Algorithm 21)
-     * refuses because its last index count exceeds ω.
+     * response `z`, a missing byte, an extra one at the end or between `z` and the hint, which a decoder that reads the
+     * hint from the end would not see, and a hint encoding that HintBitUnpack (FIPS 204 Algorithm 21) refuses because
+     * its last index count exceeds ω.
      */
     @Test
     public fun fips204VerifyRejectsModifiedAndMalformedSignatures(): TestResult = runTest {
@@ -135,11 +136,14 @@ public abstract class MlDsaConformanceTest {
             val message = vector.message.hex()
             val signature = vector.signature.hex()
             val malformedHints = signature.copyOf().also { it[it.lastIndex] = 0xFF.toByte() }
+            val (omega, k) = HINT_SIZES.getValue(vector.algorithm)
+            val hint = signature.size - omega - k
 
             for (forged in listOf(
                 signature.flipped(0),
                 signature.flipped(signature.size / 2),
                 signature + byteArrayOf(0),
+                signature.copyOf(hint) + byteArrayOf(0) + signature.copyOfRange(hint, signature.size),
                 signature.copyOf(signature.size - 1),
                 malformedHints,
             )) {

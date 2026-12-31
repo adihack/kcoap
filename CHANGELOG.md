@@ -385,8 +385,8 @@ Everything else:
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
 - **For authors of a crypto backend**: `HostileInputConformanceTest` in kcoap-crypto-testsuite, with 125 cases of
   Project Wycheproof, and two functions of `AesBlockCipher` for many blocks in one call, which you may override. The
-  suites for ML-KEM and ML-DSA ask for more, too: 98 of Wycheproof's cases for rare values and bounds, and that every
-  second encoding of a signature's hint is refused.
+  suites for ML-KEM and ML-DSA ask for more, too: 98 of Wycheproof's cases for rare values and bounds, and that no
+  signature has a second encoding, by another form of its hint or by a byte in front of it.
 
 ### Changed
 
