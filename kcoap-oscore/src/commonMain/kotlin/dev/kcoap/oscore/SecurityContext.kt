@@ -414,12 +414,15 @@ public class SecurityContext private constructor(
         internal suspend fun deriveKeys(parameters: SecurityContextParameters, crypto: CryptoBackend): DerivedKeys {
             val hkdf = Hkdf(crypto, parameters.hkdfAlgorithm)
             val secret = parameters.masterSecret()
-            val salt = parameters.masterSalt()
             val prk = try {
-                hkdf.extract(salt, secret)
+                val salt = parameters.masterSalt()
+                try {
+                    hkdf.extract(salt, secret)
+                } finally {
+                    salt.wipe()
+                }
             } finally {
-                secret.fill(0)
-                salt.fill(0)
+                secret.wipe()
             }
             val expanded = mutableListOf<ByteArray>()
             suspend fun expand(id: ByteArray, type: String, length: Int): ByteArray =

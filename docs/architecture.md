@@ -318,7 +318,7 @@ real threads, on the JVM and Kotlin/Native, through `kcoap-testkit`'s `Stress` h
    under the lock that `openExchange` and `ping` check it under.
 2. Read-mostly registries are copy-on-write `AtomicReference`s: the resource tree, and the observers of
    each resource, which the registry replaces under its lock. `@Volatile` is only for values read outside
-   any lock where a stale read is harmless.
+   any lock where a stale read is harmless, not as a flag that guards other data ([code-style.md](code-style.md)).
 3. Effects and events run after the lock is released, each behind a boundary of its own: the effects of one
    datagram, read or timer tick belong to different exchanges and peers, and the state machine does not
    repeat one that was skipped, such as the close of a connection.

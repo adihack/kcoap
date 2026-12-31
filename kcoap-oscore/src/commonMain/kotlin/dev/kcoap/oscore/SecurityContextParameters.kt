@@ -1,10 +1,9 @@
 package dev.kcoap.oscore
 
+import dev.kcoap.common.SecretGuard
 import dev.kcoap.common.toHex
-import dev.kcoap.common.wipe
 import dev.kcoap.crypto.AeadAlgorithm
 import dev.kcoap.crypto.HashAlgorithm
-import kotlin.concurrent.Volatile
 
 /**
  * The input parameters of an OSCORE security context (RFC 8613 §3.2), as agreed out of band or derived
@@ -41,6 +40,9 @@ public class SecurityContextParameters(
     private val recipient = recipientId.copyOf()
     private val context = idContext?.copyOf()
 
+    // A rederivation reads the secrets while another thread may destroy them.
+    private val guard = SecretGuard(secret, salt)
+
     init {
         require(secret.isNotEmpty()) { "The Master Secret must not be empty" }
         // §12.6: the nonce holds a Partial IV of 5 bytes, the length of the ID and the ID (§5.2).
@@ -61,9 +63,7 @@ public class SecurityContextParameters(
     }
 
     /** Whether [destroy] was called. */
-    @Volatile
-    internal var isDestroyed: Boolean = false
-        private set
+    internal val isDestroyed: Boolean get() = guard.isDestroyed
 
     /**
      * A copy of the Master Secret, for provisioning and persistence code. A function, so every copy of the
@@ -85,31 +85,26 @@ public class SecurityContextParameters(
      * those derived before go on. The arrays the constructor was given are the caller's to wipe. Call it only when no
      * [SecurityContext.derive] is running on them. Calling it again does nothing.
      */
-    public fun destroy() {
-        isDestroyed = true
-        secret.wipe()
-        salt.wipe()
-    }
+    public fun destroy(): Unit = guard.destroy()
 
-    internal fun checkNotDestroyed(): Unit = check(!isDestroyed) { "The parameters $name are destroyed" }
+    internal fun checkNotDestroyed(): Unit = check(!isDestroyed) { destroyed }
 
     /**
      * The same with [idContext], for a derivation of Appendix B.2, or null once these are [destroyed][destroy]. The
      * caller destroys it.
      */
-    internal fun withIdContext(idContext: ByteArray, includeIdContext: Boolean): SecurityContextParameters? {
-        val copy = SecurityContextParameters(
-            secret, sender, recipient, salt, idContext, aeadAlgorithm, hkdfAlgorithm, includeIdContext,
-            replayWindowSize,
-        )
-        // After copying, as in copyOf: what was wiped meanwhile is no secret, and what was not must not stay.
-        if (!isDestroyed) return copy
-        copy.destroy()
-        return null
-    }
+    internal fun withIdContext(idContext: ByteArray, includeIdContext: Boolean): SecurityContextParameters? =
+        guard.read {
+            SecurityContextParameters(
+                secret, sender, recipient, salt, idContext, aeadAlgorithm, hkdfAlgorithm, includeIdContext,
+                replayWindowSize,
+            )
+        }
 
-    /** Asks after copying, so that a [destroy] at the same time never lets out zeros as a secret. */
-    private fun copyOf(value: ByteArray): ByteArray = value.copyOf().also { checkNotDestroyed() }
+    private fun copyOf(value: ByteArray): ByteArray =
+        guard.read { value.copyOf() } ?: throw IllegalStateException(destroyed)
+
+    private val destroyed: String get() = "The parameters $name are destroyed"
 
     public val senderId: ByteArray get() = sender.copyOf()
     public val recipientId: ByteArray get() = recipient.copyOf()

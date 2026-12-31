@@ -156,6 +156,9 @@ EDHOC, COSE and cryptography:
   and call `destroy()` on the session yourself, as on one from `EdhocInitiator` or `EdhocResponder`. For keys that you
   bring, call the new `SecurityContextParameters.destroy()` after `derive`. (kcoap-crypto, kcoap-edhoc,
   kcoap-edhoc-oscore, kcoap-oscore)
+- **On ARM processors a private key could be read as zeros**, a key that everybody knows, when one thread destroyed it
+  while another was using it. Phones, Macs and most small computers have such processors. A copy of the key is whole
+  now, or there is none. (kcoap-crypto)
 - **On the JVM and Android a missing algorithm looked like a forgery.** Valid messages were refused where the platform
   has no ChaCha20-Poly1305 or Ed25519, as on old Android versions. (kcoap-crypto-default)
 - **`CryptoBackend.keyAgreement` accepted X25519 and X448 keys of low order**, which give a shared secret of zeros, and

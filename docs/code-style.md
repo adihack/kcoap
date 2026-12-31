@@ -168,7 +168,9 @@ The error model is [ADR 0011](adr/0011-error-model.md); in code:
 - Mutable protocol state belongs to one `Mutex` per component, never held across a suspension, and every
   flag that guards that state is read and written under that `Mutex`.
 - Read-mostly registries use a copy-on-write `AtomicReference`. `@Volatile` is only for values read
-  outside any lock where a stale read is harmless.
+  outside any lock where a stale read is harmless. It does not guard the data beside it: "copy, then look
+  at the flag" is wrong on ARM, and no test on x86 shows it. Secrets that one thread may wipe while another
+  copies them are read through `SecretGuard`.
 - Cleanup in `finally` or `catch` that suspends (taking a lock, settling a transmission, deregistering)
   runs in `withContext(NonCancellable)`: cancellation is how applications stop work, and it must leak
   nothing. Keep lock-guarded sections non-suspending.
