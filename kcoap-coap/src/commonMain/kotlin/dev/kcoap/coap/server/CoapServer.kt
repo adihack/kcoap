@@ -183,6 +183,9 @@ public class CoapServer private constructor(
     /** The parent of this server's request coroutines, so [close] stops them on a shared endpoint too. */
     private val handlers = SupervisorJob(endpoint.scope.coroutineContext[Job])
 
+    /** What [CoapServerConfig.proxy] makes of requests for other servers, or null without it. */
+    private val proxying = config.proxy?.let { ForwardProxying(this, it, handlers) }
+
     /** Q-Block bodies (RFC 9177), when [CoapServerConfig.qBlock] is on. */
     internal val qBlock = QBlockServer(this, endpoint, config, handlers)
 
@@ -212,6 +215,7 @@ public class CoapServer private constructor(
             override suspend fun handle(request: InboundRequest) = process(request)
 
             override suspend fun onSessionEnded(peer: Endpoint) {
+                proxying?.forget(peer)
                 observations.sessionEnded(peer)
                 allTransfers.forEach { it.forget(peer) }
                 outerBlocks.forget(peer)
@@ -251,6 +255,8 @@ public class CoapServer private constructor(
         block2Transfers = allTransfers.sumOf { it.representationCount } + outerBlocks.responseCount,
         qBlock1Bodies = allQBlock.sumOf { it.partialBodyCount },
         qBlock2Bodies = allQBlock.sumOf { it.servedBodyCount },
+        proxiedExchanges = proxying?.exchangeCount ?: 0,
+        proxiedObservations = proxying?.observationCount ?: 0,
     )
 
     /**
@@ -314,6 +320,7 @@ public class CoapServer private constructor(
     private suspend fun process(inbound: InboundRequest) {
         val started = endpoint.now()
         val security = config.security
+        if (proxying != null && !isLocal(proxying, inbound, started)) return
         if (security != null && OuterBlocks.areIn(inbound.message.options) && !isWhole(inbound, started)) return
         val unprotected = if (security == null) {
             null
@@ -367,6 +374,18 @@ public class CoapServer private constructor(
             log.error(e) { "Failed to answer ${describe(request, unprotected)}" }
             Reply.Single(CoapResponse(CoapCode.INTERNAL_SERVER_ERROR))
         }
+        conclude(inbound, request, unprotected, reply, request.options.uriPath.takeIf { resource != null }, started)
+    }
+
+    /** Sends [reply] to [request], which named the resource at [path] if any, and reports it. */
+    private suspend fun conclude(
+        inbound: InboundRequest,
+        request: CoapMessage,
+        unprotected: UnprotectedRequest?,
+        reply: Reply?,
+        path: List<String>?,
+        started: Duration,
+    ) {
         val answer = try {
             // Null when the request was rejected without a response (RFC 7252 §5.4.1).
             if (reply == null) Answer.NONE else send(inbound, request, unprotected, reply)
@@ -376,7 +395,82 @@ public class CoapServer private constructor(
             log.error(e) { "Failed to send the answer to ${inbound.message.code} from ${inbound.peer}" }
             if (inbound.isAnswered) Answer.NONE else answerUnprotected(inbound, internalError())
         }
-        completed(inbound, request.code, request.options.uriPath.takeIf { resource != null }, unprotected?.identity, answer, started)
+        completed(inbound, request.code, path, unprotected?.identity, answer, started)
+    }
+
+    /**
+     * Whether [inbound] is for this server itself; if not, its answer is sent when this returns. Asked before message
+     * security and the outer blocks, which are the ones of the server that a request is for.
+     */
+    private suspend fun isLocal(proxying: ForwardProxying, inbound: InboundRequest, started: Duration): Boolean {
+        var forwarded: ProxiedResource? = null
+        val reply = try {
+            when (val route = proxying.route(inbound)) {
+                is ForwardProxying.Route.Local -> {
+                    route.message?.let { inbound.readAs(it) }
+                    return true
+                }
+                is ForwardProxying.Route.Refused -> {
+                    // Nothing acted on it, so a duplicate may be processed again (RFC 7252 §4.5).
+                    inbound.isRepeatable = true
+                    route.reply
+                }
+                is ForwardProxying.Route.Forward -> {
+                    forwarded = route.resource
+                    inbound.isProtectedForAnother = route.resource.request.hasOscore
+                    forwarded(inbound, route.resource)
+                }
+            }
+        } catch (thrown: Throwable) {
+            withContext(NonCancellable) { forwarded?.onUnobserved() }
+            val e = failureOf(thrown)
+            log.error(e) { "Failed to answer a request to the proxy from ${inbound.peer}" }
+            Reply.Single(internalError())
+        }
+        if (reply.observation == null) forwarded?.onUnobserved()
+        conclude(inbound, inbound.message, null, reply, null, started)
+        return false
+    }
+
+    /**
+     * The reply to the request that a proxy forwards as [resource], once its body is there. It has the checks of
+     * [answer] that are about the client's side; the others are for the server that the request goes to.
+     */
+    private suspend fun forwarded(inbound: InboundRequest, resource: ProxiedResource): Reply.Single {
+        val request = inbound.message
+        val block1 = request.options.block1
+        val block2 = request.options.block2
+        val limits = inbound.link.limits
+        if (!limits.isReliable && (block1?.isBert == true || block2?.isBert == true)) {
+            return Reply.Single(CoapResponse.error(CoapCode.BAD_REQUEST, "Block size exponent 7 is reserved"))
+        }
+        if (block1 == null && request.payloadSize > config.maxRequestBodySize) {
+            val limit = config.maxRequestBodySize.toLong()
+            return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE).withOptions { size1(limit) })
+        }
+        val now = endpoint.now()
+        val key = OperationKey.of(inbound.peer, identity = null, request)
+        val blockwise = transfersOf(null, inbound.link)
+        if (block2 != null && block2.number > 0 && block1 == null) {
+            blockwise.continued(key, request.token, block2, reserve = 0, now, limits)?.let { return Reply.Single(it) }
+            // What OSCORE protects is taken once by its server, so it cannot run again for the rest of an answer.
+            if (resource.request.hasOscore || !canRunAgain(request)) {
+                return Reply.Single(CoapResponse.error(CoapCode.REQUEST_ENTITY_INCOMPLETE, "No response body to continue"))
+            }
+        }
+        var effective = request
+        var control: BlockOption? = null
+        if (block1 != null) {
+            when (val result = blockwise.receiveBlock1(key, request, block1, now, limits)) {
+                is BlockwiseServer.Block1Result.Respond -> return Reply.Single(result.response)
+                is BlockwiseServer.Block1Result.Assembled -> {
+                    effective = result.request
+                    control = result.control
+                }
+            }
+        }
+        val target = Target(resource, AccessPolicy.Public, freshness = null, resource.echoValues)
+        return handled(inbound, request, effective, control, null, target, key, now)
     }
 
     /**
@@ -614,7 +708,7 @@ public class CoapServer private constructor(
         target: Target,
         key: OperationKey,
         now: Duration,
-    ): Reply {
+    ): Reply.Single {
         val options = request.options
         val peer = inbound.peer
         val resource = checkNotNull(target.resource) { "A request without a resource is answered before" }
@@ -646,9 +740,9 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(peer, request.token, unprotected?.identity) else null
         var response = try {
-            val handled = acceptable(options, invoke(resource, context))
+            val handled = acceptable(resource, options, invoke(resource, context))
             var answer = entityTags.validated(effective, handled)
-            if (pending != null && observable != null && answer.isSuccess) {
+            if (pending != null && observable != null && observable.isObservable && answer.isSuccess) {
                 observation = ServerObservation(
                     this, observable, inbound.link, request.token, effective, unprotected, unprotected?.identity, block2?.size, key, now,
                     changesSeen = changesSeen, registered = handled,
@@ -720,7 +814,7 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(inbound.peer, request.token, unprotected?.identity) else null
         val response = try {
-            val handled = acceptable(options, invoke(resource, context))
+            val handled = acceptable(resource, options, invoke(resource, context))
             val answer = entityTags.validated(request, handled)
             if (pending != null && observable != null && answer.isSuccess) {
                 val observation = ServerObservation(
@@ -931,9 +1025,11 @@ public class CoapServer private constructor(
     /**
      * RFC 7252 §5.10.4: a successful representation in another Content-Format than the one the client
      * accepts becomes 4.06 Not Acceptable. Error responses take precedence, and responses without a
-     * Content-Format say nothing about their format.
+     * Content-Format say nothing about their format. Behind a proxy that is for the server that answered, and so is an
+     * Accept option that cannot be read, which nobody rejected here.
      */
-    private fun acceptable(options: OptionSet, response: CoapResponse): CoapResponse {
+    private fun acceptable(resource: CoapResource, options: OptionSet, response: CoapResponse): CoapResponse {
+        if (resource is ProxiedResource) return response
         val accept = options.accept ?: return response
         val format = response.contentFormat
         if (!response.isSuccess || format == null || format == accept) return response
@@ -1029,7 +1125,7 @@ public class CoapServer private constructor(
      */
     private fun checksAddress(inbound: InboundRequest, unprotected: UnprotectedRequest?): Boolean =
         config.amplification != AmplificationPolicy.OFF && unprotected == null && !inbound.link.capabilities.verifiesAddress &&
-            inbound.peerIdentity == PeerIdentity.None
+            inbound.peerIdentity == PeerIdentity.None && !inbound.isProtectedForAnother
 
     /**
      * Whether [responses] in answer to [request], one response or with [isBurst] all the blocks of a
@@ -1111,6 +1207,18 @@ public class CoapServer private constructor(
     }
 
     /**
+     * The [challenge] for a client that a proxy does not know yet. It ignores No-Response, or a client that wants no
+     * response would never learn why nothing is forwarded.
+     */
+    internal suspend fun challengeForwarding(inbound: InboundRequest): Reply.Single {
+        val echo = addressVerification.challenge(inbound.peer, endpoint.now())
+        keptSignal.trySend(Unit)
+        log.debug { "Asked ${inbound.peer} to verify its address with Echo before forwarding for it (RFC 9175 §2.3)" }
+        val response = CoapResponse(CoapCode.UNAUTHORIZED, OptionSet.build { echo(echo).maxAge(0) })
+        return Reply.Single(response, isChallenge = true, ignoresNoResponse = true)
+    }
+
+    /**
      * RFC 7967 §2.1: bit 2 suppresses 2.xx, bit 8 4.xx and bit 16 5.xx responses. Not the answer to a block that more
      * follow: it is no response to the request but tells the client to go on or to stop, and an upload without it
      * would end there (RFC 7959 §2.5).
@@ -1142,17 +1250,19 @@ public class CoapServer private constructor(
     internal suspend fun notification(observation: ServerObservation, type: CoapMessageType): CoapMessage? {
         if (!observation.isActive || endIfRevoked(observation)) return null
         val resource = observation.resource
+        // Before the handler runs: a state that the proxy got meanwhile is one more change, and another notification.
+        val isLast = (resource as? ProxiedResource)?.hasEnded == true
         val context = RequestContext(
             observation.request, observation.peer, observation.identity, resource, inbound = null, observation.peerIdentity, entityTags,
         )
-        var response = acceptable(observation.request.options, invoke(resource, context))
+        var response = acceptable(resource, observation.request.options, invoke(resource, context))
         // RFC 7641 §4.2: a server that cannot go on in the Content-Format of the first response SHOULD send 4.06.
         if (response.isSuccess && !observation.keepsFormat(response)) {
             response = CoapResponse.error(CoapCode.NOT_ACCEPTABLE)
         }
         // RFC 7641 §4.3.2: a 2.03 instead of a representation the client named. Not in Q-Block, whose notifications are bodies.
         if (observation.qBlockSize == null) response = entityTags.validated(observation.request, response)
-        if (response.isSuccess) response = response.withOptions { observe(resource.nextSequence()) }
+        if (response.isSuccess && !isLast) response = response.withOptions { observe(resource.nextSequence()) }
         // The handler took its time, and meanwhile the client may have registered again on this token (RFC 7641 §3.3.1)
         // or ended the observation. This state is older than what it got since, but as the newest message it would
         // replace that (§4.5). Asked with the number in hand: a registration from here on takes a higher one.
@@ -1166,9 +1276,9 @@ public class CoapServer private constructor(
             response = transfersOf(observation.unprotected, observation.link)
                 .serve(observation.operationKey, observation.token, requested, response, reserve, endpoint.now(), limits)
         }
-        if (!response.isSuccess) {
+        if (!response.isSuccess || isLast) {
             // The handler's error, a 4.06, or block-wise's 5.00 for a representation that fits no block: the client's
-            // observation ends with it, so the server's does too.
+            // observation ends with it, so the server's does too. So it does behind a proxy, whose server ended it.
             end(observation, response, ObserverRemoved.Reason.ERROR_RESPONSE, "notification ${response.code}")
             return null
         }
@@ -1184,6 +1294,8 @@ public class CoapServer private constructor(
      */
     internal suspend fun endIfRevoked(observation: ServerObservation): Boolean {
         if (endIfContextGone(observation)) return true
+        val proxied = observation.resource as? ProxiedResource
+        if (proxied != null) return endIfNoTarget(observation, proxied)
         val policy = governing(observation.resource)
         if (policy == null) {
             // Its removal is under way and sends the same, unless this comes first (ObservationRegistry.removed).
@@ -1205,6 +1317,19 @@ public class CoapServer private constructor(
             return true
         }
         end(observation, refusal, ObserverRemoved.Reason.ACCESS_REVOKED)
+        return true
+    }
+
+    /** Like [endIfRevoked] for an observation behind a proxy, whose policy says where its clients get to. */
+    private suspend fun endIfNoTarget(observation: ServerObservation, resource: ProxiedResource): Boolean {
+        val response = try {
+            proxying?.refusalNow(resource) ?: return false
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            log.error(e) { "The policy of the proxy failed; an observer of ${observation.path} is removed" }
+            CoapResponse(CoapCode.INTERNAL_SERVER_ERROR)
+        }
+        end(observation, response, ObserverRemoved.Reason.ACCESS_REVOKED)
         return true
     }
 

@@ -13,6 +13,7 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
+- A server can be a CoAP proxy, and a client can use one: a page in a browser reaches a device that speaks UDP.
 - The client can cache responses, and a [guide](docs/operating.md) tells how to run a server.
 - EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
 - kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
@@ -22,8 +23,8 @@ it; with others, somebody on the path gets past the protection that you switched
 marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
-and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; CoAP proxies and
-multicast. OSCORE with pre-shared keys needs a store for its sequence numbers that the application brings. kcoap has
+and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
+proxies that cache, and reverse proxies. OSCORE with pre-shared keys needs a store for its sequence numbers that the application brings. kcoap has
 run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has audited
 it. The [README](README.md#protocol-support) has the state of each protocol, the [checklist](docs/checklist.md) every
 open point.
@@ -361,6 +362,11 @@ Everything else:
   `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
   cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
   for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
+- **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
+  `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
+  that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server.
+  Observe, transfers in blocks, No-Response and Hop-Limit (RFC 8768) work through it, and OSCORE and EDHOC end to end.
+  No cache, no HTTP and no reverse proxy ([guide](docs/guide-client-server.md#a-proxy-for-other-servers)).
 - **`CoapClient.send`** for a request whose answer nobody needs (No-Response, RFC 7967), such as a measurement that the
   next one replaces. It returns when the request was acknowledged, or went out where nothing acknowledges it.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so

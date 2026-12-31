@@ -1,0 +1,615 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.ProxyFixture.Companion.INSIDE
+import dev.kcoap.coap.ProxyFixture.Companion.ORIGIN
+import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.ObserveCancellation
+import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.ProxyPolicy
+import dev.kcoap.coap.server.ProxyRequest
+import dev.kcoap.coap.server.ProxyTargets
+import dev.kcoap.coap.server.RequestContext
+import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.EndpointEvent.ObserverRemoved
+import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.Endpoint
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+
+/** Observe through a proxy (RFC 7641 §5): it registers with the server for itself, and serves its clients from that. */
+class ProxyObserveTest {
+    private class Counter(name: String = "counter", private val maxAge: Long = 60) : ObservableResource(name) {
+        var value = 0
+        var code = CoapCode.CONTENT
+        override suspend fun handle(context: RequestContext): CoapResponse =
+            if (code.isSuccess) {
+                CoapResponse.content("$value").withOptions { maxAge(maxAge) }
+            } else {
+                CoapResponse.error(code, "gone")
+            }
+
+        fun change(newValue: Int) {
+            value = newValue
+            notifyObservers()
+        }
+    }
+
+    /** What a client gets of an observation, in order, until the test cancels it or it ends. */
+    private class Watched(val job: Job, val received: List<CoapResponse>) {
+        val texts: List<String> get() = received.map { it.payloadAsText() }
+    }
+
+    private fun CoroutineScope.watch(client: CoapClient, uri: String): Watched {
+        val received = mutableListOf<CoapResponse>()
+        return Watched(launch { client.observe(uri).collect { received += it } }, received)
+    }
+
+    private val ProxyFixture.registrations: List<CoapMessage> get() = forwarded.filter { it.options.observe == 0L }
+    private val ProxyFixture.deregistrations: List<CoapMessage> get() = forwarded.filter { it.options.observe == 1L }
+
+    @Test
+    fun rfc7641Section5NotificationsPassAndTheEndDoesToo() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        assertEquals(1, setup.proxy.stats().observers)
+        assertEquals(1, setup.proxy.stats().proxiedObservations)
+        assertEquals(0, setup.proxy.stats().proxiedExchanges, "an observation needs no place among the requests")
+        for (value in 1..3) {
+            counter.change(value)
+            delay(1.seconds)
+        }
+        assertEquals(listOf("0", "1", "2", "3"), watched.texts)
+        val numbers =
+            setup.stack.traffic.filter { it.from == ProxyFixture.PROXY }.mapNotNull { it.message?.options?.observe }
+        assertEquals(numbers.sorted().distinct(), numbers, "the proxy's own Observe values increase")
+
+        watched.job.cancel()
+        delay(1.seconds)
+        assertEquals(1, setup.registrations.size)
+        assertEquals(1, setup.deregistrations.size)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+        val added = setup.stack.events.filterIsInstance<EndpointEvent.ObserverAdded>().map { it.path }
+        assertEquals(
+            setOf("/counter", "coap://10.20.0.7:5683"), added.toSet(), "the proxy names the server, not the path",
+        )
+    }
+
+    /** RFC 7641 §5: "an intermediary MUST NOT register more than once for the same resource". */
+    @Test
+    fun rfc7641Section5TwoClientsHaveOneRegistration() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val first = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        // It changes without telling, so what the second client gets first is what the server says now.
+        counter.value = 5
+        val second = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        assertEquals(listOf("5"), second.texts)
+        counter.change(6)
+        delay(1.seconds)
+        assertEquals(listOf("0", "6"), first.texts)
+        assertEquals(listOf("5", "6"), second.texts)
+        assertEquals(1, setup.registrations.size)
+        assertEquals(1, counter.observerCount)
+
+        first.job.cancel()
+        delay(1.seconds)
+        assertEquals(1, counter.observerCount, "the other client still wants it")
+        counter.change(7)
+        delay(1.seconds)
+        assertEquals(listOf("5", "6", "7"), second.texts)
+        second.job.cancel()
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §3.3.1: over UDP nobody hears that a server restarted and has no observers any more. A client that
+     * wants to be sure registers again now and then, and so does the proxy then, on the token it has, for all of its
+     * clients.
+     */
+    @Test
+    fun aClientThatRegistersAgainFindsAServerThatForgot() = runTest {
+        val setup = proxied()
+        val before = Counter()
+        val origin = setup.origin { add(before) }
+        val first = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        origin.close()
+        origin.endpoint.close()
+        val counter = Counter().apply { value = 10 }
+        setup.origin { add(counter) }
+        delay(30.seconds)
+        counter.change(11)
+        delay(1.seconds)
+        assertEquals(listOf("0"), first.texts, "the server does not know the proxy")
+
+        // Not while the state may still be used: it is not past its Max-Age.
+        val early = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        assertEquals(listOf("11"), early.texts)
+        assertEquals(1, setup.registrations.size)
+        early.job.cancel()
+        delay(3.minutes)
+
+        val second = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        assertEquals("11", second.texts.first())
+        assertEquals(listOf("0", "11"), first.texts)
+        assertEquals(2, setup.registrations.size)
+        assertEquals(1, setup.registrations.map { it.tokenHex }.toSet().size)
+        assertEquals(1, counter.observerCount)
+        counter.change(12)
+        delay(1.seconds)
+        assertEquals(listOf("0", "11", "12"), first.texts)
+        assertEquals("12", second.texts.last())
+        listOf(first, second).forEach { it.job.cancel() }
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    @Test
+    fun aServerThatIsGoneEndsTheObservationWhenAClientRegistersAgain() = runTest {
+        val setup = proxied()
+        val origin = setup.origin { add(Counter()) }
+        val first = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        origin.close()
+        origin.endpoint.close()
+        delay(2.minutes)
+        val second = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(5.minutes)
+        assertEquals(listOf(CoapCode.CONTENT, CoapCode.GATEWAY_TIMEOUT), first.received.map { it.code })
+        assertEquals(listOf(CoapCode.GATEWAY_TIMEOUT), second.received.map { it.code })
+        setup.assertIdle()
+    }
+
+    /** What makes another request makes another registration: Accept here, and the host the server is asked by. */
+    @Test
+    fun differentRequestsHaveRegistrationsOfTheirOwn() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val uri = "coap://10.20.0.7/counter"
+        val jobs = listOf(uri, "$uri?x", "$uri?y").map { watch(setup.client(), it).job }
+        delay(1.seconds)
+        assertEquals(3, setup.registrations.size)
+        assertEquals(3, setup.proxy.stats().proxiedObservations)
+        jobs.forEach { it.cancel() }
+        delay(1.seconds)
+        setup.assertIdle()
+        assertEquals(0, counter.observerCount)
+    }
+
+    /** RFC 7641 §3.6 and §4.5: a client that forgets answers with a Reset, and one that is gone does not answer. */
+    @Test
+    fun aClientMayLeaveWithoutAWord() = runTest {
+        for (isGone in listOf(false, true)) {
+            val setup = proxied()
+            val counter = Counter()
+            setup.origin { add(counter) }
+            val address = Endpoint.Udp("198.51.100.4", 4000)
+            val client = setup.client(address) { observeCancellation = ObserveCancellation.FORGET }
+            val watched = watch(client, "coap://10.20.0.7/counter")
+            delay(1.seconds)
+            if (isGone) setup.stack.network.filter = { it.from != address } else watched.job.cancel()
+            delay(1.seconds)
+            assertEquals(1, counter.observerCount)
+            counter.change(1)
+            delay(5.minutes)
+            assertEquals(0, counter.observerCount)
+            setup.assertIdle()
+            val reason = setup.stack.events.filterIsInstance<ObserverRemoved>().first().reason
+            assertEquals(if (isGone) ObserverRemoved.Reason.NOT_ACKNOWLEDGED else ObserverRemoved.Reason.RESET, reason)
+            watched.job.cancel()
+        }
+    }
+
+    @Test
+    fun aClosedConnectionEndsTheObservationAtTheServer() = runTest {
+        val udp = StackFixture(this)
+        val counter = Counter()
+        CoapServer(CoapEndpoint(udp.network.attach(ORIGIN), backgroundScope, udp.endpointConfig())) { add(counter) }
+        val upstream = CoapEndpoint(udp.network.attach(INSIDE), backgroundScope, udp.endpointConfig())
+        val web = ReliableFixture(this)
+        val address = CoapUri.parse("coap+tcp://127.0.0.1")
+        val proxy = ForwardProxy(listOf(address), ProxyTargets { network("10.20.0.0/16") }, upstream)
+        val server = web.server(config = CoapServerConfig(proxy = proxy)) {}
+        val client = web.client(CoapClientConfig { this.proxy = address })
+        val received = mutableListOf<String>()
+        val job = launch {
+            runCatching { client.observe("coap://10.20.0.7/counter").collect { received += it.payloadAsText() } }
+        }
+        delay(1.seconds)
+        counter.change(1)
+        delay(1.seconds)
+        assertEquals(listOf("0", "1"), received)
+        client.endpoint.close()
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        assertEquals(0, server.stats().proxiedObservations)
+        assertEquals(0, server.stats().observers)
+        job.join()
+    }
+
+    @Test
+    fun closingTheServerEndsItsObservationsAtTheServers() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        setup.proxy.close()
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+        watched.job.cancel()
+    }
+
+    /** RFC 7641 §4.2: an error ends the observation, here with the server's own words. */
+    @Test
+    fun anErrorOfTheServerEndsTheObservation() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        counter.code = CoapCode.NOT_FOUND
+        counter.change(1)
+        delay(1.seconds)
+        assertEquals(listOf("0", "gone"), watched.texts)
+        assertTrue(watched.job.isCompleted)
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §3.2: a server that will not go on sends a 2.xx without Observe. It is the last thing the client gets.
+     */
+    @Test
+    fun aServerThatStopsWithASuccessEndsTheObservation() = runTest {
+        val setup = proxied()
+        lateinit var registration: CoapMessage
+        val transport = setup.scriptedOrigin {
+            if (it.options.observe == 0L) registration = it
+            CoapMessage.response(it, CoapCode.CONTENT) {
+                options { observe(1) }
+                payload = "first".encodeToByteArray()
+            }
+        }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        val last = CoapMessage.response(registration, CoapCode.CONTENT) {
+            type = CoapMessageType.CON
+            messageId = 4711
+            payload = "last".encodeToByteArray()
+        }
+        transport.send(INSIDE, UdpMessageCodec.encode(last))
+        delay(1.seconds)
+        assertEquals(listOf("first", "last"), watched.texts)
+        assertNull(watched.received.last().options.observe)
+        assertTrue(watched.job.isCompleted)
+        setup.assertIdle()
+    }
+
+    /** RFC 7641 §4.1: a server need not support Observe. The client then has an answer and no observation. */
+    @Test
+    fun aServerWithoutObserveAnswersOnce() = runTest {
+        val setup = proxied()
+        setup.origin { resource("plain") { get { CoapResponse.content("once") } } }
+        for (path in listOf("plain", "nothing")) {
+            val watched = watch(setup.client(), "coap://10.20.0.7/$path")
+            delay(1.seconds)
+            assertEquals(1, watched.received.size)
+            assertNull(watched.received.single().options.observe)
+            assertTrue(watched.job.isCompleted)
+            setup.assertIdle()
+        }
+        assertEquals(0, setup.stack.events.count { it is EndpointEvent.ObserverAdded })
+    }
+
+    @Test
+    fun aServerThatDoesNotAnswerIsATimeout() = runTest {
+        val setup = proxied()
+        setup.scriptedOrigin { null }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(5.minutes)
+        assertEquals(listOf(CoapCode.GATEWAY_TIMEOUT), watched.received.map { it.code })
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §5 and RFC 7252 §5.10.5: what goes out later than it came is older, so its Max-Age is less. Here a
+     * change waits until the client acknowledged the one before (§4.5.1).
+     */
+    @Test
+    fun rfc7641Section5MaxAgeCountsDown() = runTest {
+        val setup = proxied()
+        lateinit var registration: CoapMessage
+        val transport = setup.scriptedOrigin {
+            registration = it
+            state(it, 1, "0")
+        }
+        // A client that comes later than the endpoints started: their clocks need not show the same.
+        delay(1.minutes)
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        setup.stack.network.conditions = LinkConditions(latency = 1.seconds)
+        for (value in 1..2) {
+            val notification = state(registration, value + 1L, "$value").toBuilder().apply {
+                type = CoapMessageType.NON
+                messageId = value
+            }.build()
+            transport.send(INSIDE, UdpMessageCodec.encode(notification))
+            delay(1.milliseconds)
+        }
+        delay(20.seconds)
+        val received = watched.received.map { it.payloadAsText() to it.options.maxAge }
+        assertEquals(listOf("0" to 100L, "1" to 100L, "2" to 99L), received)
+        watched.job.cancel()
+    }
+
+    private fun state(registration: CoapMessage, number: Long, text: String): CoapMessage =
+        CoapMessage.response(registration, CoapCode.CONTENT) {
+            options { observe(number).maxAge(100) }
+            payload = text.encodeToByteArray()
+        }
+
+    /** The policy is asked before each notification, so a client whose rights end gets a last 5.05. */
+    @Test
+    fun aTargetThatIsNoLongerPermittedEndsTheObservation() = runTest {
+        var isPermitted = true
+        val network = ProxyTargets { network("10.20.0.0/16") }
+        val setup = proxied(
+            object : ProxyPolicy by network {
+                override suspend fun permitsTarget(request: ProxyRequest) =
+                    isPermitted && network.permitsTarget(request)
+            },
+        )
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        isPermitted = false
+        counter.change(1)
+        delay(1.seconds)
+        assertEquals(listOf(CoapCode.CONTENT, CoapCode.PROXYING_NOT_SUPPORTED), watched.received.map { it.code })
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+        assertTrue(
+            setup.stack.events.any { it is ObserverRemoved && it.reason == ObserverRemoved.Reason.ACCESS_REVOKED },
+        )
+    }
+
+    /** The server's body comes in blocks, and goes on in blocks: a notification has the first (RFC 7959 §3.4). */
+    @Test
+    fun largeStatesGoOnInBlocks() = runTest {
+        val setup = proxied()
+        val counter = object : ObservableResource("big") {
+            var value = 0
+            override suspend fun handle(context: RequestContext) = CoapResponse.content("$value".repeat(3000))
+        }
+        setup.origin { add(counter) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/big")
+        delay(1.seconds)
+        for (value in 1..2) {
+            counter.value = value
+            counter.notifyObservers()
+            delay(2.seconds)
+        }
+        assertEquals(listOf("0", "1", "2").map { it.repeat(3000) }, watched.texts)
+        watched.job.cancel()
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** More than the proxy holds for an observation: the client gets the answer, and has to ask again. */
+    @Test
+    fun aStateTooLargeToHoldIsNotObserved() = runTest {
+        val setup = proxied()
+        val counter = object : ObservableResource("big") {
+            var size = 70_000
+            override suspend fun handle(context: RequestContext) = CoapResponse.content(ByteArray(size))
+        }
+        setup.origin { add(counter) }
+        val tooLarge = watch(setup.client(), "coap://10.20.0.7/big")
+        delay(5.seconds)
+        assertEquals(listOf(70_000), tooLarge.received.map { it.payloadSize })
+        assertTrue(tooLarge.job.isCompleted)
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+
+        counter.size = 100
+        val grows = watch(setup.client(), "coap://10.20.0.7/big")
+        delay(1.seconds)
+        counter.size = 70_000
+        counter.notifyObservers()
+        delay(5.seconds)
+        assertEquals(listOf(100, 70_000), grows.received.map { it.payloadSize })
+        assertTrue(grows.job.isCompleted)
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** RFC 8132 §2.4: FETCH can be observed, and its body tells registrations apart. */
+    @Test
+    fun fetchIsObservedToo() = runTest {
+        val setup = proxied()
+        val echo = object : ObservableResource("echo") {
+            var value = 0
+            override suspend fun handle(context: RequestContext) =
+                CoapResponse.content("${context.payloadAsText()}$value")
+        }
+        setup.origin { add(echo) }
+        val texts = List(2) { mutableListOf<String>() }
+        val jobs = texts.mapIndexed { index, into ->
+            val request = CoapRequest.Builder(CoapCode.FETCH, CoapUri.parse("coap://10.20.0.7/echo"))
+                .payload("q$index-").contentFormat(ContentFormat.TEXT_PLAIN).build()
+            val client = setup.client()
+            launch { client.observe(request).collect { into += it.payloadAsText() } }
+        }
+        delay(1.seconds)
+        echo.value = 1
+        echo.notifyObservers()
+        delay(1.seconds)
+        assertEquals(listOf(listOf("q0-0", "q0-1"), listOf("q1-0", "q1-1")), texts)
+        assertEquals(2, setup.registrations.size)
+        jobs.forEach { it.cancel() }
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** At the limit a client gets the answer without Observe, which RFC 7641 §4.1 leaves to every server. */
+    @Test
+    fun observationsHaveALimitInAllAndPerServer() = runTest {
+        for (isPerOrigin in listOf(true, false)) {
+            val setup = proxied {
+                verifiesClientAddresses = false
+                if (isPerOrigin) maxObservationsPerOrigin = 2 else maxObservations = 2
+            }
+            val counters = List(3) { Counter("c$it") }
+            setup.origin { counters.forEach { add(it) } }
+            val watched =
+                List(3) { index -> watch(setup.client(), "coap://10.20.0.7/c$index").also { delay(1.seconds) } }
+            assertEquals(listOf(1, 1, 0), counters.map { it.observerCount })
+            assertEquals(listOf("0"), watched.last().texts)
+            assertTrue(watched.last().job.isCompleted)
+            val limits = setup.stack.events.filterIsInstance<EndpointEvent.LimitReached>().map { it.limit }
+            assertEquals(listOf(EndpointEvent.LimitReached.Limit.PROXIED_OBSERVATIONS), limits)
+            // One that is shared needs no place.
+            val shares = watch(setup.client(), "coap://10.20.0.7/c0")
+            delay(1.seconds)
+            assertTrue(shares.job.isActive)
+            (watched + shares).forEach { it.job.cancel() }
+            delay(1.seconds)
+            setup.assertIdle()
+        }
+    }
+
+    /** Clients and servers that are gone without a word would fill the places for ever. */
+    @Test
+    fun anObservationThatWasSilentForADayGivesWay() = runTest {
+        val setup = proxied {
+            verifiesClientAddresses = false
+            maxObservations = 2
+        }
+        val counters = List(4) { Counter("c$it") }
+        setup.origin { counters.forEach { add(it) } }
+        suspend fun watchNext(index: Int) = watch(setup.client(), "coap://10.20.0.7/c$index").also { delay(1.seconds) }
+        val first = watchNext(0)
+        delay(1.hours)
+        val second = watchNext(1)
+        delay(22.hours)
+        assertTrue(watchNext(2).job.isCompleted, "neither was silent for a day")
+        delay(2.hours)
+        val third = watchNext(3)
+        assertTrue(third.job.isActive)
+        assertTrue(second.job.isActive)
+        assertEquals(CoapCode.GATEWAY_TIMEOUT, first.received.last().code)
+        assertEquals(listOf(0, 1, 0, 1), counters.map { it.observerCount })
+        assertEquals(2, setup.proxy.stats().proxiedObservations)
+        listOf(second, third).forEach { it.job.cancel() }
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    /** The server's limits for observers count here as for its own resources. */
+    @Test
+    fun aClientHasNoMoreObservationsThanTheServerPermits() = runTest {
+        val setup = proxied(serverConfig = { CoapServerConfig(maxObserversPerPeer = 2, proxy = it) })
+        val counters = List(3) { Counter("c$it") }
+        setup.origin { counters.forEach { add(it) } }
+        val client = setup.client()
+        val watched = List(3) { index -> watch(client, "coap://10.20.0.7/c$index").also { delay(1.seconds) } }
+        assertEquals(2, setup.proxy.stats().observers)
+        assertEquals(listOf(true, true, false), watched.map { it.job.isActive })
+        assertEquals(listOf("0"), watched.last().texts)
+        assertEquals(2, setup.proxy.stats().proxiedObservations)
+        watched.forEach { it.job.cancel() }
+        delay(1.seconds)
+        setup.assertIdle()
+    }
+
+    @Test
+    fun aRegistrationRepeatedOnItsTokenKeepsOneObservation() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        val raw = setup.raw()
+        repeat(3) {
+            val response = raw.ask {
+                token = byteArrayOf(5)
+                options { proxyUri("coap://10.20.0.7/counter").observe(0) }
+            }
+            assertNotNull(response.options.observe)
+            delay(1.seconds)
+        }
+        assertEquals(1, setup.proxy.stats().observers)
+        assertEquals(1, setup.proxy.stats().proxiedObservations)
+        // The same token for another request: the old observation ends (RFC 7641 §3.3.1, §4.1).
+        raw.ask {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.7/nothing") }
+        }
+        val end = raw.ask {
+            token = byteArrayOf(5)
+            options { proxyUri("coap://10.20.0.7/counter").observe(1) }
+        }
+        assertNull(end.options.observe)
+        delay(1.seconds)
+        assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    @Test
+    fun staysCorrectOnALossyNetwork() = runTest {
+        val setup = proxied()
+        val counter = Counter()
+        setup.origin { add(counter) }
+        setup.stack.network.conditions =
+            LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = 20.milliseconds, jitter = 100.milliseconds)
+        val watched = List(3) { watch(setup.client(), "coap://10.20.0.7/counter") }
+        delay(2.minutes)
+        for (value in 1..30) {
+            counter.change(value)
+            delay(3.seconds)
+        }
+        delay(5.minutes)
+        for (one in watched) {
+            val values = one.texts.map { it.toInt() }
+            assertEquals(30, values.last())
+            assertEquals(values.sorted(), values, "never an older state after a newer one")
+        }
+        assertEquals(1, setup.proxy.stats().proxiedObservations)
+        watched.forEach { it.job.cancel() }
+        delay(1.hours)
+        assertEquals(0, setup.proxy.stats().proxiedObservations)
+        setup.assertIdle()
+    }
+}

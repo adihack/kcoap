@@ -74,8 +74,11 @@ class QBlockReliableTest {
         }
     }
 
-    private suspend fun Fixture.send(request: CoapMessage): ClientExchange =
-        client.openExchange(address, request, false, null, ResponseMode.Inbox(inbox), recognizedOptions = qBlockOptions)
+    private suspend fun Fixture.send(request: CoapMessage): ClientExchange {
+        val isRecognized = qBlockOptions::contains
+        val mode = ResponseMode.Inbox(inbox)
+        return client.openExchange(address, request, false, null, mode, isRecognized = isRecognized)
+    }
 
     @Test
     fun rfc9177AppendixBAnUploadGetsOnlyItsFinalResponseAndCustodyIsNotHeldUp() = runTest {

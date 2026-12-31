@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.SelectClause1
 
 /**
  * One request on the wire and the responses it gets, matched by peer [Endpoint] and token
@@ -58,8 +59,8 @@ internal class ClientExchange(
     val link: PeerLink,
     val token: ByteArray,
     val mode: ResponseMode,
-    /** The critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
-    private val recognizedOptions: Set<Int>,
+    /** Which critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
+    private val isRecognized: (Int) -> Boolean,
     /** Whether message security is about to protect the request, which [install] says it did. */
     awaitsProtection: Boolean,
     private val log: Logger,
@@ -240,7 +241,7 @@ internal class ClientExchange(
                 }
             }
         }
-        val unrecognized = inner.options.unrecognizedCritical(recognizedOptions)
+        val unrecognized = inner.options.unrecognizedCritical(isRecognized)
         if (unrecognized.isNotEmpty()) {
             val numbers = unrecognized.joinToString { it.number.toString() }
             // Not logged here: the Reset or the drop that follows logs it once, with this message.
@@ -420,6 +421,9 @@ internal class ClientExchange(
 
     /** The next response, or the failure that closed the exchange. Not for an inbox exchange. */
     suspend fun receiveCatching(): ChannelResult<CoapMessage> = channel().receiveCatching()
+
+    /** Like [receiveCatching], for a `select`. Not for an inbox exchange. */
+    val onReceiveCatching: SelectClause1<ChannelResult<CoapMessage>> get() = channel().onReceiveCatching
 
     /** A response that came already, or the failure that closed the exchange; a failed result when there is none yet. */
     fun tryReceive(): ChannelResult<CoapMessage> = channel().tryReceive()

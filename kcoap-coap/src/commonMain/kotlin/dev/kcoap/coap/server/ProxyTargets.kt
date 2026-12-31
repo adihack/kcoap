@@ -92,8 +92,7 @@ public class ProxyTargets private constructor(builder: Builder) : ProxyPolicy {
          * permit a server on the proxy's own host, write its address: `coap://127.0.0.1:5684`.
          *
          * @throws IllegalArgumentException when [uri] is no `coap` URI or has a path or a query, for `localhost`, for
-         * an
-         *   address that no request goes to, and when [within] is no network, or given for an address.
+         *   an address that no request goes to, and when [within] is no network, or given for an address.
          */
         public fun server(uri: String, within: String? = null): Builder = apply {
             val parsed = CoapUri.parse(uri)
@@ -119,8 +118,7 @@ public class ProxyTargets private constructor(builder: Builder) : ProxyPolicy {
          * as an address. Loopback and link-local addresses need a [server] of their own.
          *
          * @throws IllegalArgumentException when [cidr] is no network or has bits after its prefix, and for [ports]
-         * that are
-         *   none.
+         *   that are none.
          */
         public fun network(cidr: String, ports: IntRange = DEFAULT_PORTS): Builder = apply {
             require(!ports.isEmpty() && ports.first >= 1 && ports.last <= 65535) { "Not a range of ports: $ports" }

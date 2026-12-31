@@ -262,6 +262,10 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     fun count(resource: ObservableResource): Int = observersOf(resource).size
 
+    /** What [peer] observes with [token], or null. */
+    suspend fun resourceOf(peer: Endpoint, token: ByteArray): ObservableResource? =
+        lock.withLock { byKey[ExchangeKey(peer, token.toHex())]?.resource }
+
     /** How many observers [peer] has, for tests. */
     internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }
 
@@ -409,8 +413,11 @@ internal class ServerObservation(
     /** The client endpoint and token (RFC 7641 §4.1); only requests of [identity] replace or cancel it. */
     val key: ExchangeKey = ExchangeKey(peer, token.toHex())
 
-    /** The resource's path when the client registered: a resource that was removed since does not know it any more. */
-    val path: String = request.options.uriPath.joinToString("/", prefix = "/")
+    /**
+     * The resource's path when the client registered: a resource that was removed since does not know it any more.
+     * For one behind a proxy its server ([ProxiedResource.label]).
+     */
+    val path: String = (resource as? ProxiedResource)?.label ?: request.options.uriPath.joinToString("/", prefix = "/")
     private val mutex = Mutex()
 
     @Volatile
@@ -537,6 +544,7 @@ internal class ServerObservation(
 
     fun deactivate() {
         isActive = false
+        resource.onUnobserved()
     }
 
     /**

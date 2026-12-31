@@ -41,7 +41,9 @@ internal class AddressVerification(
     private val randomBytes: (Int) -> ByteArray = { PlatformCsprng.nextBytes(it) },
 ) {
     private val lock = Mutex()
-    private val verified = ExpiringCache<Endpoint, Unit>(config.maxVerifiedAddresses, config.verifiedAddressLifetime)
+    /** Each address with the value that verified it. */
+    private val verified =
+        ExpiringCache<Endpoint, ByteArray>(config.maxVerifiedAddresses, config.verifiedAddressLifetime)
     private val challenges = ExpiringCache<Endpoint, ByteArray>(config.maxVerifiedAddresses, challengeLifetime)
     private val withheld = HeldBackResponses(config.maxConcurrentTransfers, challengeLifetime)
 
@@ -77,11 +79,20 @@ internal class AddressVerification(
             val expected = challenges.peek(peer, now)
             if (expected == null || echo == null || !constantTimeEquals(echo, expected)) return@withLock false
             challenges.remove(peer)
-            evicted = verified.put(peer, Unit, now)
+            evicted = verified.put(peer, expected, now)
             true
         }
         evicted?.let { report(EndpointEvent.LimitReached(it, Limit.VERIFIED_ADDRESSES)) }
         return result
+    }
+
+    /**
+     * Whether [echo], in a request of [peer], is a value of this server for that address: the one outstanding, or the
+     * one that verified it, which the client may go on sending. A proxy "MUST remove" those from what it forwards (RFC
+     * 9175 §2.3).
+     */
+    suspend fun isOwn(peer: Endpoint, echo: ByteArray, now: Duration): Boolean = lock.withLock {
+        listOfNotNull(verified.peek(peer, now), challenges.peek(peer, now)).any { constantTimeEquals(it, echo) }
     }
 
     /**

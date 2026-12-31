@@ -1,0 +1,520 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.ProxyFixture.Companion.LONG
+import dev.kcoap.coap.ProxyFixture.Companion.ORIGIN
+import dev.kcoap.coap.ProxyFixture.Companion.PROXY_URI
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ForwardProxy
+import dev.kcoap.coap.server.ForwardProxyConfig
+import dev.kcoap.coap.server.ProxyTargets
+import dev.kcoap.coap.stack.CoapEndpoint
+import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.coap.stack.EndpointEvent
+import dev.kcoap.coap.stack.TokenGenerator
+import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.CoapScheme
+import dev.kcoap.transport.Endpoint
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+
+/** A server that forwards requests to other servers (RFC 7252 §5.7.2, `CoapServerConfig.proxy`, ADR 0026). */
+class ForwardProxyTest {
+    /**
+     * RFC 8323 Figure 18: a client reaches a `coap` server through a proxy with a WebSocket endpoint, each side with
+     * a token of its own. The proxy adds a Hop-Limit, which the figure is older than (RFC 8768 §3).
+     */
+    @Test
+    fun rfc8323Figure18() = runTest {
+        val udp = StackFixture(this)
+        val server = Endpoint.Udp("2001:db8::1", 5683)
+        val origin = udp.network.attach(server)
+        udp.scripted(origin) { CoapMessage.response(it, CoapCode.CONTENT) { payload = "ready".encodeToByteArray() } }
+        val tokens = TokenGenerator { byteArrayOf(0x0a, 0x15) }
+        val upstream = CoapEndpoint(udp.transport(), backgroundScope, udp.endpointConfig(tokenGenerator = tokens))
+        val own = "coap+ws://127.0.0.1:80"
+        val targets = ProxyTargets { server("coap://[2001:db8::1]") }
+        val web = ReliableFixture(this)
+        val proxy = ForwardProxy(listOf(CoapUri.parse(own)), targets, upstream)
+        web.server(80, CoapScheme.COAP_WS, CoapServerConfig(proxy = proxy)) {}
+
+        val browser = web.endpoint()
+        val request = CoapMessage.request(CoapCode.GET) { options { proxyUri("coap://[2001:db8::1]/") } }
+        val at = Endpoint.WebSocket.of("127.0.0.1", 80)
+        val token = byteArrayOf(0x7d)
+        val exchange = browser.openExchange(at, request, confirmable = true, security = null, token = token)
+        val response = browser.awaitResponse(exchange, LONG)
+
+        assertEquals("ready", response.payloadAsText())
+        assertContentEquals(byteArrayOf(0x7d), response.token)
+        val sent = udp.sentBy(upstream).single()
+        assertEquals(CoapMessageType.CON, sent.type)
+        assertEquals(CoapCode.GET, sent.code)
+        assertContentEquals(byteArrayOf(0x0a, 0x15), sent.token)
+        assertEquals(listOf(CoapOptions.HOP_LIMIT.number), sent.options.map { it.number })
+    }
+
+    @Test
+    fun aRequestOfTheClientsProxySettingArrivesAsItWasMeant() = runTest {
+        val setup = proxied()
+        setup.origin {
+            resource("a") {
+                resource("b") {
+                    post {
+                        CoapResponse.content("${options.uriHost} $path?${query.joinToString("&")} ${payloadAsText()}")
+                    }
+                }
+            }
+        }
+        val response = setup.client().post("coap://10.20.0.7/a/b?c=d&e=f", "body".encodeToByteArray())
+
+        assertEquals("null /a/b?c=d&e=f body", response.payloadAsText())
+        val sent = setup.forwarded.single().options
+        assertNull(sent.proxyScheme)
+        assertNull(sent.proxyUri)
+        assertNull(sent.uriPort)
+        setup.assertIdle()
+    }
+
+    /** A name goes on, so that a server with several of them knows which one was meant (RFC 7252 §5.10.1). */
+    @Test
+    fun aServerIsToldTheNameItWasAskedBy() = runTest {
+        val resolved = mutableListOf<String>()
+        val setup = proxied(ProxyTargets { server("coap://boiler.example.org") }) {
+            verifiesClientAddresses = false
+            resolver = { uri ->
+                resolved += uri.host
+                Endpoint.Udp("10.20.0.7", uri.port)
+            }
+        }
+        setup.origin { resource("name") { get { CoapResponse.content(options.uriHost.orEmpty()) } } }
+
+        assertEquals("boiler.example.org", setup.client().get("coap://Boiler.example.org/name").payloadAsText())
+        assertEquals(listOf("boiler.example.org"), resolved)
+    }
+
+    /**
+     * RFC 7252 §5.10.2: Proxy-Uri "MUST take precedence over any of the Uri-Host, Uri-Port, Uri-Path, or Uri-Query
+     * options".
+     */
+    @Test
+    fun rfc7252Section5_10_2ProxyUriWinsOverUriOptions() = runTest {
+        val setup = proxied()
+        setup.origin { resource("right") { get { CoapResponse.content(query.toString()) } } }
+
+        val response = setup.raw().ask {
+            options {
+                proxyUri("coap://10.20.0.7/right?q=1")
+                uriHost("10.20.0.99")
+                uriPort(99)
+                uriPath("wrong")
+                uriQuery("q=2")
+            }
+        }
+        assertEquals("[q=1]", response.payloadAsText())
+        assertEquals(setOf<Endpoint>(ORIGIN), setup.reached)
+    }
+
+    /** RFC 7252 §6.5: what is missing is the destination of the request, which here is the proxy. */
+    @Test
+    fun rfc7252Section6_5AMissingUriPortIsTheOneOfTheProxy() = runTest {
+        val setup = proxied(
+            ProxyTargets { network("10.20.0.0/16", ports = 5000..7000) },
+            listOf("coap://192.0.2.1:6000", "coap+tcp://192.0.2.1:7000"),
+        )
+        setup.origin(Endpoint.Udp("10.20.0.7", 6000)) { resource("r") { get { CoapResponse.content("6000") } } }
+
+        val response = setup.raw().ask {
+            options {
+                proxyScheme("coap")
+                uriHost("10.20.0.7")
+                uriPath("r")
+            }
+        }
+        assertEquals("6000", response.payloadAsText())
+    }
+
+    @Test
+    fun aMissingUriPortThatMayBeOneOfTwoIsNotGuessed() = runTest {
+        val setup = proxied(addresses = listOf("coap://192.0.2.1", "coap://192.0.2.1:6000"))
+        val response = setup.raw().ask {
+            options {
+                proxyScheme("coap")
+                uriHost("10.20.0.7")
+            }
+        }
+        assertEquals(CoapCode.BAD_REQUEST, response.code)
+        assertTrue(setup.reached.isEmpty())
+    }
+
+    /**
+     * RFC 7252 §5.7.2: a request for the proxy itself "MUST" be "a local (non-proxied) request", in each way a client
+     * can write it, and whatever the policy says.
+     */
+    @Test
+    fun rfc7252Section5_7_2ARequestForTheProxyItselfIsLocal() = runTest {
+        val setup = proxied(
+            addresses = listOf(PROXY_URI, "coap://Gateway.example.org"),
+            routes = {
+                resource("own") { get { CoapResponse.content("the proxy's $query ${options.map { it.number }}") } }
+            },
+        )
+        val raw = setup.raw()
+        val ways = listOf<OptionSet.Builder.() -> Unit>(
+            { proxyUri("coap://192.0.2.1/own?x") },
+            { proxyUri("coap://GATEWAY.example.org:5683/own?x") },
+            { proxyUri("coap://gateway.example.org/own?x").uriHost("elsewhere").uriPath("wrong") },
+            { proxyScheme("coap").uriHost("gateway.example.org").uriPath("own").uriQuery("x") },
+            { proxyScheme("COAP").uriPath("own").uriQuery("x") },
+        )
+        for (way in ways) {
+            val response = raw.ask { options(way) }
+            assertEquals(CoapCode.CONTENT, response.code)
+            assertTrue(response.payloadAsText().startsWith("the proxy's [x]"), response.payloadAsText())
+            assertTrue("35" !in response.payloadAsText() && "39" !in response.payloadAsText(), response.payloadAsText())
+        }
+        assertTrue(setup.reached.isEmpty())
+    }
+
+    @Test
+    fun requestsWithoutProxyOptionsAreTheServersOwn() = runTest {
+        val setup = proxied(routes = { resource("own") { get { CoapResponse.content("mine") } } })
+        val direct = setup.stack.client()
+        assertEquals("mine", direct.get("coap://192.0.2.1/own").payloadAsText())
+        assertEquals(CoapCode.NOT_FOUND, direct.get("coap://192.0.2.1/other").code)
+    }
+
+    @Test
+    fun aServerWithoutAProxyStillRefuses() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server { }
+        val client = fixture.client(CoapClientConfig { proxy = CoapUri.parse(fixture.uri(server)) })
+        assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, client.get("coap://10.20.0.7/r").code)
+    }
+
+    /** RFC 7252 §5.7.2 MUST: 5.05 from a proxy that will not. Each reason gives the same bytes, so none tells more. */
+    @Test
+    fun whatIsNotForwardedLooksTheSameWhateverTheReason() = runTest {
+        val setup = proxied(
+            ProxyTargets {
+                network("10.20.0.0/16").except("10.20.0.99")
+                server("coap://unknown.example.org")
+                server("coap://moved.example.org")
+                server("coap://home.example.org")
+            },
+        ) {
+            verifiesClientAddresses = false
+            resolver = { uri ->
+                when (uri.host) {
+                    "unknown.example.org" -> throw CoapException("No such host", CoapException.Reason.UNRESOLVED_HOST)
+                    "moved.example.org" -> Endpoint.Udp("169.254.169.254", uri.port)
+                    "home.example.org" -> Endpoint.Udp("192.0.2.1", uri.port)
+                    else -> Endpoint.Udp(uri.host, uri.port)
+                }
+            }
+        }
+        val raw = setup.raw()
+        val targets = listOf(
+            "coap://192.0.2.77/", "coap://10.20.0.99/", "coap://10.20.0.7:5684/", "coap://nobody.example.org/",
+            "coap://unknown.example.org/", "coap://moved.example.org/", "coap://home.example.org/", "coap://127.0.0.1/",
+            "coap://[::1]/", "coap://0.0.0.0/", "coap://224.0.1.187/", "coap://255.255.255.255/",
+            "coap://[fe80::1%25eth0]/", "coaps://10.20.0.7/", "coap+tcp://10.20.0.7/", "coap+ws://10.20.0.7/",
+            "http://10.20.0.7/", "coap://10.20.0.7:0/", "coap://", "nonsense",
+        )
+        val answers = targets.map { target -> target to raw.ask { options { proxyUri(target) } } }
+        val scheme = raw.ask { options { proxyScheme("http").uriHost("10.20.0.7").uriPort(5683) } }
+        for ((target, answer) in answers + ("http scheme" to scheme)) {
+            assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, answer.code, target)
+            assertContentEquals(answers.first().second.payload, answer.payload, target)
+            assertEquals(answers.first().second.options, answer.options, target)
+        }
+        assertTrue(setup.reached.isEmpty(), "${setup.reached}")
+        setup.assertIdle()
+    }
+
+    @Test
+    fun errorsAreTranslatedAndSayNothing() = runTest {
+        val setup = proxied()
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.10", 5683)) { null }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.11", 5683)) {
+            CoapMessage.response(it, CoapCode.CONTENT) { options { add(CoapOption(2051, byteArrayOf(1))) } }
+        }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.12", 5683)) {
+            CoapMessage.response(it, CoapCode.CONTENT) { options { add(CoapOption(2050, byteArrayOf(1))) } }
+        }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.13", 5683)) { CoapMessage.response(it, CoapCode.CONTINUE) }
+        setup.scriptedOrigin(Endpoint.Udp("10.20.0.14", 5683)) {
+            CoapMessage.response(it, CoapCode.CONTENT) {
+                options { block2(BlockOption(3, true, 2)) }
+                payload = ByteArray(64)
+            }
+        }
+        // An endpoint that nobody serves on rejects requests with a Reset.
+        CoapEndpoint(
+            setup.stack.network.attach(Endpoint.Udp("10.20.0.15", 5683)), backgroundScope, setup.stack.endpointConfig(),
+        ).attach()
+        val client = setup.client { requestTimeout = LONG }
+
+        suspend fun code(host: Int) = client.get("coap://10.20.0.$host/").also {
+            assertEquals(0, it.options.maxAge)
+            assertTrue("10.20" !in it.payloadAsText())
+        }.code
+        assertEquals(CoapCode.GATEWAY_TIMEOUT, code(9), "nobody is there")
+        assertEquals(CoapCode.GATEWAY_TIMEOUT, code(10), "no answer")
+        assertEquals(CoapCode.BAD_GATEWAY, code(11), "a critical option that is unsafe to forward")
+        assertEquals(CoapCode.BAD_GATEWAY, code(12), "an elective one")
+        assertEquals(CoapCode.BAD_GATEWAY, code(13), "2.31 to a whole request")
+        assertEquals(CoapCode.BAD_GATEWAY, code(14), "a body that starts in the middle")
+        setup.assertIdle()
+    }
+
+    @Test
+    fun aClosedUpstreamEndpointIsAnOverload() = runTest {
+        val setup = proxied()
+        setup.upstream.close()
+        val response = setup.client().get("coap://10.20.0.7/")
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, response.code)
+        assertEquals(5, response.options.maxAge)
+    }
+
+    /** An error of the server is the server's answer, with its text. */
+    @Test
+    fun errorsOfTheServerGoThrough() = runTest {
+        val setup = proxied()
+        setup.origin {
+            resource("busy") {
+                get { CoapResponse.error(CoapCode.SERVICE_UNAVAILABLE, "later").withOptions { maxAge(30) } }
+            }
+        }
+        val response = setup.client().get("coap://10.20.0.7/busy")
+        assertEquals("later", response.payloadAsText())
+        assertEquals(30, response.options.maxAge)
+        assertEquals(CoapCode.NOT_FOUND, setup.client().get("coap://10.20.0.7/nothing").code)
+    }
+
+    /** RFC 7967 §2: No-Response is unsafe to forward, so the proxy acts on it. */
+    @Test
+    fun rfc7967Section2NoResponseIsHeededOnBothSides() = runTest {
+        val setup = proxied()
+        var runs = 0
+        setup.origin {
+            resource("r") {
+                put {
+                    runs++
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val client = setup.client()
+        val uri = CoapUri.parse("coap://10.20.0.7/r")
+        assertNull(client.send(CoapRequest.Builder(CoapCode.PUT, uri).build()))
+        runCurrent()
+        assertEquals(1, runs)
+        assertEquals(26, setup.forwarded.single().options.noResponse)
+        setup.assertIdle()
+
+        // The proxy leaves out what the client does not want, and has to know the answer for that.
+        val answer = setup.raw().run {
+            send(CoapCode.PUT) { options { proxyUri("coap://10.20.0.7/r").noResponse(2) } }
+            receive()
+        }
+        assertEquals(CoapCode.EMPTY, answer.code)
+        assertEquals(CoapMessageType.ACK, answer.type)
+        assertNull(setup.forwarded.last().options.noResponse)
+        assertEquals(2, runs)
+        val wanted = setup.raw().ask(CoapCode.PUT) { options { proxyUri("coap://10.20.0.7/x").noResponse(2) } }
+        assertEquals(CoapCode.NOT_FOUND, wanted.code)
+    }
+
+    /** The server's token and Message ID are the proxy's, and a request that the client repeats is forwarded once. */
+    @Test
+    fun aDuplicateIsForwardedOnce() = runTest {
+        val setup = proxied()
+        setup.origin { resource("r") { post { CoapResponse.changed() } } }
+        val raw = setup.raw()
+        repeat(3) {
+            raw.send(CoapCode.POST) {
+                messageId = 77
+                token = byteArrayOf(9)
+                options { proxyUri("coap://10.20.0.7/r") }
+            }
+            val response = raw.receive()
+            assertEquals(CoapCode.CHANGED, response.code)
+            assertContentEquals(byteArrayOf(9), response.token)
+        }
+        assertEquals(1, setup.forwarded.size)
+    }
+
+    @Test
+    fun survivesLossOnBothSides() = runTest {
+        val setup = proxied()
+        var runs = 0
+        setup.origin {
+            resource("count") {
+                post {
+                    runs++
+                    CoapResponse.content(payload)
+                }
+            }
+        }
+        setup.stack.network.conditions =
+            LinkConditions(lossRate = 0.2, duplicationRate = 0.2, latency = 20.milliseconds, jitter = 50.milliseconds)
+        val clients = List(4) { setup.client { requestTimeout = LONG } }
+        clients.mapIndexed { index, client ->
+            async {
+                List(5) { client.post("coap://10.20.0.7/count", "$index/$it".encodeToByteArray()).payloadAsText() }
+            }
+        }.awaitAll().forEachIndexed { index, answers -> assertEquals(List(5) { "$index/$it" }, answers) }
+        assertEquals(20, runs)
+        setup.assertIdle()
+    }
+
+    /** RFC 8323 §7.4 for requests: nobody waits for what a closed connection asked. */
+    @Test
+    fun aClosedConnectionCancelsWhatIsForwardedForIt() = runTest {
+        val udp = StackFixture(this)
+        val asked = CompletableDeferred<Unit>()
+        CoapEndpoint(udp.network.attach(ORIGIN), backgroundScope, udp.endpointConfig()).let { endpoint ->
+            dev.kcoap.coap.server.CoapServer(endpoint) {
+                resource("slow") {
+                    get {
+                        asked.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+            }
+        }
+        val upstream = CoapEndpoint(udp.network.attach(ProxyFixture.INSIDE), backgroundScope, udp.endpointConfig())
+        val web = ReliableFixture(this)
+        val proxy = ForwardProxy(
+            listOf(CoapUri.parse("coap+tcp://127.0.0.1")), ProxyTargets { network("10.20.0.0/16") }, upstream,
+        )
+        val server = web.server(config = CoapServerConfig(proxy = proxy)) {}
+        val client = web.client(CoapClientConfig { this.proxy = CoapUri.parse("coap+tcp://127.0.0.1") })
+
+        val call = launch { runCatching { client.get("coap://10.20.0.7/slow") } }
+        asked.await()
+        assertEquals(1, server.stats().proxiedExchanges)
+        client.endpoint.close()
+        runCurrent()
+        assertEquals(0, server.stats().proxiedExchanges)
+        assertEquals(0, upstream.stats().exchanges)
+        call.join()
+    }
+
+    @Test
+    fun closingTheServerCancelsWhatIsForwardedAndLeavesTheUpstreamOpen() = runTest {
+        val setup = proxied()
+        setup.scriptedOrigin { null }
+        val call = launch { runCatching { setup.client().get("coap://10.20.0.7/") } }
+        delay(1.seconds)
+        assertEquals(1, setup.proxy.stats().proxiedExchanges)
+        setup.proxy.close()
+        runCurrent()
+        assertEquals(0, setup.proxy.stats().proxiedExchanges)
+        assertEquals(0, setup.upstream.stats().exchanges)
+        assertNull(setup.upstream.closeCause)
+        call.cancel()
+    }
+
+    @Test
+    fun aServerThatNeverAnswersEndsWithTheExchangeTimeout() = runTest {
+        val setup = proxied {
+            verifiesClientAddresses = false
+            exchangeTimeout = 30.seconds
+        }
+        // It acknowledges, so nothing is sent again, and then says no more.
+        setup.origin { resource("never") { get { awaitCancellation() } } }
+        val started = testScheduler.currentTime
+        val response = setup.client().get("coap://10.20.0.7/never")
+        assertEquals(CoapCode.GATEWAY_TIMEOUT, response.code)
+        assertTrue(testScheduler.currentTime - started in 30_000L..31_000L)
+        setup.assertIdle()
+    }
+
+    /** A policy that fails permits nothing, and says so as a failing handler does. */
+    @Test
+    fun aFailingPolicyPermitsNothing() = runTest {
+        for (failsForTarget in listOf(true, false)) {
+            val setup = proxied(
+                object : dev.kcoap.coap.server.ProxyPolicy {
+                    override suspend fun permitsTarget(request: dev.kcoap.coap.server.ProxyRequest) =
+                        if (failsForTarget) error("broken") else true
+
+                    override suspend fun permitsAddress(
+                        request: dev.kcoap.coap.server.ProxyRequest, address: Endpoint.Udp,
+                    ): Boolean =
+                        error("broken")
+                },
+            )
+            val response = setup.raw().ask { options { proxyUri("coap://10.20.0.7/") } }
+            assertEquals(CoapCode.INTERNAL_SERVER_ERROR, response.code)
+            assertTrue(setup.reached.isEmpty())
+            setup.assertIdle()
+        }
+    }
+
+    @Test
+    fun aRequestIsReportedWithoutItsPath() = runTest {
+        val setup = proxied()
+        setup.origin { resource("secret") { get { CoapResponse.content("x") } } }
+        setup.client().get("coap://10.20.0.7/secret")
+        val completed = setup.stack.events.filterIsInstance<EndpointEvent.RequestCompleted>()
+        assertEquals(setOf(null, "/secret"), completed.map { it.resourcePath }.toSet(), "the proxy's and the server's")
+    }
+
+    @Test
+    fun aProxyIsCheckedWhenItIsBuilt() = runTest {
+        val endpoint = StackFixture(this).endpoint()
+        val names = ProxyTargets { server("coap://example.org") }
+        val none = ProxyTargets { }
+        val own = listOf(CoapUri.parse(PROXY_URI))
+        assertFailsWith<IllegalArgumentException> { ForwardProxy(emptyList(), none, endpoint) }
+        assertFailsWith<IllegalArgumentException> {
+            ForwardProxy(listOf(CoapUri.parse("$PROXY_URI/path")), none, endpoint)
+        }
+        assertFailsWith<IllegalArgumentException>("the default resolver knows no names") {
+            ForwardProxy(own, names, endpoint)
+        }
+        ForwardProxy(own, names, endpoint, ForwardProxyConfig { resolver = { Endpoint.Udp("192.0.2.9", it.port) } })
+
+        for (name in listOf("", "two words", "umlaut-ü", "x".repeat(41), "tab\t")) {
+            assertFailsWith<IllegalArgumentException>(name) { ForwardProxyConfig { this.name = name } }
+        }
+        val wrong = listOf<ForwardProxyConfig.Builder.() -> Unit>(
+            { initialHopLimit = 0 }, { initialHopLimit = 256 }, { maxExchanges = 0 }, { maxExchangesPerClient = 0 },
+            { maxExchangesPerOrigin = 0 }, { maxUnverifiedExchanges = -1 }, { maxObservations = -1 },
+            { maxObservationsPerOrigin = -1 }, { maxResponseBodySize = 0 }, { requestTimeout = 0.seconds },
+            { exchangeTimeout = 0.seconds },
+        )
+        for (block in wrong) assertFailsWith<IllegalArgumentException> { ForwardProxyConfig(block) }
+        val changed = ForwardProxyConfig { maxExchanges = 7 }.toBuilder().apply { initialHopLimit = 3 }.build()
+        assertEquals(7 to 3, changed.maxExchanges to changed.initialHopLimit)
+    }
+
+    @Test
+    fun aHangingResolverDoesNotHoldTheRequestForGood() = runTest {
+        val setup = proxied(ProxyTargets { server("coap://slow.example.org") }) {
+            verifiesClientAddresses = false
+            resolver = { awaitCancellation() }
+        }
+        val response = withTimeout(LONG) { setup.client { requestTimeout = LONG }.get("coap://slow.example.org/") }
+        assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, response.code)
+        setup.assertIdle()
+    }
+}

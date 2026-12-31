@@ -63,6 +63,14 @@ internal class InboundRequest(
     @Volatile
     var isVerified: Boolean = false
 
+    /**
+     * Set for a message with an OSCORE option that is for another server, to which a proxy forwards it. Nothing here
+     * says that its source address is not forged, but its client could not act on an unprotected 4.01 that asks for
+     * that (RFC 8613 §8.2), so no answer to it is held back.
+     */
+    @Volatile
+    var isProtectedForAnother: Boolean = false
+
     /** What channel security authenticated: TLS on the connection, or the DTLS session of the endpoint. */
     val peerIdentity: PeerIdentity get() = link.peerIdentity
 
@@ -73,6 +81,14 @@ internal class InboundRequest(
     fun frameResponses(whole: CoapMessage, framing: ResponseFraming) {
         message = whole
         this.framing = framing
+    }
+
+    /**
+     * A proxy found that the request is for this server itself: [local] is what it says without the options for a
+     * proxy.
+     */
+    fun readAs(local: CoapMessage) {
+        message = local
     }
 
     /**

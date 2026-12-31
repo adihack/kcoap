@@ -83,6 +83,10 @@ import kotlin.time.Duration.Companion.seconds
  *   message security fails closed, and [AccessPolicy.Public] otherwise. `/.well-known/core` and
  *   kcoap-edhoc-oscore's `EdhocResource` are [AccessPolicy.Public] of their own. A server that also takes
  *   DTLS-authenticated requests without OSCORE sets [AccessPolicy.Authenticated].
+ * @property proxy makes the server a forward-proxy too (RFC 7252 §5.7.2, ADR 0026): requests with Proxy-Uri or
+ *   Proxy-Scheme go on to other servers, those the [ForwardProxy.policy] permits. Null, the default, answers them with
+ *   5.05 Proxying Not Supported. Access policies are for the server's own resources and do not apply to what is
+ *   forwarded.
  */
 public class CoapServerConfig(
     public val security: ServerMessageSecurity? = null,
@@ -103,6 +107,7 @@ public class CoapServerConfig(
     public val verifiedAddressLifetime: Duration = DEFAULT_VERIFIED_ADDRESS_LIFETIME,
     public val qBlock: QBlockServerConfig = QBlockServerConfig(),
     public val defaultAccess: AccessPolicy = if (security == null) AccessPolicy.Public else AccessPolicy.MessageSecurityRequired,
+    public val proxy: ForwardProxy? = null,
 ) {
     init {
         require(maxBlockSize in 16..1024 && maxBlockSize and (maxBlockSize - 1) == 0) {
@@ -149,5 +154,6 @@ public class CoapServerConfig(
 
     override fun toString(): String =
         "CoapServerConfig(security=${security != null}, defaultAccess=$defaultAccess, maxBlockSize=$maxBlockSize, " +
-            "maxRequestBodySize=$maxRequestBodySize, amplification=$amplification, qBlock=${qBlock.isEnabled})"
+            "maxRequestBodySize=$maxRequestBodySize, amplification=$amplification, qBlock=${qBlock.isEnabled}, " +
+            "proxy=$proxy)"
 }

@@ -66,7 +66,10 @@ public abstract class ObservableResource(name: String) : CoapResource(name) {
      * notification of this resource, so values towards each client strictly increase, also across
      * re-registrations, and never by more than 2^23 in 256 seconds below 32768 notifications a second.
      */
-    internal fun nextSequence(): Long = sequence.fetchAndAdd(1) and 0xFFFFFF
+    internal open fun nextSequence(): Long = sequence.fetchAndAdd(1) and 0xFFFFFF
+
+    /** An observer of this resource is gone; for a resource with one observer, which has nothing to do from then on. */
+    internal open fun onUnobserved() {}
 
     override fun onRemoved(server: CoapServer?) {
         server?.observations?.removed(this)

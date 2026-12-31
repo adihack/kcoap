@@ -31,6 +31,7 @@ import dev.kcoap.transport.ChannelSecurityKind
 import dev.kcoap.transport.Connector
 import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -126,9 +127,18 @@ public class CoapClient private constructor(
     public val endpoint: CoapEndpoint,
     public val config: CoapClientConfig,
     private val ownsEndpoint: Boolean,
+    /**
+     * Which critical options of a response a proxy takes, whose requests are other people's; null for every other
+     * client.
+     */
+    private val forwarded: ((Int) -> Boolean)? = null,
 ) {
     /** A client on an existing [endpoint], which a [dev.kcoap.coap.server.CoapServer] may share. */
     public constructor(endpoint: CoapEndpoint, config: CoapClientConfig = CoapClientConfig.Default) : this(endpoint, config, false)
+
+    /** The client of a [dev.kcoap.coap.server.ForwardProxy] on [upstream], with [config]. */
+    internal constructor(upstream: CoapEndpoint, config: CoapClientConfig, isRecognized: (Int) -> Boolean) :
+        this(upstream, config, ownsEndpoint = false, forwarded = isRecognized)
 
     /** A client on a new endpoint over [transport]; [close] closes both. */
     public constructor(
@@ -168,14 +178,23 @@ public class CoapClient private constructor(
     internal val observationLock = Mutex()
     private val observations = HashMap<ClientObservation.Key, ClientObservation>()
 
+    /** The size of [observations], written under [observationLock] and read without it. */
+    @Volatile
+    internal var observationsHeld: Int = 0
+        private set
+
     internal val requestTimeout: Duration get() = config.requestTimeout ?: endpoint.parameters.exchangeLifetime
 
     /**
      * A logger for what follows on [request] to [peer]. Its path is a field only when the request goes out in clear:
-     * message security encrypts it on the wire (RFC 8613 §4.1).
+     * message security encrypts it on the wire (RFC 8613 §4.1). Nor is it when somebody else asks, through a proxy.
      */
     internal fun loggerFor(peer: Endpoint, request: CoapMessage): Logger =
-        if (config.security == null) log.with("peer" to peer, "path" to request.options.path) else log.with("peer" to peer)
+        if (config.security == null && forwarded == null) {
+            log.with("peer" to peer, "path" to request.options.path)
+        } else {
+            log.with("peer" to peer)
+        }
 
     internal val securityReserve: Int get() = if (config.security != null) config.securityReserve else 0
 
@@ -184,9 +203,10 @@ public class CoapClient private constructor(
      * after verification. The endpoint rejects a response with any other one, and with one it cannot read: a separate
      * response with a Reset, and the request fails with [CoapException.Reason.BAD_RESPONSE]. Requests sent
      * with Q-Block recognize Q-Block1 and Q-Block2 as well ([QBlockClient.RECOGNIZED_OPTIONS]); every other
-     * request rejects them, since a server sends them only to a request that carried one (RFC 9177 §4.1).
+     * request rejects them, since a server sends them only to a request that carried one (RFC 9177 §4.1). The client
+     * of a proxy takes those too that are safe to forward, for its own client to judge (RFC 7252 §5.4.2).
      */
-    internal val recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS
+    internal val isRecognized: (Int) -> Boolean = forwarded ?: ClientExchange.BLOCKWISE_OPTIONS::contains
 
     // ---------------------------------------------------------------- methods
 
@@ -660,10 +680,10 @@ public class CoapClient private constructor(
         peer: Endpoint,
         request: CoapMessage,
         confirmable: Boolean,
-        recognized: Set<Int> = recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         carried: CarriedEcho? = null,
         security: ClientMessageSecurity? = config.security,
-    ): CoapMessage = checkNotNull(exchangeOrNull(peer, request, confirmable, recognized, carried, security)) {
+    ): CoapMessage = checkNotNull(exchangeOrNull(peer, request, confirmable, isRecognized, carried, security)) {
         "No response was wanted"
     }
 
@@ -672,7 +692,7 @@ public class CoapClient private constructor(
         peer: Endpoint,
         request: CoapMessage,
         confirmable: Boolean,
-        recognized: Set<Int> = recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         carried: CarriedEcho? = null,
         security: ClientMessageSecurity? = config.security,
     ): CoapMessage? {
@@ -681,7 +701,7 @@ public class CoapClient private constructor(
         var repeats = 0
         while (true) {
             val exchange = openExchange(
-                peer, request, confirmable, mode, recognizedOptions = recognized, echo = echo, security = security,
+                peer, request, confirmable, mode, isRecognized = isRecognized, echo = echo, security = security,
             )
             val response = if (mode == ResponseMode.Single) {
                 endpoint.awaitResponse(exchange, requestTimeout)
@@ -747,15 +767,15 @@ public class CoapClient private constructor(
         mode: ResponseMode,
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
-        recognizedOptions: Set<Int> = this.recognizedOptions,
+        isRecognized: (Int) -> Boolean = this.isRecognized,
         echo: BoundEcho? = null,
         security: ClientMessageSecurity? = config.security,
     ): ClientExchange = try {
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo, security)
+        openOnce(peer, request, confirmable, mode, token, pacing, isRecognized, echo, security)
     } catch (e: CoapException) {
         // Nothing went out. A value nobody asked for must not fail a request that fits without it.
         if (echo?.isOptional != true || e.reason != CoapException.Reason.MESSAGE_TOO_LARGE) throw e
-        openOnce(peer, request, confirmable, mode, token, pacing, recognizedOptions, echo = null, security)
+        openOnce(peer, request, confirmable, mode, token, pacing, isRecognized, echo = null, security)
     }
 
     private suspend fun openOnce(
@@ -765,7 +785,7 @@ public class CoapClient private constructor(
         mode: ResponseMode,
         token: ByteArray?,
         pacing: Pacing,
-        recognizedOptions: Set<Int>,
+        isRecognized: (Int) -> Boolean,
         echo: BoundEcho?,
         security: ClientMessageSecurity?,
     ): ClientExchange {
@@ -776,7 +796,7 @@ public class CoapClient private constructor(
         val protection = security?.let { call?.under(it) ?: it }
         val open = suspend {
             opened = endpoint.openExchange(
-                peer, request, confirmable, protection, mode, token, pacing, recognizedOptions, isForSecurity,
+                peer, request, confirmable, protection, mode, token, pacing, isRecognized, isForSecurity,
                 echo,
             )
         }
@@ -818,24 +838,50 @@ public class CoapClient private constructor(
     }
 
     /** The observation that [registration] asks for, shared by its collectors (RFC 7641 §3.1) and started if need be. */
-    private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation {
-        val operation = OperationKey.of(peer, identity = null, registration)
+    private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation =
+        checkNotNull(acquire(peer, registration, confirmable, identity = null) { emptyList() }) {
+            "Nothing limits a client's own observations"
+        }
+
+    /**
+     * The observation that [registration] asks for on behalf of [identity], which shares none with another; null when
+     * it would be a new one and there is no room. [makeRoom], asked about those there are, says which ones end for
+     * it, or null when none may. The caller [releases][release] it.
+     */
+    internal suspend fun acquire(
+        peer: Endpoint,
+        registration: CoapMessage,
+        confirmable: Boolean,
+        identity: Any?,
+        makeRoom: (Collection<ClientObservation>) -> List<ClientObservation>?,
+    ): ClientObservation? {
+        val operation = OperationKey.of(peer, identity, registration)
         val key = ClientObservation.Key(operation, scopeNow(peer, registration))
         return observationLock.withLock {
-            val observation = observations.getOrPut(key) {
-                ClientObservation(this, peer, key, registration, confirmable, loggerFor(peer, registration))
-                    .also { it.start() }
+            val existing = observations[key]
+            if (existing == null) {
+                for (other in makeRoom(observations.values) ?: return@withLock null) {
+                    observations.remove(other.key)
+                    other.giveWay()
+                }
+            }
+            val logger = loggerFor(peer, registration)
+            val observation = existing ?: ClientObservation(this, peer, key, registration, confirmable, logger).also {
+                observations[key] = it
+                observationsHeld = observations.size
+                it.start()
             }
             observation.subscribers++
             observation
         }
     }
 
-    private suspend fun release(observation: ClientObservation) {
+    internal suspend fun release(observation: ClientObservation) {
         val last = observationLock.withLock {
             observation.subscribers--
             val last = observation.subscribers == 0
             if (last && observations[observation.key] === observation) observations.remove(observation.key)
+            observationsHeld = observations.size
             last
         }
         if (last) observation.stop()
@@ -845,6 +891,7 @@ public class CoapClient private constructor(
     internal suspend fun stopSharing(observation: ClientObservation) {
         observationLock.withLock {
             if (observations[observation.key] === observation) observations.remove(observation.key)
+            observationsHeld = observations.size
         }
     }
 

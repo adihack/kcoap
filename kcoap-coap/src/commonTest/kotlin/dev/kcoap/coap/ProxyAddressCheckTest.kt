@@ -1,0 +1,128 @@
+package dev.kcoap.coap
+
+import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.server.AmplificationPolicy
+import dev.kcoap.coap.server.CoapServerConfig
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+/**
+ * Over UDP a source address may be forged, and a proxy would send what a forger asks for to its servers, and their
+ * answers to the victim. So the client shows first that it receives at its address (RFC 9175 §2.3, §2.6).
+ */
+class ProxyAddressCheckTest {
+    @Test
+    fun rfc9175Section2_3NothingLeavesBeforeTheClientShowedItsAddress() = runTest {
+        val setup = proxied { }
+        setup.origin { resource("r") { get { CoapResponse.content("ok") } } }
+        val raw = setup.raw()
+        val challenge = raw.ask { options { proxyUri("coap://10.20.0.7/r") } }
+        assertEquals(CoapCode.UNAUTHORIZED, challenge.code)
+        assertEquals(0, challenge.options.maxAge)
+        assertTrue(setup.reached.isEmpty())
+        val echo = assertNotNull(challenge.options.echo)
+
+        // A value for another address opens nothing (§2.3).
+        val other = setup.raw()
+        val answer = other.ask { options { proxyUri("coap://10.20.0.7/r").echo(echo) } }
+        assertEquals(CoapCode.UNAUTHORIZED, answer.code)
+        assertTrue(setup.reached.isEmpty())
+
+        assertEquals("ok", raw.ask { options { proxyUri("coap://10.20.0.7/r").echo(echo) } }.payloadAsText())
+        assertNull(setup.forwarded.single().options.echo, "the proxy's own value ends at the proxy")
+        // The address is known for a while, and the client may go on sending the value.
+        assertEquals("ok", raw.ask { options { proxyUri("coap://10.20.0.7/r") } }.payloadAsText())
+        assertEquals("ok", raw.ask { options { proxyUri("coap://10.20.0.7/r").echo(echo) } }.payloadAsText())
+        assertTrue(setup.forwarded.none { it.options.echo != null })
+        setup.assertIdle()
+    }
+
+    /** kcoap's client answers by itself, and only once. */
+    @Test
+    fun theClientsProxySettingWorksWithTheCheck() = runTest {
+        val setup = proxied { }
+        setup.origin { resource("r") { put { CoapResponse.content(payload) } } }
+        val client = setup.client()
+        val body = ByteArray(5000) { it.toByte() }
+        assertContentEquals(body, client.put("coap://10.20.0.7/r", body).payload)
+        assertContentEquals(body, client.put("coap://10.20.0.7/r", body).payload)
+        val challenges =
+            setup.stack.traffic.count { it.from == ProxyFixture.PROXY && it.message?.code == CoapCode.UNAUTHORIZED }
+        assertEquals(1, challenges)
+    }
+
+    /** What may not be reached is said at once: it costs the servers nothing, and is no larger than the request. */
+    @Test
+    fun aRefusalNeedsNoCheck() = runTest {
+        val setup = proxied { }
+        val response =
+            setup.raw().ask { options { proxyUri("coap://192.0.2.99/a/path/that/is/rather/long/to/ask/for") } }
+        assertEquals(CoapCode.PROXYING_NOT_SUPPORTED, response.code)
+    }
+
+    /** RFC 9175 §2.3: the servers ask for their own Echo values, which are for the client to return. */
+    @Test
+    fun theServersOwnChallengeReachesTheClient() = runTest {
+        val setup = proxied { }
+        setup.scriptedOrigin { request ->
+            if (request.options.echo?.decodeToString() == "server") {
+                CoapMessage.response(request, CoapCode.CONTENT) { payload = "fresh".encodeToByteArray() }
+            } else {
+                CoapMessage.response(request, CoapCode.UNAUTHORIZED) { options { echo("server".encodeToByteArray()) } }
+            }
+        }
+        val raw = setup.raw()
+        val own = assertNotNull(raw.ask { options { proxyUri("coap://10.20.0.7/") } }.options.echo)
+        val servers = raw.ask { options { proxyUri("coap://10.20.0.7/").echo(own) } }.options.echo
+        assertContentEquals("server".encodeToByteArray(), servers)
+        assertEquals("fresh", raw.ask { options { proxyUri("coap://10.20.0.7/").echo(servers!!) } }.payloadAsText())
+    }
+
+    /** Such a client would not see a challenge, so it is told in spite of its No-Response. */
+    @Test
+    fun theChallengeIgnoresNoResponse() = runTest {
+        val setup = proxied { }
+        val response = setup.raw().ask(CoapCode.PUT) { options { proxyUri("coap://10.20.0.7/").noResponse(26) } }
+        assertEquals(CoapCode.UNAUTHORIZED, response.code)
+        assertTrue(setup.reached.isEmpty())
+    }
+
+    /**
+     * An OSCORE client could not tell a forged challenge from one of the proxy's, and its server checks for itself,
+     * so its messages go on, with the few places that unverified clients share. Its answer is one the server gave to
+     * a holder of the key.
+     */
+    @Test
+    fun protectedMessagesGoOnWithoutAChallenge() = runTest {
+        val setup = proxied { }
+        setup.origin(config = CoapServerConfig(security = ServerSide())) {
+            resource("r") { get { CoapResponse.content("ok") } }
+        }
+        val client = setup.client { security = ClientSide() }
+        assertEquals("ok", client.get("coap://10.20.0.7/r").payloadAsText())
+        assertTrue(setup.stack.traffic.none { it.message?.options?.echo != null })
+        assertEquals(CoapCode.POST, setup.forwarded.single().code)
+    }
+
+    /** With a server's own amplification check on as well, a client is asked once and not twice. */
+    @Test
+    fun oneCheckIsEnough() = runTest {
+        val setup = proxied(
+            serverConfig = {
+                CoapServerConfig(amplification = AmplificationPolicy.ALL_RESPONSES, amplificationFactor = 1, proxy = it)
+            },
+        ) { }
+        setup.origin { resource("big") { get { CoapResponse.content(ByteArray(900)) } } }
+        assertEquals(900, setup.client().get("coap://10.20.0.7/big").payloadSize)
+        runCurrent()
+        assertEquals(1, setup.stack.traffic.count { it.message?.code == CoapCode.UNAUTHORIZED })
+        assertEquals(1, setup.forwarded.size)
+        assertEquals(CoapClientConfig.Default.echoRetry, true)
+    }
+}
