@@ -388,6 +388,8 @@ Everything else:
   hands all blocks of a message to the platform in one call ([performance](docs/performance.md)).
 - **kcoap builds with ktor 3.6.3** instead of 3.6.1. A Gradle build that has an older ktor of its own gets this one
   ([ktor's releases](https://github.com/ktorio/ktor/releases)).
+- **`kcoap-crypto-bc` builds with Bouncy Castle 1.87** instead of 1.86
+  ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
 - **The minified bundle of a small browser client** has grown from 1 149 569 to 1 311 676 bytes (349 727 with gzip).

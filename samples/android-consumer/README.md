@@ -99,7 +99,7 @@ its tour on the JVM, in both flavors.
 | kotlinx-serialization-core 1.10–1.11, `ClassValueReferences` (through ktor and cryptography-kotlin) | `java.lang.ClassValue` | never | no | guarded by the library, which also ships a `-dontwarn` for it |
 | cryptography-provider-jdk 0.6.0, `JdkDsa$DsaParametersGenerator` | `java.security.spec.DSAGenParameterSpec` | never | no | DSA is unused |
 | cryptography-provider-jdk 0.6.0, `BouncyCastleBridge` | Bouncy Castle; `java.security.interfaces.EdECPrivateKey` and `XECPrivateKey` | Bouncy Castle only with `kcoap-crypto-bc`; the interfaces from API 33 | yes | touches Bouncy Castle only after `Class.forName` finds it at runtime; R8 failed the classical flavor on the missing classes, so `kcoap-crypto-default` now ships `-dontwarn` rules for them. The interfaces are tested only on Ed25519, X25519, Ed448 and X448 keys, and only when Bouncy Castle is present: at API 26, 27, 28 and 29 the capability probes answer beside Bouncy Castle (`BouncyCastleConformanceTest` on emulators) |
-| bcprov-jdk18on 1.86, LDAP certificate store (`X509LDAPCertStoreSpi`, `CrlCache`, `LDAPStoreHelper`) | `javax.naming` | never | no | `kcoap-crypto-bc` uses only the lightweight ML-KEM and ML-DSA classes |
+| bcprov-jdk18on 1.87, LDAP certificate store (`X509LDAPCertStoreSpi`, `CrlCache`, `LDAPStoreHelper`) | `javax.naming` | never | no | `kcoap-crypto-bc` uses only the lightweight ML-KEM and ML-DSA classes |
 | typesafe config 1.4.10 and kotlin-reflect 2.3, through ktor-server | `java.beans`, `java.lang.ClassValue` | never | — | only `kcoap-transport-ktor-websocket-server`, which an Android app does not use |
 
 **minSdk 26 holds.** The violations are all in libraries, on paths kcoap does not reach or guarded at

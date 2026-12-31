@@ -59,7 +59,7 @@ use.
 | kotlinx-coroutines-test (`org.jetbrains.kotlinx:kotlinx-coroutines-test`) | 1.11.0 | Apache-2.0 | POM |
 | cryptography-kotlin (`dev.whyoleg.cryptography:*`) | 0.6.0 | Apache-2.0 | POM |
 | ktor (`io.ktor:*`) | 3.6.3 | Apache-2.0 | POM |
-| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.86 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
+| Bouncy Castle provider (`org.bouncycastle:bcprov-jdk18on`) | 1.87 | Bouncy Castle Licence, an MIT license | POM; `META-INF/LICENSE.md` in the jar |
 
 These libraries bring others with them. The versions below are those kcoap's build resolves for the
 JVM; an application's build may resolve different ones.
