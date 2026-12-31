@@ -311,6 +311,51 @@ Connections over TCP, TLS and WebSocket stay where they are; a client that conne
 - Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below
   the router's time.
 
+### A CoAP proxy for devices
+
+A server with a [`ForwardProxy`](guide-client-server.md#a-proxy-for-other-servers) sends requests for others, from
+inside your network. Before the first client comes:
+
+- **Read the list in `ProxyTargets` as an attacker would.** Each address in it, on the listed ports, is one that
+  everybody who reaches the proxy can talk to. Take out the router, the gateway's own address in that network and every
+  service that trusts its neighbours with `except(...)`.
+- **For a target with a name, give `within`**, the network it has to be in. Without it, whoever answers for that name in
+  DNS decides where the requests go: loopback, link-local and multicast addresses are refused all the same, but the rest
+  of your network is not.
+- **List every address and name of the proxy in `addresses`**, with every scheme and port. A request to one that is
+  missing is refused, or goes round in a circle if the policy permits it.
+- **Behind another proxy or NAT all clients share an address**, and so the 16 places of one client over UDP. Clients on
+  TCP, TLS and WebSocket count per connection. When strangers reach the proxy, limit the connections per address in
+  front of it: kcoap has a limit for all of them only.
+
+| Limit (`ForwardProxyConfig`) | Default | Beyond it |
+|---|---|---|
+| `maxExchanges` | 128 | the oldest request of the client with the most makes room, or the new one gets 5.03. Keep it below the server's `maxConcurrentRequests`, so that the proxy's own resources still answer |
+| `maxExchangesPerClient` | 16 | 4.29 |
+| `maxExchangesPerOrigin` | 8 | the same as `maxExchanges`, among the requests to that server. A device that is off holds each for up to 2 minutes, which is what this is for; a fast server behind the proxy wants more |
+| `maxUnverifiedExchanges` | 32 | OSCORE requests over UDP, whose sender could not be checked, get 5.03 or give way |
+| `maxObservations`, `maxObservationsPerOrigin` | 512, 128 | the client gets its answer and no notifications, unless an observation was silent for a day and makes room |
+| `maxResponseBodySize` | 256 KiB | 5.02 |
+
+With these defaults the proxy keeps up to 32 MiB of answers and 32 MiB of notifications, besides the uploads that
+`maxRequestBodySize` and `maxConcurrentTransfers` bound for every server.
+
+**What to count:** `EndpointEvent.LimitReached` with `PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_CLIENT`,
+`PROXIED_EXCHANGES_PER_ORIGIN` and `PROXIED_OBSERVATIONS`; `EndpointEvent.ProxyLoop`, where many mean that two proxies
+send requests to each other; and `proxiedExchanges` and `proxiedObservations` in `CoapServer.stats()`. Why a request was
+not forwarded is in the log at DEBUG, with the host but not the path. Clients are told 5.05 and nothing else.
+
+**What the devices see:** one client, the proxy. Their limits for one client hold for everybody behind it. A device with
+kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handshakes of EDHOC in progress
+(`EdhocServer(maxPendingSessionsPerPeer)`), so one client can keep the others from observing or from getting keys. Raise
+both on devices behind a proxy. Clients that observe the same thing without OSCORE need only one place.
+
+**When a device was restarted**, it has forgotten its observers, and over UDP nobody is told. The proxy registers again
+when the next client asks for the same thing after the last notification's Max-Age. The clients that were waiting have to
+[start again](guide-client-server.md#observing-for-good) themselves, as without a proxy.
+
+**To stop**, close the server first and then the upstream endpoint, which is yours.
+
 ## Rotate and revoke keys
 
 kcoap has no expiry of its own for keys and does not renew them by itself (EDHOC_KeyUpdate is not used for OSCORE

@@ -119,3 +119,15 @@ first libcoap on all three hops, then kcoap at both ends. What it does:
   (E11) is not needed for this cross-test. `coaps+ws` to the gateway is not covered: it needs a TLS
   certificate on the proxy and trust configuration in the client, and moved to T1; the same run from a real
   browser moved to PL-4 ([plan-qblock-and-platforms.md](../plan-qblock-and-platforms.md), Amendment (I1)).
+
+## Later (2026-12-31)
+
+The decision stands: the cross-tests run through libcoap's proxy. Three things in the text above are no longer so.
+
+- **The client has a proxy setting**, `CoapClientConfig.proxy`, and the tests use it; `ProxyRoute` is gone. The setting
+  adds Uri-Port as §6.4 step 7 asks, so the proxy now listens on port 5683 too, of another loopback address. The port of
+  the device and of the proxy are then the same, no Uri-Port is needed, and libcoap's repeated one (item 3) stays away.
+- **`PeerSecurity` keeps a protection for each server** a request is for, also when all go to one proxy.
+- **kcoap has a forward proxy** ([ADR 0026](0026-forward-proxy.md)). It takes the way of the last item of the decision,
+  devices on other ports and request bodies of several blocks, without a forwarder made for tests.
+  `LibcoapClientThroughKcoapProxyTest` puts it between libcoap's client and libcoap's server.

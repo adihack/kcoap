@@ -79,6 +79,7 @@ and separate responses under way. Half of the clients have a response cache, and
 | `datagramLoss` | two clients and an attacker; the network loses, repeats, delays and replays datagrams and sends them on from other addresses |
 | `datagramChanges` | the same without the attacker, and messages are changed: type, code, token, Message ID, options added, dropped, repeated and resized, block numbers, sizes and M bits, Observe, payloads, bytes |
 | `connections`, `connectionChanges` | the same two over TCP or WebSocket framing (RFC 8323): frames cut and joined, signaling messages put between them, connections refused and reset |
+| `proxyLoss`, `proxyChanges` | kcoap-coap only: `datagramLoss` and `datagramChanges` with a [forward proxy](guide-client-server.md#a-proxy-for-other-servers) between the clients and the server |
 | `oscore` | `datagramChanges` with OSCORE in front, sometimes with a restarted server, or a client whose context has another key; resources that ask for fresh requests (RFC 9175); replays of any age |
 | `edhoc` | the clients get their OSCORE context from an EDHOC handshake over that network, sequential or combined (RFC 9668), while an attacker POSTs message_1, true and changed; fresh requests as well |
 

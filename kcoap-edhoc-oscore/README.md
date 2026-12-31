@@ -269,6 +269,9 @@ the first request after it probes.
   cancellation stays one (`ForeignCancellationTest`).
 - The combined request through a proxy that cuts it into blocks, and both sides of MAX_UNFRAGMENTED_SIZE
   (`CombinedOuterBlockTest`).
+- Both flows through kcoap's forward proxy, from a client on a connection to a server on datagrams
+  (`EdhocThroughProxyTest`), and one client with protections for several servers behind a proxy
+  (`PeerSecurityProxyTest`).
 - The combined request completes whatever happens to it (`CombinedFlowTest`), through a real client and server in
   virtual time: a 3000-byte PUT as the first request with `x5t` credentials, a message_3 larger than a datagram over
   a network that loses and repeats messages (with ML-DSA-44 in `PostQuantumCombinedFlowTest`), a first request that

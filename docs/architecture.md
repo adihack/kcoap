@@ -169,6 +169,7 @@ message-security SPI, like the message model and the codecs, is in `kcoap-coap-m
 ```
 CoapClient / CoapServer       client.*, server.*: suspend calls, Flow for Observe, resource tree + DSL
 Response cache, opt-in        CachingClient over ResponseStore; on the server EntityTags answers 2.03 (RFC 7252 §5.6)
+Forward proxy, opt-in         ForwardProxying: a resource whose handler asks another server (RFC 7252 §5.7.2)
 Block-wise, Observe           BlockwiseClient / BlockwiseServer, ClientObservation / ObservationRegistry
 Q-Block (RFC 9177), opt-in    QBlockClient / QBlockServer driving the sans-IO cores QBlock1Sender,
                               QBlock1Receiver, QBlock2Sender, QBlock2Receiver (stack.*)
@@ -374,6 +375,9 @@ what it has, and reports what it refused as `EndpointEvent.LimitReached`:
 | `CoapServerConfig.maxConcurrentTransfers` (held-back responses) | 64 | the response held back longest for the repeat of a POST or PATCH is dropped (`HELD_BACK_RESPONSES`); that repeat runs the handler again. So does one that comes more than 247 s (EXCHANGE_LIFETIME) after the answer was held back, because it waited behind other requests of its client (NSTART): the POST then runs twice |
 | `QBlockServerConfig.maxPartialBodies`, `maxBodiesPerPeer` (Q-Block1 uploads, when Q-Block is on) | 64, 4; with message security as many again for clients that nothing verified, at public resources | a new upload gets 5.03 with Max-Age (`PARTIAL_BODIES`, `BODIES_PER_PEER`); those under way go on |
 | `QBlockServerConfig.maxCachedBodies`, `maxBodiesPerPeer` (Q-Block2 bodies, and completed uploads) | 64 of each, 4; as many again as for uploads | the one used longest ago goes, first one that was sent whole, and with the client's own bound its oldest (`CACHED_BODIES`, `BODIES_PER_PEER`). A GET or FETCH for its missing blocks then runs the handler again, another method gets 4.08 |
+| `ForwardProxyConfig.maxExchanges`, `maxExchangesPerClient`, `maxExchangesPerOrigin` (requests that a [forward proxy](adr/0026-forward-proxy.md) has under way) | 128, 16, 8; `maxUnverifiedExchanges` of them, 32, for OSCORE requests over UDP from addresses that nobody verified | the oldest request of the client with the most gives way, if that has more than the newcomer would, and gets 5.03; otherwise the new one does (`PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_ORIGIN`). A client beyond its own bound gets 4.29 (`PROXIED_EXCHANGES_PER_CLIENT`) |
+| `ForwardProxyConfig.maxObservations`, `maxObservationsPerOrigin` (registrations of the proxy at other servers) | 512, 128 | the one that was silent longest goes, if that is a day at least; otherwise the registration is forwarded without Observe (`PROXIED_OBSERVATIONS`) |
+| `ForwardProxyConfig.maxResponseBodySize` | 256 KiB | 5.02 |
 | `CoapClientConfig.responseCache` (`maxEntries`, `maxBytes`) | off; 256, 4 MiB | the response used longest ago goes; one larger than `maxBytes` is not kept |
 | `InMemoryContextRepository.maxEstablishedContexts` (kcoap-oscore) | 20 000 | the oldest context a peer established that verified no request lately is evicted, never one with a live observation; when all have one, the EDHOC handshake fails |
 
@@ -951,7 +955,10 @@ browser ──coaps+ws / HTTPS──► proxy ──coap / coaps──► device
           OSCORE + EDHOC end to end, untouched by the proxy
 ```
 
-- libcoap's `coap-server -P` is such a proxy. The interop suite runs a WebSocket-only kcoap client through it to a
+- A kcoap server can be that proxy, with WebSockets on one side and UDP on the other
+  ([guide](guide-client-server.md#a-proxy-for-other-servers), [ADR 0026](adr/0026-forward-proxy.md)). The client names the
+  device through `CoapClientConfig.proxy`.
+- libcoap's `coap-server -P` is another. The interop suite runs a WebSocket-only kcoap client through it to a
   kcoap UDP device, with OSCORE, EDHOC and the combined request end to end, and pins the proxy's deviations
   ([ADR 0009](adr/0009-browser-topology-interop.md)).
 - DTLS and TLS end at the proxy. End-to-end security for browsers comes only from OSCORE + EDHOC,
