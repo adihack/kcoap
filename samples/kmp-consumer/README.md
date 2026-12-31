@@ -25,10 +25,11 @@ built (the CI jobs `kmp-consumer` and `linux-arm64`, [testing](../../docs/testin
 | `verifyTourRan` (part of `check`) | that the tour ran on every target this machine can run: a test task that finds no tests passes |
 
 Linux runs the JVM, js, wasmJs (both on Node.js) and linuxX64. A Mac runs macosArm64 and the iOS simulator in place of
-linuxX64, and links the test program for an iPhone, which has nothing here to run on.
+linuxX64. For the other targets `build` compiles, but links no test program. A Mac links the one for an iPhone, which
+has nothing here to run on, with `linkDebugTestIosArm64`.
 
-Gradle runs no tests on `linuxArm64`, since Kotlin has no compiler for ARM Linux. Either machine links the test program,
-and `scripts/linux-arm64-tests` runs it, on an ARM machine as in CI or in an emulator
+Gradle runs no tests on `linuxArm64`, since Kotlin has no compiler for ARM Linux. Either machine links the test program
+when asked to, and `scripts/linux-arm64-tests` runs it, on an ARM machine as in CI or in an emulator
 ([testing](../../docs/testing.md#on-arm-linux)):
 
 ```bash

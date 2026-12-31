@@ -72,7 +72,7 @@
         <li class="fact-tile"><span class="fact-tile-label">Target</span><span class="fact-tile-value"><code>linuxX64</code></span></li>
         <li class="fact-tile"><span class="fact-tile-label">Transports</span><span class="fact-tile-value">UDP, TCP, WebSocket client and server</span></li>
         <li class="fact-tile"><span class="fact-tile-label">Cryptography</span><span class="fact-tile-value">OpenSSL 3, linked in</span></li>
-        <li class="fact-tile"><span class="fact-tile-label">ARM gateways</span><span class="fact-tile-value">No <code>linuxArm64</code> yet</span></li>
+        <li class="fact-tile"><span class="fact-tile-label">ARM gateways</span><span class="fact-tile-value"><code>linuxArm64</code>, from 0.2.0 on</span></li>
       </ul>
     </div>
   </section>
@@ -241,20 +241,20 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <h3>OpenSSL</h3>
         <p><code>DefaultCryptoBackend()</code> uses cryptography-kotlin’s prebuilt OpenSSL 3 provider, linked into the executable. Updates of that OpenSSL come with kcoap’s cryptography-kotlin version.</p>
         <h3>ARM gateways</h3>
-        <p>There is no <code>linuxArm64</code> target yet; it is planned. On an ARM gateway with a Java 17 runtime, the JVM artifacts are today’s route. No ARM machine runs in CI.</p>
+        <p>From 0.2.0 on kcoap has the target <code>linuxArm64</code>, for 64-bit ARM such as a Raspberry Pi with a 64-bit system (<a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#a-device-with-arm-linux">what the board needs</a>). CI runs the tests on an ARM server, and nobody has on such a board. With 0.1.0 the JVM artifacts are the way, on a Java 17 runtime.</p>
         <h3>TLS</h3>
         <p>There is no TLS on Linux native: ktor has none there, so neither a <code>coaps+tcp</code> client nor <code>coaps+ws</code> runs on the gateway. Terminate TLS in a proxy in front of it, such as stunnel or nginx’s <code>stream</code> module, as <a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0010-server-side-tls.md">ADR 0010</a> recommends for native gateways. DTLS for <code>coaps://</code> comes last.</p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
           <dt>Could not find <code>dev.kcoap:…-linuxx64</code></dt>
-          <dd>Check that <code>mavenCentral()</code> is in your repositories, and that the target is <code>linuxX64</code>: kcoap publishes no other Linux target.</dd>
+          <dd>Check that <code>mavenCentral()</code> is in your repositories, and that the target is <code>linuxX64</code>: 0.1.0 has no other Linux target, and 0.2.0 adds <code>linuxArm64</code>.</dd>
           <dt><code>Dispatchers.IO</code> does not resolve</dt>
           <dd>On Kotlin/Native it needs <code>import kotlinx.coroutines.IO</code>. <code>Dispatchers.Default</code> works without it.</dd>
           <dt><code>Cannot resolve '…': configure an EndpointResolver</code></dt>
           <dd>The default resolver knows no DNS for <code>coap://</code>. Use an IP address, or set a resolver in <code>CoapClientConfig</code>.</dd>
           <dt>The program will not start on an ARM board</dt>
-          <dd>The executable is x86-64 only. Use the JVM artifacts on a Java 17 runtime there.</dd>
+          <dd>An executable of the target <code>linuxX64</code> is for x86-64 only. From 0.2.0 on add the target <code>linuxArm64</code>; with 0.1.0 use the JVM artifacts on a Java 17 runtime there.</dd>
         </dl>
 
         <h2 id="next-steps">Next steps</h2>

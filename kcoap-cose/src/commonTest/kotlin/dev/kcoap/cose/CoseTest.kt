@@ -9,6 +9,7 @@ import dev.kcoap.cbor.asInt
 import dev.kcoap.cbor.toCbor
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
+import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.SignatureAlgorithm
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -216,6 +217,34 @@ class CoseTest {
         }
         // An algorithm kcoap does not know has no length to check.
         assertEquals(-999, CoseKey.fromCbor(akp((-999).toCbor(), 5)).algorithm)
+    }
+
+    /**
+     * RFC 9964 §3 forbids the private part in a public key, and nothing public has a use for it. Where it is, the key was
+     * exported by mistake, and a credential made of it would send it to every peer.
+     */
+    @Test
+    fun aKeyWithItsPrivatePartIsRefused() {
+        fun key(kty: Int, vararg others: Pair<Int, CborValue>) =
+            CborMap(listOf(1 to kty.toCbor(), *others).map { (label, value) -> label.toCbor() to value })
+        val secret = ByteArray(32) { 0x55 }.toCbor()
+        val x = ByteArray(32) { 1 }.toCbor()
+        val pub = ByteArray(KeyType.ML_DSA_44.publicKeyLength).toCbor()
+        val keys = mapOf(
+            "EC2" to Pair(key(2, -1 to 1.toCbor(), -2 to x, -3 to x), -4),
+            "OKP" to Pair(key(1, -1 to 6.toCbor(), -2 to x), -4),
+            "AKP" to Pair(key(7, 3 to (-48).toCbor(), -1 to pub), -2),
+        )
+        for ((name, given) in keys) {
+            val (public, label) = given
+            CoseKey.fromCbor(public)
+            val whole = CborMap(public.entries + (label.toCbor() to secret))
+            val failure = assertFailsWith<CborException>(name) { CoseKey.fromCbor(whole) }
+            assertTrue("private" in failure.message.orEmpty(), failure.message)
+            assertTrue("55" !in failure.message.orEmpty(), failure.message)
+            val claims = CborMap(8.toCbor() to CborMap(1.toCbor() to whole))
+            assertFailsWith<CborException>(name) { CwtClaimsSet.decode(claims.encode()) }
+        }
     }
 
     /** RFC 9052 §9: no map with the same label twice is processed, whichever label and however the map was parsed. */

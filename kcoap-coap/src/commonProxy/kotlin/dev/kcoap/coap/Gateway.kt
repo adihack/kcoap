@@ -30,8 +30,8 @@ internal class Gateway private constructor(
 ) {
     companion object {
         /**
-         * Starts one on [network] that forwards to the server at [target], a `coap` URI, and to nothing else. Its
-         * clients are on [network] too, or on [front], connections as a browser has them.
+         * Starts one on [network] that forwards to the server at [target], a `coap` URI, to [others] and to nothing else.
+         * Its clients are on [network] too, or on [front], connections as a browser has them.
          */
         suspend fun start(
             scope: CoroutineScope,
@@ -39,6 +39,7 @@ internal class Gateway private constructor(
             clock: TimeSource,
             target: String,
             front: InMemoryLink.Connections? = null,
+            others: List<String> = emptyList(),
             configure: ForwardProxyConfig.Builder.() -> Unit = {},
         ): Gateway {
             val serverSide = mutableListOf<CoapMessage>()
@@ -50,7 +51,8 @@ internal class Gateway private constructor(
             )
             val upstream = CoapEndpoint(scope, config(clock, serverSide, seed = 21), network.attach())
             val config = ForwardProxyConfig(configure)
-            val proxy = ForwardProxy(listOf(uri), ProxyTargets { server(target) }, upstream, config)
+            val targets = ProxyTargets { (others + target).forEach { server(it) } }
+            val proxy = ForwardProxy(listOf(uri), targets, upstream, config)
             val endpoint = CoapEndpoint(
                 scope, config(clock, clientSide, seed = 22), transport, side?.connectors.orEmpty(),
                 side?.listeners.orEmpty(),

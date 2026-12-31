@@ -34,7 +34,7 @@ class CwtClaimsSetTest {
             notBefore = Instant.fromEpochSeconds(100),
             issuedAt = Instant.fromEpochSeconds(-1),
             cwtId = byteArrayOf(1, 2),
-            confirmationKeyId = byteArrayOf(3),
+            confirmationKid = byteArrayOf(3),
             otherClaims = CborMap(9.toCbor() to "scope".toCbor(), "role".toCbor() to 1.toCbor()),
         )
         assertEquals(
@@ -51,7 +51,7 @@ class CwtClaimsSetTest {
             assertEquals(100, read.notBefore?.epochSeconds)
             assertEquals(-1, read.issuedAt?.epochSeconds)
             assertContentEquals(byteArrayOf(1, 2), read.cwtId)
-            assertContentEquals(byteArrayOf(3), read.confirmationKeyId)
+            assertContentEquals(byteArrayOf(3), read.confirmationKid)
             assertEquals("scope".toCbor(), read.otherClaims[9])
             assertEquals(1.toCbor(), read.otherClaims["role".toCbor()])
             assertEquals(2, read.otherClaims.size)
@@ -60,18 +60,18 @@ class CwtClaimsSetTest {
 
     /** RFC 8747 §3.4 allows a key ID alone. Other confirmation methods stay visible, and are no key. */
     @Test
-    fun rfc8747Section3TheConfirmationMayBeAKeyIdOrSomethingElse() {
-        val byKeyId = CwtClaimsSet.decode("a108a1034101".hexToBytes())
-        assertNull(byKeyId.confirmationKey)
-        assertContentEquals(byteArrayOf(1), byKeyId.confirmationKeyId)
-        assertEquals(0, byKeyId.otherClaims.size)
-        assertContentEquals("a108a1034101".hexToBytes(), CwtClaimsSet(null, confirmationKeyId = byteArrayOf(1)).encoded)
+    fun rfc8747Section3TheConfirmationMayBeAKidOrSomethingElse() {
+        val byKid = CwtClaimsSet.decode("a108a1034101".hexToBytes())
+        assertNull(byKid.confirmationKey)
+        assertContentEquals(byteArrayOf(1), byKid.confirmationKid)
+        assertEquals(0, byKid.otherClaims.size)
+        assertContentEquals("a108a1034101".hexToBytes(), CwtClaimsSet(null, confirmationKid = byteArrayOf(1)).encoded)
 
         // An Encrypted_COSE_Key (2), and a method that is not registered.
         for (other in listOf("a108a10241ff", "a108a1186301")) {
             val claims = CwtClaimsSet.decode(other.hexToBytes())
             assertNull(claims.confirmationKey)
-            assertNull(claims.confirmationKeyId)
+            assertNull(claims.confirmationKid)
             assertTrue(claims.otherClaims[CwtClaimsSet.CLAIM_CNF] is CborMap, "it is seen to be bound to a key")
         }
         // Both at once: one key, by RFC 8747 §3.1 "at most one".
@@ -162,13 +162,13 @@ class CwtClaimsSetTest {
     fun arraysAndListsAreCopied() {
         val id = byteArrayOf(1)
         val audience = mutableListOf("a")
-        val claims = CwtClaimsSet("s", audience = audience, cwtId = id, confirmationKeyId = id)
+        val claims = CwtClaimsSet("s", audience = audience, cwtId = id, confirmationKid = id)
         id[0] = 2
         audience += "b"
         claims.cwtId!![0] = 3
         claims.encoded[0] = 0
         assertContentEquals(byteArrayOf(1), claims.cwtId)
-        assertContentEquals(byteArrayOf(1), claims.confirmationKeyId)
+        assertContentEquals(byteArrayOf(1), claims.confirmationKid)
         assertEquals(listOf("a"), claims.audience)
         val received = claims.encoded
         val read = CwtClaimsSet.decode(received)

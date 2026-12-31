@@ -76,7 +76,12 @@ public class CborReader(
 
     public val remaining: Int get() = end - position
 
-    /** The major type of the next item, without consuming it. */
+    /**
+     * The major type of the next item, without consuming it.
+     *
+     * @throws CborException when there is none.
+     */
+    @Throws(KcoapException::class)
     public fun peekType(): CborType {
         ensureAvailable(1)
         return CborType.entries[(data[position].toInt() and 0xFF) ushr 5]
@@ -85,6 +90,12 @@ public class CborReader(
     /** Whether the next item is `null`, without consuming it. */
     public fun peekIsNull(): Boolean = !isAtEnd && (data[position].toInt() and 0xFF) == CborWriter.SIMPLE_NULL
 
+    /**
+     * Reads an integer, one of major type 0 or 1.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readInt(): Long {
         val start = position
         nextHead()
@@ -95,6 +106,12 @@ public class CborReader(
         }
     }
 
+    /**
+     * Reads a byte string.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readBytes(): ByteArray {
         val start = position
         nextHead()
@@ -102,6 +119,12 @@ public class CborReader(
         return take(lengthOf(start))
     }
 
+    /**
+     * Reads a text string.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readText(): String {
         val start = position
         nextHead()
@@ -109,7 +132,12 @@ public class CborReader(
         return takeText(checkedText(start))
     }
 
-    /** Reads an array header and returns the number of items that follow. */
+    /**
+     * Reads an array header and returns the number of items that follow.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readArrayHeader(): Int {
         val start = position
         nextHead()
@@ -117,7 +145,12 @@ public class CborReader(
         return countOf(start)
     }
 
-    /** Reads a map header and returns the number of key/value pairs that follow. */
+    /**
+     * Reads a map header and returns the number of key/value pairs that follow.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readMapHeader(): Int {
         val start = position
         nextHead()
@@ -125,6 +158,12 @@ public class CborReader(
         return countOf(start)
     }
 
+    /**
+     * Reads the number of a tag; the item that it is for follows.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readTag(): Long {
         val start = position
         nextHead()
@@ -132,6 +171,12 @@ public class CborReader(
         return longArgument("Tag", start)
     }
 
+    /**
+     * Reads `true` or `false`.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readBool(): Boolean {
         val start = position
         nextHead()
@@ -139,13 +184,24 @@ public class CborReader(
         return additionalInfo == TRUE
     }
 
+    /**
+     * Reads `null`.
+     *
+     * @throws CborException when something else is next, or it is malformed.
+     */
+    @Throws(KcoapException::class)
     public fun readNull() {
         val start = position
         nextHead()
         if (major != CborWriter.MAJOR_SIMPLE || additionalInfo != NULL) throw expected("null", start)
     }
 
-    /** Reads the next complete data item. */
+    /**
+     * Reads the next complete data item.
+     *
+     * @throws CborException when it is one that this reader rejects.
+     */
+    @Throws(KcoapException::class)
     public fun readValue(): CborValue {
         val start = position
         checkItem(depth = 0)
@@ -153,14 +209,24 @@ public class CborReader(
         return build()
     }
 
-    /** The exact bytes of the next complete data item, as received. */
+    /**
+     * The exact bytes of the next complete data item, as received.
+     *
+     * @throws CborException when it is one that this reader rejects.
+     */
+    @Throws(KcoapException::class)
     public fun readEncodedItem(): ByteArray {
         val start = position
         checkItem(depth = 0)
         return data.copyOfRange(start, position)
     }
 
-    /** Moves past the next complete data item, which must be one [readValue] accepts. */
+    /**
+     * Moves past the next complete data item, which must be one [readValue] accepts.
+     *
+     * @throws CborException when it is one that this reader rejects.
+     */
+    @Throws(KcoapException::class)
     public fun skip() {
         checkItem(depth = 0)
     }

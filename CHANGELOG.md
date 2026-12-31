@@ -12,6 +12,9 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 
 - Clients and servers have limits for peers that are hostile, slow or broken, and report when one is reached.
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
+- A server can trust the issuer of its devices' tokens (CWT) in EDHOC, instead of a list of their keys.
+- Post-quantum EDHOC runs on every target, with the new module `kcoap-crypto-pq`. Nobody outside has audited it.
+- Linux on 64-bit ARM is a target.
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
 - OSCORE with a pre-shared key works after a restart without stored state.
 - A server can be a CoAP proxy, and a client can use one: a page in a browser reaches a device that speaks UDP.
@@ -25,9 +28,10 @@ marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
 and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
-proxies that cache, and reverse proxies. kcoap has run on Android emulators and the iOS simulator, but not on a physical
-phone, and nobody outside the project has audited it. The [README](README.md#protocol-support) has the state of each
-protocol, the [checklist](docs/checklist.md) every open point.
+proxies that cache or speak HTTP, and reverse proxies; OSCORE over HTTP; and the reverse message flow of EDHOC. kcoap
+has run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the project has
+audited it. The [README](README.md#protocol-support) has the state of each protocol, the
+[checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
@@ -242,6 +246,10 @@ Requests and resources:
 - **`request` and `observe` refuse a No-Response option that suppresses every response**, with
   `IllegalArgumentException`: where the server did as asked, the call timed out. *Migration:* use the new
   `CoapClient.send`.
+- **`PeerSecurity` no longer takes the protection of a proxy for the servers behind it.** A request in which the
+  application wrote Proxy-Scheme or Proxy-Uri itself fails with `Reason.SECURITY`, with `allowUnprotected` too.
+  *Migration:* set the new `CoapClientConfig.proxy` instead of the options, and install the protection with the URI of
+  the server.
 - **`CoapUri` refuses what no request can carry**: user information, percent-encodings that are not UTF-8, `.` or `..`
   hidden as `%2E`, and a host, segment or parameter of more than 255 bytes. `999.1.1.1` and `010.0.0.1` are names to
   it, not addresses. *Migration:* use the functions that end in `OrNull` for names that come from users.
@@ -288,11 +296,15 @@ Names and parameters:
   `loggerFactory`.** *Migration:* pass them by name.
 - **`EdhocServer.handle` needs the Echo option of the request**, so that an EDHOC resource of your own is protected from
   floods too. *Migration:* `handle(payload, peer, request.options.echo)`.
+- **Java has to catch the `KcoapException` of functions that read bytes**, such as `Cbor.decode`, `CoseKey.fromCbor`
+  and `X509Certificate.parse`, and of `resolve` of a `CredentialResolver` or `EndpointResolver`. They list it in `@Throws`
+  now, so Swift can catch it; a malformed message ended the process there. *Migration:* catch or declare it.
 - **Swift and Java see no default arguments**, so they pass the new parameters too. *Migration:* the
   [API reference](https://adihack.github.io/kcoap/) shows each default. It is false for `custody` of `ping` and
   `bypassesCache` of `CoapRequest`, null for `keyOperations` of `CoseKey` and `receiveBufferSize` of
   `KtorUdpTransport.bind`, and `LENIENT` and `Int.MAX_VALUE` for `strictness` and `maxItems` of `CborReader`,
-  `Cbor.decode` and `decodeSequence`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
+  `Cbor.decode` and `decodeSequence`. For `CwtClaimsSet`, which has all claims now, they are null, an empty list for
+  `audience` and an empty `CborMap` for `otherClaims`. `EdhocClientHandshake`, `PeerSecurity`, `TrustedCredentials`,
   `ReliableTransportConfig` and `CoapServerConfig` have new ones too. Java can no longer call the constructor of
   `TlsClientConfig` with parameters, since one is a `Duration` now: write that call in Kotlin.
 
@@ -310,7 +322,8 @@ Certificates and keys:
 - **Certificates are read as strict DER**, pinned ones too, and `subjectCommonName` is null when there are several.
   *Migration:* issue a refused certificate again.
 - **Keys are checked where they come in.** `CryptoBackend.importKeyPair` and `verify` refuse keys that cannot be
-  valid, and `CoseKey` a curve that does not belong to the key type. *Migration:* catch the exceptions there.
+  valid, and `CoseKey` a curve that does not belong to the key type. `CoseKey.fromCbor` also refuses a key that still
+  has its private part, which a credential made of it would send to every peer. *Migration:* catch the exceptions there.
 - **`SecurityContext.derive` and `EdhocSession.oscoreContext` throw an `OscoreException` with `CONTEXT_NOT_DERIVED`**
   when the sequence number store or the crypto backend fails, or the platform lacks the AEAD. *Migration:* catch that,
   and look at its `cause`.
@@ -397,9 +410,7 @@ Everything else:
   `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
   cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
   for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
-  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in
-  `PeerSecurity` that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set
-  `proxy` instead of the options, and install the protection with the URI of the server.
+  A client that wrote the options for the proxy itself [has to change](#changed-breaking).
 - **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
   `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
   that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server,
@@ -429,9 +440,8 @@ Everything else:
   not on such a board ([what a device needs](docs/platforms.md#a-device-with-arm-linux)).
 - **`CoapUri.resolve`** for links, and **`RequestContext.etagOf`** for handlers without a version of their own.
 - **For CBOR and COSE**: `CborStrictness` and `maxItems` for `CborReader` and `Cbor.decode`,
-  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`, and the claims `issuer`, `audience`,
-  `expirationTime`, `notBefore` and `issuedAt` of a `CwtClaimsSet`. kcoap does **not** check the times of a claims
-  set; the KDoc shows how to.
+  `CborMap.hasDuplicateKeys()`, `CoseKey.keyOperations` and `permitsAlgorithm`. **Nobody checks the times of a CCS**, a
+  claims set without a signature; the KDoc of `CwtClaimsSet` shows how to. For a token `TrustedIssuers` does.
 - **Independent peers for EDHOC over CoAP**, which 0.1.0 had tested against itself only: CI runs the EDHOC + OSCORE
   request (RFC 9668) in both roles against Eclipse Californium and aiocoap. libcoap and aiocoap also run over a path
   that loses, repeats and reorders datagrams ([interop](interop/README.md)).
@@ -460,7 +470,7 @@ Everything else:
   ([its releases](https://www.bouncycastle.org/download/bouncy-castle-java/)).
 - **`close()` of a TCP connection may take up to a second**, when the peer does not close its side.
 - **A name lookup never blocks the caller's thread**, and on the JVM every address of a host is tried.
-- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 328 944 bytes (358 627 with gzip).
+- **The minified bundle of a small browser client** has grown from 1 149 569 to 1 358 405 bytes (365 954 with gzip).
 
 ### Fixed
 

@@ -73,7 +73,7 @@ public final class dev/kcoap/cose/CoseHeaders {
 	public synthetic fun <init> (Ldev/kcoap/cbor/CborMap;Ldev/kcoap/cbor/CborMap;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun get (J)Ldev/kcoap/cbor/CborValue;
 	public final fun getAlgorithm ()Ldev/kcoap/cbor/CborValue;
-	public final fun getKeyId ()[B
+	public final fun getKid ()[B
 	public final fun getProtected ()Ldev/kcoap/cbor/CborMap;
 	public final fun getUnprotected ()Ldev/kcoap/cbor/CborMap;
 	public fun toString ()Ljava/lang/String;
@@ -198,13 +198,13 @@ public final class dev/kcoap/cose/CwtClaimsSet {
 	public static final field CLAIM_NOT_BEFORE I
 	public static final field CLAIM_SUBJECT I
 	public static final field CNF_COSE_KEY I
-	public static final field CNF_KEY_ID I
+	public static final field CNF_KID I
 	public static final field Companion Ldev/kcoap/cose/CwtClaimsSet$Companion;
 	public fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;Ljava/lang/String;Ljava/util/List;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;[B[BLdev/kcoap/cbor/CborMap;)V
 	public synthetic fun <init> (Ljava/lang/String;Ldev/kcoap/cose/CoseKey;Ljava/lang/String;Ljava/util/List;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;[B[BLdev/kcoap/cbor/CborMap;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAudience ()Ljava/util/List;
 	public final fun getConfirmationKey ()Ldev/kcoap/cose/CoseKey;
-	public final fun getConfirmationKeyId ()[B
+	public final fun getConfirmationKid ()[B
 	public final fun getCwtId ()[B
 	public final fun getEncoded ()[B
 	public final fun getExpirationTime ()Lkotlin/time/Instant;

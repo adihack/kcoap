@@ -37,6 +37,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * OscoreClient({ peer, request -> servers[peer]?.contextFor(peer, request) })
  * ```
  *
+ * Behind a proxy (`CoapClientConfig.proxy`) the peer is the proxy for all of them. The objects are kept by the URIs of
+ * the servers then, such as `CoapUri.parse("coap://192.0.2.1")`:
+ *
+ * ```
+ * OscoreClient({ proxy, request -> servers[request.proxiedOrigin(proxy)]?.contextFor(proxy, request) })
+ * ```
+ *
  * **What happens.** The first request goes out under keys made of a random string, and the server answers it with a
  * protected 4.01 and a random string of its own instead of processing it. The client makes its context of these and
  * another string, and kcoap-coap's client sends the request again in that, without its caller noticing. Requests that

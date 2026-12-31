@@ -60,7 +60,7 @@ class CoseEncrypt0Test {
                 CoseEncrypt0.decode(CoseEncrypt0.encrypt(plaintext, key, algorithm, crypto, headers).encode())
             }
             for (message in messages) {
-                assertContentEquals(kid, message.headers.keyId)
+                assertContentEquals(kid, message.headers.kid)
                 assertEquals(60.toCbor(), message.headers.protected[CoseHeader.CONTENT_TYPE])
             }
             val ivs = messages.map { it.headers.bytes(CoseHeader.IV)!!.toHex() }

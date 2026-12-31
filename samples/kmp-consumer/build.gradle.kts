@@ -16,8 +16,8 @@ val kcoapVersion: String = providers.gradleProperty("kcoap.version").orElse(
 
 kotlin {
     // Every target kcoap has. Linux compiles all of them and runs jvm, js, wasmJs and linuxX64; a Mac compiles all of
-    // them, runs macosArm64 and the iOS simulator besides, and links the test program for an iPhone. Either links the
-    // one for ARM Linux, which scripts/linux-arm64-tests runs on an ARM machine: as a release, like an application.
+    // them, runs macosArm64 and the iOS simulator besides, and can link the test program for an iPhone. Either can link
+    // the one for ARM Linux, which scripts/linux-arm64-tests runs on an ARM machine: as a release, like an application.
     jvm {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_17

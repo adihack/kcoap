@@ -3,10 +3,12 @@ package dev.kcoap.coap.client
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.stack.CoapException
+import dev.kcoap.common.KcoapException
 import dev.kcoap.transport.ChannelSecurityKind
 import dev.kcoap.transport.Endpoint
 import dev.kcoap.transport.IpLiteral
 import dev.kcoap.transport.TransportKind
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 
 /**
@@ -298,6 +300,7 @@ public fun interface EndpointResolver {
      *
      * @throws CoapException with [CoapException.Reason.UNRESOLVED_HOST] when the host cannot be resolved.
      */
+    @Throws(KcoapException::class, CancellationException::class)
     public suspend fun resolve(uri: CoapUri): Endpoint
 
     public companion object {

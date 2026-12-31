@@ -268,8 +268,8 @@ after it probes.
   responses that are not EDHOC as `EdhocTransferException` (`EdhocOscoreTest`). A client run that fails while
   waiting for message_2 (the exchange throws, a 4.04, cancellation) or after message_3 (rejected, a sequence
   number store failing) aborts its Initiator, wipes X and destroys its session
-  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds leaves the session to its
-  owner only (`aCompletedHandshakeLeavesTheSessionToItsOwnerOnly`).
+  (`EdhocOscoreTest.aFailedHandshakeWipesTheInitiatorAndItsSession`); one that succeeds wipes the keys of the session
+  too, unless it was told to keep them (`aCompletedHandshakeWipesTheSessionsKeysUnlessToldToKeepThem`).
 - The sequential flow through a real client and server in virtual time, over datagrams and connections
   (`EdhocOverLinksTest`): with and without message_4, at the path discovery found, with messages that go block-wise,
   over a network that loses, repeats and delays messages, a message_3 sent twice, and the errors of each side as the
