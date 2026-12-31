@@ -254,7 +254,7 @@ security.<span class="tok-f">install</span>(client, gateway, protection)
           <li>ChaCha20-Poly1305, so EDHOC suites 4 and 5 are neither offered nor accepted in a browser.</li>
           <li>AES-ECB: the AES block under CCM comes from AES-CTR, one asynchronous call per block.</li>
           <li>192-bit AES keys in Chromium, and X25519 and Ed25519 in browsers that predate them.</li>
-          <li>ML-KEM and ML-DSA: no post-quantum EDHOC in a browser yet.</li>
+          <li>ML-KEM and ML-DSA. From 0.2.0 on <code>kcoap-crypto-pq</code> brings them, and with them post-quantum EDHOC.</li>
         </ul>
         <p>kcoap asks the backend before it offers anything: <code>crypto.supports(...)</code> and <code>CipherSuite.isSupportedBy(crypto, method)</code> answer the same question on every platform. <a href="/features/#crypto">How capability checks work</a>.</p>
         <h3>Not done yet in browsers</h3>
