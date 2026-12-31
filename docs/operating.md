@@ -323,17 +323,19 @@ inside your network. Before the first client comes:
   DNS decides where the requests go: loopback, link-local and multicast addresses are refused all the same, but the rest
   of your network is not.
 - **List every address and name of the proxy in `addresses`**, with every scheme and port. A request to one that is
-  missing is refused, or goes round in a circle if the policy permits it.
+  missing is refused. If the policy permits it, the proxy asks itself: then the server's own resources take the client
+  for one inside the network, with the proxy's address.
 - **Behind another proxy or NAT all clients share an address**, and so the 16 places of one client over UDP. Clients on
   TCP, TLS and WebSocket count per connection. When strangers reach the proxy, limit the connections per address in
-  front of it: kcoap has a limit for all of them only.
+  front of it: kcoap has a limit for all of them only. Observers count per connection too, and over UDP per address and
+  port (`maxObserversPerPeer`, as for the server's own resources).
 
 | Limit (`ForwardProxyConfig`) | Default | Beyond it |
 |---|---|---|
 | `maxExchanges` | 128 | the oldest request of the client with the most makes room, or the new one gets 5.03. Keep it below the server's `maxConcurrentRequests`, so that the proxy's own resources still answer |
 | `maxExchangesPerClient` | 16 | 4.29 |
 | `maxExchangesPerOrigin` | 8 | the same as `maxExchanges`, among the requests to that server. A device that is off holds each for up to 2 minutes, which is what this is for; a fast server behind the proxy wants more |
-| `maxUnverifiedExchanges` | 32 | OSCORE requests over UDP, whose sender could not be checked, get 5.03 or give way |
+| `maxUnverifiedExchanges` | 32 | OSCORE requests over UDP, whose sender could not be checked, get 5.03 or give way. Without `verifiesClientAddresses` every request over UDP is one of these |
 | `maxObservations`, `maxObservationsPerOrigin` | 512, 128 | the client gets its answer and no notifications, unless an observation was silent for a day and makes room |
 | `maxResponseBodySize` | 256 KiB | 5.02 |
 
@@ -341,9 +343,11 @@ With these defaults the proxy keeps up to 32 MiB of answers and 32 MiB of notifi
 `maxRequestBodySize` and `maxConcurrentTransfers` bound for every server.
 
 **What to count:** `EndpointEvent.LimitReached` with `PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_CLIENT`,
-`PROXIED_EXCHANGES_PER_ORIGIN` and `PROXIED_OBSERVATIONS`; `EndpointEvent.ProxyLoop`, where many mean that two proxies
-send requests to each other; and `proxiedExchanges` and `proxiedObservations` in `CoapServer.stats()`. Why a request was
-not forwarded is in the log at DEBUG, with the host but not the path. Clients are told 5.05 and nothing else.
+`PROXIED_EXCHANGES_PER_ORIGIN` and `PROXIED_OBSERVATIONS`; `EndpointEvent.ProxyLoop`, where many mean that requests go
+round in a circle, through a server behind the proxy that asks the proxy again; and `proxiedExchanges` and
+`proxiedObservations` in `CoapServer.stats()`. Why a request was not forwarded is in the log at DEBUG, with the host;
+clients are told 5.05 and nothing else. At that level the log also has the paths that clients ask for, as in
+[every server](logging.md#what-the-levels-follow), except under OSCORE.
 
 **What the devices see:** one client, the proxy. Their limits for one client hold for everybody behind it. A device with
 kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handshakes of EDHOC in progress

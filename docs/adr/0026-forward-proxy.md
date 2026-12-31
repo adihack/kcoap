@@ -19,7 +19,7 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 
 - **`CoapClientConfig.proxy`** sends every request of a client to the proxy, with Proxy-Scheme and not Proxy-Uri: under
   OSCORE the first leaves the path inside without rewriting anything (RFC 8613 §4.1.3.3), and libcoap 4.3.5b drops the
-  second under OSCORE. Uri-Host is always there, and Uri-Port whenever the port differs from the proxy's (§6.4 step 7,
+  second under OSCORE. Uri-Host and Uri-Port are there whenever they differ from the proxy's (§6.4 steps 5 and 7,
   §6.5). What the client remembers about a server (responses, Echo values, security contexts) it keeps for the server a
   request is for, not for the address it goes to.
 - **An OSCORE request that wants no response says so outside too** (RFC 8613 §4.1.3.6, a MAY), or each would hold a
@@ -43,7 +43,7 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   the log at DEBUG.
 - **A client over UDP shows that it receives at its address first** (RFC 9175 §2.3): 4.01 with Echo, before a name is
   looked up. An OSCORE client must not act on an unprotected 4.01, so those requests go on without, but share a few
-  places of their own and give way to everybody else.
+  places of their own, give way to everybody else and never take the place of a client that did show it.
 - **Places for requests in progress**: 128 in total, 16 per client, 8 per server. At a full limit that clients share,
   the oldest request of the client with the most gives way, if it has more than the newcomer would. So one client cannot
   shut the others out, and a quiet server cannot take all places. A UDP client counts by its address without the port.
@@ -65,8 +65,8 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
 ## Alternatives considered
 
 - **A proxy as a module of its own.** It would need the server's block-wise transfers, observers and limits, which are
-  internal, or would write them again. The JAR of `kcoap-coap` grows by 114 KB, to 1.7 MB, and none of it runs without
-  the setting.
+  internal, or would write them again. The JAR of `kcoap-coap` grows by a tenth, 160 KB, to 1.8 MB, for both halves,
+  and none of it runs without the settings.
 - **A handler of the application, with a helper.** It cannot see a request before message security, nor an
   observation's end, and it puts the checks of the address into every application's hands.
 - **A default policy that permits private networks.** Those are where the devices are, and also routers, printers and
