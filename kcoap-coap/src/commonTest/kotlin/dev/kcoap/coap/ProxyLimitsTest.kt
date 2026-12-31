@@ -511,6 +511,23 @@ class ProxyLimitsTest {
         assertEquals(3, setup.proxy.stats().proxiedObservations)
     }
 
+    /** And at one server or in all, where the places are taken by those who are known, a forged address gets none. */
+    @Test
+    fun unverifiedClientsTakeNoObservationOfAVerifiedOne() = runTest {
+        for (isPerOrigin in listOf(true, false)) {
+            val setup = observing(isPerOrigin) { verifiesClientAddresses = true }
+            val watched = List(4) { observe(setup.clientAt(1, 4000 + it), it) }
+            val forged = setup.raw().ask(CoapCode.FETCH) {
+                options { proxyUri("coap://10.20.0.7/s9").observe(0).oscore(byteArrayOf(9, 0, 1)) }
+            }
+            assertEquals(CoapCode.SERVICE_UNAVAILABLE, forged.code)
+            assertTrue(watched.all { it.isActive })
+            watched.forEach { it.cancel() }
+            delay(1.seconds)
+            setup.assertIdle()
+        }
+    }
+
     /** Where a verified client needs a place that an unverified one has, it gets it. */
     @Test
     fun anUnverifiedObservationGivesWayFirst() = runTest {

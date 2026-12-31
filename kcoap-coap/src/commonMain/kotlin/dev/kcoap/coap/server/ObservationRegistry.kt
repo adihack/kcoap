@@ -160,13 +160,8 @@ internal class ObservationRegistry(private val server: CoapServer) {
             if (observation.link.hasEnded) return Registration.LINK_ENDED
             if (pending.isDeregistered) return Registration.DEREGISTERED
             val previous = byKey[observation.key]
-            if (previous != null && previous.identity != observation.identity) return Registration.IDENTITY_CONFLICT
             val share = shareOf(observation)
-            // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
-            if (previous == null && share.size >= config.maxObservers) return Registration.TOO_MANY_OBSERVERS
-            if (previous == null && share.of(observation.peer) >= config.maxObserversPerPeer) {
-                return Registration.TOO_MANY_FOR_PEER
-            }
+            refusal(observation.key, observation.identity, share)?.let { return it }
             if (previous?.resource !== observation.resource &&
                 observersOf(observation.resource).count { shareOf(it) === share } >= config.maxObserversPerResource
             ) {
@@ -196,6 +191,31 @@ internal class ObservationRegistry(private val server: CoapServer) {
             return Registration.REMOVED
         }
         return Registration.ADDED
+    }
+
+    /** What of a registration on [key] by [identity] is not the resource's: null when there is room; under [lock]. */
+    private fun refusal(key: ExchangeKey, identity: SecurityIdentity?, share: Share): Registration? {
+        val previous = byKey[key]
+        return when {
+            // The key includes the peer, so a replacement is the same client's and leaves its count as it is.
+            previous != null -> if (previous.identity == identity) null else Registration.IDENTITY_CONFLICT
+            share.size >= server.config.maxObservers -> Registration.TOO_MANY_OBSERVERS
+            share.of(key.peer) >= server.config.maxObserversPerPeer -> Registration.TOO_MANY_FOR_PEER
+            else -> null
+        }
+    }
+
+    /**
+     * What [register] would say now of a registration on [link] with [token] that message security did not verify,
+     * for a resource that nobody else observes; null when it would add it. For one that must not be answered as if it
+     * were none.
+     */
+    suspend fun refusalNow(link: PeerLink, token: ByteArray): Registration? {
+        val share = if (server.isStranger(unprotected = null, link)) strangers else verified
+        val key = ExchangeKey(link.peer, token.toHex())
+        return lock.withLock {
+            if (isClosed) Registration.CLOSED else refusal(key, identity = null, share)
+        }
     }
 
     /** A registration by [peer] on [token] is about to be answered; [end] it whatever comes of it. */
@@ -262,9 +282,9 @@ internal class ObservationRegistry(private val server: CoapServer) {
 
     fun count(resource: ObservableResource): Int = observersOf(resource).size
 
-    /** What [peer] observes with [token], or null. */
-    suspend fun resourceOf(peer: Endpoint, token: ByteArray): ObservableResource? =
-        lock.withLock { byKey[ExchangeKey(peer, token.toHex())]?.resource }
+    /** The observation that [peer] has with [token], or null. */
+    suspend fun of(peer: Endpoint, token: ByteArray): ServerObservation? =
+        lock.withLock { byKey[ExchangeKey(peer, token.toHex())] }
 
     /** How many observers [peer] has, for tests. */
     internal suspend fun count(peer: Endpoint): Int = lock.withLock { setOf(verified, strangers).sumOf { it.of(peer) } }

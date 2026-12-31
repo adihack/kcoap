@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.CacheScope
+import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.ClientExchange
@@ -24,18 +25,22 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One registration with a server (RFC 7641 §3.1), shared by every collector that observes the same
@@ -141,6 +146,16 @@ internal class ClientObservation(
     /** Whether the next notification answers a registration that [renew] sent; only in the observation's coroutine. */
     private var awaitsRenewal = false
 
+    /** A deregistration that somebody else protected, with where its [answer] goes and what to do when it counted. */
+    private class Ending(val request: CoapMessage, val onEnded: suspend () -> Unit) {
+        val answer = CompletableDeferred<CoapMessage>()
+    }
+
+    private val endings = Channel<Ending>()
+
+    /** The deregistration that went out and that the server did not answer yet; only in the observation's coroutine. */
+    private var ending: Ending? = null
+
     /**
      * What the link to [peer] does: on an ordered one the Observe value is ignored (RFC 8323 §7.1), and without
      * a Reset the client must deregister, as a forgotten token ends nothing on the server (RFC 8323 §7.4).
@@ -212,6 +227,10 @@ internal class ClientObservation(
         } catch (thrown: Throwable) {
             terminate(Event.Failure(thrown.asException()))
         } finally {
+            val over = CoapException("The observation is over", CoapException.Reason.RESPONSE_TIMEOUT)
+            // Not only closed: who is waiting to hand one over has to hear of it.
+            endings.cancel()
+            ending?.answer?.completeExceptionally(over)
             withContext(NonCancellable) { client.stopSharing(this@ClientObservation) }
         }
     }
@@ -267,10 +286,54 @@ internal class ClientObservation(
     private suspend fun registerAgain(current: ClientExchange): ClientExchange {
         log.debug { "Registering again" }
         awaitsRenewal = true
-        val security = client.securityOf(current.protectedRequest)
-        val mode = ResponseMode.Stream
-        return client.openExchange(peer, proposal(), confirmable, mode, token = current.token, security = security)
+        return onTokenOf(current, proposal(), client.securityOf(current.protectedRequest))
+    }
+
+    /** Sends [request] on the token of [current] and returns the exchange that hears what comes on it from now on. */
+    private suspend fun onTokenOf(
+        current: ClientExchange,
+        request: CoapMessage,
+        security: ClientMessageSecurity?,
+    ): ClientExchange =
+        client.openExchange(peer, request, confirmable, ResponseMode.Stream, token = current.token, security = security)
             .also { exchange = it }
+
+    /**
+     * Ends the observation with [request], the deregistration that the client of a proxy protected itself, and returns
+     * the whole answer to it; null when the observation is over already. The server knows the observer by its token
+     * (RFC 7641 §3.6), so the request takes that over.
+     *
+     * Only the server can tell whether [request] is from its client. If it is, the answer is protected, and [onEnded]
+     * runs before this returns it. If not, the observation goes on as if nothing had been sent.
+     */
+    suspend fun endWith(request: CoapMessage, onEnded: suspend () -> Unit): CoapResponse? {
+        val ending = Ending(request, onEnded)
+        try {
+            endings.send(ending)
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return null
+        }
+        val first = try {
+            withTimeoutOrNull(client.requestTimeout) { ending.answer.await() }
+        } finally {
+            ending.answer.cancel()
+        } ?: throw CoapException("No answer to a deregistration", CoapException.Reason.RESPONSE_TIMEOUT)
+        return client.blockwise.complete(peer, request, first, confirmable)
+    }
+
+    /**
+     * [answer] is the one to [ending]. The observation is over if it is protected; what is not says that the server
+     * took the request for nobody's, and then this returns null.
+     */
+    private suspend fun answered(ending: Ending, current: ClientExchange, answer: CoapMessage): Next? {
+        this.ending = null
+        val isTaken = CoapOptions.OSCORE.number in answer.options
+        if (isTaken) ending.onEnded()
+        ending.answer.complete(answer)
+        if (!isTaken) return null
+        current.cancel()
+        return Next.Ended(Event.Final(CoapResponse.from(answer)))
     }
 
     /** Ends the observation, whose collectors get [cause], so that there is room for another one. */
@@ -301,11 +364,25 @@ internal class ClientObservation(
                 failures = 0
                 var next: Next? = null
                 while (next == null) {
+                    // One deregistration at a time, as nothing tells the answers to two apart.
+                    val asked = ending?.answer?.takeIf { it.isActive }
                     val result = select {
                         current.onReceiveCatching { it }
-                        renewals.onReceive { null }
+                        renewals.onReceive {
+                            current = registerAgain(current)
+                            null
+                        }
+                        if (asked == null) {
+                            endings.onReceive {
+                                ending = it
+                                current = onTokenOf(current, it.request, security = null)
+                                null
+                            }
+                        } else {
+                            asked.onJoin { null }
+                        }
                     }
-                    if (result == null) current = registerAgain(current) else next = take(current, result)
+                    if (result != null) next = take(current, result)
                 }
                 when (next) {
                     is Next.Fresh -> latest = next.notification
@@ -348,6 +425,7 @@ internal class ClientObservation(
         }
         val value = notification.options.observe
         if (value == null) {
+            ending?.let { return answered(it, current, notification) }
             current.cancel()
             markCached()
             return Next.Ended(Event.Final(complete(current, notification)))
@@ -549,19 +627,6 @@ internal class ClientObservation(
                 deregister(Registered(current.token, current.protectedRequest))
             }
         }
-    }
-
-    /**
-     * Ends the observation with [request], the deregistration that the client of a proxy protected itself, and
-     * returns the whole answer to it. The server knows the observer by its token (RFC 7641 §3.6), so the request
-     * takes that over.
-     */
-    suspend fun endWith(request: CoapMessage): CoapResponse {
-        job?.cancel()
-        val token = exchange?.takeIf { it.isOpen }?.token
-        val current = client.openExchange(peer, request, confirmable, ResponseMode.Single, token = token)
-        val first = client.endpoint.awaitResponse(current, client.requestTimeout)
-        return client.blockwise.complete(peer, request, first, confirmable)
     }
 
     /**

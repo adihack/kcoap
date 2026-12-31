@@ -728,7 +728,9 @@ public class CoapServer private constructor(
         val observable = resource as? ObservableResource
         val observe = options.observe
         val isObserveMethod = request.code == CoapCode.GET || request.code == CoapCode.FETCH
-        if (observe == OBSERVE_DEREGISTER && isObserveMethod) {
+        // Whether an OSCORE message for another server ends the observation is that server's to say (RFC 8613
+        // §4.1.3.5.1).
+        if (observe == OBSERVE_DEREGISTER && isObserveMethod && !inbound.isProtectedForAnother) {
             observations.remove(peer, request.token, unprotected?.identity, ObserverRemoved.Reason.DEREGISTERED)
         }
         val registering = observe == OBSERVE_REGISTER && isObserveMethod && observable != null &&
@@ -764,6 +766,7 @@ public class CoapServer private constructor(
                     // has the endpoint and token (ADR 0008), the client deregistered or left meanwhile, or the
                     // resource was removed.
                     observation = null
+                    if (resource is ProxiedResource) answer = resource.unobserved(answer)
                     answer = answer.withOptions { remove(CoapOptions.OBSERVE.number) }
                     limitOf(registration)?.let { endpoint.report(EndpointEvent.LimitReached(peer, it)) }
                 }
@@ -1015,6 +1018,16 @@ public class CoapServer private constructor(
             log.error(e) { "The access policy of ${resource.path} failed; /.well-known/core leaves it out" }
             false
         }
+    }
+
+    /**
+     * Whether a registration of the client on [link] with [token] would find a place among the observers now, as far as
+     * its resource does not say so. What keeps it out is reported, as no answer without Observe is to follow.
+     */
+    internal suspend fun hasPlaceFor(link: PeerLink, token: ByteArray): Boolean {
+        val refusal = observations.refusalNow(link, token) ?: return true
+        limitOf(refusal)?.let { endpoint.report(EndpointEvent.LimitReached(link.peer, it)) }
+        return false
     }
 
     private fun limitOf(registration: ObservationRegistry.Registration): EndpointEvent.LimitReached.Limit? = when (registration) {

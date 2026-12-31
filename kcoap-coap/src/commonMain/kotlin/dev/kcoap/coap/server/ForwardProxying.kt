@@ -147,19 +147,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         if (isUnverified && !hasOscore && config.verifiesClientAddresses) {
             return Route.Refused(server.challengeForwarding(inbound))
         }
-        val resource = ProxiedResource(this, request, hopLimit, isUnverified, server.root)
-        endsWhatItNames(inbound, resource)
-        return Route.Forward(resource)
-    }
-
-    /**
-     * A deregistration under OSCORE ends the observation that the proxy has for this client and token, and no other
-     * request can (RFC 8613 §4.1.3.5.1), so [resource] gets that observation before the server forgets it.
-     */
-    private suspend fun endsWhatItNames(inbound: InboundRequest, resource: ProxiedResource) {
-        if (!resource.request.hasOscore || inbound.message.options.observe != OBSERVE_DEREGISTER) return
-        val observed = server.observations.resourceOf(inbound.peer, inbound.message.token) as? ProxiedResource ?: return
-        if (observed.request.hasOscore) observed.handOver(resource)
+        return Route.Forward(ProxiedResource(this, request, hopLimit, isUnverified, server.root))
     }
 
     /**
@@ -250,9 +238,8 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
                 isOwnEcho
             }
         return try {
-            val ending = resource.ending
+            deregistered(resource, context, ::message)?.let { return translated(it, resource) }
             when {
-                ending != null -> translated(ending.observation.endWith(message(OBSERVE_DEREGISTER)), resource)
                 registers(received) -> observe(resource, context, destination, ::message)
                 received.options.wantsNoResponse -> {
                     // Mostly there is none. One that tells the client something all the same goes to it like any other.
@@ -271,6 +258,34 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             (request.options.block2?.number ?: 0L) == 0L && !request.options.wantsNoResponse
 
     private fun isObserveMethod(request: CoapMessage) = request.code == CoapCode.GET || request.code == CoapCode.FETCH
+
+    /**
+     * The server's answer to the request of [context] when that deregisters, under OSCORE, what its client observes on
+     * the token; else null, and the request is one like any other. Nobody but the client can make a deregistration that
+     * the server takes (RFC 8613 §4.1.3.5.1), and it has to come on the token that the server knows. That is the
+     * token of the observation, so the request goes there only if it names the server that is observed, and its
+     * policy was asked about that one. The observation ends once the server says so.
+     */
+    private suspend fun deregistered(
+        resource: ProxiedResource,
+        context: RequestContext,
+        message: (observe: Long?) -> CoapMessage,
+    ): CoapResponse? {
+        val received = context.message
+        if (!resource.request.hasOscore || received.options.observe != OBSERVE_DEREGISTER) return null
+        if (!isObserveMethod(received)) return null
+        val observer = server.observations.of(context.peer, received.token) ?: return null
+        val observed = observer.resource as? ProxiedResource ?: return null
+        val isSame = observed.request.hasOscore && observed.destination == resource.destination &&
+            observed.request.target.authorityText == resource.request.target.authorityText
+        val observation = observed.observation?.takeIf { isSame } ?: return null
+        val deregistration = message(OBSERVE_DEREGISTER)
+        if (!fitsOneMessage(deregistration, observation.peer)) return null
+        sending(resource)
+        return observation.endWith(deregistration) {
+            server.observations.remove(observer, EndpointEvent.ObserverRemoved.Reason.DEREGISTERED)
+        }
+    }
 
     private suspend fun fitsOneMessage(request: CoapMessage, destination: Endpoint): Boolean =
         Blockwise.fits(Blockwise.withLongestToken(request), client.limits(destination), reserve = 0)
@@ -316,6 +331,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
      * the same (§5 MUST). A client that joins gets no old state: it has a GET or FETCH of its own, without Observe, and
      * hears of what comes after. When the state the others have is past its Max-Age, the proxy registers again, since
      * the server may have forgotten it.
+     *
+     * A client that cannot be an observer gets its answer all the same. Not so under OSCORE: there the request says
+     * "observe" also inside, where the proxy cannot take it back (RFC 8613 §4.1.3.5.1), so the server would register
+     * and the client would wait for notifications that never come. That one is refused instead.
      */
     private suspend fun observe(
         resource: ProxiedResource,
@@ -323,14 +342,17 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         destination: Endpoint.Udp,
         message: (observe: Long?) -> CoapMessage,
     ): CoapResponse {
+        val hasOscore = resource.request.hasOscore
         suspend fun once() = translated(client.send(destination, message(null), confirmable = true), resource)
         val registration = message(OBSERVE_REGISTER)
         // The body of a FETCH that takes blocks cannot register (CoapClient.observe).
         if (!fitsOneMessage(registration, destination)) {
-            return once()
+            return if (hasOscore) error(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Too large to observe with") else once()
         }
+        val link = context.link
+        if (hasOscore && (link == null || !server.hasPlaceFor(link, context.message.token))) return busy()
         // What the client observes on this token ends for it once this one is answered, and all of it if it is alone.
-        val previous = (server.observations.resourceOf(context.peer, context.message.token) as? ProxiedResource)
+        val previous = (server.observations.of(context.peer, context.message.token)?.resource as? ProxiedResource)
             ?.observation
         val observation = client.acquire(
             destination, registration, confirmable = true, identity = resource.takeIf { isItsOwn(registration) },
@@ -341,7 +363,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         }
         if (observation == null) {
             report(context.peer, Limit.PROXIED_OBSERVATIONS)
-            return once()
+            return if (hasOscore) busy() else once()
         }
         val joins = observation.events.replayCache.isNotEmpty()
         val held = observation.latest
@@ -352,7 +374,8 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         resource.first.await()
         val answer = if (joins) once() else resource.current(now())
         resource.isObservable = !resource.hasEnded
-        return answer
+        val claimsToObserve = CoapOptions.OSCORE.number in answer.options && answer.payloadSize > MAX_NOTIFICATION
+        return if (claimsToObserve) error(CoapCode.BAD_GATEWAY, BAD_ANSWER) else answer
     }
 
     /**
@@ -370,10 +393,15 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
         when (event) {
             is ClientObservation.Event.Notification -> {
                 val response = translated(event.response, resource)
-                val isLast = response.payloadSize > MAX_NOTIFICATION || !response.isSuccess
+                // Without the protection that the registration had, it is not from the server, as far as the client
+                // can tell.
+                val isForeign = resource.request.hasOscore && CoapOptions.OSCORE.number !in response.options
+                val isLast = isForeign || response.payloadSize > MAX_NOTIFICATION || !response.isSuccess
+                val isUseless = isForeign && resource.first.isCompleted
+                val passed = if (isUseless) error(CoapCode.BAD_GATEWAY, BAD_ANSWER) else response
                 // It may have come before this client did. The endpoints have a clock each, which started with them.
                 val age = proxy.upstream.now() - event.at
-                resource.update(response, now() - age, isLast, event.isNews)
+                resource.update(passed, now() - age, isLast, event.isNews)
             }
             is ClientObservation.Event.Final -> resource.update(
                 translated(event.response, resource), now(), isLast = true,
@@ -458,7 +486,7 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
     private fun error(code: CoapCode, diagnostic: String?) =
         CoapResponse.error(code, diagnostic).withOptions { maxAge(0) }
 
-    private fun busy(retryAfter: Duration = RETRY_AFTER): CoapResponse =
+    fun busy(retryAfter: Duration = RETRY_AFTER): CoapResponse =
         CoapResponse.error(CoapCode.SERVICE_UNAVAILABLE, "The proxy is busy").withOptions {
             maxAge(atLeastASecond(retryAfter).inWholeSeconds)
         }

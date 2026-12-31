@@ -336,8 +336,9 @@ internal class ClientExchange(
      * drops it.
      */
     suspend fun accept(response: CoapMessage, reservation: ExchangeInbox.Reservation? = null): Boolean {
-        if (isOlderNotification(response)) return true
-        if (!awaitsBlock(response)) settleRequest()
+        val isOlder = isOlderNotification(response)
+        if (isOlder && mode == ResponseMode.Single) return true
+        if (!isOlder && !awaitsBlock(response)) settleRequest()
         if (!isOpen) return true
         log.debug { "Response ${response.code}" }
         hasVerifiedResponse = true
@@ -393,10 +394,12 @@ internal class ClientExchange(
     /**
      * Whether [response] is a notification that was on its way when this exchange, a deregistration, took over the
      * token of the observation (RFC 7641 §3.6). It is no answer to a request that is still queued or not acknowledged,
-     * which has to go on, or the server keeps the observer until its next notification.
+     * which has to go on, or the server keeps the observer until its next notification. A [ResponseMode.Stream] hands
+     * it on all the same: there the server may refuse to end the observation
+     * ([dev.kcoap.coap.client.ClientObservation.endWith]).
      */
     private fun isOlderNotification(response: CoapMessage): Boolean {
-        val isDeregistering = mode == ResponseMode.Single && request?.options?.observe == 1L
+        val isDeregistering = request?.options?.observe == 1L
         return isDeregistering && CoapOptions.OBSERVE.number in response.options && delivery?.isDone == false
     }
 

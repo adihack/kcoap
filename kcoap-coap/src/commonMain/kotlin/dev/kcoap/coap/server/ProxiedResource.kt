@@ -64,10 +64,6 @@ internal class ProxiedResource(
     /** Whom it counts for in the proxy's limits. */
     val client: ProxyClient = ProxyClient.of(request.peer, isUnverified)
 
-    /** The proxy's observation that this request is to end, handed over by the resource that had it ([handOver]). */
-    @Volatile
-    var ending: Subscription? = null
-
     /** The proxy's observation that the client gets its notifications from; null without one. */
     val observation: ClientObservation? get() = subscription.load()?.observation
 
@@ -104,6 +100,12 @@ internal class ProxiedResource(
     }
 
     /**
+     * What a client gets in place of [answer] when it did not become an observer after all. A plain one can do without
+     * (RFC 7641 §4.1), but one that reads "observed" inside an OSCORE message would wait for ever.
+     */
+    fun unobserved(answer: CoapResponse): CoapResponse = if (request.hasOscore) proxying.busy() else answer
+
+    /**
      * Takes [response], which arrived [at] that time, for the latest; with [isLast] nothing follows. The client is
      * told if it [is news][isNews].
      */
@@ -117,16 +119,9 @@ internal class ProxiedResource(
         this.subscription.store(subscription)
     }
 
-    /** Has [successor] end what this resource observes, which is then no longer this one's to end. */
-    fun handOver(successor: ProxiedResource) {
-        val current = subscription.exchange(null) ?: return
-        current.collector.cancel()
-        successor.ending = current
-    }
-
     /** No client observes this resource, or none does any more: the proxy's share in the observation ends too. */
     override fun onUnobserved() {
-        val current = subscription.exchange(null) ?: ending.also { ending = null } ?: return
+        val current = subscription.exchange(null) ?: return
         current.collector.cancel()
         proxying.leave(current.observation, client)
     }
