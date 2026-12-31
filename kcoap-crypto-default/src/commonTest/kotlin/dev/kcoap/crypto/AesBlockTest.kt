@@ -102,6 +102,38 @@ class AesBlockTest {
         }
     }
 
+    /**
+     * Blocks that count up go to AES-CTR in one call. What it counts is what CCM counted, also over the edges of a
+     * byte and of the sign, and past the last 32 bits, where the widths that platforms count with would differ.
+     */
+    @Test
+    fun blocksThatCountUpAreEncryptedLikeSingleOnes() = runTest {
+        val key = Random(6_5).nextBytes(16)
+        val single = PlatformAesBlock.fromCtr(provider.get(AES.CTR), key)
+        val oneByOne = AesBlockCipher { single.encryptBlock(it) }
+        val prefix = "0102030405060708090a0b0c"
+        val starts = listOf("00000000", "000000fe", "0000fffe", "7ffffffe", "fffffffd").map { prefix + it } +
+            listOf("ffffffffffffffff".repeat(2), "00000000fffffffe".repeat(2), "0102030405060708fffffffffffffffe")
+        fun next(block: ByteArray) = block.copyOf().also {
+            var i = it.lastIndex
+            while (i >= 0 && ++it[i] == 0.toByte()) i--
+        }
+        for (start in starts) {
+            val run = generateSequence(start.hex(), ::next).take(5).toList()
+            val gap = run.take(2) + run.drop(3)
+            val back = run.reversed()
+            val same = listOf(run[0], run[0], run[1])
+            val otherPrefix = listOf(run[0], next(run[0]).also { it[0] = 7 }, run[2])
+            // What a counter of 32 bits does after its highest value, and one of 64 or 128 does not.
+            val wrapped = listOf(prefix + "ffffffff", prefix + "00000000").map { it.hex() }
+            for ((index, blocks) in listOf(run, gap, back, same, otherPrefix, wrapped, run.take(1)).withIndex()) {
+                val input = blocks.fold(ByteArray(0)) { all, block -> all + block }
+                val clue = "$start, list $index"
+                assertEquals(oneByOne.encryptBlocks(input).hex(), single.encryptBlocks(input).hex(), clue)
+            }
+        }
+    }
+
     /** NIST SP 800-38A F.1.1 and F.2.1: four blocks under AES-128, by themselves and chained from an IV. */
     @Test
     fun nistSp800_38aAppendixFFourBlocks() = runTest {
