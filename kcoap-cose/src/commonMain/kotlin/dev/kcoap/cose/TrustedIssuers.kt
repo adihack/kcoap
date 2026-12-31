@@ -3,6 +3,7 @@ package dev.kcoap.cose
 import dev.kcoap.cbor.CborException
 import dev.kcoap.cose.CoseException.Reason
 import dev.kcoap.crypto.CryptoBackend
+import dev.kcoap.crypto.UnsupportedAlgorithmException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -151,8 +152,8 @@ public class TrustedIssuers(
             } catch (e: CoseException) {
                 // A failure of the backend is not one of the token, and passes to the caller.
                 if (e.reason == Reason.BACKEND) throw e
-                // Of several, a signature that does not verify says more than an algorithm for another key.
-                if (failure == null || e.reason == Reason.AUTHENTICATION) failure = e
+                // Of several, that the token is for another key says least: it holds for all but the one it is under.
+                if (failure == null || failure.isOfAnotherAlgorithm || e.reason == Reason.AUTHENTICATION) failure = e
             }
         }
         val reason = when (checkNotNull(failure).reason) {
@@ -161,6 +162,10 @@ public class TrustedIssuers(
         }
         refuse(reason, "The token is not the issuer's: ${failure.message}")
     }
+
+    /** Whether the token is for another algorithm than the key's, and not for one that the backend lacks. */
+    private val CoseException.isOfAnotherAlgorithm: Boolean
+        get() = reason == Reason.ALGORITHM && cause !is UnsupportedAlgorithmException
 
     /** RFC 7519 §4.1.4 to §4.1.6, which RFC 8392 §3.1 takes over. */
     private fun checkTimes(claims: CwtClaimsSet, now: Instant) {
