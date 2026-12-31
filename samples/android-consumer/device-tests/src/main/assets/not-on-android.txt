@@ -11,6 +11,7 @@ dev.kcoap.edhoc.oscore.OperatingExamplesTest#requestsUnderOscoreTakeThreeQuarter
 dev.kcoap.crypto.MissingEngineTest takes engines away by the names that the JDK's providers have
 dev.kcoap.crypto.EcdsaSignatureCodecJcaTest needs the JDK's SHA256withECDSAinP1363Format
 dev.kcoap.crypto.x509.PkixDifferentialTest compares with the JDK's PKIX, of which Android has another implementation
+dev.kcoap.crypto.pq.AccumulatedVectorsJvmTest takes minutes on an emulator; AccumulatedVectorsTest has the first 100 rounds
 dev.kcoap.crypto.testsuite.CapabilityInvariantTest breaks a backend that has every classical algorithm
 dev.kcoap.edhoc.CipherSuiteTest#aSuiteNeedsEveryOneOfItsAlgorithms expects the suites of a JDK; PlatformAlgorithmsTest has Android's
 dev.kcoap.edhoc.CipherSuiteTest#whatASuiteNeedsDependsOnTheMethod expects the suites of a JDK
