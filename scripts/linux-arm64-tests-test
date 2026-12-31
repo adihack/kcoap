@@ -87,6 +87,8 @@ expect 0 "makes a program executable, which an artifact of GitHub's is not" "" \
   test -x kcoap-a/build/bin/linuxArm64/releaseTest/test.kexe
 expect 0 "runs the named modules only" "1 tests ran in 1 programs" "${run[@]}" kcoap-b
 expect 2 "refuses an unknown flag" "scripts/linux-arm64-tests" "${run[@]}" --parts one
+expect 2 "refuses a directory that is no module" "kcoap-nothing has no build.gradle.kts" "${run[@]}" kcoap-b kcoap-nothing
+expect 1 "and does not make it" "" test -e kcoap-nothing
 
 mkdir kcoap-jvm kcoap-sockets
 echo 'plugins { id("kcoap.kmp-jvm-library") }' >kcoap-jvm/build.gradle.kts
@@ -157,28 +159,46 @@ echo '[ RUN      ] dev.CTest.hangs'
 sleep 60
 SH
 expect 1 "stops a program that hangs" "The program ended in this test: it was stopped after 1 seconds." \
-  timeout 30 env KCOAP_ARM64_TIMEOUT=1 "${run[@]}"
+  env KCOAP_ARM64_TIMEOUT=1 "${run[@]}"
 
-program kcoap-c <<'SH'
-echo $$ >pid
-sleep 60
-SH
-expect 0 "ends on Ctrl-C, and the program with it" "KeyboardInterrupt" python3 -c '
+# signalled <signal> <what the signal does before the script starts: SIG_DFL or SIG_IGN>: sends the script a signal when
+# its program runs, then lets the program end, and says how the script ended and whether the program ended with it.
+cat >signalled.py <<'PYTHON'
 import os, pathlib, signal, subprocess, sys, time
-signal.signal(signal.SIGINT, signal.SIG_DFL)
-script, pid = subprocess.Popen(sys.argv[1:]), pathlib.Path("kcoap-c/pid")
+number = getattr(signal, sys.argv[1])
+signal.signal(number, getattr(signal, sys.argv[2]))
+pid, go = pathlib.Path("kcoap-c/pid"), pathlib.Path("kcoap-c/go")
+for file in (pid, go):
+    file.unlink(missing_ok=True)
+script = subprocess.Popen(sys.argv[3:])
 while script.poll() is None and not (pid.exists() and pid.read_text().strip()):
     time.sleep(0.05)
-script.send_signal(signal.SIGINT)
+script.send_signal(number)
+if sys.argv[2] == "SIG_IGN":
+    time.sleep(0.5)
+    go.touch()
 try:
     script.wait(20)
 finally:
     script.kill()
 try:
     os.kill(int(pid.read_text()), signal.SIGKILL)
+    print("the program still ran")
 except ProcessLookupError:
-    sys.exit(0)
-sys.exit("the program still ran")' "${run[@]}" kcoap-c
+    print(f"ended with {script.returncode}, and so did the program")
+PYTHON
+signalled() { python3 signalled.py "$1" "$2" "${run[@]}" kcoap-c; }
+program kcoap-c <<'SH'
+echo $$ >pid
+while [ ! -e go ]; do sleep 0.05; done
+echo '[ RUN      ] dev.CTest.passes'
+echo '[       OK ] dev.CTest.passes (7 ms)'
+echo '[==========] 1 tests from 1 test cases ran. (7 ms total)'
+SH
+expect 0 "ends on Ctrl-C, and the program with it" "ended with -2, and so did the program" signalled SIGINT SIG_DFL
+expect 0 "and when somebody ends it" "ended with 143, and so did the program" signalled SIGTERM SIG_DFL
+expect 0 "and when the terminal is closed" "ended with 129, and so did the program" signalled SIGHUP SIG_DFL
+expect 0 "but not under nohup" "ended with 0, and so did the program" signalled SIGHUP SIG_IGN
 
 program kcoap-c <<'SH'
 echo '[ RUN      ] dev.CTest.printsWithoutANewline'
@@ -225,7 +245,7 @@ expect 1 "refuses segments for pages of 4 KB" "aligned to 4096 bytes" "${run[@]}
 program kcoap-c 183 0x4000 </dev/null
 expect 1 "refuses segments for pages of 16 KB" "aligned to 16384 bytes" "${run[@]}"
 program kcoap-c 183 0x10000 0x211000 </dev/null
-expect 1 "refuses an address that does not fit the offset" "cannot load it" "${run[@]}"
+expect 1 "refuses an address that does not fit the offset" "at 0x211000 in memory and at 0x0 in the file" "${run[@]}"
 head -c 100 kcoap-a/build/bin/linuxArm64/releaseTest/test.kexe >kcoap-c/build/bin/linuxArm64/releaseTest/test.kexe
 expect 1 "refuses a part of a program" "The program is cut off." "${run[@]}"
 

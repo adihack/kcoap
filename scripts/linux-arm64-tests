@@ -119,10 +119,15 @@ def wrong_with(program):
     if not segments:
         return "The program has nothing to load."
     for offset, address, alignment in segments:
-        if alignment < 0x10000 or (address - offset) % 0x10000:
+        if alignment < 0x10000:
             return (
                 f"A segment of the program is aligned to {alignment} bytes, not to 65536, so a kernel with larger memory "
                 "pages cannot load it. Those of a Raspberry Pi 5 have 16384."
+            )
+        if (address - offset) % 0x10000:
+            return (
+                f"A segment of the program is at {address:#x} in memory and at {offset:#x} in the file. The two have to "
+                "be the same modulo 65536, or a kernel with memory pages of that size cannot load it."
             )
     return None
 
@@ -214,7 +219,7 @@ def run(directory, command, part, limit):
                 output.write(line)
                 outcome.read(line.decode(errors="replace").rstrip("\r\n"))
         status = process.wait()
-    except BaseException:  # Ctrl-C does not reach the program, whose session is its own.
+    except BaseException:  # What ends this script does not reach the program, whose session is its own.
         stop()
         process.wait()
         raise
@@ -242,12 +247,23 @@ def write_junit(directory, outcome):
     ET.ElementTree(suite).write(results / "TEST-linuxArm64.xml", encoding="utf-8", xml_declaration=True)
 
 
+def end_on(number):
+    """Lets a signal end the script as Ctrl-C does, by an exception, so that the program that runs is ended too."""
+    if signal.getsignal(number) != signal.SIG_IGN:  # nohup's choice stands.
+        signal.signal(number, lambda *_: sys.exit(128 + number))
+
+
 def main():
     sys.stdout.reconfigure(line_buffering=True)  # CI shows the lines as they come.
+    end_on(signal.SIGTERM)
+    end_on(signal.SIGHUP)
     parser = argparse.ArgumentParser(usage=__doc__, add_help=False)
     parser.add_argument("--part")
     parser.add_argument("directories", nargs="*")
     options = parser.parse_args()
+    for name in options.directories:
+        if not (ROOT / name / "build.gradle.kts").is_file():
+            raise CannotRun(f"{name} has no build.gradle.kts, so it is no module.")
     directories = [ROOT / name for name in options.directories] or sorted(
         file.parent for file in ROOT.glob("*/build.gradle.kts") if LINUX_MODULE.search(file.read_text())
     )
