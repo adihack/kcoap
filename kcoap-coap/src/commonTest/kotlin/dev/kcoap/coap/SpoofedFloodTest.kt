@@ -261,6 +261,30 @@ class SpoofedFloodTest {
         assertEquals(CoapCode.CHANGED, open(assertNotNull(answer)).code)
     }
 
+    /**
+     * RFC 8613 Appendix B.1.2 and B.2: the server answers in place of the resource, and does so again for a copy, since
+     * it records nothing of the request. So one recorded request, sent from many addresses, keeps no other client out.
+     */
+    @Test
+    fun rfc8613AppendixBAFloodOfChallengedPostsLeavesRoomForAProtectedPost() = runTest {
+        val fixture = StackFixture(this)
+        val bounded = fixture.bounded { maxDeduplicationEntries = 400 }
+        val security = ServerSide(challengeFirst = true)
+        val server = fixture.server(CoapServerConfig(security = security), bounded) {
+            resource("store") { post { CoapResponse.changed() } }
+        }
+        fixture.flood(server, 2_000) {
+            Toy.seal(request(CoapCode.POST, CoapMessageType.CON, it, "store"), CoapCode.POST, byteArrayOf(1))
+        }
+        delay(1.seconds)
+
+        assertEquals(2_000, security.challenged)
+        assertTrue(server.endpoint.messagingSizes()!!.deduplicationEntries <= 400)
+        assertEquals(0, fixture.limits(Limit.DEDUPLICATION_ENTRIES))
+        val client = fixture.client(CoapClientConfig { this.security = ClientSide() })
+        assertEquals(CoapCode.CHANGED, client.post(fixture.uri(server, "/store"), byteArrayOf(1)).code)
+    }
+
     @Test
     fun adr0008AFloodOfPostsTheAccessPolicyRefusesLeavesRoomForALegitimatePost() = runTest {
         val fixture = StackFixture(this)

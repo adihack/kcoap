@@ -218,9 +218,11 @@ public interface UnprotectedRequest {
 
     /**
      * A response the security layer requires instead of processing the request, such as OSCORE's
-     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo), or null to process
-     * the request. When it is set, the stack does not pass the request to a resource; it sends [protectResponse]
-     * of this message, with the type and Message ID it would give any response.
+     * freshness challenge after a reboot (RFC 8613 Appendix B.1.2: a protected 4.01 with Echo) and the 4.01 that
+     * begins a new context (Appendix B.2), or null to process the request. When it is set, the stack does not pass the
+     * request to a resource; it sends [protectResponse] of this message, with the type and Message ID it would give any
+     * response. It may hand the layer a copy of the request later, so a layer that sets this records nothing of the
+     * request that would make it answer the copy differently.
      *
      * A decorator passes it on. One that answers null instead has the request processed, which may be a recorded one
      * that somebody sends again after a restart.
