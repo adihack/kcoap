@@ -134,7 +134,7 @@ implemented last; the interfaces and rules around it are in place now (`architec
 | §9.8 | Revoking the keys of a session | left to the application, which removes the context or withdraws the right; the observations of the client end with it, and `InMemoryContextRepository` bounds the contexts from EDHOC and can limit their lifetime ([guide](guide-client-server.md#revoking-a-client), [ADR 0019](adr/0019-revocation.md)) |
 | App. G | Long PLAINTEXT_2 | done |
 | App. H | EDHOC_KeyUpdate | done (RFC 9529 §2.7, §3.9) |
-| — | Interop with libedhoc 0363bd3: suites 0, 2, 4, 24 × methods 0–3 and -24 × method 0, kid/CCS and x5chain, negotiation, tampering. With Eclipse Californium at `fbc0c39`: suites 0–3 × methods 0–3, CCS, x5t and x5chain, message_4, error codes 1 and 2. With aiocoap 0.4.18 (lakers): suite 2 × method 3 ([interop](../interop/README.md)) | live, both roles |
+| — | Interop with libedhoc 0363bd3: suites 0, 2, 4, 24 × methods 0–3 and -24 × method 0, kid/CCS and x5chain, negotiation, tampering. With Eclipse Californium at `fbc0c39`: suites 0–3 × methods 0–3, CCS, CWT, x5t and x5chain, message_4, error codes 1 and 2. With aiocoap 0.4.18 (lakers): suite 2 × method 3 ([interop](../interop/README.md)) | live, both roles |
 
 Verified by RFC 9529 traces 1 and 2 (every printed value, both roles), the invalid messages of RFC 9529
 §4, round trips over every method and suite, and live sessions against libedhoc in both roles for every

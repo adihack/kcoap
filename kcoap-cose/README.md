@@ -103,3 +103,6 @@ Every example of the [COSE Working Group](https://github.com/cose-wg/Examples) f
 of RFC 9052 Appendix C: verified, recreated byte for byte where the algorithm allows it, or refused for the reason that
 `CoseVectorsTest` names. RFC 8392 Appendix A, every token (`Rfc8392VectorsTest`). RFC 8613 Appendix C (AAD) and RFC 9529
 (credentials; its PK_R for the sign bit).
+
+python-cwt 4.0.0 and pycose 1.1.0 read what kcoap writes, and the other way round: signed, MACed and encrypted tokens and
+messages with the algorithms that both have. That was checked by hand once, on 2026-12-31, and no test repeats it.

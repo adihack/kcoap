@@ -10,8 +10,12 @@ import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.cose.CwtIssuer
+import dev.kcoap.cose.ExpectedSubject
+import dev.kcoap.cose.TrustedIssuers
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.CipherSuite
+import dev.kcoap.edhoc.CredentialResolver
 import dev.kcoap.edhoc.EdhocInitiatorConfig
 import dev.kcoap.edhoc.EdhocMethod
 import dev.kcoap.edhoc.EdhocResponderConfig
@@ -127,9 +131,26 @@ internal abstract class ForeignPeerTest(private vararg val images: String) {
             method = method,
             cipherSuites = suites,
             credentials = own.map { it.local },
-            credentialResolver = TrustedCredentials(crypto, peers.map { it.credential }),
+            credentialResolver = trust(peers),
         )
         return EdhocClientHandshake.over(client, CoapUri.parse(server), config, crypto)
+    }
+
+    /** The credentials of [peers], but for those with a CWT their issuer, whatever this side was told about the token. */
+    private fun trust(peers: List<PeerIdentity>): CredentialResolver {
+        val (withToken, others) = peers.partition { it.issuer != null }
+        val issuers = withToken.map { CwtIssuer(PeerIdentity.ISSUER, checkNotNull(it.issuer)) }
+        val names = withToken.map { it.credential.claimsSet?.subject }
+        val validator = if (issuers.isEmpty()) {
+            null
+        } else {
+            TrustedIssuers(crypto, issuers, PeerIdentity.AUDIENCE, ExpectedSubject { it.subject in names })
+        }
+        // A token that comes as a kid is known here, and still validated.
+        val tokens = withToken.filter { !it.local.identifier.isByValue }.map { it.credential.encoded }
+        return TrustedCredentials(
+            crypto, others.map { it.credential }, cwtValidator = validator, knownCwts = tokens,
+        )
     }
 
     /** The requests of all clients in the order of their first transmission. */
@@ -164,7 +185,7 @@ internal abstract class ForeignPeerTest(private vararg val images: String) {
     ): Pair<UdpDevice, String> {
         val port = Container.freePort()
         val trusted = peers.map { it.credential }
-        val responder = EdhocResponderConfig(methods, suites, own.map { it.local }, TrustedCredentials(crypto, trusted))
+        val responder = EdhocResponderConfig(methods, suites, own.map { it.local }, trust(peers))
         val device = UdpDevice.start(
             scope, crypto, responder, "127.0.0.1", admittedCredentials = trusted.toSet(), port = port,
             sendMessage4 = sendMessage4,

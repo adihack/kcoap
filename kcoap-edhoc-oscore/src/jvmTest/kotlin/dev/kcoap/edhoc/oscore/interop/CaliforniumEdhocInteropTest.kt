@@ -1,6 +1,7 @@
 package dev.kcoap.edhoc.oscore.interop
 
 import dev.kcoap.coap.client.CoapClient
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.edhoc.AuthenticationKind
 import dev.kcoap.edhoc.CipherSuite
@@ -86,6 +87,15 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
         forEachCredentialForm(EdhocRole.INITIATOR) { pair -> combinedRequestAsClient(pair) }
     }
 
+    /**
+     * CRED_x is a CWT, by `kcwt` and by `kid` (RFC 9528 §3.5.2, §3.5.3), on both sides. kcoap knows the issuer and
+     * validates the token; Californium is given kcoap's beforehand.
+     */
+    @Test
+    fun rfc9528Section3_5_3CwtCredentialsAsClient() = runBlocking<Unit> {
+        forEachTokenForm(EdhocRole.INITIATOR) { pair -> combinedRequestAsClient(pair) }
+    }
+
     // ---------------------------------------------------------------- kcoap as server and Responder
 
     @Test
@@ -124,6 +134,11 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
     @Test
     fun rfc9528Section3_5_3CredentialFormsAsServer() = runBlocking<Unit> {
         forEachCredentialForm(EdhocRole.RESPONDER) { pair -> combinedRequestAsServer(pair) }
+    }
+
+    @Test
+    fun rfc9528Section3_5_3CwtCredentialsAsServer() = runBlocking<Unit> {
+        forEachTokenForm(EdhocRole.RESPONDER) { pair -> combinedRequestAsServer(pair) }
     }
 
     /** kcoap offers suite 0 first, Californium has suite 2 only and says so (RFC 9528 §6.3.1), and suite 2 it is. */
@@ -224,6 +239,17 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
         assertEquals(emptyMap(), failures(pairs, session))
     }
 
+    private suspend fun forEachTokenForm(role: EdhocRole, session: suspend (Pair) -> Unit) {
+        val issuer = crypto.generateKeyPair(KeyType.P256)
+        val pairs = listOf(CipherSuite.SUITE_0, CipherSuite.SUITE_2).flatMap { suite ->
+            EdhocMethod.entries.flatMap { method ->
+                val tokens = pair(method, suite, role, issuer = issuer)
+                listOf(tokens, tokens.byValue())
+            }
+        }
+        assertEquals(emptyMap(), failures(pairs, session))
+    }
+
     private fun Pair.byValue() = Pair(method, suite, kcoap.byValue, californium.byValue)
 
     private suspend fun failures(pairs: List<Pair>, session: suspend (Pair) -> Unit): Map<String, String> = buildMap {
@@ -241,10 +267,17 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
     }
 
     /** Fresh identities for a session in which kcoap has [role]. */
-    private suspend fun pair(method: EdhocMethod, suite: CipherSuite, role: EdhocRole, isX509: Boolean = false): Pair {
+    private suspend fun pair(
+        method: EdhocMethod,
+        suite: CipherSuite,
+        role: EdhocRole,
+        isX509: Boolean = false,
+        issuer: KeyPair? = null,
+    ): Pair {
         val other = if (role == EdhocRole.INITIATOR) EdhocRole.RESPONDER else EdhocRole.INITIATOR
-        val kcoap = identity("kcoap", byteArrayOf(0x0c), method.authenticationOf(role), suite, isX509)
-        val californium = identity("californium", byteArrayOf(0x05), method.authenticationOf(other), suite, isX509)
+        val kcoap = identity("kcoap", byteArrayOf(0x0c), method.authenticationOf(role), suite, isX509, issuer)
+        val californium =
+            identity("californium", byteArrayOf(0x05), method.authenticationOf(other), suite, isX509, issuer)
         return Pair(method, suite, kcoap, californium)
     }
 
@@ -261,13 +294,14 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
         kind: AuthenticationKind,
         suite: CipherSuite,
         isX509: Boolean,
+        issuer: KeyPair? = null,
     ): PeerIdentity {
         val type = when {
             suite.value >= 2 -> KeyType.P256
             kind == AuthenticationKind.SIGNATURE -> KeyType.ED25519
             else -> KeyType.X25519
         }
-        return PeerIdentity.create(crypto, name, kid, kind, type, isX509)
+        return PeerIdentity.create(crypto, name, kid, kind, type, isX509, issuer)
     }
 
     private fun config(pair: Pair, usesCombinedRequest: Boolean = true, message4: Boolean = false) =
@@ -292,6 +326,7 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
             security.protect(client, server, protection)
             assertEquals(pair.californium.credential, session.edhoc.peerCredential)
             assertEquals(pair.californium.local.identifier, session.edhoc.peerCredentialIdentifier)
+            assertEquals(pair.californium.issuer != null, session.edhoc.peerCredential.verifiedClaims != null)
             assertEquals("2.05 Content hello from californium", client.read("$server/hello"))
             assertFalse(protection.isMessage3Pending())
         }
@@ -306,6 +341,7 @@ internal class CaliforniumEdhocInteropTest : ForeignPeerTest(Californium.IMAGE) 
         val identity = assertIs<EdhocIdentity>(device.lights.single().identity)
         assertEquals(pair.californium.credential, identity.peerCredential)
         assertEquals(pair.californium.local.identifier, identity.peerCredentialIdentifier)
+        assertEquals(pair.californium.issuer != null, identity.peerCredential.verifiedClaims != null)
         val arrivals = device.security.arrivals
         assertEquals(listOf(1), arrivals.indices.filter { arrivals[it].arrived.options.edhoc })
     }
