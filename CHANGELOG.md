@@ -14,6 +14,7 @@ and Linux, and clients also in browsers and on Node.js, through a proxy. New in 
 - `coaps+tcp`, CoAP over TLS, has a server on the JVM and Android. EDHOC can validate X.509 certificate chains.
 - A client that loses its rights gets no more notifications, and a resource can insist on fresh requests.
 - OSCORE with a pre-shared key works after a restart without stored state.
+- A server can be a CoAP proxy, and a client can use one: a page in a browser reaches a device that speaks UDP.
 - The client can cache responses, and a [guide](docs/operating.md) tells how to run a server.
 - EDHOC over CoAP is tested against Eclipse Californium and aiocoap, as CoAP and OSCORE are against libcoap.
 - kcoap's tests also run on emulators of Android 8.0, 10, 13 and 16, and in Chrome and Firefox.
@@ -23,10 +24,10 @@ it; with others, somebody on the path gets past the protection that you switched
 marked *Not fixed*.
 
 **What is still missing:** DTLS, so no `coaps://` (OSCORE and EDHOC protect `coap://`); `coaps+tcp` on Linux native
-and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; CoAP proxies and
-multicast. kcoap has run on Android emulators and the iOS simulator, but not on a physical phone, and nobody outside the
-project has audited it. The [README](README.md#protocol-support) has the state of each protocol, the
-[checklist](docs/checklist.md) every open point.
+and Apple; a `coaps+ws` server without a proxy in front; revocation checks and RSA for certificates; multicast; CoAP
+proxies that cache, and reverse proxies. kcoap has run on Android emulators and the iOS simulator, but not on a physical
+phone, and nobody outside the project has audited it. The [README](README.md#protocol-support) has the state of each
+protocol, the [checklist](docs/checklist.md) every open point.
 
 **Upgrading:** the API and some defaults change; every change has a migration note. Update servers before clients: a
 0.1.0 server answers 4.08 when a 0.2.0 client uploads a body in blocks with If-None-Match.
@@ -389,6 +390,19 @@ Everything else:
 - **A response cache in the client** (RFC 7252 §5.6), with `responseCache = ResponseCacheConfig()` in
   `CoapClientConfig`. Each security context has its own responses. Call `CoapClient.clearCache()` when a user signs
   out ([guide](docs/guide-client-server.md#caching-responses)). `bypassesCache` in a request goes past it.
+- **Requests through a CoAP proxy** (RFC 7252 §5.7.2), with `proxy = CoapUri.parse("coaps+ws://gateway.example.org")` in
+  `CoapClientConfig`: a browser reaches a `coap://` device that way. Observing, transfers in blocks and the response
+  cache work as without one. The proxy reads everything that OSCORE does not protect. `PeerSecurity` keeps a protection
+  for each server behind the proxy, and `CoapMessage.proxiedOrigin` tells one of your own which server a request is for.
+  *Migration:* a client that writes Proxy-Scheme or Proxy-Uri into its requests itself, with a protection in
+  `PeerSecurity` that it installed for the proxy's address, gets `Reason.SECURITY` now, with `allowUnprotected` too. Set
+  `proxy` instead of the options, and install the protection with the URI of the server.
+- **A server can be a forward proxy** (RFC 7252 §5.7.2), with `proxy = ForwardProxy(addresses, policy, upstream)` in
+  `CoapServerConfig`: browsers come over WebSockets, and it asks devices over UDP. It forwards nothing but to servers
+  that you list in `ProxyTargets` or that a `ProxyPolicy` of your own permits, and has limits per client and per server,
+  also for observations and for the messages that a client may cause.
+  Observe, transfers in blocks, No-Response and Hop-Limit (RFC 8768) work through it, and OSCORE and EDHOC end to end.
+  No cache, no HTTP and no reverse proxy ([guide](docs/guide-client-server.md#a-proxy-for-other-servers)).
 - **`CoapClient.send`** for a request whose answer nobody needs (No-Response, RFC 7967), such as a measurement that the
   next one replaces. It returns when the request was acknowledged, or went out where nothing acknowledges it.
 - **`DnsEndpointResolver`** looks up the host names of `coap://` URIs. The default resolver still refuses them, so
@@ -462,6 +476,8 @@ CoAP:
 - **Downloads and observations go on when the resource changes meanwhile**, and an observation outlives a large
   notification that cannot be downloaded.
 - **Block-wise bodies with a wrong or missing block are refused.** They were returned shifted or without their start.
+- **A client that ends an observation while a notification arrives still tells the server.** It took the notification
+  for the answer, and if the server had not got the request, it kept the observer until its next notification.
 - **No notification comes late** (RFC 7641 §4.5). A client that registered again while one was prepared could get it
   afterwards, and keep an older state than the server's.
 - **A server that gets no more requests frees what block-wise transfers left behind.** By default up to 64 uploads, of
@@ -494,6 +510,8 @@ CoAP:
   paths led to one resource.
 - **Only the first block of a large answer acknowledges the upload that it answers** (RFC 7959 §2.3), not every one.
 - **`CoapUri.parse` keeps emoji** next to a percent-encoding, and does not read `coap://h:80x/` as port 80.
+- **`CoapUri.toString` encodes every host that is no address.** One with a colon, which a peer can put into Uri-Host, went
+  into logs as it was, line breaks included.
 - **With several log sinks, one that throws no longer keeps the record from the others.**
 
 OSCORE and EDHOC:

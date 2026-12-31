@@ -364,7 +364,8 @@ public sealed interface EndpointEvent {
 
             /**
              * `CoapServerConfig.amplificationFactor`: a response to an address not yet verified was held back,
-             * and a 4.01 Unauthorized with Echo went to that address instead (RFC 9175 §2.4 item 3).
+             * and a 4.01 Unauthorized with Echo went to that address instead (RFC 9175 §2.4 item 3). So does one in
+             * place of the first request that a `ForwardProxy` is to forward for an address.
              */
             AMPLIFICATION_FACTOR,
 
@@ -412,6 +413,36 @@ public sealed interface EndpointEvent {
              * or FETCH then runs again, was dropped for a new one (RFC 7959 §2.4, §2.5).
              */
             BLOCKWISE_TRANSFERS,
+
+            /**
+             * `ForwardProxyConfig.maxExchanges` or `maxUnverifiedExchanges`: a request of [peer] was not forwarded,
+             * or gave its place to one of a client with fewer, and was answered with 5.03 and Max-Age, or with 5.04
+             * when its server may have run it already.
+             */
+            PROXIED_EXCHANGES,
+
+            /**
+             * `ForwardProxyConfig.maxExchangesPerClient`: a request of [peer] was answered with 4.29 and Max-Age (RFC
+             * 8516).
+             */
+            PROXIED_EXCHANGES_PER_CLIENT,
+
+            /** `ForwardProxyConfig.maxExchangesPerOrigin`: a request of [peer] was answered with 5.03 and Max-Age. */
+            PROXIED_EXCHANGES_PER_ORIGIN,
+
+            /**
+             * `ForwardProxyConfig.maxObservations`, `maxObservationsPerOrigin` or `maxUnverifiedObservations`: a
+             * registration of [peer] was forwarded without Observe, and answered so (RFC 7641 §4.1), or under OSCORE
+             * answered with 5.03. Or an observation of [peer] ended with 5.03 for one of a client with fewer.
+             */
+            PROXIED_OBSERVATIONS,
+
+            /**
+             * A request of [peer] to a `ForwardProxy` was not forwarded, since the client's requests to that server, or
+             * to all of them, took their share of the Message IDs that the proxy has there ([MESSAGE_IDS_PER_PEER],
+             * [MESSAGE_IDS]): answered with 4.29 and Max-Age (RFC 8516), or 5.03 where nobody verified its address.
+             */
+            PROXIED_MESSAGES_PER_CLIENT,
         }
 
         override fun toString(): String = "LimitReached(peer=$peer, limit=$limit)"
@@ -464,6 +495,19 @@ public sealed interface EndpointEvent {
     }
 
     /**
+     * Requests may go round in a circle between proxies (RFC 8768): one of [peer] reached this server's
+     * `ForwardProxy` with its Hop-Limit used up, and got 5.08 Hop Limit Reached, or a 5.08 for it came back that had
+     * this proxy's name in it. A client can send a low Hop-Limit on purpose, so one alone means little. [detail]
+     * names the server the request is for.
+     */
+    public class ProxyLoop internal constructor(
+        override val peer: Endpoint,
+        public val detail: String,
+    ) : EndpointEvent {
+        override fun toString(): String = "ProxyLoop(peer=$peer, detail=$detail)"
+    }
+
+    /**
      * A `CoapServer` finished a request from [peer]: one event per request message, each block of a Block1 or
      * Q-Block1 body included, also for a request that message security rejected or challenged, so it counts
      * OSCORE traffic, whose outer codes are all a [MessageInterceptor] sees.
@@ -473,7 +517,8 @@ public sealed interface EndpointEvent {
      * [resourcePath] is the path in the resource tree of the resource the request named, never the Uri-Path the
      * client sent, and null when none exists (a 4.04), when message security rejected the request before its path
      * could be read, or when it answered a verified request with a freshness challenge instead of passing it on
-     * (RFC 8613 Appendix B.1.2), which no resource saw.
+     * (RFC 8613 Appendix B.1.2), which no resource saw, and for a request to a `ForwardProxy`, whose resource is
+     * another server's.
      *
      * @property responseCode the code of the response the server sent, or with [isSuppressed] the one it left out
      *   because the client asked for no such response (No-Response, RFC 7967 §2). Null when the request got no
@@ -536,7 +581,10 @@ public sealed interface EndpointEvent {
             "SecurityRejected(peer=$peer, reason=$reason, response=$responseCode" + (error?.let { ", error=${it.message}" } ?: "") + ")"
     }
 
-    /** A client was added to the observers of [path] (RFC 7641 §4.1). */
+    /**
+     * A client was added to the observers of [path] (RFC 7641 §4.1), which for a resource behind a `ForwardProxy` is
+     * the scheme, host and port of its server.
+     */
     public class ObserverAdded internal constructor(
         override val peer: Endpoint,
         public val path: String,

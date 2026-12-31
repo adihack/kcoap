@@ -285,7 +285,7 @@ public class CoapEndpoint private constructor(
      * [CoapEndpointConfig.tokenGenerator] unless [token] is given, which re-registers or cancels an
      * observation (RFC 7641 §3.3.1, §3.6) and replaces the exchange that had it. The token, and on a datagram
      * link the message type and Message ID, are assigned before [security] protects the request, and kept
-     * afterwards. A response with a critical option outside [recognizedOptions] is rejected
+     * afterwards. A response with a critical option that is not [recognized][isRecognized] is rejected
      * (RFC 7252 §5.4.1). On a link without message types, [confirmable] and [pacing] do not apply.
      *
      * @param pacing [Pacing.PerMessage], or [Pacing.Body] for a Non-confirmable message of a Q-Block body
@@ -310,7 +310,7 @@ public class CoapEndpoint private constructor(
         mode: ResponseMode = ResponseMode.Single,
         token: ByteArray? = null,
         pacing: Pacing = Pacing.PerMessage,
-        recognizedOptions: Set<Int> = ClientExchange.BLOCKWISE_OPTIONS,
+        isRecognized: (Int) -> Boolean = ClientExchange.BLOCKWISE_OPTIONS::contains,
         isForSecurity: Boolean = false,
         echo: BoundEcho? = null,
     ): ClientExchange {
@@ -333,7 +333,7 @@ public class CoapEndpoint private constructor(
                     when (val limit = refusal) {
                         null -> {
                             val awaitsProtection = security != null
-                            registered = register(link, token, mode, recognizedOptions, awaitsProtection, takesReserved)
+                            registered = register(link, token, mode, isRecognized, awaitsProtection, takesReserved)
                         }
                         else -> spare = takeSpare(peer, limit)
                     }
@@ -455,14 +455,14 @@ public class CoapEndpoint private constructor(
         link: PeerLink,
         token: ByteArray?,
         mode: ResponseMode,
-        recognizedOptions: Set<Int>,
+        isRecognized: (Int) -> Boolean,
         awaitsProtection: Boolean,
         takesReserved: Boolean,
     ): ClientExchange {
         val peer = link.peer
         val chosen = token ?: allocateToken(peer)
         val logger = log.with("peer" to peer, "token" to chosen.toHex())
-        val exchange = ClientExchange(this, link, chosen, mode, recognizedOptions, awaitsProtection, logger)
+        val exchange = ClientExchange(this, link, chosen, mode, isRecognized, awaitsProtection, logger)
         val previous = exchanges.put(exchange.key, exchange)
         if (previous == null) {
             exchange.hasReservedPlace = takesReserved

@@ -317,6 +317,70 @@ Connections over TCP, TLS and WebSocket stay where they are; a client that conne
 - Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below
   the router's time.
 
+### A CoAP proxy for devices
+
+A server with a [`ForwardProxy`](guide-client-server.md#a-proxy-for-other-servers) sends requests for others, from
+inside your network. Before the first client comes:
+
+- **Read the list in `ProxyTargets` as an attacker would.** Each address in it, on the listed ports, is one that
+  everybody who reaches the proxy can talk to. Take out the router, the gateway's own address in that network and every
+  service that trusts its neighbours with `except(...)`.
+- **For a target with a name, give `within`**, the network it has to be in. Without it, whoever answers for that name in
+  DNS decides where the requests go: loopback, link-local and multicast addresses are refused all the same, but the rest
+  of your network is not.
+- **List every address and name of the proxy in `addresses`**, with every scheme and port. A request to one that is
+  missing is refused. If the policy permits it, the proxy asks itself: then the server's own resources take the client
+  for one inside the network, with the proxy's address. Where TLS ends in front of kcoap, list the address in front,
+  with its secure scheme, and not the plain one behind it. A request may leave out its host or port when they are those
+  it was sent to; with two ports of one scheme, or two IPv4 addresses, the proxy cannot tell which, and answers 4.00.
+- **Behind another proxy or NAT all clients share an address**, and so the 16 places of one client over UDP. An IPv6
+  client is its network, the first 64 bits of the address, as it may use any address in there. Clients on
+  TCP, TLS and WebSocket count per connection. When strangers reach the proxy, limit the connections per address in
+  front of it: kcoap has a limit for all of them only. Observers count per connection too, and over UDP per address and
+  port (`maxObserversPerPeer`, as for the server's own resources).
+- **Set `maxResponseBodySize` to what your devices have**, above all on a slow network. The proxy fetches a body as a
+  whole before the client gets its first block, so one request of a few bytes may cost the devices' network 256 KiB,
+  also when the client asks for one block of it.
+
+| Limit (`ForwardProxyConfig`) | Default | Beyond it |
+|---|---|---|
+| `maxExchanges` | 128 | the oldest request of the client with the most makes room, or the new one gets 5.03. The one that makes room gets 5.03 too, or 5.04 if it is a POST or PATCH that went out: it may have run. Keep it below the server's `maxConcurrentRequests`, so that the proxy's own resources still answer |
+| `maxExchangesPerClient` | 16 | 4.29 |
+| `maxExchangesPerOrigin` | 8 | the same as `maxExchanges`, among the requests to that server. A device that is off holds each for up to 2 minutes, which is what this is for; a fast server behind the proxy wants more |
+| `maxUnverifiedExchanges` | 32 | OSCORE requests over UDP, whose sender could not be checked, get 5.03 or give way. Without `verifiesClientAddresses` every request over UDP is one of these |
+| `maxObservations`, `maxObservationsPerOrigin` | 512, 128 | one that was silent for a day makes room, or else the oldest one of the client with the most, which ends with 5.03. Otherwise the new client gets its answer and no notifications, or 5.03 under OSCORE, where the proxy cannot take "observe" out of the request |
+| `maxUnverifiedObservations` | 128 | the same, for the clients of `maxUnverifiedExchanges`, which never take the place of another one |
+| messages, no setting of its own | a quarter of `maxReservedMessageIdsPerPeer` and of `maxReservedMessageIds` of the upstream endpoint | 4.29 with the time to wait, up to 247 seconds, for a client that has caused so many messages to one server, or to all. Each block is a message. OSCORE requests from addresses that could not be checked have one quarter together, and get 5.03 |
+| `maxResponseBodySize` | 256 KiB | 5.02 |
+
+With these defaults the proxy keeps up to 32 MiB of answers and 32 MiB of notifications, besides the uploads that
+`maxRequestBodySize` and `maxConcurrentTransfers` bound for every server.
+
+**What to count:** `EndpointEvent.LimitReached` with `PROXIED_EXCHANGES`, `PROXIED_EXCHANGES_PER_CLIENT`,
+`PROXIED_EXCHANGES_PER_ORIGIN`, `PROXIED_OBSERVATIONS` and `PROXIED_MESSAGES_PER_CLIENT`; `EndpointEvent.ProxyLoop`,
+where many mean that requests go round in a circle, through a server behind the proxy that asks the proxy again; and
+`proxiedExchanges` and `proxiedObservations` in `CoapServer.stats()`. Why a request was not forwarded is in the log at
+DEBUG, with the host; clients are told 5.05 and nothing else. At that level the log also has the paths that clients ask
+for, as in [every server](logging.md#what-the-levels-follow), except under OSCORE.
+
+**What a forged address can still do.** A client over UDP shows its address before anything is forwarded for it, but not
+one that sends OSCORE messages: it must not act on a question that is not protected. Anybody can write an OSCORE option,
+so a request that is sent with somebody else's address has the server's answer sent there. An answer without
+protection that is much larger than the request becomes a short 5.02, sent once, unless `amplification` is `OFF`. One
+with protection goes on, whatever its size, so a server that answers a replayed message with a large one is of use to
+an attacker. DTLS, or `maxUnverifiedExchanges = 0` where no client uses OSCORE over plain UDP, ends that.
+
+**What the devices see:** one client, the proxy. Their limits for one client hold for everybody behind it. A device with
+kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handshakes of EDHOC in progress
+(`EdhocServer(maxPendingSessionsPerPeer)`), so one client can keep the others from observing or from getting keys. Raise
+both on devices behind a proxy. Clients that observe the same thing without OSCORE need only one place.
+
+**When a device was restarted**, it has forgotten its observers, and over UDP nobody is told. The proxy registers again
+when the next client asks for the same thing after the last notification's Max-Age. The clients that were waiting have to
+[start again](guide-client-server.md#observing-for-good) themselves, as without a proxy.
+
+**To stop**, close the server first and then the upstream endpoint, which is yours.
+
 ## Rotate and revoke keys
 
 kcoap has no expiry of its own for keys and does not renew them by itself (EDHOC_KeyUpdate is not used for OSCORE

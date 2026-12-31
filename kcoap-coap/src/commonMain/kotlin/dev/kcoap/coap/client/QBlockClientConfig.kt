@@ -33,7 +33,7 @@ public enum class QBlockMode {
  * or a Block or Q-Block option of the application's own always uses RFC 7959. Observations
  * ([CoapClient.observe]) use Q-Block like requests (§4.5): every notification body comes in Q-Block2 and is
  * emitted once it is whole, a FETCH body that needs blocks is uploaded in Q-Block1, and the bodies of a
- * Non-confirmable observation are bursts.
+ * Non-confirmable observation are bursts. A client with a [proxy][CoapClientConfig.proxy] uses RFC 7959 for everything.
  *
  * @property mode whether Q-Block is used, and how the client finds out that a server supports it.
  * @property probePath the resource the [QBlockMode.PROBE] probe asks for, with Q-Block2 0/0/16: block 0 of 16

@@ -96,7 +96,7 @@ internal class OuterBlockResponse(
         // Without message security, whose part this is, and with its place: the request it belongs to has one already.
         val opened = endpoint.openExchange(
             exchange.peer, followUp, confirmable = request.type == CoapMessageType.CON, security = null,
-            recognizedOptions = RECOGNIZED_OPTIONS, isForSecurity = true,
+            isRecognized = RECOGNIZED_OPTIONS::contains, isForSecurity = true,
         )
         return endpoint.awaitResponse(opened, endpoint.parameters.exchangeLifetime)
     }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.SelectClause1
 
 /**
  * One request on the wire and the responses it gets, matched by peer [Endpoint] and token
@@ -30,7 +31,8 @@ import kotlinx.coroutines.launch
  * request's delivery ends comes from the link as a [DeliveryOutcome]: an ACK, perhaps with the response
  * piggybacked, a Reset or a timeout over datagrams, or a failure on any link, such as a closed connection.
  * Its [mode] says how responses are handed on: [ResponseMode.Single] ends the
- * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Stream] keeps it open
+ * exchange with the first one, [ResponseMode.Unwanted] without waiting for one, [ResponseMode.Overheard] when nobody
+ * listens any longer, [ResponseMode.Stream] keeps it open
  * for every notification of an observation (RFC 7641 §3.2), and [ResponseMode.Inbox] reports responses and outcomes to
  * the inbox of a Q-Block body, which may get several responses on one token (RFC 9177 §4.3, §4.4).
  *
@@ -58,8 +60,8 @@ internal class ClientExchange(
     val link: PeerLink,
     val token: ByteArray,
     val mode: ResponseMode,
-    /** The critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
-    private val recognizedOptions: Set<Int>,
+    /** Which critical options the caller processes in a response; any other one rejects it ([unrecognizedCritical]). */
+    private val isRecognized: (Int) -> Boolean,
     /** Whether message security is about to protect the request, which [install] says it did. */
     awaitsProtection: Boolean,
     private val log: Logger,
@@ -95,7 +97,7 @@ internal class ClientExchange(
 
     /** The Echo value of [response], which this exchange handed on, for requests over the same security association. */
     fun echoOf(response: CoapMessage): BoundEcho? =
-        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope) }
+        response.options.echo?.let { BoundEcho(it, link, protectedRequest.scope, request?.proxyTarget.orEmpty()) }
 
     /** The request is protected by [protected], or goes unprotected on purpose when null; called before it is sent. */
     fun install(protected: ProtectedRequest?) {
@@ -134,12 +136,12 @@ internal class ClientExchange(
 
     /** Where [ResponseMode.Single] and [ResponseMode.Stream] hand on responses; an inbox exchange has none. */
     private val responses: Channel<CoapMessage>? = when (mode) {
-        ResponseMode.Single, ResponseMode.Unwanted -> Channel(Channel.CONFLATED)
+        ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> Channel(Channel.CONFLATED)
         ResponseMode.Stream -> Channel(OBSERVATION_BUFFER, BufferOverflow.DROP_OLDEST)
         is ResponseMode.Inbox -> null
     }
 
-    override val hearsOfSending: Boolean get() = mode == ResponseMode.Unwanted
+    override val hearsOfSending: Boolean get() = mode == ResponseMode.Unwanted || mode is ResponseMode.Overheard
 
     override suspend fun onOutcome(delivery: Delivery, outcome: DeliveryOutcome) {
         when (outcome) {
@@ -152,7 +154,7 @@ internal class ClientExchange(
                 // Also after a piggybacked response that failed verification: the ACK says that the request arrived.
                 if (mode == ResponseMode.Unwanted) finish()
             }
-            DeliveryOutcome.Sent -> finish()
+            DeliveryOutcome.Sent -> if (mode is ResponseMode.Overheard) mode.wentOut.complete(Unit) else finish()
             DeliveryOutcome.Rejected -> endUnanswered(
                 delivery,
                 CoapException("Request rejected with RST by $peer", CoapException.Reason.RESET),
@@ -240,7 +242,7 @@ internal class ClientExchange(
                 }
             }
         }
-        val unrecognized = inner.options.unrecognizedCritical(recognizedOptions)
+        val unrecognized = inner.options.unrecognizedCritical(isRecognized)
         if (unrecognized.isNotEmpty()) {
             val numbers = unrecognized.joinToString { it.number.toString() }
             // Not logged here: the Reset or the drop that follows logs it once, with this message.
@@ -334,12 +336,14 @@ internal class ClientExchange(
      * drops it.
      */
     suspend fun accept(response: CoapMessage, reservation: ExchangeInbox.Reservation? = null): Boolean {
-        if (!awaitsBlock(response)) settleRequest()
+        val isOlder = isOlderNotification(response)
+        if (isOlder && mode == ResponseMode.Single) return true
+        if (!isOlder && !awaitsBlock(response)) settleRequest()
         if (!isOpen) return true
         log.debug { "Response ${response.code}" }
         hasVerifiedResponse = true
         when (mode) {
-            ResponseMode.Single, ResponseMode.Unwanted -> {
+            ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> {
                 close()
                 responses?.trySend(response)
                 responses?.close()
@@ -387,6 +391,18 @@ internal class ClientExchange(
         return mode is ResponseMode.Inbox && block.number != 0L && delivery?.isConfirmable == true
     }
 
+    /**
+     * Whether [response] is a notification that was on its way when this exchange, a deregistration, took over the
+     * token of the observation (RFC 7641 §3.6). It is no answer to a request that is still queued or not acknowledged,
+     * which has to go on, or the server keeps the observer until its next notification. A [ResponseMode.Stream] hands
+     * it on all the same: there the server may refuse to end the observation
+     * ([dev.kcoap.coap.client.ClientObservation.endWith]).
+     */
+    private fun isOlderNotification(response: CoapMessage): Boolean {
+        val isDeregistering = request?.options?.observe == 1L
+        return isDeregistering && CoapOptions.OBSERVE.number in response.options && delivery?.isDone == false
+    }
+
     /** Ends the exchange after an [Inspection.Rejected] response. */
     suspend fun refuse(cause: CoapException) {
         settleRequest()
@@ -410,6 +426,9 @@ internal class ClientExchange(
     /** The next response, or the failure that closed the exchange. Not for an inbox exchange. */
     suspend fun receiveCatching(): ChannelResult<CoapMessage> = channel().receiveCatching()
 
+    /** Like [receiveCatching], for a `select`. Not for an inbox exchange. */
+    val onReceiveCatching: SelectClause1<ChannelResult<CoapMessage>> get() = channel().onReceiveCatching
+
     /** A response that came already, or the failure that closed the exchange; a failed result when there is none yet. */
     fun tryReceive(): ChannelResult<CoapMessage> = channel().tryReceive()
 
@@ -432,11 +451,11 @@ internal class ClientExchange(
     }
 
     /**
-     * Ends a [ResponseMode.Unwanted] exchange without a response. Its delivery stays with the link, so that a
+     * Ends an exchange whose response nobody wants, or no longer. Its delivery stays with the link, so that a
      * Non-confirmable request holds its NSTART slot for as long as PROBING_RATE asks, though nobody waits for it (RFC
      * 7252 §4.7).
      */
-    private suspend fun finish() {
+    suspend fun finish() {
         if (!isOpen) return
         close()
         responses?.close()

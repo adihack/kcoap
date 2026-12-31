@@ -589,6 +589,10 @@ public final class dev/kcoap/coap/security/ProtectedRequest$DefaultImpls {
 	public static fun getCacheScope (Ldev/kcoap/coap/security/ProtectedRequest;)Ldev/kcoap/coap/security/CacheScope;
 }
 
+public final class dev/kcoap/coap/security/ProxiedOriginKt {
+	public static final fun proxiedOrigin (Ldev/kcoap/coap/CoapMessage;Ldev/kcoap/transport/Endpoint;)Ldev/kcoap/coap/CoapUri;
+}
+
 public abstract class dev/kcoap/coap/security/ResponseVerification {
 	public abstract fun getMessage ()Ldev/kcoap/coap/CoapMessage;
 }

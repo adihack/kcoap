@@ -56,15 +56,15 @@
 3 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/Stamp.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
-5 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
-12 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
+4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
+11 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
 3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClientConfig.kt
 19 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockSupport.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ResponseStore.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/AddressVerification.kt
 7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/BlockwiseServer.kt
-37 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServer.kt
+36 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServer.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServerConfig.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EchoValues.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EntityTags.kt
@@ -162,7 +162,7 @@
 2 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/StackFixture.kt
 13 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/StalledPeerTest.kt
 1 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/TimeSourceContractTest.kt
-2 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/ToySecurity.kt
+1 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/ToySecurity.kt
 4 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/TransferSharesTest.kt
 6 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/TransportBufferTest.kt
 3 max-line-length kcoap-coap/src/commonTest/kotlin/dev/kcoap/coap/TransportCancellationTest.kt
@@ -379,7 +379,6 @@
 1 mixed-condition-operators kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapUri.kt
 1 mixed-condition-operators kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/Attacker.kt
 1 mixed-condition-operators kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/HostileNetwork.kt
-1 mixed-condition-operators kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
 1 mixed-condition-operators kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
 1 mixed-condition-operators kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClientConfig.kt
 1 mixed-condition-operators kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt

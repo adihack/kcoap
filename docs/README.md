@@ -20,7 +20,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 
 | Page | What you find there |
 |---|---|
-| [Client and server guide](guide-client-server.md) | Serving and requesting resources over UDP, TCP and WebSockets, endpoint tuning, Q-Block, message security, tests without a network; every example compiles and runs in the tests |
+| [Client and server guide](guide-client-server.md) | Serving and requesting resources over UDP, TCP and WebSockets, endpoint tuning, a forward proxy, Q-Block, message security, tests without a network; every example compiles and runs in the tests |
 | [Running a server](operating.md) | For who operates one: the limits and what to set them to, which log lines and metrics to alert on, stopping and restarting, OSCORE keys across restarts, proxies and NAT, rotating keys, upgrades |
 | [Logging](logging.md) | Configuring kcoap's logging, sending records to sinks such as a ring buffer, and tracing one component alone |
 | [OSCORE](../kcoap-oscore/README.md) | Security contexts, OSCORE clients and servers, sequence numbers and freshness |
@@ -30,7 +30,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [Android app](../samples/android-consumer/README.md) | A sample app at minSdk 26 with R8, what an app needs, and the API-level findings for kcoap's libraries |
 | [Multiplatform library](../samples/kmp-consumer/README.md) | A sample library for all of kcoap's targets, with a client and a server in common code and tests that run them on each |
 | [Browser page](../samples/js-consumer/README.md) | A sample page with OSCORE over CoAP over WebSockets, keys new for each page load, and the size of its production bundle |
-| [Browsers](architecture.md#browsers) | What runs in a browser, how it reaches UDP devices through a WebSocket proxy, and what WebCrypto lacks |
+| [Browsers](architecture.md#browsers) | What runs in a browser, how it reaches UDP devices through a proxy with WebSockets, and what WebCrypto lacks |
 | [Mobile lifecycle](platforms.md#mobile-lifecycle) | What kcoap does when a phone suspends the app or changes networks, and what the app must do on Android and iOS |
 
 ## Architecture and design decisions
@@ -67,6 +67,7 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [ADR 0023](adr/0023-web-origins.md) | A WebSocket listener accepts web pages of its own origin, and others only from a list of origins |
 | [ADR 0024](adr/0024-kotlin-archives.md) | One Kotlin archive per module for every target but the JVM, within Maven Central's limits |
 | [ADR 0025](adr/0025-post-quantum-in-common-kotlin.md) | ML-KEM and ML-DSA in common Kotlin, in a module of their own; Bouncy Castle stays the advice for the JVM and Android |
+| [ADR 0026](adr/0026-forward-proxy.md) | The forward proxy is kcoap's own server and client, and what it may reach is the application's decision |
 | [ADR 0027](adr/0027-oscore-rederivation.md) | OSCORE with pre-shared keys and no stored state (Appendix B.2); signaling messages stay unprotected |
 | [ADR 0029](adr/0029-cwt-credentials.md) | Tokens (CWT): the receiver's keys decide on the algorithm, and only validated claims authorize |
 

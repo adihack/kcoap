@@ -365,6 +365,7 @@ browsers holding a pre-shared Master Secret, need keys that are new per session:
 | §4.1.3.3 | Proxy-Uri decomposition |
 | §4.1.3.4, §8.2.1, §8.4.1 | Inner Block-wise, and Outer Block-wise of proxies: the CoAP stack does both, above and below this module ([ADR 0022](../docs/adr/0022-outer-blocks.md)). MAX_UNFRAGMENTED_SIZE is `CoapEndpointConfig.maxUnfragmentedSize`: larger messages go in Inner Blocks, and are dropped when a proxy's blocks add up to more |
 | §4.1.3.5 | Observe: Inner and Outer, FETCH / 2.05 outer codes, notification Partial IVs, freshness and replay of notifications. Without Inner Q-Block notifications are taken in strictly increasing Partial IV order. With it, freshness is per body (§4.1.3.5.2): the body whose block holds the highest Partial IV is the freshest, and its other blocks are taken in any order. The notification without a Partial IV counts as the oldest, so once a later one was taken it is dropped |
+| §4.1.3.6 | A request that wants no response says so in an Outer No-Response too when it goes to a proxy, which would keep a place for the answer otherwise |
 | §4.1.3.7 | A message that has an OSCORE option already is not protected again (`OscoreError.ALREADY_PROTECTED`) |
 | §4.2 | Outer Code POST / 2.04 |
 | §5 | COSE_Encrypt0, nonce construction, AAD (Enc_structure over aad_array) |
@@ -428,6 +429,8 @@ error.
   (`InMemoryContextRepositoryTest`).
 - Observations through kcoap-coap's server, over datagrams and connections: they end when their context is removed, replaced
   or expires, or when the policy refuses the client (`OscoreOverLinksTest`).
+- Through kcoap's forward proxy (`OscoreThroughProxyTest`): the Appendix B.1.2 challenge, bodies in blocks, observations
+  of two clients and their deregistration, a client that is gone, requests that want no response, and loss on both sides.
 - The log at TRACE shows no path, query, payload or key of a protected exchange, and nothing an attacker sends is logged
   above DEBUG (`OscoreLoggingTest`).
 - The endpoint fuzzer of kcoap-coap with OSCORE in front (`OscoreEndpointFuzzTest`,

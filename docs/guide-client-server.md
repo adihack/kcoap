@@ -619,6 +619,74 @@ fun secureClient(scope: CoroutineScope, serverCa: X509Certificate, keyStore: Key
 
 What TLS each runtime has is in [platforms.md](platforms.md#tls-support-per-runtime).
 
+## A proxy for other servers
+
+A page in a browser has WebSockets and no UDP, and a device on a local network is out of reach from outside. A **forward
+proxy** (RFC 7252 §5.7.2) stands between: the client names the server it wants, and the proxy asks that one over UDP. A
+`CoapServer` is one when its configuration has a `ForwardProxy`, over whatever transports its clients come:
+
+```kotlin
+suspend fun gateway(scope: CoroutineScope, port: Int, device: String): CoapServer {
+    val proxy = ForwardProxy(
+        addresses = listOf(CoapUri.parse("coap+ws://127.0.0.1:$port")), // all that clients may use
+        policy = ProxyTargets {
+            network("10.20.0.0/16") // the devices in this network, on port 5683
+            except("10.20.0.1") // but not the router
+            server("coap://boiler.example.org", within = "10.30.0.0/16") // one by its name, only in that network
+            server(device) // one by its address, such as "coap://192.0.2.7:5684"
+        },
+        upstream = CoapEndpoint(KtorUdpTransport.bind(), scope), // yours to close, after the server
+        config = ForwardProxyConfig { resolver = DnsEndpointResolver() }, // only for targets with names
+    )
+    val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port)
+    return CoapServer(listOf(listener), scope, CoapServerConfig(proxy = proxy)) {
+        resource("status") { get { CoapResponse.content("up") } } // resources of its own, as in any server
+    }
+}
+
+suspend fun readThroughGateway(scope: CoroutineScope, port: Int, device: String): String {
+    val config = CoapClientConfig { proxy = CoapUri.parse("coap+ws://127.0.0.1:$port") }
+    val client = CoapClient(listOf(KtorWebSocketConnector()), scope, config)
+    val temperature = client.get("$device/temperature").payloadAsText()
+    client.close()
+    return temperature
+}
+```
+
+The client asks for the device's URI as if it reached it. Observing, transfers in blocks, the response cache, OSCORE and
+EDHOC work as without a proxy, and `PeerSecurity` keeps a protection for each server. Over UDP a Non-confirmable `send`
+may be answered with the question for the client's address, which `CoapClient` answers by sending it again. If that
+question is lost, so is the update, and nobody hears of it: send what matters Confirmable.
+
+**Everybody who reaches the proxy reaches what its policy permits**, with the proxy's address and from inside your
+network. So:
+
+- List the devices, not the whole network. A network that is listed includes the router and the proxy's own host, by its
+  address there. `ProxyTargets` permits loopback and link-local addresses only to `server(...)` with the address itself.
+- The devices need [message security](#message-security) of their own. To them every request comes from the proxy, so an
+  access policy that looks at the address lets everybody in.
+- To tell clients apart, write a `ProxyPolicy` that looks at `request.peerIdentity` or `request.peer`, and asks a
+  `ProxyTargets` about the rest. A certificate over TLS gives an identity; OSCORE does not, as it ends at the device.
+- Check the [origins of web pages](#web-pages) as for every WebSocket server.
+- The proxy reads and could change whatever OSCORE does not protect, and what it says itself, such as a 5.04, is not
+  protected either: an OSCORE request then ends with `CoapException.Reason.UNVERIFIED_RESPONSE`.
+
+| The client gets | When |
+|---|---|
+| 5.05 Proxying Not Supported | the policy, or a rule of the proxy, does not permit the server, or its name leads nowhere. It never says which |
+| 5.04 Gateway Timeout | the server did not answer within `requestTimeout` (2 minutes) or the whole answer took longer than `exchangeTimeout` (4 minutes). Or a POST or PATCH went out and then lost its place to another request: whether it ran is not known |
+| 5.02 Bad Gateway | the server refused the request with a Reset, or its answer cannot be passed on, for example because it is larger than `maxResponseBodySize` (256 KiB) |
+| 5.03, 4.29 with Max-Age | the proxy is [at a limit](operating.md#a-coap-proxy-for-devices), or this client is. Also as the last notification, when the observation made room for another client |
+| 4.00 Bad Request | the request leaves out the host or port, and the proxy has several `addresses` that it may have been sent to |
+| 4.01 with Echo | the client came over UDP and has to show that it receives at its address; `CoapClient` answers by itself |
+| 4.02 Bad Option | the request has an option that the proxy does not know and must not pass on, such as Q-Block |
+| 5.08 Hop Limit Reached | it went through too many proxies (RFC 8768); the text names them |
+
+The proxy keeps no responses for other clients, forwards to `coap` servers over UDP only, and speaks no HTTP. It is no
+reverse proxy either: for that, answer in a handler with what a `CoapClient` of yours gets. The reasons are in
+[ADR 0026](adr/0026-forward-proxy.md), and what to look at when you run one in
+[Running a server](operating.md#a-coap-proxy-for-devices).
+
 ## Q-Block (RFC 9177)
 
 Q-Block moves large bodies in bursts of blocks instead of one round trip per block, and recovers lost
@@ -663,6 +731,8 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
   sends one block per ACK. A Non-confirmable body holds one NSTART slot towards the peer while it lasts.
 - **Observe.** Where both sides have Q-Block on, `observe` registers with Q-Block2 and every
   notification comes as a Q-Block2 body, emitted once it is whole.
+- **Behind a proxy** (`CoapClientConfig.proxy`) the client keeps Q-Block off, whatever `mode` says: a proxy that does
+  not know its options has to refuse them (RFC 9177 §4.1).
 - **TCP and WebSockets.** The client keeps Q-Block off there (`onReliableTransports = false`), since
   BERT does the same with fewer messages; the server takes it (`QBlockServerConfig.onReliableTransports`).
 - **OSCORE.** Q-Block under message security is opt-in on both sides: `withMessageSecurity = true` in

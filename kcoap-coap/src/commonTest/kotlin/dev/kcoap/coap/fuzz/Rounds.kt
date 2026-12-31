@@ -21,3 +21,14 @@ internal suspend fun TestScope.connectionsRound(seed: Long) =
 /** The same with somebody on the connections who changes messages in both directions. */
 internal suspend fun TestScope.connectionChangesRound(seed: Long) =
     ConnectionRound(this, seed, clients = 2, attackers = 0, mutates = true).run()
+
+/**
+ * The same as [datagramLossRound] through a proxy, which a bad network, attackers and clients that leave are all hard
+ * on.
+ */
+internal suspend fun TestScope.proxyLossRound(seed: Long) =
+    DatagramRound(this, seed, clients = 2, attackers = 1, mutates = false, isProxied = true).run()
+
+/** The same as [datagramChangesRound] through a proxy, with an attacker. */
+internal suspend fun TestScope.proxyChangesRound(seed: Long) =
+    DatagramRound(this, seed, clients = 2, attackers = 1, mutates = true, isProxied = true).run()

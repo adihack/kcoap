@@ -2,7 +2,6 @@ package dev.kcoap.edhoc.oscore.interop
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
-import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
@@ -125,7 +124,7 @@ class OuterBlockInteropTest {
         // Protected it takes 1151 bytes on the way to the proxy, which can read 1152. On the way to the client the token is
         // longer and a Content-Format joins it, so there it no longer fits. The server would use Inner Blocks near its limit.
         server(contexts, host = loopback, port = UdpDevice.PORT, maxDatagramSize = 1_400)
-        val proxy = LibcoapProxy.start(loopback)
+        val proxy = LibcoapProxy.start(loopback, takesWebSockets = false)
         cleanUps += { proxy.closeKeepingLog(File("build/interop-logs/outer-blocks-proxy.log")) }
         val received = Collections.synchronizedList(mutableListOf<CoapMessage>())
         val recorder = object : MessageInterceptor {
@@ -136,20 +135,21 @@ class OuterBlockInteropTest {
         val protection = OscoreClient(context(sender = 1, recipient = 2))
         val client = CoapClient(
             KtorUdpTransport.bind("127.0.0.1"), scope,
-            CoapClientConfig { security = protection },
+            CoapClientConfig {
+                security = protection
+                this.proxy = proxy.udpUri
+            },
             CoapEndpointConfig { interceptors = listOf(recorder) },
         )
         cleanUps += { client.close() }
-        val gateway = CoapUri(CoapScheme.COAP, "127.0.0.1", proxy.udpPort)
         withTimeout(60.seconds) {
-            while (!runCatching { withTimeout(1.seconds) { client.ping(gateway) } }.getOrDefault(false)) {
+            while (!runCatching { withTimeout(1.seconds) { client.ping(proxy.udpUri) } }.getOrDefault(false)) {
                 delay(200.milliseconds)
             }
             val target = CoapUri(CoapScheme.COAP, loopback, UdpDevice.PORT, listOf("large"))
-            val request = ProxyRoute(gateway).viaProxyScheme(CoapRequest.Builder(CoapCode.GET, target).build())
             received.clear()
 
-            val response = client.request(request)
+            val response = client.get(target)
 
             assertEquals(CoapCode.CONTENT, response.code, proxy.logs())
             assertContentEquals(body(1_134), response.payload)

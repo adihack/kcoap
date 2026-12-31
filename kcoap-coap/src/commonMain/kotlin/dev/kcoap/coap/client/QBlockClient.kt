@@ -870,7 +870,7 @@ internal class QBlockClient(private val client: CoapClient) {
             val exchange = client.openExchange(
                 peer, message, confirmable, ResponseMode.Inbox(inbox),
                 pacing = if (lease != null) Pacing.Body(lease) else Pacing.PerMessage,
-                recognizedOptions = RECOGNIZED_OPTIONS,
+                isRecognized = RECOGNIZED_OPTIONS::contains,
                 echo = echo,
                 security = security,
             )

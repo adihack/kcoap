@@ -98,6 +98,11 @@ abstract fun interface dev.kcoap.coap.stack/TokenGenerator { // dev.kcoap.coap.s
     }
 }
 
+abstract interface dev.kcoap.coap.server/ProxyPolicy { // dev.kcoap.coap.server/ProxyPolicy|null[0]
+    abstract suspend fun permitsAddress(dev.kcoap.coap.server/ProxyRequest, dev.kcoap.transport/Endpoint.Udp): kotlin/Boolean // dev.kcoap.coap.server/ProxyPolicy.permitsAddress|permitsAddress(dev.kcoap.coap.server.ProxyRequest;dev.kcoap.transport.Endpoint.Udp){}[0]
+    abstract suspend fun permitsTarget(dev.kcoap.coap.server/ProxyRequest): kotlin/Boolean // dev.kcoap.coap.server/ProxyPolicy.permitsTarget|permitsTarget(dev.kcoap.coap.server.ProxyRequest){}[0]
+}
+
 abstract interface dev.kcoap.coap.stack/MessageInterceptor { // dev.kcoap.coap.stack/MessageInterceptor|null[0]
     open fun onReceive(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.stack/MessageInterceptor.onReceive|onReceive(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapMessage){}[0]
     open fun onSend(dev.kcoap.transport/Endpoint, dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage? // dev.kcoap.coap.stack/MessageInterceptor.onSend|onSend(dev.kcoap.transport.Endpoint;dev.kcoap.coap.CoapMessage){}[0]
@@ -198,6 +203,11 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             enum entry PENDING_CONNECTIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_CONNECTIONS|null[0]
             enum entry PENDING_PONGS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_PONGS|null[0]
             enum entry PENDING_REFUSALS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PENDING_REFUSALS|null[0]
+            enum entry PROXIED_EXCHANGES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES|null[0]
+            enum entry PROXIED_EXCHANGES_PER_CLIENT // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES_PER_CLIENT|null[0]
+            enum entry PROXIED_EXCHANGES_PER_ORIGIN // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_EXCHANGES_PER_ORIGIN|null[0]
+            enum entry PROXIED_MESSAGES_PER_CLIENT // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_MESSAGES_PER_CLIENT|null[0]
+            enum entry PROXIED_OBSERVATIONS // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.PROXIED_OBSERVATIONS|null[0]
             enum entry VERIFIED_ADDRESSES // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.VERIFIED_ADDRESSES|null[0]
 
             final val entries // dev.kcoap.coap.stack/EndpointEvent.LimitReached.Limit.entries|#static{}entries[0]
@@ -310,6 +320,15 @@ sealed interface dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/En
             final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.peer.<get-peer>|<get-peer>(){}[0]
 
         final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.PartialBodyDropped.toString|toString(){}[0]
+    }
+
+    final class ProxyLoop : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop|null[0]
+        final val detail // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop.detail.<get-detail>|<get-detail>(){}[0]
+        final val peer // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop.peer|{}peer[0]
+            final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop.peer.<get-peer>|<get-peer>(){}[0]
+
+        final fun toString(): kotlin/String // dev.kcoap.coap.stack/EndpointEvent.ProxyLoop.toString|toString(){}[0]
     }
 
     final class QBlockFallback : dev.kcoap.coap.stack/EndpointEvent { // dev.kcoap.coap.stack/EndpointEvent.QBlockFallback|null[0]
@@ -552,6 +571,8 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final fun <get-observeCancellation>(): dev.kcoap.coap.client/ObserveCancellation // dev.kcoap.coap.client/CoapClientConfig.observeCancellation.<get-observeCancellation>|<get-observeCancellation>(){}[0]
     final val preferredBlockSize // dev.kcoap.coap.client/CoapClientConfig.preferredBlockSize|{}preferredBlockSize[0]
         final fun <get-preferredBlockSize>(): kotlin/Int? // dev.kcoap.coap.client/CoapClientConfig.preferredBlockSize.<get-preferredBlockSize>|<get-preferredBlockSize>(){}[0]
+    final val proxy // dev.kcoap.coap.client/CoapClientConfig.proxy|{}proxy[0]
+        final fun <get-proxy>(): dev.kcoap.coap/CoapUri? // dev.kcoap.coap.client/CoapClientConfig.proxy.<get-proxy>|<get-proxy>(){}[0]
     final val qBlock // dev.kcoap.coap.client/CoapClientConfig.qBlock|{}qBlock[0]
         final fun <get-qBlock>(): dev.kcoap.coap.client/QBlockClientConfig // dev.kcoap.coap.client/CoapClientConfig.qBlock.<get-qBlock>|<get-qBlock>(){}[0]
     final val requestTimeout // dev.kcoap.coap.client/CoapClientConfig.requestTimeout|{}requestTimeout[0]
@@ -583,6 +604,9 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final var preferredBlockSize // dev.kcoap.coap.client/CoapClientConfig.Builder.preferredBlockSize|{}preferredBlockSize[0]
             final fun <get-preferredBlockSize>(): kotlin/Int? // dev.kcoap.coap.client/CoapClientConfig.Builder.preferredBlockSize.<get-preferredBlockSize>|<get-preferredBlockSize>(){}[0]
             final fun <set-preferredBlockSize>(kotlin/Int?) // dev.kcoap.coap.client/CoapClientConfig.Builder.preferredBlockSize.<set-preferredBlockSize>|<set-preferredBlockSize>(kotlin.Int?){}[0]
+        final var proxy // dev.kcoap.coap.client/CoapClientConfig.Builder.proxy|{}proxy[0]
+            final fun <get-proxy>(): dev.kcoap.coap/CoapUri? // dev.kcoap.coap.client/CoapClientConfig.Builder.proxy.<get-proxy>|<get-proxy>(){}[0]
+            final fun <set-proxy>(dev.kcoap.coap/CoapUri?) // dev.kcoap.coap.client/CoapClientConfig.Builder.proxy.<set-proxy>|<set-proxy>(dev.kcoap.coap.CoapUri?){}[0]
         final var qBlock // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock|{}qBlock[0]
             final fun <get-qBlock>(): dev.kcoap.coap.client/QBlockClientConfig // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock.<get-qBlock>|<get-qBlock>(){}[0]
             final fun <set-qBlock>(dev.kcoap.coap.client/QBlockClientConfig) // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock.<set-qBlock>|<set-qBlock>(dev.kcoap.coap.client.QBlockClientConfig){}[0]
@@ -709,7 +733,7 @@ final class dev.kcoap.coap.server/CoapServer { // dev.kcoap.coap.server/CoapServ
 }
 
 final class dev.kcoap.coap.server/CoapServerConfig { // dev.kcoap.coap.server/CoapServerConfig|null[0]
-    constructor <init>(dev.kcoap.coap.security/ServerMessageSecurity? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kcoap.coap.server/AmplificationPolicy = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., dev.kcoap.coap.server/QBlockServerConfig = ..., dev.kcoap.coap.server/AccessPolicy = ...) // dev.kcoap.coap.server/CoapServerConfig.<init>|<init>(dev.kcoap.coap.security.ServerMessageSecurity?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;dev.kcoap.coap.server.AmplificationPolicy;kotlin.Int;kotlin.Int;kotlin.time.Duration;dev.kcoap.coap.server.QBlockServerConfig;dev.kcoap.coap.server.AccessPolicy){}[0]
+    constructor <init>(dev.kcoap.coap.security/ServerMessageSecurity? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kcoap.coap.server/AmplificationPolicy = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., dev.kcoap.coap.server/QBlockServerConfig = ..., dev.kcoap.coap.server/AccessPolicy = ..., dev.kcoap.coap.server/ForwardProxy? = ...) // dev.kcoap.coap.server/CoapServerConfig.<init>|<init>(dev.kcoap.coap.security.ServerMessageSecurity?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;dev.kcoap.coap.server.AmplificationPolicy;kotlin.Int;kotlin.Int;kotlin.time.Duration;dev.kcoap.coap.server.QBlockServerConfig;dev.kcoap.coap.server.AccessPolicy;dev.kcoap.coap.server.ForwardProxy?){}[0]
 
     final val amplification // dev.kcoap.coap.server/CoapServerConfig.amplification|{}amplification[0]
         final fun <get-amplification>(): dev.kcoap.coap.server/AmplificationPolicy // dev.kcoap.coap.server/CoapServerConfig.amplification.<get-amplification>|<get-amplification>(){}[0]
@@ -737,6 +761,8 @@ final class dev.kcoap.coap.server/CoapServerConfig { // dev.kcoap.coap.server/Co
         final fun <get-maxVerifiedAddresses>(): kotlin/Int // dev.kcoap.coap.server/CoapServerConfig.maxVerifiedAddresses.<get-maxVerifiedAddresses>|<get-maxVerifiedAddresses>(){}[0]
     final val nonConfirmableNotificationInterval // dev.kcoap.coap.server/CoapServerConfig.nonConfirmableNotificationInterval|{}nonConfirmableNotificationInterval[0]
         final fun <get-nonConfirmableNotificationInterval>(): kotlin.time/Duration // dev.kcoap.coap.server/CoapServerConfig.nonConfirmableNotificationInterval.<get-nonConfirmableNotificationInterval>|<get-nonConfirmableNotificationInterval>(){}[0]
+    final val proxy // dev.kcoap.coap.server/CoapServerConfig.proxy|{}proxy[0]
+        final fun <get-proxy>(): dev.kcoap.coap.server/ForwardProxy? // dev.kcoap.coap.server/CoapServerConfig.proxy.<get-proxy>|<get-proxy>(){}[0]
     final val qBlock // dev.kcoap.coap.server/CoapServerConfig.qBlock|{}qBlock[0]
         final fun <get-qBlock>(): dev.kcoap.coap.server/QBlockServerConfig // dev.kcoap.coap.server/CoapServerConfig.qBlock.<get-qBlock>|<get-qBlock>(){}[0]
     final val security // dev.kcoap.coap.server/CoapServerConfig.security|{}security[0]
@@ -766,6 +792,141 @@ final class dev.kcoap.coap.server/CoapServerConfig { // dev.kcoap.coap.server/Co
 
         final val DEFAULT_VERIFIED_ADDRESS_LIFETIME // dev.kcoap.coap.server/CoapServerConfig.Companion.DEFAULT_VERIFIED_ADDRESS_LIFETIME|{}DEFAULT_VERIFIED_ADDRESS_LIFETIME[0]
             final fun <get-DEFAULT_VERIFIED_ADDRESS_LIFETIME>(): kotlin.time/Duration // dev.kcoap.coap.server/CoapServerConfig.Companion.DEFAULT_VERIFIED_ADDRESS_LIFETIME.<get-DEFAULT_VERIFIED_ADDRESS_LIFETIME>|<get-DEFAULT_VERIFIED_ADDRESS_LIFETIME>(){}[0]
+    }
+}
+
+final class dev.kcoap.coap.server/ForwardProxy { // dev.kcoap.coap.server/ForwardProxy|null[0]
+    constructor <init>(kotlin.collections/List<dev.kcoap.coap/CoapUri>, dev.kcoap.coap.server/ProxyPolicy, dev.kcoap.coap.stack/CoapEndpoint, dev.kcoap.coap.server/ForwardProxyConfig = ...) // dev.kcoap.coap.server/ForwardProxy.<init>|<init>(kotlin.collections.List<dev.kcoap.coap.CoapUri>;dev.kcoap.coap.server.ProxyPolicy;dev.kcoap.coap.stack.CoapEndpoint;dev.kcoap.coap.server.ForwardProxyConfig){}[0]
+
+    final val addresses // dev.kcoap.coap.server/ForwardProxy.addresses|{}addresses[0]
+        final fun <get-addresses>(): kotlin.collections/List<dev.kcoap.coap/CoapUri> // dev.kcoap.coap.server/ForwardProxy.addresses.<get-addresses>|<get-addresses>(){}[0]
+    final val config // dev.kcoap.coap.server/ForwardProxy.config|{}config[0]
+        final fun <get-config>(): dev.kcoap.coap.server/ForwardProxyConfig // dev.kcoap.coap.server/ForwardProxy.config.<get-config>|<get-config>(){}[0]
+    final val policy // dev.kcoap.coap.server/ForwardProxy.policy|{}policy[0]
+        final fun <get-policy>(): dev.kcoap.coap.server/ProxyPolicy // dev.kcoap.coap.server/ForwardProxy.policy.<get-policy>|<get-policy>(){}[0]
+    final val upstream // dev.kcoap.coap.server/ForwardProxy.upstream|{}upstream[0]
+        final fun <get-upstream>(): dev.kcoap.coap.stack/CoapEndpoint // dev.kcoap.coap.server/ForwardProxy.upstream.<get-upstream>|<get-upstream>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ForwardProxy.toString|toString(){}[0]
+}
+
+final class dev.kcoap.coap.server/ForwardProxyConfig { // dev.kcoap.coap.server/ForwardProxyConfig|null[0]
+    final val exchangeTimeout // dev.kcoap.coap.server/ForwardProxyConfig.exchangeTimeout|{}exchangeTimeout[0]
+        final fun <get-exchangeTimeout>(): kotlin.time/Duration // dev.kcoap.coap.server/ForwardProxyConfig.exchangeTimeout.<get-exchangeTimeout>|<get-exchangeTimeout>(){}[0]
+    final val initialHopLimit // dev.kcoap.coap.server/ForwardProxyConfig.initialHopLimit|{}initialHopLimit[0]
+        final fun <get-initialHopLimit>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.initialHopLimit.<get-initialHopLimit>|<get-initialHopLimit>(){}[0]
+    final val maxExchanges // dev.kcoap.coap.server/ForwardProxyConfig.maxExchanges|{}maxExchanges[0]
+        final fun <get-maxExchanges>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxExchanges.<get-maxExchanges>|<get-maxExchanges>(){}[0]
+    final val maxExchangesPerClient // dev.kcoap.coap.server/ForwardProxyConfig.maxExchangesPerClient|{}maxExchangesPerClient[0]
+        final fun <get-maxExchangesPerClient>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxExchangesPerClient.<get-maxExchangesPerClient>|<get-maxExchangesPerClient>(){}[0]
+    final val maxExchangesPerOrigin // dev.kcoap.coap.server/ForwardProxyConfig.maxExchangesPerOrigin|{}maxExchangesPerOrigin[0]
+        final fun <get-maxExchangesPerOrigin>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxExchangesPerOrigin.<get-maxExchangesPerOrigin>|<get-maxExchangesPerOrigin>(){}[0]
+    final val maxObservations // dev.kcoap.coap.server/ForwardProxyConfig.maxObservations|{}maxObservations[0]
+        final fun <get-maxObservations>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxObservations.<get-maxObservations>|<get-maxObservations>(){}[0]
+    final val maxObservationsPerOrigin // dev.kcoap.coap.server/ForwardProxyConfig.maxObservationsPerOrigin|{}maxObservationsPerOrigin[0]
+        final fun <get-maxObservationsPerOrigin>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxObservationsPerOrigin.<get-maxObservationsPerOrigin>|<get-maxObservationsPerOrigin>(){}[0]
+    final val maxResponseBodySize // dev.kcoap.coap.server/ForwardProxyConfig.maxResponseBodySize|{}maxResponseBodySize[0]
+        final fun <get-maxResponseBodySize>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxResponseBodySize.<get-maxResponseBodySize>|<get-maxResponseBodySize>(){}[0]
+    final val maxUnverifiedExchanges // dev.kcoap.coap.server/ForwardProxyConfig.maxUnverifiedExchanges|{}maxUnverifiedExchanges[0]
+        final fun <get-maxUnverifiedExchanges>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxUnverifiedExchanges.<get-maxUnverifiedExchanges>|<get-maxUnverifiedExchanges>(){}[0]
+    final val maxUnverifiedObservations // dev.kcoap.coap.server/ForwardProxyConfig.maxUnverifiedObservations|{}maxUnverifiedObservations[0]
+        final fun <get-maxUnverifiedObservations>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.maxUnverifiedObservations.<get-maxUnverifiedObservations>|<get-maxUnverifiedObservations>(){}[0]
+    final val name // dev.kcoap.coap.server/ForwardProxyConfig.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // dev.kcoap.coap.server/ForwardProxyConfig.name.<get-name>|<get-name>(){}[0]
+    final val requestTimeout // dev.kcoap.coap.server/ForwardProxyConfig.requestTimeout|{}requestTimeout[0]
+        final fun <get-requestTimeout>(): kotlin.time/Duration // dev.kcoap.coap.server/ForwardProxyConfig.requestTimeout.<get-requestTimeout>|<get-requestTimeout>(){}[0]
+    final val resolver // dev.kcoap.coap.server/ForwardProxyConfig.resolver|{}resolver[0]
+        final fun <get-resolver>(): dev.kcoap.coap.client/EndpointResolver // dev.kcoap.coap.server/ForwardProxyConfig.resolver.<get-resolver>|<get-resolver>(){}[0]
+    final val verifiesClientAddresses // dev.kcoap.coap.server/ForwardProxyConfig.verifiesClientAddresses|{}verifiesClientAddresses[0]
+        final fun <get-verifiesClientAddresses>(): kotlin/Boolean // dev.kcoap.coap.server/ForwardProxyConfig.verifiesClientAddresses.<get-verifiesClientAddresses>|<get-verifiesClientAddresses>(){}[0]
+
+    final fun toBuilder(): dev.kcoap.coap.server/ForwardProxyConfig.Builder // dev.kcoap.coap.server/ForwardProxyConfig.toBuilder|toBuilder(){}[0]
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ForwardProxyConfig.toString|toString(){}[0]
+
+    final class Builder { // dev.kcoap.coap.server/ForwardProxyConfig.Builder|null[0]
+        constructor <init>() // dev.kcoap.coap.server/ForwardProxyConfig.Builder.<init>|<init>(){}[0]
+
+        final var exchangeTimeout // dev.kcoap.coap.server/ForwardProxyConfig.Builder.exchangeTimeout|{}exchangeTimeout[0]
+            final fun <get-exchangeTimeout>(): kotlin.time/Duration // dev.kcoap.coap.server/ForwardProxyConfig.Builder.exchangeTimeout.<get-exchangeTimeout>|<get-exchangeTimeout>(){}[0]
+            final fun <set-exchangeTimeout>(kotlin.time/Duration) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.exchangeTimeout.<set-exchangeTimeout>|<set-exchangeTimeout>(kotlin.time.Duration){}[0]
+        final var initialHopLimit // dev.kcoap.coap.server/ForwardProxyConfig.Builder.initialHopLimit|{}initialHopLimit[0]
+            final fun <get-initialHopLimit>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.initialHopLimit.<get-initialHopLimit>|<get-initialHopLimit>(){}[0]
+            final fun <set-initialHopLimit>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.initialHopLimit.<set-initialHopLimit>|<set-initialHopLimit>(kotlin.Int){}[0]
+        final var maxExchanges // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchanges|{}maxExchanges[0]
+            final fun <get-maxExchanges>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchanges.<get-maxExchanges>|<get-maxExchanges>(){}[0]
+            final fun <set-maxExchanges>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchanges.<set-maxExchanges>|<set-maxExchanges>(kotlin.Int){}[0]
+        final var maxExchangesPerClient // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerClient|{}maxExchangesPerClient[0]
+            final fun <get-maxExchangesPerClient>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerClient.<get-maxExchangesPerClient>|<get-maxExchangesPerClient>(){}[0]
+            final fun <set-maxExchangesPerClient>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerClient.<set-maxExchangesPerClient>|<set-maxExchangesPerClient>(kotlin.Int){}[0]
+        final var maxExchangesPerOrigin // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerOrigin|{}maxExchangesPerOrigin[0]
+            final fun <get-maxExchangesPerOrigin>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerOrigin.<get-maxExchangesPerOrigin>|<get-maxExchangesPerOrigin>(){}[0]
+            final fun <set-maxExchangesPerOrigin>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxExchangesPerOrigin.<set-maxExchangesPerOrigin>|<set-maxExchangesPerOrigin>(kotlin.Int){}[0]
+        final var maxObservations // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservations|{}maxObservations[0]
+            final fun <get-maxObservations>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservations.<get-maxObservations>|<get-maxObservations>(){}[0]
+            final fun <set-maxObservations>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservations.<set-maxObservations>|<set-maxObservations>(kotlin.Int){}[0]
+        final var maxObservationsPerOrigin // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservationsPerOrigin|{}maxObservationsPerOrigin[0]
+            final fun <get-maxObservationsPerOrigin>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservationsPerOrigin.<get-maxObservationsPerOrigin>|<get-maxObservationsPerOrigin>(){}[0]
+            final fun <set-maxObservationsPerOrigin>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxObservationsPerOrigin.<set-maxObservationsPerOrigin>|<set-maxObservationsPerOrigin>(kotlin.Int){}[0]
+        final var maxResponseBodySize // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxResponseBodySize|{}maxResponseBodySize[0]
+            final fun <get-maxResponseBodySize>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxResponseBodySize.<get-maxResponseBodySize>|<get-maxResponseBodySize>(){}[0]
+            final fun <set-maxResponseBodySize>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxResponseBodySize.<set-maxResponseBodySize>|<set-maxResponseBodySize>(kotlin.Int){}[0]
+        final var maxUnverifiedExchanges // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedExchanges|{}maxUnverifiedExchanges[0]
+            final fun <get-maxUnverifiedExchanges>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedExchanges.<get-maxUnverifiedExchanges>|<get-maxUnverifiedExchanges>(){}[0]
+            final fun <set-maxUnverifiedExchanges>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedExchanges.<set-maxUnverifiedExchanges>|<set-maxUnverifiedExchanges>(kotlin.Int){}[0]
+        final var maxUnverifiedObservations // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedObservations|{}maxUnverifiedObservations[0]
+            final fun <get-maxUnverifiedObservations>(): kotlin/Int // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedObservations.<get-maxUnverifiedObservations>|<get-maxUnverifiedObservations>(){}[0]
+            final fun <set-maxUnverifiedObservations>(kotlin/Int) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.maxUnverifiedObservations.<set-maxUnverifiedObservations>|<set-maxUnverifiedObservations>(kotlin.Int){}[0]
+        final var name // dev.kcoap.coap.server/ForwardProxyConfig.Builder.name|{}name[0]
+            final fun <get-name>(): kotlin/String? // dev.kcoap.coap.server/ForwardProxyConfig.Builder.name.<get-name>|<get-name>(){}[0]
+            final fun <set-name>(kotlin/String?) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.name.<set-name>|<set-name>(kotlin.String?){}[0]
+        final var requestTimeout // dev.kcoap.coap.server/ForwardProxyConfig.Builder.requestTimeout|{}requestTimeout[0]
+            final fun <get-requestTimeout>(): kotlin.time/Duration // dev.kcoap.coap.server/ForwardProxyConfig.Builder.requestTimeout.<get-requestTimeout>|<get-requestTimeout>(){}[0]
+            final fun <set-requestTimeout>(kotlin.time/Duration) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.requestTimeout.<set-requestTimeout>|<set-requestTimeout>(kotlin.time.Duration){}[0]
+        final var resolver // dev.kcoap.coap.server/ForwardProxyConfig.Builder.resolver|{}resolver[0]
+            final fun <get-resolver>(): dev.kcoap.coap.client/EndpointResolver // dev.kcoap.coap.server/ForwardProxyConfig.Builder.resolver.<get-resolver>|<get-resolver>(){}[0]
+            final fun <set-resolver>(dev.kcoap.coap.client/EndpointResolver) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.resolver.<set-resolver>|<set-resolver>(dev.kcoap.coap.client.EndpointResolver){}[0]
+        final var verifiesClientAddresses // dev.kcoap.coap.server/ForwardProxyConfig.Builder.verifiesClientAddresses|{}verifiesClientAddresses[0]
+            final fun <get-verifiesClientAddresses>(): kotlin/Boolean // dev.kcoap.coap.server/ForwardProxyConfig.Builder.verifiesClientAddresses.<get-verifiesClientAddresses>|<get-verifiesClientAddresses>(){}[0]
+            final fun <set-verifiesClientAddresses>(kotlin/Boolean) // dev.kcoap.coap.server/ForwardProxyConfig.Builder.verifiesClientAddresses.<set-verifiesClientAddresses>|<set-verifiesClientAddresses>(kotlin.Boolean){}[0]
+
+        final fun build(): dev.kcoap.coap.server/ForwardProxyConfig // dev.kcoap.coap.server/ForwardProxyConfig.Builder.build|build(){}[0]
+    }
+
+    final object Companion { // dev.kcoap.coap.server/ForwardProxyConfig.Companion|null[0]
+        final val Default // dev.kcoap.coap.server/ForwardProxyConfig.Companion.Default|{}Default[0]
+            final fun <get-Default>(): dev.kcoap.coap.server/ForwardProxyConfig // dev.kcoap.coap.server/ForwardProxyConfig.Companion.Default.<get-Default>|<get-Default>(){}[0]
+    }
+}
+
+final class dev.kcoap.coap.server/ProxyRequest { // dev.kcoap.coap.server/ProxyRequest|null[0]
+    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.transport/Endpoint, dev.kcoap.transport/PeerIdentity, kotlin/Boolean) // dev.kcoap.coap.server/ProxyRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.transport.Endpoint;dev.kcoap.transport.PeerIdentity;kotlin.Boolean){}[0]
+
+    final val hasOscore // dev.kcoap.coap.server/ProxyRequest.hasOscore|{}hasOscore[0]
+        final fun <get-hasOscore>(): kotlin/Boolean // dev.kcoap.coap.server/ProxyRequest.hasOscore.<get-hasOscore>|<get-hasOscore>(){}[0]
+    final val method // dev.kcoap.coap.server/ProxyRequest.method|{}method[0]
+        final fun <get-method>(): dev.kcoap.coap/CoapCode // dev.kcoap.coap.server/ProxyRequest.method.<get-method>|<get-method>(){}[0]
+    final val peer // dev.kcoap.coap.server/ProxyRequest.peer|{}peer[0]
+        final fun <get-peer>(): dev.kcoap.transport/Endpoint // dev.kcoap.coap.server/ProxyRequest.peer.<get-peer>|<get-peer>(){}[0]
+    final val peerIdentity // dev.kcoap.coap.server/ProxyRequest.peerIdentity|{}peerIdentity[0]
+        final fun <get-peerIdentity>(): dev.kcoap.transport/PeerIdentity // dev.kcoap.coap.server/ProxyRequest.peerIdentity.<get-peerIdentity>|<get-peerIdentity>(){}[0]
+    final val target // dev.kcoap.coap.server/ProxyRequest.target|{}target[0]
+        final fun <get-target>(): dev.kcoap.coap/CoapUri // dev.kcoap.coap.server/ProxyRequest.target.<get-target>|<get-target>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ProxyRequest.toString|toString(){}[0]
+}
+
+final class dev.kcoap.coap.server/ProxyTargets : dev.kcoap.coap.server/ProxyPolicy { // dev.kcoap.coap.server/ProxyTargets|null[0]
+    final fun toString(): kotlin/String // dev.kcoap.coap.server/ProxyTargets.toString|toString(){}[0]
+    final suspend fun permitsAddress(dev.kcoap.coap.server/ProxyRequest, dev.kcoap.transport/Endpoint.Udp): kotlin/Boolean // dev.kcoap.coap.server/ProxyTargets.permitsAddress|permitsAddress(dev.kcoap.coap.server.ProxyRequest;dev.kcoap.transport.Endpoint.Udp){}[0]
+    final suspend fun permitsTarget(dev.kcoap.coap.server/ProxyRequest): kotlin/Boolean // dev.kcoap.coap.server/ProxyTargets.permitsTarget|permitsTarget(dev.kcoap.coap.server.ProxyRequest){}[0]
+
+    final class Builder { // dev.kcoap.coap.server/ProxyTargets.Builder|null[0]
+        constructor <init>() // dev.kcoap.coap.server/ProxyTargets.Builder.<init>|<init>(){}[0]
+
+        final fun build(): dev.kcoap.coap.server/ProxyTargets // dev.kcoap.coap.server/ProxyTargets.Builder.build|build(){}[0]
+        final fun except(kotlin/String): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.except|except(kotlin.String){}[0]
+        final fun network(kotlin/String, kotlin.ranges/IntRange = ...): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.network|network(kotlin.String;kotlin.ranges.IntRange){}[0]
+        final fun server(kotlin/String, kotlin/String? = ...): dev.kcoap.coap.server/ProxyTargets.Builder // dev.kcoap.coap.server/ProxyTargets.Builder.server|server(kotlin.String;kotlin.String?){}[0]
     }
 }
 
@@ -902,6 +1063,10 @@ final class dev.kcoap.coap.server/ServerStats { // dev.kcoap.coap.server/ServerS
         final fun <get-block2Transfers>(): kotlin/Int // dev.kcoap.coap.server/ServerStats.block2Transfers.<get-block2Transfers>|<get-block2Transfers>(){}[0]
     final val observers // dev.kcoap.coap.server/ServerStats.observers|{}observers[0]
         final fun <get-observers>(): kotlin/Int // dev.kcoap.coap.server/ServerStats.observers.<get-observers>|<get-observers>(){}[0]
+    final val proxiedExchanges // dev.kcoap.coap.server/ServerStats.proxiedExchanges|{}proxiedExchanges[0]
+        final fun <get-proxiedExchanges>(): kotlin/Int // dev.kcoap.coap.server/ServerStats.proxiedExchanges.<get-proxiedExchanges>|<get-proxiedExchanges>(){}[0]
+    final val proxiedObservations // dev.kcoap.coap.server/ServerStats.proxiedObservations|{}proxiedObservations[0]
+        final fun <get-proxiedObservations>(): kotlin/Int // dev.kcoap.coap.server/ServerStats.proxiedObservations.<get-proxiedObservations>|<get-proxiedObservations>(){}[0]
     final val qBlock1Bodies // dev.kcoap.coap.server/ServerStats.qBlock1Bodies|{}qBlock1Bodies[0]
         final fun <get-qBlock1Bodies>(): kotlin/Int // dev.kcoap.coap.server/ServerStats.qBlock1Bodies.<get-qBlock1Bodies>|<get-qBlock1Bodies>(){}[0]
     final val qBlock2Bodies // dev.kcoap.coap.server/ServerStats.qBlock2Bodies|{}qBlock2Bodies[0]
@@ -1205,4 +1370,6 @@ final class dev.kcoap.coap.stack/TransmissionParameters { // dev.kcoap.coap.stac
 
 final fun (dev.kcoap.coap.stack/EndpointEventListener).dev.kcoap.coap.stack/plus(dev.kcoap.coap.stack/EndpointEventListener): dev.kcoap.coap.stack/EndpointEventListener // dev.kcoap.coap.stack/plus|plus@dev.kcoap.coap.stack.EndpointEventListener(dev.kcoap.coap.stack.EndpointEventListener){}[0]
 final fun dev.kcoap.coap.client/CoapClientConfig(kotlin/Function1<dev.kcoap.coap.client/CoapClientConfig.Builder, kotlin/Unit>): dev.kcoap.coap.client/CoapClientConfig // dev.kcoap.coap.client/CoapClientConfig|CoapClientConfig(kotlin.Function1<dev.kcoap.coap.client.CoapClientConfig.Builder,kotlin.Unit>){}[0]
+final fun dev.kcoap.coap.server/ForwardProxyConfig(kotlin/Function1<dev.kcoap.coap.server/ForwardProxyConfig.Builder, kotlin/Unit>): dev.kcoap.coap.server/ForwardProxyConfig // dev.kcoap.coap.server/ForwardProxyConfig|ForwardProxyConfig(kotlin.Function1<dev.kcoap.coap.server.ForwardProxyConfig.Builder,kotlin.Unit>){}[0]
+final fun dev.kcoap.coap.server/ProxyTargets(kotlin/Function1<dev.kcoap.coap.server/ProxyTargets.Builder, kotlin/Unit>): dev.kcoap.coap.server/ProxyTargets // dev.kcoap.coap.server/ProxyTargets|ProxyTargets(kotlin.Function1<dev.kcoap.coap.server.ProxyTargets.Builder,kotlin.Unit>){}[0]
 final fun dev.kcoap.coap.stack/CoapEndpointConfig(kotlin/Function1<dev.kcoap.coap.stack/CoapEndpointConfig.Builder, kotlin/Unit>): dev.kcoap.coap.stack/CoapEndpointConfig // dev.kcoap.coap.stack/CoapEndpointConfig|CoapEndpointConfig(kotlin.Function1<dev.kcoap.coap.stack.CoapEndpointConfig.Builder,kotlin.Unit>){}[0]

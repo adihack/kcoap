@@ -83,7 +83,8 @@ class StatsTest {
         }
         val client = fixture.client(CoapClientConfig { preferredBlockSize = 64 })
         assertEquals(
-            "ServerStats(observers=0, block1Transfers=0, block2Transfers=0, qBlock1Bodies=0, qBlock2Bodies=0)",
+            "ServerStats(observers=0, block1Transfers=0, block2Transfers=0, qBlock1Bodies=0, qBlock2Bodies=0, " +
+                "proxiedExchanges=0, proxiedObservations=0)",
             server.stats().toString(),
         )
 

@@ -292,6 +292,7 @@ class EchoReuseTest {
         val fixture = StackFixture(this)
         val endpoint = fixture.endpoint()
         val memory = EchoMemory()
+        val request = CoapMessage.request(CoapCode.GET)
         fun peer(number: Int) = Endpoint.Udp("192.0.2.${number + 1}", 5683)
         suspend fun keep(number: Int, value: Int, scope: CacheScope? = CacheScope.Unprotected) =
             memory.keep(BoundEcho(byteArrayOf(value.toByte()), endpoint.datagramLinkTo(peer(number)), scope))
@@ -299,14 +300,14 @@ class EchoReuseTest {
         keep(0, 1)
         keep(0, 2)
         assertEquals(1, memory.size)
-        assertEquals(2, memory.take(peer(0))?.value?.single())
-        assertNull(memory.take(peer(0)), "taken once")
+        assertEquals(2, memory.take(peer(0), request)?.value?.single())
+        assertNull(memory.take(peer(0), request), "taken once")
         keep(0, 3, scope = null)
         assertEquals(0, memory.size, "nothing would tell that its context was replaced")
 
         repeat(EchoMemory.MAX_PEERS + 2) { keep(it, it) }
         assertEquals(EchoMemory.MAX_PEERS, memory.size)
-        assertNull(memory.take(peer(1)), "the oldest are dropped")
-        assertEquals(2, memory.take(peer(2))?.value?.single())
+        assertNull(memory.take(peer(1), request), "the oldest are dropped")
+        assertEquals(2, memory.take(peer(2), request)?.value?.single())
     }
 }

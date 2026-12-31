@@ -255,8 +255,12 @@ internal object OscoreProtection {
      * §4.1: Class E options go inside, Class U options stay outside, options in both classes go inside
      * because this endpoint is not a proxy, and Observe is present on both sides with the same value
      * (§4.1.3.5.1). Proxy-Uri is decomposed (§4.1.3.3). Unknown options are Class E.
+     *
+     * No-Response goes inside, and with a proxy outside as well when it suppresses everything (§4.1.3.6, a MAY). A
+     * proxy that cannot see it waits for a response that does not come, and keeps a place for the request meanwhile.
      */
     private fun splitRequestOptions(options: OptionSet): SplitOptions {
+        val hasProxy = CoapOptions.PROXY_URI.number in options || CoapOptions.PROXY_SCHEME.number in options
         val inner = OptionSet.Builder()
         val outer = OptionSet.Builder()
         for (option in options) {
@@ -265,6 +269,10 @@ internal object OscoreProtection {
                 option.number == CoapOptions.OBSERVE.number -> {
                     inner.add(option)
                     outer.add(option)
+                }
+                option.number == CoapOptions.NO_RESPONSE.number -> {
+                    inner.add(option)
+                    if (hasProxy && options.noResponse == NO_RESPONSE_AT_ALL) outer.add(option)
                 }
                 else -> placeByClass(option, inner, outer)
             }
@@ -309,4 +317,7 @@ internal object OscoreProtection {
     }
 
     private const val OSCORE_VERSION = 1
+
+    /** The No-Response value that suppresses 2.xx, 4.xx and 5.xx (RFC 7967 §2.1). */
+    private const val NO_RESPONSE_AT_ALL = 26
 }

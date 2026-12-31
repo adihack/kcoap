@@ -4,6 +4,7 @@ import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOption
 import dev.kcoap.coap.CoapOptions
+import dev.kcoap.coap.OptionSet
 import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.toHex
 import dev.kcoap.crypto.Aead
@@ -248,6 +249,32 @@ class OscorePartsTest {
         }
         assertEquals(request, verified.message)
         assertEquals(response, OscoreProtection.unprotectResponse(clientBinding, protectedResponse).first)
+    }
+
+    /**
+     * RFC 8613 §4.1.3.6: "The client MAY set the Outer No-Response value to 26 ... if the Inner value is set to 26".
+     * For a proxy only: a server gets no hint outside, nor does a proxy when some responses are wanted.
+     */
+    @Test
+    fun rfc8613Section4_1_3_6AProxyIsToldThatNoResponseIsWanted() = runTest {
+        val (client, server) = contexts()
+        suspend fun outerNoResponse(value: Int, proxy: OptionSet.Builder.() -> Unit): Int? {
+            val request = CoapMessage.request(CoapCode.GET) {
+                options {
+                    noResponse(value)
+                    proxy()
+                }
+            }
+            val protected = OscoreProtection.protectRequest(client, request).first
+            val verified = OscoreProtection.unprotectRequest(protected) { _, _ -> server }.message
+            assertEquals(value, verified.options.noResponse)
+            return protected.options.noResponse
+        }
+
+        assertEquals(26, outerNoResponse(26) { proxyScheme("coap").uriHost("192.0.2.7") })
+        assertEquals(26, outerNoResponse(26) { proxyUri("coap://192.0.2.7/r") })
+        assertNull(outerNoResponse(2) { proxyScheme("coap").uriHost("192.0.2.7") })
+        assertNull(outerNoResponse(26) { uriHost("192.0.2.7") })
     }
 
     @Test
