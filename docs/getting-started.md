@@ -213,7 +213,8 @@ suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
 - **With libcoap's server** the first request after a restart of the server fails, whatever its method, and the next one
   brings the new keys ([more](../kcoap-oscore/README.md#keys-that-are-new-after-each-restart)).
 - **One object for each server, and one process for each Sender ID.** Two processes that use the same one take the
-  context away from each other with every request.
+  context away from each other with every request. How a client chooses among several, also behind a proxy, is in
+  [kcoap-oscore](../kcoap-oscore/README.md).
 - **What it does not give:** whoever learns the Master Secret later can read everything recorded before, and somebody on
   the path can hold a request back and deliver it late. EDHOC solves the first, and
   [`RequestFreshness`](guide-client-server.md#fresh-requests) the second. Both sides need good random numbers, which the

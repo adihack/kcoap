@@ -10,6 +10,7 @@ import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.security.proxiedOrigin
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ForwardProxyConfig
@@ -190,6 +191,55 @@ class OscoreThroughProxyTest {
         assertEquals(2, ends.size, "one deregistration of each client")
         assertTrue(ends.all { it.options.oscore != null }, "which the server can verify")
         setup.assertIdle()
+    }
+
+    /**
+     * RFC 8613 §4.1.3.2: "Different servers SHALL have different security contexts". Behind a proxy they all have its
+     * address, and these two have one Uri-Host as well, so the context is the one for [proxiedOrigin], as the KDoc of
+     * [ClientRederivation] shows it.
+     */
+    @Test
+    fun rfc8613Section4_1_3_2EachServerBehindOneProxyHasAContextOfItsOwn() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        fun config(seed: Int) = CoapEndpointConfig {
+            timeSource = testScheduler.timeSource
+            random = Random(seed)
+        }
+        val uris = listOf(5683, 5684).map { port -> "coap://192.0.2.7:$port" }
+        val servers = uris.mapIndexed { index, uri ->
+            val secretOfServer = ByteArray(16) { index.toByte() }
+            val port = CoapUri.parse(uri).port
+            val clients = ServerRederivation(
+                listOf(SecurityContextParameters(secretOfServer, byteArrayOf(1), byteArrayOf(0))), crypto,
+            )
+            CoapServer(
+                CoapEndpoint(backgroundScope, config(index), network.attach(Endpoint.Udp("192.0.2.7", port))),
+                CoapServerConfig(security = OscoreServer(clients)),
+            ) { resource("port") { get { CoapResponse.content("$port") } } }
+            val parameters = SecurityContextParameters(secretOfServer, byteArrayOf(0), byteArrayOf(1))
+            CoapUri.parse(uri) to ClientRederivation(parameters, crypto)
+        }.toMap()
+        val gateway = Gateway.start(
+            backgroundScope, network, testScheduler.timeSource, uris.first(), others = uris.drop(1),
+        )
+        val asked = mutableSetOf<Pair<Endpoint, String?>>()
+        val resolver = ClientContextResolver { proxy, request ->
+            asked += proxy to request.options.uriHost
+            servers[request.proxiedOrigin(proxy)]?.contextFor(proxy, request)
+        }
+        val client = CoapClient(
+            CoapEndpoint(backgroundScope, config(20), network.attach()),
+            CoapClientConfig {
+                security = OscoreClient(resolver)
+                proxy = gateway.uri
+            },
+        )
+
+        for (uri in uris + uris) assertEquals(uri.substringAfterLast(':'), client.get("$uri/port").payloadAsText())
+
+        assertEquals("192.0.2.7", asked.single().second, "nothing else tells the two apart")
+        val unknown = assertFailsWith<CoapException> { client.get("coap://192.0.2.7:5685/port") }
+        assertEquals(CoapException.Reason.SECURITY, unknown.reason)
     }
 
     /**
