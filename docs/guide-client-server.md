@@ -733,14 +733,19 @@ suspend fun qBlockClient(scope: CoroutineScope, port: Int) {
 - **Finding out.** `QBlockMode.PROBE` asks each server once, with the Confirmable
   `GET /.well-known/core` carrying Q-Block2 that libcoap sends too, and the endpoint remembers the answer
   for `capabilityLifetime` (1 hour) for all its clients. A server that does not take Q-Block gets RFC 7959.
-  `ASSUME_SUPPORTED` skips the probe for servers you know; a rejection still falls back to RFC 7959.
+  `ASSUME_SUPPORTED` skips the probe for servers you know; a rejection still falls back to RFC 7959. A request with
+  `avoidsQBlock = true` goes with RFC 7959 in either mode, for a resource that does not take Q-Block on a server that
+  otherwise does. EDHOC's messages always go like that.
 - **Message type.** A body follows its request: `nonConfirmable()` gives the bursts of MAX_PAYLOADS
   (10) blocks of §7.2, with 2.31, Continue and lists of missing blocks; the default Confirmable request
   sends one block per ACK. A Non-confirmable body holds one NSTART slot towards the peer while it lasts.
 - **Observe.** Where both sides have Q-Block on, `observe` registers with Q-Block2 and every
   notification comes as a Q-Block2 body, emitted once it is whole.
 - **Behind a proxy** (`CoapClientConfig.proxy`) the client keeps Q-Block off, whatever `mode` says: a proxy that does
-  not know its options has to refuse them (RFC 9177 §4.1).
+  not know its options has to refuse them (RFC 9177 §4.1), and kcoap's [forward proxy](#a-proxy-for-other-servers)
+  does, with 4.02. Bodies go with Block1 and Block2, one round trip to the device for each block: 1 MiB in blocks of
+  1024 bytes takes 1,024 of them, almost two minutes at 100 ms each. For a large file to many devices, upload it once to
+  a server of yours next to them, whose `CoapClient` sends it on with Q-Block.
 - **TCP and WebSockets.** The client keeps Q-Block off there (`onReliableTransports = false`), since
   BERT does the same with fewer messages; the server takes it (`QBlockServerConfig.onReliableTransports`).
 - **OSCORE.** Q-Block under message security is opt-in on both sides: `withMessageSecurity = true` in

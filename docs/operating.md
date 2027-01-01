@@ -386,9 +386,9 @@ kcoap's defaults takes 32 observers from it (`maxObserversPerPeer`) and 8 handsh
 (`EdhocServer(maxPendingSessionsPerPeer)`), so one client can keep the others from observing or from getting keys. Raise
 both on devices behind a proxy. Clients that observe the same thing without OSCORE need only one place.
 
-Nor can a device tell who goes on with a handshake. It knows it by the identifier C_R alone, one random byte by default,
-and a wrong message ends it. So somebody who sends all 256 through the proxy, for which a forged address is enough, ends
-every handshake in progress. Give devices behind a proxy an `EdhocResponderConfig` with
+Nor can a device tell who goes on with a handshake. It knows it by the identifier C_R alone, by default a random byte
+with 48 possible values, and a wrong message ends it. So somebody who sends all 48 through the proxy, for which a forged
+address is enough, ends every handshake in progress. Give devices behind a proxy an `EdhocResponderConfig` with
 
 ```kotlin
 connectionIdentifiers = ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }
