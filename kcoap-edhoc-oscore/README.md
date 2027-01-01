@@ -259,9 +259,9 @@ CoAP on purpose, but never the rest of a call that began protected, nor a reques
 the proxy's own address has a protection: that one was installed without `CoapClientConfig.proxy`, by mistake. Discovery
 before the handshake (`client.discover(server)` for `rt=core.edhoc`) asks `/.well-known/core`, so it takes a plain
 client or `PeerSecurity(unprotectedPaths = setOf("/.well-known/edhoc", "/.well-known/core"))`, and an EDHOC resource at
-another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with `QBlockMode.PROBE`
-and `withMessageSecurity` runs EDHOC as it is: its Q-Block probe is not sent before `install`, and the first request
-after it probes.
+another path needs that path in `unprotectedPaths`, unless `allowUnprotected` is set. A client with Q-Block on runs
+EDHOC as it is: the messages of the handshake go with Block1 and Block2 in either `QBlockMode`, without a probe, and the
+first request after `install` probes when the mode is `PROBE`.
 
 ## Verified by
 

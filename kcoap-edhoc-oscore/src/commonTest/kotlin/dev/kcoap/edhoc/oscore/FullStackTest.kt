@@ -276,9 +276,8 @@ class FullStackTest {
 
     /**
      * A client that probes for Q-Block under message security (RFC 9177 §4.1) asks before every request whose
-     * server it knows nothing about, the EDHOC request included. Before the protection is installed,
-     * `PeerSecurity` will not send the probe (ADR 0008), so the EDHOC request goes in the clear with RFC 7959 and
-     * nothing is kept; the first request after the install probes, protected, and Q-Block carries the bodies.
+     * server it knows nothing about, but for the messages of EDHOC, which go in the clear with RFC 7959; the first
+     * request after the install probes, protected, and Q-Block carries the bodies.
      */
     @Test
     fun edhocRunsOnAClientThatProbesForQBlockUnderMessageSecurity() = runTest {
@@ -332,8 +331,7 @@ class FullStackTest {
         val edhocRequests = beforeInstall.filter { it.first.options.path == "/.well-known/edhoc" }
         assertTrue(edhocRequests.isNotEmpty() && edhocRequests.none { it.second }, "message_1 went in the clear")
         assertTrue(edhocRequests.none { it.first.options.qBlock2 != null }, "with RFC 7959")
-        val refused = beforeInstall.filter { it.first.options.path == "/.well-known/core" }
-        assertTrue(refused.isNotEmpty() && refused.none { it.second }, "the probe was not sent before the install")
+        assertEquals(edhocRequests.size, beforeInstall.size, "no probe before the install")
         val afterInstall = handed.drop(beforeInstall.size)
         assertTrue(afterInstall.all { it.second }, "everything after the install is protected")
         val probe = afterInstall.first().first

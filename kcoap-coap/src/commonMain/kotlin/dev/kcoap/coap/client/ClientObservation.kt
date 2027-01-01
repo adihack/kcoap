@@ -90,6 +90,8 @@ internal class ClientObservation(
     key: Key,
     private val registration: CoapMessage,
     private val confirmable: Boolean,
+    /** What tries to register with Q-Block first; null where RFC 7959 has to do. */
+    private val qBlock: QBlockClient?,
     private val log: Logger,
 ) {
     /**
@@ -294,7 +296,7 @@ internal class ClientObservation(
 
     /** Registers and passes notifications on until the observation ends; returns the terminal event. */
     private suspend fun observe(): Event {
-        client.qBlock?.let { qBlock ->
+        qBlock?.let { qBlock ->
             val final = try {
                 qBlock.observe(peer, registration, confirmable, qBlockObserver)
             } catch (e: CoapException) {

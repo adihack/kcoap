@@ -210,9 +210,10 @@ public final class dev/kcoap/coap/CoapOptions {
 }
 
 public final class dev/kcoap/coap/CoapRequest {
-	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILdev/kcoap/coap/CoapUri;Ldev/kcoap/coap/OptionSet;[BZZZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvoidsQBlock ()Z
 	public final fun getBypassesCache ()Z
 	public final fun getMethod-xRAr_a8 ()I
 	public final fun getOptions ()Ldev/kcoap/coap/OptionSet;
@@ -230,6 +231,7 @@ public final class dev/kcoap/coap/CoapRequest$Builder {
 	public final fun accept (I)Ldev/kcoap/coap/CoapRequest$Builder;
 	public final fun build ()Ldev/kcoap/coap/CoapRequest;
 	public final fun contentFormat (I)Ldev/kcoap/coap/CoapRequest$Builder;
+	public final fun getAvoidsQBlock ()Z
 	public final fun getBypassesCache ()Z
 	public final fun getMethod-xRAr_a8 ()I
 	public final fun getPayload ()[B
@@ -238,6 +240,7 @@ public final class dev/kcoap/coap/CoapRequest$Builder {
 	public final fun nonConfirmable ()Ldev/kcoap/coap/CoapRequest$Builder;
 	public final fun options (Lkotlin/jvm/functions/Function1;)Ldev/kcoap/coap/CoapRequest$Builder;
 	public final fun payload (Ljava/lang/String;)Ldev/kcoap/coap/CoapRequest$Builder;
+	public final fun setAvoidsQBlock (Z)V
 	public final fun setBypassesCache (Z)V
 	public final fun setConfirmable (Z)V
 	public final fun setPayload ([B)V

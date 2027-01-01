@@ -121,6 +121,8 @@ public object EdhocOverCoap {
         CoapRequest.Builder(CoapCode.POST, resource).apply {
             contentFormat(ContentFormat.CID_EDHOC_CBOR_SEQ)
             this.payload = payload
+            // A server may have EDHOC and no Q-Block, and would refuse the option (RFC 9177 §4.1).
+            avoidsQBlock = true
         }.build()
 
     /**

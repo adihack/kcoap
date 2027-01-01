@@ -1,6 +1,7 @@
 package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
@@ -83,6 +84,23 @@ class QBlockAfterEdhocTest {
 
     private suspend fun EdhocStack.getNonConfirmable(path: String): CoapResponse =
         client.get(uri(path)) { nonConfirmable() }
+
+    /** The messages of EDHOC itself carry no option that a server with EDHOC and nothing else may refuse (RFC 9177 §4.1). */
+    @Test
+    fun theMessagesOfEdhocGoWithoutQBlock() = runTest {
+        for (mode in listOf(QBlockMode.ASSUME_SUPPORTED, QBlockMode.PROBE)) {
+            val stack = stack(network(), mode)
+            stack.handshake().run()
+            val requests = stack.requests()
+            val paths = requests.map { it.options.path }
+            assertEquals(List(2) { "/.well-known/edhoc" }, paths, "$mode, no probe before them")
+            for (request in requests) {
+                assertFalse(CoapOptions.Q_BLOCK1.number in request.options, "$mode: $request")
+                assertFalse(CoapOptions.Q_BLOCK2.number in request.options, "$mode: $request")
+            }
+            stack.close()
+        }
+    }
 
     /** The body's slot is all the peer has (RFC 7252 §4.7), and the request with message_3 needs it. */
     @Test

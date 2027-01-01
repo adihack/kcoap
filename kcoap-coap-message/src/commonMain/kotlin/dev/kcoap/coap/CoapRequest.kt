@@ -4,8 +4,8 @@ package dev.kcoap.coap
  * A request as the client application states it: method, target URI, further options and the whole body.
  * The client turns the URI into Uri-* options (RFC 7252 §6.4), splits a large body into Block1 transfers
  * and assigns token and Message ID. Immutable; build one with [Builder] or the client's method shortcuts. Two
- * requests are equal when method, URI, options, body (by content), [isConfirmable] and [bypassesCache] are, as two
- * [CoapResponse]s are by their parts.
+ * requests are equal when method, URI, options, body (by content), [isConfirmable], [bypassesCache] and [avoidsQBlock]
+ * are, as two [CoapResponse]s are by their parts.
  *
  * A FETCH has a Content-Format, which RFC 8132 §2.3.1 requires, and so has a PATCH or iPATCH with a body, whose changes
  * are "represented in a format identified by a media type" (§3): without one the server cannot know what is asked.
@@ -18,6 +18,9 @@ package dev.kcoap.coap
  * @property bypassesCache whether the client asks the server even if it keeps a fresh response, with kcoap-coap's
  *   `CoapClientConfig.responseCache`. The new response takes the place of the kept one. No part of the message, and without
  *   a cache it changes nothing.
+ * @property avoidsQBlock whether the client sends this request with Block1 and Block2 (RFC 7959) even where kcoap-coap's
+ *   `CoapClientConfig.qBlock` turns Q-Block on, and without asking first whether the server has it: for a resource that
+ *   does not take it, on a server that otherwise does. No part of the message. EDHOC's messages are sent like that.
  */
 public class CoapRequest(
     public val method: CoapCode,
@@ -26,6 +29,7 @@ public class CoapRequest(
     payload: ByteArray = ByteArray(0),
     public val isConfirmable: Boolean = true,
     public val bypassesCache: Boolean = false,
+    public val avoidsQBlock: Boolean = false,
 ) {
     private val body = payload.copyOf()
 
@@ -51,11 +55,13 @@ public class CoapRequest(
         it.payload = body.copyOf()
         it.isConfirmable = isConfirmable
         it.bypassesCache = bypassesCache
+        it.avoidsQBlock = avoidsQBlock
     }
 
     override fun equals(other: Any?): Boolean =
         other is CoapRequest && method == other.method && uri == other.uri && options == other.options &&
-            body.contentEquals(other.body) && isConfirmable == other.isConfirmable && bypassesCache == other.bypassesCache
+            body.contentEquals(other.body) && isConfirmable == other.isConfirmable &&
+            bypassesCache == other.bypassesCache && avoidsQBlock == other.avoidsQBlock
 
     override fun hashCode(): Int {
         var result = method.value
@@ -63,7 +69,8 @@ public class CoapRequest(
         result = 31 * result + options.hashCode()
         result = 31 * result + body.contentHashCode()
         result = 31 * result + isConfirmable.hashCode()
-        return 31 * result + bypassesCache.hashCode()
+        result = 31 * result + bypassesCache.hashCode()
+        return 31 * result + avoidsQBlock.hashCode()
     }
 
     override fun toString(): String = buildString {
@@ -72,6 +79,7 @@ public class CoapRequest(
         if (body.isNotEmpty()) append(' ').append(body.size).append(" bytes")
         if (!isConfirmable) append(" NON")
         if (bypassesCache) append(" bypassing the cache")
+        if (avoidsQBlock) append(" without Q-Block")
     }
 
     /** Builds a [CoapRequest]. */
@@ -86,6 +94,9 @@ public class CoapRequest(
 
         /** Asks the server even if the client keeps a fresh response ([CoapRequest.bypassesCache]) once set to true. */
         public var bypassesCache: Boolean = false
+
+        /** Sends the request without Q-Block wherever that is on ([CoapRequest.avoidsQBlock]) once set to true. */
+        public var avoidsQBlock: Boolean = false
 
         /** Adds or changes options in [block]. */
         public fun options(block: OptionSet.Builder.() -> Unit): Builder = apply { options.apply(block) }
@@ -106,6 +117,7 @@ public class CoapRequest(
          * @throws IllegalArgumentException for a FETCH, or a PATCH or iPATCH body, without Content-Format
          *   (RFC 8132 §2.3.1, §3).
          */
-        public fun build(): CoapRequest = CoapRequest(method, uri, options.build(), payload, isConfirmable, bypassesCache)
+        public fun build(): CoapRequest =
+            CoapRequest(method, uri, options.build(), payload, isConfirmable, bypassesCache, avoidsQBlock)
     }
 }
