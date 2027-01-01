@@ -6,7 +6,32 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
-Nothing has changed since 0.2.0-rc1 yet.
+Since 0.2.0-rc1. Clients that observe over UDP find out by themselves that a server restarted, and an endpoint can
+outlive its socket.
+
+### Added
+
+- **`CoapClient.observeWithRetry`** observes for as long as somebody collects: after a failure that may pass it pauses,
+  gets new keys if you give it `renewKeys`, and begins again. It replaces the recipe `keepObserving` of the
+  [guide](docs/guide-client-server.md#observing-for-good).
+- **`CoapEndpoint.networkChanged()`** is for an application to call when the device joined another network or the
+  application is back in the foreground. Observations over UDP register again at once, and each connection is checked
+  with a Ping.
+- **`ReopeningTransport`** opens another UDP socket when the one it has fails, as on iOS after an application was
+  suspended, and the endpoint goes on. Without it the endpoint ends, as before. To the peer the client has another
+  address then, so a request that was under way may be carried out twice, unless OSCORE protects it.
+
+### Changed
+
+- **An observation over UDP registers again when its state is older than its Max-Age** (RFC 7641 §3.3.1), 60 seconds
+  unless the server says otherwise, and not more than once a minute. Until now it stayed open and silent for ever after
+  a restart of the server. An answer that says nothing new is not emitted. *Migration:* a flow of `observe` can now fail
+  with `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT` or `UNVERIFIED_RESPONSE` where it was silent: handle that, or use
+  `observeWithRetry`. Resources that change rarely should have a long Max-Age, which saves their clients requests.
+  `CoapClientConfig { renewObservations = false }` brings the old behavior back. Observations with Q-Block do not do
+  this yet ([ADR 0030](docs/adr/0030-observations-that-recover.md)).
+- **`DatagramEvent` has one more case**, `LocalAddressChanged`, for a transport that replaced its socket. *Migration:* an
+  exhaustive `when` over it needs a branch.
 
 ## 0.2.0-rc1 - 2026-12-31
 

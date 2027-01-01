@@ -74,6 +74,8 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
             requestTimeout = config.requestTimeout
             maxResponseBodySize = config.maxResponseBodySize
             echoRetry = false
+            // Its clients do so themselves, as often as they want to.
+            renewObservations = false
         },
         ProxiedOptions::isRecognizedInResponse,
     )

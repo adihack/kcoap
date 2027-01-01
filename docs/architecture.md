@@ -344,8 +344,11 @@ collector gets a terminal failure, the server stops and drops its observers, con
 observation fails at once with the same reason, and `awaitClosed()` waits for the coroutines as well. A
 send the transport refuses with `IllegalArgumentException` (an endpoint it cannot carry) fails that
 message at once with `TRANSPORT_FAILED` instead of looking like a silent peer; any other send failure is
-left to retransmission, like a lost datagram. Recreating an endpoint after a failure is the application's
-decision; [platforms.md](platforms.md#mobile-lifecycle) says what that means for mobile apps.
+left to retransmission, like a lost datagram. A `ReopeningTransport` keeps
+an endpoint alive: it is a datagram transport that opens another one when the one it has fails, and reports the new local
+address as an event, which the endpoint treats like `networkChanged()`
+([ADR 0030](adr/0030-observations-that-recover.md)). Without it, recreating the endpoint is the application's decision;
+[platforms.md](platforms.md#mobile-lifecycle) says what that means for mobile apps.
 `CoapServer.close()` on a shared endpoint cancels its running handlers and takes no new observers; a request on a
 connection whose handler it cancelled before the answer gets 5.03, since RFC 8323 §3.3 has every request on a
 connection answered.

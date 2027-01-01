@@ -169,7 +169,7 @@ States follow the [checklist](docs/checklist.md), which names every open item an
 |---|---|---|---|
 | CoAP over UDP: messaging, client and server, options, URIs, conditional requests | 7252 | partial: multicast (§8) to do, and a cache in the forward proxy (§5.7); DTLS (§9) last | per-section unit tests and end-to-end runs on a simulated lossy network; libcoap both directions |
 | Link format, `/.well-known/core` | 6690 | done | RFC 6690 §5 examples; libcoap discovery both directions |
-| Observe | 7641 | partial: a client does not register again when Max-Age ends (MAY, §3.3.1) | `ObserveTest`, `RevocationTest`, `ObservationContextTest`; libcoap over UDP, TCP and WebSockets |
+| Observe | 7641 | partial: a client registers again when Max-Age ends (§3.3.1), but not with Q-Block; a retransmitted notification keeps its Observe value (§4.4) | `ObserveTest`, `RenewedObservationTest`, `RevocationTest`, `ObservationContextTest`; libcoap over UDP, TCP and WebSockets |
 | Block-wise transfers | 7959 | partial: a notification does not keep to the block size that a proxy asked for under OSCORE | `BlockwiseTest`, `BlockwiseConformanceTest`; libcoap both directions |
 | Q-Block | 9177 | done, off by default; §4.8 (multicast) and §8–9 (caching and HTTP proxies) not applicable | every figure of §10 and Appendices A–B on virtual time; soaks at 10 % and 30 % loss; libcoap 4.3.5b both directions over UDP, TCP and WebSockets |
 | FETCH, PATCH, iPATCH | 8132 | done | `BodyFormatTest`, `FetchBodyTest`, `RequestResponseTest`, `ObserveTest`; libcoap both directions |

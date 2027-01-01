@@ -11,9 +11,9 @@ an application that depends on kcoap-coap gets both, and imports the model from 
 
 | Package | What |
 |---|---|
-| `dev.kcoap.coap.stack` | `CoapEndpoint`, its config (`CoapEndpointConfig { ... }` or its `Builder`) and `TransmissionParameters`, `TokenGenerator`, `MessageInterceptor`, `EndpointEvent`, `CoapException` (how an exchange failed, with its `Reason`); internally the exchange layer, the `PeerLink` seam with `DatagramLink` (on the sans-IO `UdpMessaging`) and `ConnectionLink` (on the sans-IO `ReliableMessaging`) |
+| `dev.kcoap.coap.stack` | `CoapEndpoint`, its config (`CoapEndpointConfig { ... }` or its `Builder`) and `TransmissionParameters`, `TokenGenerator`, `MessageInterceptor`, `EndpointEvent`, `ReopeningTransport`, `CoapException` (how an exchange failed, with its `Reason`); internally the exchange layer, the `PeerLink` seam with `DatagramLink` (on the sans-IO `UdpMessaging`) and `ConnectionLink` (on the sans-IO `ReliableMessaging`) |
 | `dev.kcoap.coap.server` | `CoapServer`, `CoapResource`, `ObservableResource`, `RequestContext`, `ResourceAttributes`, the `ResourceBuilder` DSL |
-| `dev.kcoap.coap.client` | `CoapClient`, `CoapClientConfig` (`CoapClientConfig { ... }` or its `Builder`), `EndpointResolver`, `ObserveCancellation` |
+| `dev.kcoap.coap.client` | `CoapClient`, `CoapClientConfig` (`CoapClientConfig { ... }` or its `Builder`), `observeWithRetry`, `EndpointResolver`, `ObserveCancellation` |
 
 ```kotlin
 val server = CoapServer(KtorUdpTransport.bind(port = 5683), scope) {
@@ -106,7 +106,10 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   observations shared per target resource (§3.1), for a FETCH per body too (RFC 8132 §2), ordered by §3.4, cancelled
   by deregistration or by forgetting, on a connection always by deregistration, also before the first response
   (RFC 8323 §7.4). A large notification whose download fails is replaced by the newest one or asked for again, and
-  only the fifth failure in a row ends the observation.
+  only the fifth failure in a row ends the observation. Over UDP it registers again on its token when the state is older
+  than its Max-Age (§3.3.1, `CoapClientConfig.renewObservations`) or the network changed
+  (`CoapEndpoint.networkChanged`), and fails when no answer comes; `observeWithRetry` begins again after that
+  ([ADR 0030](../docs/adr/0030-observations-that-recover.md)).
 - **Block-wise, RFC 7959**: client Block1 uploads following the server's preferred size and the 4.13
   hints, Block2 downloads with ETag checks and restarts, one block alone for a request that names it (§2.4), early
   negotiation when `CoapClientConfig.preferredBlockSize` is set, for observations too, Size1/Size2; server atomic
@@ -199,8 +202,8 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   set but not read, so a block that would assign one to itself does not compile (`WriteOnlyOptionsTest`).
 - **Lifecycle**: one terminal transition however the endpoint ends (`close()`, cancellation of its
   scope, a failed datagram transport), with `closeCause` (`CLOSED` or `TRANSPORT_FAILED`) and
-  `awaitClosed()`; open exchanges fail, `observe` collectors get a terminal failure, later calls fail at
-  once. Receiving starts when a server attaches or the first request goes out. A send the transport
+  `awaitClosed()`; a `ReopeningTransport` opens the next datagram transport instead. Open exchanges fail,
+  `observe` collectors get a terminal failure, later calls fail at once. Receiving starts when a server attaches or the first request goes out. A send the transport
   refuses fails at once with `TRANSPORT_FAILED`. The server pipeline is one failure boundary: whatever
   throws, the client gets an answer (5.00 with Max-Age 0 unless the security layer says otherwise), a
   failing notification removes its observer, and nothing escapes to the application's exception

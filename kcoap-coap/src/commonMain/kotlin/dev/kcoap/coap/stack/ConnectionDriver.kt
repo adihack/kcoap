@@ -317,6 +317,11 @@ internal class ConnectionDriver(
         withMessaging { now -> release(now, diagnostic) }
     }
 
+    /** See [ReliableMessaging.probe]. */
+    suspend fun probe() {
+        withMessaging { now -> probe(now) }
+    }
+
     /** Sends an Abort (RFC 8323 §5.6) and closes. */
     suspend fun abort(diagnostic: String) {
         withMessaging { abort(diagnostic) }

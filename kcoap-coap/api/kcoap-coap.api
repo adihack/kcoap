@@ -63,6 +63,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig {
 	public final fun getPreferredBlockSize ()Ljava/lang/Integer;
 	public final fun getProxy ()Ldev/kcoap/coap/CoapUri;
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
+	public final fun getRenewObservations ()Z
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
 	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
@@ -81,6 +82,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun getPreferredBlockSize ()Ljava/lang/Integer;
 	public final fun getProxy ()Ldev/kcoap/coap/CoapUri;
 	public final fun getQBlock ()Ldev/kcoap/coap/client/QBlockClientConfig;
+	public final fun getRenewObservations ()Z
 	public final fun getRequestTimeout-FghU774 ()Lkotlin/time/Duration;
 	public final fun getResolver ()Ldev/kcoap/coap/client/EndpointResolver;
 	public final fun getResponseCache ()Ldev/kcoap/coap/client/ResponseCacheConfig;
@@ -92,6 +94,7 @@ public final class dev/kcoap/coap/client/CoapClientConfig$Builder {
 	public final fun setPreferredBlockSize (Ljava/lang/Integer;)V
 	public final fun setProxy (Ldev/kcoap/coap/CoapUri;)V
 	public final fun setQBlock (Ldev/kcoap/coap/client/QBlockClientConfig;)V
+	public final fun setRenewObservations (Z)V
 	public final fun setRequestTimeout-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setResolver (Ldev/kcoap/coap/client/EndpointResolver;)V
 	public final fun setResponseCache (Ldev/kcoap/coap/client/ResponseCacheConfig;)V
@@ -122,6 +125,11 @@ public final class dev/kcoap/coap/client/ObserveCancellation : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kcoap/coap/client/ObserveCancellation;
 	public static fun values ()[Ldev/kcoap/coap/client/ObserveCancellation;
+}
+
+public final class dev/kcoap/coap/client/ObserveWithRetryKt {
+	public static final fun observeWithRetry (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapRequest;Lkotlin/ranges/ClosedRange;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun observeWithRetry$default (Ldev/kcoap/coap/client/CoapClient;Ldev/kcoap/coap/CoapRequest;Lkotlin/ranges/ClosedRange;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 }
 
 public final class dev/kcoap/coap/client/QBlockClientConfig {
@@ -544,6 +552,7 @@ public final class dev/kcoap/coap/stack/CoapEndpoint {
 	public final fun getConfig ()Ldev/kcoap/coap/stack/CoapEndpointConfig;
 	public final fun getParameters ()Ldev/kcoap/coap/stack/TransmissionParameters;
 	public final fun isClosed ()Z
+	public final fun networkChanged ()V
 	public final fun ping (Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun ping$default (Ldev/kcoap/coap/stack/CoapEndpoint;Ldev/kcoap/transport/Endpoint;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun stats ()Ldev/kcoap/coap/stack/EndpointStats;
@@ -975,6 +984,20 @@ public final class dev/kcoap/coap/stack/ReliableTransportConfig {
 public final class dev/kcoap/coap/stack/ReliableTransportConfig$Companion {
 	public final fun getDEFAULT_ACCEPTED_IDLE_TIMEOUT-UwyO8pc ()J
 	public final fun getDEFAULT_WRITE_STALL_TIMEOUT-UwyO8pc ()J
+}
+
+public final class dev/kcoap/coap/stack/ReopeningTransport : dev/kcoap/transport/DatagramTransport {
+	public static final field Companion Ldev/kcoap/coap/stack/ReopeningTransport$Companion;
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getMaxDatagramSize ()I
+	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kcoap/coap/stack/ReopeningTransport$Companion {
+	public final fun open (Ldev/kcoap/log/LoggerFactory;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun open$default (Ldev/kcoap/coap/stack/ReopeningTransport$Companion;Ldev/kcoap/log/LoggerFactory;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public abstract interface class dev/kcoap/coap/stack/TokenGenerator {

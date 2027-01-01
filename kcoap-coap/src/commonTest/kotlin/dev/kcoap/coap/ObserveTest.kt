@@ -594,7 +594,7 @@ class ObserveTest {
         val fixture = StackFixture(this)
         val resource = NonCounter()
         val server = fixture.server(CoapServerConfig(confirmableNotificationInterval = 1.hours)) { add(resource) }
-        val client = fixture.client()
+        val client = fixture.client(CoapClientConfig { renewObservations = false })
 
         val received = Channel<String>(Channel.UNLIMITED)
         val job = launch { client.observe(fixture.uri(server, "/non")).collect { received.send(it.payloadAsText()) } }
@@ -752,7 +752,7 @@ class ObserveTest {
     fun rfc7641Section3_4StaleNotificationsAreDropped() = runTest {
         val fixture = StackFixture(this)
         val transport = fixture.transport()
-        val client = fixture.client()
+        val client = fixture.client(CoapClientConfig { renewObservations = false })
         val clientAddress = fixture.address(client.endpoint)
 
         val received = Channel<String>(Channel.UNLIMITED)

@@ -55,6 +55,21 @@ class InMemoryLinkTest {
     }
 
     @Test
+    fun aNewLocalAddressIsPassedOnAndEndsNoSession() = runTest {
+        val network = InMemoryNetwork(backgroundScope, Random(1))
+        val transport = network.attach()
+        val sessions = InMemorySessions(transport)
+        val peer = network.attach()
+        val session = sessions.sessionTo(peer.localEndpoint)
+
+        transport.inject(DatagramEvent.LocalAddressChanged)
+
+        assertEquals<DatagramEvent>(DatagramEvent.LocalAddressChanged, sessions.receive())
+        sessions.send(session, byteArrayOf(1))
+        assertContentEquals(byteArrayOf(1), assertIs<DatagramEvent.Received>(peer.receive()).datagram)
+    }
+
+    @Test
     fun datagramLinksGiveEachSideItsSessionsAndCutThemAll() = runTest {
         val link = InMemoryLink.Datagrams(InMemoryNetwork(backgroundScope, Random(2)))
         assertEquals(CoapScheme.COAP, link.scheme)

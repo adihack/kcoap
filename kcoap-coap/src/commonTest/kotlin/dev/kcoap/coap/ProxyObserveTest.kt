@@ -137,9 +137,10 @@ class ProxyObserveTest {
     @Test
     fun aClientThatRegistersAgainFindsAServerThatForgot() = runTest {
         val setup = proxied()
+        suspend fun client() = setup.client { renewObservations = false }
         val before = Counter()
         val origin = setup.origin { add(before) }
-        val first = watch(setup.client(), "coap://10.20.0.7/counter")
+        val first = watch(client(), "coap://10.20.0.7/counter")
         delay(1.seconds)
         origin.close()
         origin.endpoint.close()
@@ -151,14 +152,14 @@ class ProxyObserveTest {
         assertEquals(listOf("0"), first.texts, "the server does not know the proxy")
 
         // Not while the state may still be used: it is not past its Max-Age.
-        val early = watch(setup.client(), "coap://10.20.0.7/counter")
+        val early = watch(client(), "coap://10.20.0.7/counter")
         delay(1.seconds)
         assertEquals(listOf("11"), early.texts)
         assertEquals(1, setup.registrations.size)
         early.job.cancel()
         delay(3.minutes)
 
-        val second = watch(setup.client(), "coap://10.20.0.7/counter")
+        val second = watch(client(), "coap://10.20.0.7/counter")
         delay(1.seconds)
         assertEquals("11", second.texts.first())
         assertEquals(listOf("0", "11"), first.texts)
@@ -172,6 +173,29 @@ class ProxyObserveTest {
         listOf(first, second).forEach { it.job.cancel() }
         delay(1.seconds)
         assertEquals(0, counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /** And a client does so by itself: its registration is what has the proxy send another one. */
+    @Test
+    fun anObservationComesBackThroughTheProxyWhenTheServerDoes() = runTest {
+        val setup = proxied()
+        val origin = setup.origin { add(Counter()) }
+        val watched = watch(setup.client(), "coap://10.20.0.7/counter")
+        delay(1.seconds)
+        origin.close()
+        origin.endpoint.close()
+        val counter = Counter().apply { value = 10 }
+        setup.origin { add(counter) }
+        delay(3.minutes)
+        // The proxy answers with what it asks for now, and its own observation finds the same news.
+        assertEquals(listOf("0", "10"), watched.texts.distinct())
+        counter.change(11)
+        delay(1.seconds)
+        assertEquals(listOf("0", "10", "11"), watched.texts.distinct())
+        assertEquals(1, counter.observerCount)
+        watched.job.cancel()
+        delay(1.seconds)
         setup.assertIdle()
     }
 
@@ -318,7 +342,10 @@ class ProxyObserveTest {
             val counter = Counter()
             setup.origin { add(counter) }
             val address = Endpoint.Udp("198.51.100.4", 4000)
-            val client = setup.client(address) { observeCancellation = ObserveCancellation.FORGET }
+            val client = setup.client(address) {
+                observeCancellation = ObserveCancellation.FORGET
+                renewObservations = false
+            }
             val watched = watch(client, "coap://10.20.0.7/counter")
             delay(1.seconds)
             if (isGone) setup.stack.network.filter = { it.from != address } else watched.job.cancel()
@@ -681,7 +708,8 @@ class ProxyObserveTest {
         }
         val counters = List(4) { Counter("c$it") }
         setup.origin { counters.forEach { add(it) } }
-        suspend fun watchNext(index: Int) = watch(setup.client(), "coap://10.20.0.7/c$index").also { delay(1.seconds) }
+        suspend fun watchNext(index: Int) =
+            watch(setup.client { renewObservations = false }, "coap://10.20.0.7/c$index").also { delay(1.seconds) }
         val first = watchNext(0)
         delay(1.hours)
         val second = watchNext(1)

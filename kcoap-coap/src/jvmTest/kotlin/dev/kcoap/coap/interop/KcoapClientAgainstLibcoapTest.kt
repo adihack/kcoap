@@ -10,8 +10,10 @@ import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.observeWithRetry
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
+import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.MessageInterceptor
 import dev.kcoap.coap.stack.TransmissionParameters
 import dev.kcoap.transport.Endpoint
@@ -30,11 +32,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.withIndex
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -65,16 +76,18 @@ class KcoapClientAgainstLibcoapTest {
     fun startServer() {
         assumeTrue(Libcoap.isAvailable, "docker or ${Libcoap.IMAGE} not available")
         server = Libcoap.startServer("-d", "10", "-e", "-v", "4")
-        // Wait until the server answers pings.
-        runBlocking {
-            val probe = CoapEndpoint(
-                KtorUdpTransport.bind("127.0.0.1"), scope,
-                CoapEndpointConfig { parameters = TransmissionParameters(ackTimeout = 500.milliseconds, maxRetransmit = 0) },
-            )
-            val ready = (1..40).any { probe.ping(Endpoint.Udp("127.0.0.1", server.port)) }
-            probe.close()
-            check(ready) { "coap-server did not answer: ${server.logs()}" }
-        }
+        awaitAnswer(server)
+    }
+
+    /** Waits until [server] answers pings. */
+    private fun awaitAnswer(server: Libcoap.Server) = runBlocking {
+        val probe = CoapEndpoint(
+            KtorUdpTransport.bind("127.0.0.1"), scope,
+            CoapEndpointConfig { parameters = TransmissionParameters(ackTimeout = 500.milliseconds, maxRetransmit = 0) },
+        )
+        val ready = (1..40).any { probe.ping(Endpoint.Udp("127.0.0.1", server.port)) }
+        probe.close()
+        check(ready) { "coap-server did not answer: ${server.logs()}" }
     }
 
     @AfterAll
@@ -86,12 +99,16 @@ class KcoapClientAgainstLibcoapTest {
     private fun withClient(
         config: CoapClientConfig = CoapClientConfig.Default,
         interceptor: MessageInterceptor = recorder,
+        parameters: TransmissionParameters = TransmissionParameters(),
         block: suspend (CoapClient) -> Unit,
     ) = runBlocking {
         wire.clear()
         val client = CoapClient(
             KtorUdpTransport.bind("127.0.0.1"), scope, config,
-            CoapEndpointConfig { interceptors = listOf(interceptor) },
+            CoapEndpointConfig {
+                interceptors = listOf(interceptor)
+                this.parameters = parameters
+            },
         )
         try {
             withTimeout(60.seconds) { block(client) }
@@ -254,6 +271,61 @@ class KcoapClientAgainstLibcoapTest {
         assertEquals(requests[0].tokenHex, requests[1].tokenHex)
         val last = wire.last { it.first == "in" && it.second.isResponse }.second
         assertEquals(null, last.options.observe, "the deregistration is answered without Observe")
+    }
+
+    /**
+     * RFC 7641 §4.1: libcoap puts the registration that comes again on the same token in place of the one before, so each
+     * tick of its clock still comes once.
+     */
+    @Test
+    fun rfc7641Section4_1LibcoapKeepsOneEntryForARegistrationSentAgain() = withClient { client ->
+        client.observe("${server.uri}/time").withIndex().onEach { (index, _) ->
+            if (index == 1) client.endpoint.networkChanged()
+        }.take(5).collect()
+        // The deregistration goes out after that.
+        delay(1.seconds)
+
+        val requests = wire.filter { it.first == "out" && it.second.isRequest }.map { it.second }
+        assertEquals(listOf(0L, 0L, 1L), requests.map { it.options.observe })
+        assertEquals(1, requests.map { it.tokenHex }.distinct().size)
+        // All but the answers to the two registrations.
+        val ticks = wire.filter { (direction, message) ->
+            direction == "in" && message.options.observe != null && message.type != CoapMessageType.ACK
+        }
+        assertEquals(ticks.distinctBy { it.second.payload.decodeToString() }, ticks)
+    }
+
+    /** A server that restarts knows none of its observers, and counts its Observe values from the start. */
+    @Test
+    fun anObservationComesBackWhenLibcoapRestarts() {
+        var restarting = Libcoap.startServer("-v", "4")
+        val parameters = TransmissionParameters(ackTimeout = 500.milliseconds, maxRetransmit = 1)
+        try {
+            awaitAnswer(restarting)
+            withClient(parameters = parameters) { client ->
+                val interruptions = MutableStateFlow(emptyList<CoapException.Reason>())
+                val states = MutableStateFlow(0)
+                val request = CoapRequest(CoapCode.GET, CoapUri.parse("${restarting.uri}/time"))
+                val observing = scope.launch {
+                    client.observeWithRetry(request, pause = 1.seconds..2.seconds) { failure ->
+                        interruptions.update { it + failure.reason }
+                    }.collect { response -> if (response.isSuccess) states.update { it + 1 } }
+                }
+                states.first { it >= 3 }
+
+                withContext(Dispatchers.IO) { restarting.close() }
+                client.endpoint.networkChanged()
+                interruptions.first { it.isNotEmpty() }
+                val before = states.value
+                restarting = withContext(Dispatchers.IO) { Libcoap.startServer("-v", "4", port = restarting.port) }
+
+                states.first { it >= before + 3 }
+                assertEquals(setOf(CoapException.Reason.TRANSMISSION_TIMEOUT), interruptions.value.toSet())
+                observing.cancelAndJoin()
+            }
+        } finally {
+            restarting.close()
+        }
     }
 
     @Test

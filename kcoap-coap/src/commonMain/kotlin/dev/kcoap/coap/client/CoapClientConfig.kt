@@ -98,6 +98,23 @@ public class CoapClientConfig private constructor(builder: Builder) {
     public val observeCancellation: ObserveCancellation = builder.observeCancellation
 
     /**
+     * Whether an observation over UDP registers again when nothing came until its state got older than its Max-Age
+     * (RFC 7641 §3.3.1). A server that restarted, or dropped the client, says nothing, so without this its observers wait
+     * for ever; with it the observation goes on, or fails when the server does not answer.
+     *
+     * Each registration is a request and its answer, 5 to 15 seconds after the Max-Age of the last notification and never
+     * more than once a minute. So a resource that changes rarely spares its observers that, and their batteries, with a
+     * long Max-Age; without the option it is 60 seconds (RFC 7252 §5.10.5). A large representation is downloaded again
+     * each time, but not before ten times as long passed as the last download took. An answer that says nothing new does
+     * not reach the collectors.
+     *
+     * It is not for connections, which tell when they end (RFC 8323 Appendix A.3): there
+     * [dev.kcoap.coap.stack.ReliableTransportConfig.keepAliveInterval] finds out about a server that is gone. Nor is it for
+     * an observation that [qBlock] carries.
+     */
+    public val renewObservations: Boolean = builder.renewObservations
+
+    /**
      * Whether a 4.01 with Echo is answered by repeating the request with that Echo value (RFC 9175 §2.3: SHOULD), at
      * most twice and never with the value the request just had. The blocks of one upload go on with the last value, and
      * the next request to a server returns the one that came with its last response. A value goes only to the endpoint
@@ -197,6 +214,9 @@ public class CoapClientConfig private constructor(builder: Builder) {
         /** See [CoapClientConfig.observeCancellation]. Default: [ObserveCancellation.DEREGISTER]. */
         public var observeCancellation: ObserveCancellation = ObserveCancellation.DEREGISTER
 
+        /** See [CoapClientConfig.renewObservations]. Default: true. */
+        public var renewObservations: Boolean = true
+
         /** See [CoapClientConfig.echoRetry]. Default: true. */
         public var echoRetry: Boolean = true
 
@@ -217,6 +237,7 @@ public class CoapClientConfig private constructor(builder: Builder) {
             maxResponseBodySize = config.maxResponseBodySize
             resolver = config.resolver
             observeCancellation = config.observeCancellation
+            renewObservations = config.renewObservations
             echoRetry = config.echoRetry
             securityReserve = config.securityReserve
             qBlock = config.qBlock

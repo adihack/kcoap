@@ -1,13 +1,14 @@
 package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.coap.CoapCode
+import dev.kcoap.coap.CoapRequest
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.Gateway
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.observeWithRetry
 import dev.kcoap.coap.security.ClientMessageSecurity
-import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.SecurityIdentity
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
@@ -53,7 +54,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -61,17 +61,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -80,40 +73,10 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * The examples of `docs/guide-client-server.md` that need keys, compiled and run on virtual time. Its other ones are in
- * kcoap-coap's `GuideExamplesTest`, which has [keepObserving] too.
+ * kcoap-coap's `GuideExamplesTest`.
  */
 class GuideSecurityExamplesTest {
     // ---------------------------------------------------------------- as in the guide
-
-    /**
-     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys]
-     * runs when the server does not know the client's keys any more.
-     */
-    @OptIn(FlowPreview::class) // Flow.timeout
-    fun CoapClient.keepObserving(
-        uri: String,
-        silence: Duration,
-        renewKeys: suspend () -> Unit = {},
-    ): Flow<CoapResponse> = flow {
-        var keysAreLost = false
-        while (true) {
-            val observation = flow {
-                if (keysAreLost) renewKeys()
-                keysAreLost = false
-                emitAll(observe(uri).timeout(silence))
-            }
-            emitAll(
-                observation.catch { failure ->
-                    val reason = (failure as? CoapException)?.reason
-                    val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
-                    if (isRefused) keysAreLost = true
-                    val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
-                    if (isOver && failure !is TimeoutCancellationException) throw failure
-                },
-            )
-            delay(5.seconds) // so that a server that is down or refuses is not asked all the time
-        }
-    }
 
     suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
         val session = EdhocClientHandshake.over(client, server, config, crypto).run()
@@ -202,6 +165,7 @@ class GuideSecurityExamplesTest {
     private val address = Endpoint.Udp("192.0.2.1", 5683)
     private val uri = CoapUri.parse("coap://192.0.2.1:5683")
     private val state = "coap://192.0.2.1:5683/state"
+    private val request = CoapRequest(CoapCode.GET, CoapUri.parse(state))
 
     private fun TestScope.endpointConfig() = CoapEndpointConfig { timeSource = testScheduler.timeSource }
 
@@ -265,7 +229,7 @@ class GuideSecurityExamplesTest {
         renewKeys()
         val states = Channel<String>(Channel.UNLIMITED)
         val job = backgroundScope.launch {
-            client.keepObserving(state, 60.seconds, ::renewKeys).collect { states.send(it.payloadAsText()) }
+            client.observeWithRetry(request, renewKeys = ::renewKeys).collect { states.send(it.payloadAsText()) }
         }
         assertEquals("before", states.receive())
         first.close()
@@ -291,7 +255,7 @@ class GuideSecurityExamplesTest {
         runEdhoc(client, uri, peers.initiatorConfig(), security)
         val states = Channel<String>(Channel.UNLIMITED)
         val job = backgroundScope.launch {
-            client.keepObserving(state, 5.minutes) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+            client.observeWithRetry(request, renewKeys = { renewKeys(client, uri, peers.initiatorConfig(), security) })
                 .collect { states.send(it.payloadAsText()) }
         }
         assertEquals("before", states.receive())
@@ -320,7 +284,7 @@ class GuideSecurityExamplesTest {
         val security = PeerSecurity()
         val client = client(network, security) { proxy = gateway.uri }
         val observation = async {
-            client.keepObserving(state, 60.seconds) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+            client.observeWithRetry(request, renewKeys = { renewKeys(client, uri, peers.initiatorConfig(), security) })
                 .first { it.isSuccess }
         }
         assertEquals("on", withTimeout(10.minutes) { observation.await() }.payloadAsText())
@@ -349,7 +313,7 @@ class GuideSecurityExamplesTest {
         val security = PeerSecurity()
         val client = client(network, security) { preferredBlockSize = 64 }
         val observation = async {
-            client.keepObserving(state, 60.seconds) { renewKeys(client, uri, peers.initiatorConfig(), security) }
+            client.observeWithRetry(request, renewKeys = { renewKeys(client, uri, peers.initiatorConfig(), security) })
                 .first { it.isSuccess }
         }
         assertEquals("after", withTimeout(10.minutes) { observation.await() }.payloadAsText())
@@ -365,9 +329,9 @@ class GuideSecurityExamplesTest {
         val server = serveWithEdhoc(network, peers, credentialResolver = resolver)
         val security = PeerSecurity()
         val client = client(network, security)
-        val observation = client.keepObserving(state, 60.seconds) {
-            renewKeys(client, uri, peers.initiatorConfig(), security)
-        }
+        val observation = client.observeWithRetry(
+            request, renewKeys = { renewKeys(client, uri, peers.initiatorConfig(), security) },
+        )
         withTimeout(60.seconds) { assertFailsWith<EdhocException> { observation.collect {} } }
         client.close()
         server.close()

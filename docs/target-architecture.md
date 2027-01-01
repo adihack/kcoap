@@ -247,7 +247,9 @@ public interface CryptoBackend {
     - documented transport-failure semantics;
     - a re-observe helper;
     - a battery-aware keepalive policy (configurable CSM Ping interval);
-    - an endpoint event plus application-driven rebind when a `DatagramTransport` fails;
+    - an endpoint event plus application-driven rebind when a `DatagramTransport` fails (built after 0.2.0-rc1 as
+      `ReopeningTransport`, with the re-observe helper `observeWithRetry`;
+      [ADR 0030](adr/0030-observations-that-recover.md));
     - guidance for iOS backgrounding and Android Doze.
 
 ### 3.3 The CoAP stack as layers

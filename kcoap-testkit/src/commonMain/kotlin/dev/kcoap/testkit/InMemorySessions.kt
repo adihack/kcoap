@@ -43,7 +43,7 @@ public class InMemorySessions(
 
     override suspend fun receive(): DatagramEvent = when (val event = transport.receive()) {
         is DatagramEvent.Received -> DatagramEvent.Received(lock.withLock { open(event.from) }, event.datagram)
-        is DatagramEvent.SessionEnded -> event
+        is DatagramEvent.SessionEnded, DatagramEvent.LocalAddressChanged -> event
     }
 
     /** Ends every session for [reason]; the receiver hears of each one as a [DatagramEvent.SessionEnded]. */

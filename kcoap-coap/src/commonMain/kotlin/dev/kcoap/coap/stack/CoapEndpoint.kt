@@ -29,6 +29,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -204,6 +208,14 @@ public class CoapEndpoint private constructor(
     /** Completes when a server attaches or the first request goes out; only then does the endpoint receive. */
     private val attached = CompletableDeferred<Unit>()
 
+    private val networkChange = MutableStateFlow(0)
+
+    /**
+     * Counts each [networkChanged], and the end of the endpoint: what somebody waits for may have become pointless. A count
+     * and no event, so that who was busy at that moment finds out afterwards.
+     */
+    internal val networkChanges: StateFlow<Int> = networkChange.asStateFlow()
+
     init {
         log.info { "Endpoint started on ${describeTransports(connectors, listeners)}" }
         // Keep this last: it starts undispatched and reads every field above. Undispatched, the try below
@@ -227,6 +239,30 @@ public class CoapEndpoint private constructor(
      */
     internal fun attach() {
         attached.complete(Unit)
+    }
+
+    /**
+     * Tells the endpoint that the device may reach its peers in another way than before, or not any more: call it when the
+     * device joined another network, and when the application is back after it was suspended. What would otherwise wait for
+     * a long time finds out at once:
+     *
+     * - Observations over UDP register again, since a server knows an observer by its address (RFC 7641 §4.1). One that
+     *   Q-Block carries ([dev.kcoap.coap.client.QBlockClientConfig]) does not.
+     * - Each connection that this endpoint opened gets a Ping, and is dropped when nothing comes back within
+     *   [ReliableTransportConfig.pingTimeout] (RFC 8323 §3.4, §5.4). Its requests and observations fail with
+     *   [CoapException.Reason.CONNECTION_CLOSED] then, and the next request opens a new one.
+     * - [dev.kcoap.coap.client.observeWithRetry] tries again without waiting any longer.
+     *
+     * Requests over UDP that are under way go on, and those that the server acknowledged before the change may wait for an
+     * answer that went to the old address, until they time out. A call costs a message or two for each observation and
+     * connection, so make one for each change and not in a loop. It returns at once, from any thread; on a closed endpoint
+     * it does nothing.
+     */
+    public fun networkChanged() {
+        if (isClosed) return
+        log.debug { "The network changed" }
+        networkChange.update { it + 1 }
+        launchGuarded("check the connections") { connections.probe() }
     }
 
     /** The parameters messaging runs with. */
@@ -768,6 +804,7 @@ public class CoapEndpoint private constructor(
         // Not joined: this may run on one of the endpoint's own coroutines, such as a handler.
         job.cancel()
         closed.complete(cause)
+        networkChange.update { it + 1 }
         log.info { "Endpoint closed: ${cause.message}" }
     }
 

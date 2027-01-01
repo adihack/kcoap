@@ -412,6 +412,12 @@ internal class ReliableConnections(
         }
     }
 
+    /** Has every connection that this endpoint opened find out whether its peer is still there ([ReliableMessaging.probe]). */
+    suspend fun probe() {
+        val opened = lock.withLock { drivers.values.filter { it.isInitiator } }
+        opened.forEach { it.probe() }
+    }
+
     /** Called under [lock], after [drivers] or [closing] changed. */
     private fun countConnections() {
         connectionCount = drivers.size + closing.size

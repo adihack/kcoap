@@ -160,3 +160,8 @@ caller:
 
 [0019](0019-revocation.md) extends this record to observations: the policy is asked again before each notification, and an
 observation whose security context is gone ends.
+
+2027-01-01, with [0030](0030-observations-that-recover.md): an established observation over UDP registers again when its
+state is old. An unverified answer to that registration ends the observation with `UNVERIFIED_RESPONSE`, as it does for
+the first one; at any other time it is still dropped. A server that lost the client's context has no other way to say so,
+and the client would wait for ever.

@@ -2,12 +2,14 @@ package dev.kcoap.coap.client
 
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
+import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
 import dev.kcoap.coap.stack.Blockwise
+import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
@@ -25,18 +27,21 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
+import kotlinx.coroutines.channels.getOrElse
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -48,18 +53,23 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Notifications are ordered by §3.4 and stale ones dropped; with message security, ordering and replay
  * protection are the security layer's job (RFC 8613 §4.1.3.5.2), whose verified notifications are all
  * passed on. An unverified response, an error without message security (RFC 8613 §8.2), fails a registration
- * that has no verified answer yet with [CoapException.Reason.UNVERIFIED_RESPONSE] and is dropped afterwards, so
- * it never ends an observation or has the registration sent again with its Echo value (ADR 0008); a
- * notification whose Block2 follow-up gets only an unverified answer is dropped too, and the observation waits
- * for the next. On a reliable transport, which delivers in order, the Observe value MUST be ignored and every
- * notification is passed on (RFC 8323 §7.1). Large notifications are completed with Block2 requests
- * (RFC 7959 §2.6). A response without Observe, or a non-2.xx one, ends the observation (§3.2).
+ * that has no verified answer yet with [CoapException.Reason.UNVERIFIED_RESPONSE], also one that was sent again, and
+ * is dropped afterwards; it never has the registration sent again with its Echo value (ADR 0008). A notification whose
+ * Block2 follow-up gets only an unverified answer is dropped too, and the observation waits for the next. On a reliable
+ * transport, which delivers in order, the Observe value MUST be ignored and every notification is passed on (RFC 8323
+ * §7.1). Large notifications are completed with Block2 requests (RFC 7959 §2.6). A response without Observe, or a
+ * non-2.xx one, ends the observation (§3.2).
  *
  * A body that could not be downloaded, since a request for a block got no answer or an error, or the representation kept
  * changing, does not end the observation: the registration is as good as before, and a notification only says that there is a
  * newer state. The observation waits a little, then downloads the newest notification that came meanwhile, or the same
  * one again when none did, as the resource may never change again and the collectors would keep an old state
  * (RFC 7641 §1.3). [MAX_FAILED_BODIES] failures in a row do end it, with the last one, so that a dead server is noticed.
+ *
+ * An observation over datagrams that heard nothing until its state got older than its Max-Age registers again, on the same
+ * token ([registerAgain], RFC 7641 §3.3.1): the server may have restarted, or dropped the client, and nothing tells. So
+ * does every one when the network changed ([CoapEndpoint.networkChanged]). On a connection its end tells, so the age does
+ * not matter there (RFC 8323 Appendix A.3).
  *
  * Where the client's Q-Block (RFC 9177) applies to the server, the observation registers with Q-Block2, or
  * uploads a FETCH body in Q-Block1, and every notification body comes in Q-Block2 ([QBlockClient.observe],
@@ -96,7 +106,7 @@ internal class ClientObservation(
     sealed interface Event {
         /**
          * The state of the resource, as it arrived [at] that time. It is no news when it is what the server answered
-         * to [renew], and the state that everybody knows.
+         * to the registration sent again, and the state that everybody knows.
          */
         class Notification(val response: CoapResponse, val at: Duration, val isNews: Boolean = true) : Event
 
@@ -148,8 +158,23 @@ internal class ClientObservation(
     @Volatile
     private var askedAt = client.endpoint.now()
 
-    /** Whether the next notification answers a registration that [renew] sent; only in the observation's coroutine. */
-    private var awaitsRenewal = false
+    /** How often the registration sent again was repeated with an Echo value already; only in the observation's coroutine. */
+    private var renewalEchoes = 0
+
+    /**
+     * When the server has to have said something: an answer to the registration sent again if it [owesAnswer], else the
+     * next notification, or the state gets old. Null when that may take any time; only in the observation's coroutine.
+     */
+    private var expectedBy: Duration? = null
+
+    /** Whether the registration sent again got no answer yet; only in the observation's coroutine. */
+    private var owesAnswer = false
+
+    /**
+     * Whether a notification came while it [owesAnswer] that is older, or else the answer, whose ACK was lost; only in the
+     * observation's coroutine.
+     */
+    private var mayBeAnswered = false
 
     /** A deregistration that somebody else protected, with where its [answer] goes. */
     private class Ending(val request: CoapMessage) {
@@ -166,6 +191,19 @@ internal class ClientObservation(
      * a Reset the client must deregister, as a forgotten token ends nothing on the server (RFC 8323 §7.4).
      */
     private val capabilities = client.endpoint.capabilities(peer)
+
+    /**
+     * Whether the registration may go out again: not on a connection, whose end tells that the server is gone, and not
+     * when the client of a proxy protected it, as the server would take it for a replay (RFC 8613 §7.4).
+     */
+    private val canRenew = !capabilities.isOrdered && CoapOptions.OSCORE.number !in registration.options
+
+    /**
+     * Whether the registration goes to a proxy, which it names then. One that cannot read what is protected takes each
+     * protected registration for another one, whatever its token is, and observes at the server once more for it.
+     */
+    private val isForProxy =
+        CoapOptions.PROXY_SCHEME.number in registration.options || CoapOptions.PROXY_URI.number in registration.options
 
     /** What the server knows the observation by: its [token], and the context of the registration, null without one. */
     private class Registered(val token: ByteArray, val protection: ProtectedRequest?)
@@ -217,9 +255,18 @@ internal class ClientObservation(
     fun start() {
         val launched = client.endpoint.scope.launch(ProtectedCall()) { run() }
         job = launched
+        val known = client.endpoint.networkChanges.value
+        val watch = if (canRenew) {
+            client.endpoint.scope.launch {
+                client.endpoint.networkChanges.collect { if (it != known) renewals.trySend(Unit) }
+            }
+        } else {
+            null
+        }
         // A coroutine launched into a closed endpoint never runs, and one the closing endpoint cancels
         // stops midway; either way the collectors get the endpoint's failure instead of waiting forever.
         launched.invokeOnCompletion {
+            watch?.cancel()
             terminate(Event.Failure(client.endpoint.closedError()))
             // After [giveWay] a notification that was under way may have come last, which later collectors would get.
             val last = terminal.load()
@@ -277,14 +324,13 @@ internal class ClientObservation(
         }
         if (!establish()) awaitCancellation()
         if (!capabilities.isOrdered) order.accept(first.options.observe!!, client.endpoint.now())
-        return passOnAll(current, first)
+        expectNews(first)
+        return passOnAll(first)
     }
 
     /**
-     * Sends the registration again on its token, which replaces the server's entry (RFC 7641 §3.3.1, §4.1). For an
-     * observation whose state is older than its Max-Age: the server may have restarted, or removed the client, and then
-     * says nothing. The answer is the next event: a notification, or the end of the observation. Once in
-     * [RENEWAL_INTERVAL] is often enough for that, however short the Max-Age is.
+     * Has the registration sent again ([registerAgain]) when the state is older than its Max-Age, for a proxy, whose client
+     * asked for it. Once in [RENEWAL_INTERVAL] is often enough for that, however short the Max-Age is.
      */
     fun renew() {
         val now = client.endpoint.now()
@@ -293,21 +339,72 @@ internal class ClientObservation(
         renewals.trySend(Unit)
     }
 
-    private suspend fun registerAgain(current: ClientExchange): ClientExchange {
+    /**
+     * Sends the registration again on its token, which replaces the server's entry, or makes a new one when the server lost
+     * it or knows the client by another address by now (RFC 7641 §3.3.1, §4.1). The answer is the next event: a
+     * notification, or the end of the observation. It is Confirmable whatever the first one was, to find out whether the
+     * server is there, and has to come in the time of any request; otherwise the observation fails.
+     *
+     * [echo] is what the server asked for when it got the registration before this one (RFC 9175 §2.3), as one does that
+     * restarted, or that sees the client at a new address.
+     *
+     * A protected one that goes through a proxy replaces nothing at the server ([isForProxy]). So it gets a token of its
+     * own there, and the one before is deregistered, or the server would have one observer more each time.
+     */
+    private suspend fun registerAgain(echo: BoundEcho? = null) {
         log.debug { "Registering again" }
-        awaitsRenewal = true
-        return onTokenOf(current, proposal(), ResponseMode.Stream(), client.securityOf(current.protectedRequest))
+        owesAnswer = true
+        mayBeAnswered = false
+        renewalEchoes = if (echo == null) 0 else renewalEchoes + 1
+        val now = client.endpoint.now()
+        askedAt = now
+        expectedBy = now + client.requestTimeout
+        val before = listening
+        val protection = before.protectedRequest
+        val security = client.securityOf(protection)
+        if (protection == null || !isForProxy) {
+            sendOnToken(proposal(), ResponseMode.Stream(renews = true), security, confirmable = true, echo)
+            return
+        }
+        val mode = ResponseMode.Stream()
+        exchange = client.openExchange(peer, proposal(), confirmable = true, mode, echo = echo, security = security)
+        if (echo != null) {
+            before.cancel()
+            return
+        }
+        client.endpoint.launchGuarded("deregister the registration before") {
+            deregister(Registered(before.token, protection))
+        }
     }
 
-    /** Sends [request] on the token of [current] and returns the exchange that hears what comes on it from now on. */
-    private suspend fun onTokenOf(
-        current: ClientExchange,
+    /**
+     * The server said [message], so it is there. When it is to say more, to keep the state fresh, or to be asked: its
+     * Max-Age, and 5 to 15 seconds more so that the clients of a server do not all ask at once (RFC 7641 §3.3.1). A short
+     * Max-Age counts as [RENEWAL_INTERVAL], since each registration wakes the radio and keeps the server busy. It takes
+     * longer after a long download ([passOn]).
+     */
+    private fun expectNews(message: CoapMessage) {
+        owesAnswer = false
+        if (!canRenew || !client.config.renewObservations) {
+            expectedBy = null
+            return
+        }
+        val age = maxOf(message.options.maxAge.seconds, RENEWAL_INTERVAL)
+        val pause = LEAST_PAUSE + (MOST_PAUSE - LEAST_PAUSE) * client.endpoint.config.random.nextDouble()
+        expectedBy = client.endpoint.now() + age + pause
+    }
+
+    /** Sends [request] on the token of the observation; what comes on that from now on is for the exchange of this one. */
+    private suspend fun sendOnToken(
         request: CoapMessage,
         mode: ResponseMode.Stream,
         security: ClientMessageSecurity?,
-    ): ClientExchange =
-        client.openExchange(peer, request, confirmable, mode, token = current.token, security = security)
-            .also { exchange = it }
+        confirmable: Boolean = this.confirmable,
+        echo: BoundEcho? = null,
+    ) {
+        val token = listening.token
+        exchange = client.openExchange(peer, request, confirmable, mode, token, echo = echo, security = security)
+    }
 
     /**
      * Sends [request], a deregistration that the client of a proxy protected itself, and returns the whole answer to
@@ -341,49 +438,29 @@ internal class ClientObservation(
 
     /** What came next on the exchange of an established observation. */
     private sealed interface Next {
-        class Fresh(val notification: CoapMessage) : Next
+        /** [isRenewal]: it is the answer to a registration that was sent again, and may say nothing new. */
+        class Fresh(val notification: CoapMessage, val isRenewal: Boolean) : Next
 
         /** The observation ended with [event]. */
         class Ended(val event: Event) : Next
     }
 
+    /** What hears the server: the exchange of the registration or deregistration that went out last. */
+    private val listening: ClientExchange get() = checkNotNull(exchange) { "The observation is established" }
+
     /**
-     * Passes on [first], received on [registered], and every fresher notification, whole, until the observation ends;
-     * returns the terminal event.
+     * Passes on [first], the answer to the registration, and every fresher notification, whole, until the observation
+     * ends; returns the terminal event.
      */
-    private suspend fun passOnAll(registered: ClientExchange, first: CoapMessage): Event {
-        var current = registered
-        var latest = first
+    private suspend fun passOnAll(first: CoapMessage): Event {
+        var latest = Next.Fresh(first, isRenewal = false)
         var failures = 0
         while (true) {
-            val failure = passOn(current, latest)
+            val failure = passOn(listening, latest)
             if (failure == null) {
                 failures = 0
-                var next: Next? = null
-                while (next == null) {
-                    // One deregistration at a time, as nothing tells the answers to two apart.
-                    val asked = ending?.answer?.takeIf { it.isActive }
-                    val result = select {
-                        current.onReceiveCatching { it }
-                        renewals.onReceive {
-                            current = registerAgain(current)
-                            null
-                        }
-                        if (asked == null) {
-                            endings.onReceive {
-                                ending = it
-                                val mode = ResponseMode.Stream(outlivesItsRequest = true)
-                                current = onTokenOf(current, it.request, mode, security = null)
-                                null
-                            }
-                        } else {
-                            asked.onJoin { null }
-                        }
-                    }
-                    if (result != null) next = take(current, result)
-                }
-                when (next) {
-                    is Next.Fresh -> latest = next.notification
+                when (val next = awaitNext()) {
+                    is Next.Fresh -> latest = next
                     is Next.Ended -> return next.event
                 }
                 continue
@@ -395,24 +472,80 @@ internal class ClientObservation(
             // A resource that changes all the time gets some time to settle, and a server that is alive no busy loop.
             delay(RETRY_DELAY * (1 shl (failures - 1)))
             while (true) {
-                when (val next = queued(current) ?: break) {
-                    is Next.Fresh -> latest = next.notification
+                when (val next = queued() ?: break) {
+                    is Next.Fresh -> latest = next
                     is Next.Ended -> return next.event
                 }
             }
         }
     }
 
-    /** A fresh notification or the end of the observation, if one came already; else null. */
-    private suspend fun queued(current: ClientExchange): Next? {
+    /** What wakes the observation while it waits for the server. */
+    private sealed interface Wakeup {
+        class Heard(val result: ChannelResult<CoapMessage>) : Wakeup
+
+        /** Somebody wants the registration sent again ([renewals]). */
+        data object Renewal : Wakeup
+
+        /** Nothing came in the time there was for it ([expectedBy]). */
+        data object Overdue : Wakeup
+
+        /** Somebody wants [ending] sent. */
+        class Deregistration(val ending: Ending) : Wakeup
+
+        /** The deregistration before got its answer, so that the next one may go out. */
+        data object Deregistered : Wakeup
+    }
+
+    /** Waits for a fresh notification or the end of the observation, and registers again when it is time to. */
+    private suspend fun awaitNext(): Next {
         while (true) {
-            val result = current.tryReceive()
-            if (result.isFailure && !result.isClosed) return null
-            take(current, result)?.let { return it }
+            when (val wakeup = awaitWakeup()) {
+                is Wakeup.Heard -> take(listening, wakeup.result)?.let { return it }
+                Wakeup.Renewal -> registerAgain()
+                Wakeup.Overdue -> {
+                    val isAnswered = !owesAnswer || (mayBeAnswered && listening.awaitsSeparateResponse)
+                    if (!isAnswered) {
+                        return Next.Ended(Event.Failure(listening.responseTimeout(client.requestTimeout)))
+                    }
+                    registerAgain()
+                }
+                is Wakeup.Deregistration -> {
+                    ending = wakeup.ending
+                    val mode = ResponseMode.Stream(outlivesItsRequest = true)
+                    sendOnToken(wakeup.ending.request, mode, security = null)
+                }
+                Wakeup.Deregistered -> Unit
+            }
         }
     }
 
-    /** What [result], received on [current], means for the observation; null for a stale notification (§3.4). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun awaitWakeup(): Wakeup {
+        // One deregistration at a time, as nothing tells the answers to two apart.
+        val asked = ending?.answer?.takeIf { it.isActive }
+        val wait = expectedBy?.minus(client.endpoint.now())
+        return select {
+            listening.onReceiveCatching { Wakeup.Heard(it) }
+            renewals.onReceive { Wakeup.Renewal }
+            if (asked == null) endings.onReceive { Wakeup.Deregistration(it) } else asked.onJoin { Wakeup.Deregistered }
+            if (wait != null) onTimeout(wait) { Wakeup.Overdue }
+        }
+    }
+
+    /** A fresh notification or the end of the observation, if one came already; else null. */
+    private suspend fun queued(): Next? {
+        while (true) {
+            val result = listening.tryReceive()
+            if (result.isFailure && !result.isClosed) return null
+            take(listening, result)?.let { return it }
+        }
+    }
+
+    /**
+     * What [result], received on [current], means for the observation; null when nothing: for a stale notification (§3.4),
+     * and when the server asked for the registration once more.
+     */
     private suspend fun take(current: ClientExchange, result: ChannelResult<CoapMessage>): Next? {
         // A notification with an unrecognized critical option ends the exchange with BAD_RESPONSE: the
         // endpoint rejected it (RFC 7252 §5.4.1), see afterRejection for how that reaches the server.
@@ -428,29 +561,50 @@ internal class ClientObservation(
                 it.answer.complete(notification)
                 return null
             }
+            val echo = if (owesAnswer) client.echoToReturn(current, notification, renewalEchoes) else null
+            if (echo != null) {
+                registerAgain(echo)
+                return null
+            }
             current.cancel()
             markCached()
             return Next.Ended(Event.Final(complete(current, notification)))
         }
+        val isRenewal = owesAnswer && answersRegistration(current, notification)
+        // In the ACK for the registration that was sent again it is the newest state, whatever its value: a server that
+        // restarted counts from somewhere else.
+        if (isRenewal && notification.type == CoapMessageType.ACK) order.reset()
+        if (owesAnswer && !isRenewal) mayBeAnswered = true else expectNews(notification)
         if (current.protectedRequest == null && !capabilities.isOrdered && !order.accept(value, client.endpoint.now())) {
             log.debug { "Dropped a stale notification $value (RFC 7641 §3.4)" }
             return null
         }
-        return Next.Fresh(notification)
+        return Next.Fresh(notification, isRenewal)
     }
+
+    /**
+     * Whether [notification] answers the registration that [current] sent again. Without message security, which tells them
+     * apart, the one before may have brought it, on the same token: only the ACK says that the server got this one.
+     */
+    private fun answersRegistration(current: ClientExchange, notification: CoapMessage): Boolean =
+        !current.renews || notification.type == CoapMessageType.ACK || current.awaitsSeparateResponse ||
+            current.protectedRequest != null
 
     /** The whole of [last], which ended the observation on [current]. */
     private suspend fun complete(current: ClientExchange, last: CoapMessage): CoapResponse =
         client.blockwise.complete(peer, registration, last, confirmable, client.securityOf(current.protectedRequest))
 
     /**
-     * Emits [notification] of the established observation on [current], completed with Block2 requests (RFC 7959 §2.6) in
-     * the context of the registration: another one may see something else, which is not for these collectors. Returns the
-     * failure of a body that may be had later: no answer to one of these requests, an error, which as the answer to a
-     * request of its own is no notification and ends nothing (§3.2), or a representation that kept changing. Null otherwise, also when one of them got only an unverified answer, which ends neither the observation
-     * nor reaches its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
+     * Emits the notification [fresh] of the established observation on [current], completed with Block2 requests (RFC 7959
+     * §2.6) in the context of the registration: another one may see something else, which is not for these collectors.
+     * Returns the failure of a body that may be had later: no answer to one of these requests, an error, which as the
+     * answer to a request of its own is no notification and ends nothing (§3.2), or a representation that kept changing.
+     * Null otherwise, also when one of them got only an unverified answer, which ends neither the observation nor reaches
+     * its collectors (ADR 0008): that notification is dropped, and the next change brings a fresh one.
      */
-    private suspend fun passOn(current: ClientExchange, notification: CoapMessage): CoapException? {
+    private suspend fun passOn(current: ClientExchange, fresh: Next.Fresh): CoapException? {
+        val notification = fresh.notification
+        val began = client.endpoint.now()
         markCached()
         val security = client.securityOf(current.protectedRequest)
         val whole = try {
@@ -472,45 +626,69 @@ internal class ClientObservation(
         if (notification.code.isSuccess && !whole.isSuccess) return client.blockwise.failed("The body is gone: ${whole.code}")
         // Again, as the body may be from after the notification, and a GET may have been answered in between.
         markCached()
-        val isNews = !awaitsRenewal || latest?.response?.isSameStateAs(whole) != true
-        awaitsRenewal = false
-        mutableEvents.emit(Event.Notification(whole, client.endpoint.now(), isNews))
+        val isNews = !fresh.isRenewal || latest?.response?.isSameStateAs(whole) != true
+        val now = client.endpoint.now()
+        mutableEvents.emit(Event.Notification(whole, now, isNews))
+        // Registering again downloads all of it again, which must not go on all the time over a slow link.
+        if (!owesAnswer) expectedBy = expectedBy?.coerceAtLeast(now + (now - began) * DOWNLOAD_PAUSE)
         return null
     }
 
-    /** Whether [other] says the same, but for how old it is. */
-    private fun CoapResponse.isSameStateAs(other: CoapResponse): Boolean =
-        code == other.code && stateOptions() == other.stateOptions() && payload.contentEquals(other.payload)
-
-    private fun CoapResponse.stateOptions() =
-        options.filter { it.number != CoapOptions.OBSERVE.number && it.number != CoapOptions.MAX_AGE.number }
-
     /**
      * Sends the registration, repeating it with Echo after a 4.01 challenge (RFC 9175 §2.3, [CoapClient.echoToReturn]),
-     * under message security only after a verified one: an unverified answer fails the exchange before it gets here.
+     * under message security only after a verified one: an unverified answer fails the exchange before it gets here. When
+     * the network changes before the answer came, it goes out once more: the answer may be on its way to the old address,
+     * and the request would be sent again only when its turn comes.
      */
     private suspend fun register(): Pair<ClientExchange, CoapMessage> {
         val request = proposal()
         // A server that answered the registration with Q-Block in Block2 has the client as an observer already. Over
         // UDP the next notification to that token gets a Reset. Without one the client takes the token over, which
         // updates that entry (RFC 7641 §4.1) instead of leaving it for as long as the connection lasts (RFC 8323 §7.4).
-        val token = registering?.token?.takeUnless { capabilities.hasReset }
+        var token = registering?.token?.takeUnless { capabilities.hasReset }
+        var mode = ResponseMode.Stream()
         var echo = client.keptEcho(peer, request)
         var repeats = 0
         while (true) {
             // A registration that cannot be sent leaves nothing to deregister.
             exchange = null
-            val current =
-                client.openExchange(peer, request, confirmable, ResponseMode.Stream(), token = token, echo = echo)
+            val current = client.openExchange(peer, request, confirmable, mode, token = token, echo = echo)
             exchange = current
             wentOutIn(current.protectedRequest.scope)
-            val first = client.endpoint.awaitResponse(current, client.requestTimeout)
+            val first = awaitFirst(current)
+            if (first == null) {
+                log.debug { "The network changed, registering once more" }
+                repeats = 0
+                // On the same token, or a server that has the client already would have it twice; but see [isForProxy].
+                if (isForProxy && current.protectedRequest != null) {
+                    current.cancel()
+                } else {
+                    token = current.token
+                    mode = ResponseMode.Stream(renews = true)
+                }
+                continue
+            }
             val asked = client.echoToReturn(current, first, repeats)
             if (asked == null || phase.load() == Phase.ABANDONED) return current to first
             current.cancel()
             echo = asked
             repeats++
         }
+    }
+
+    /** The answer to the registration on [current]; null when the network changed before it came. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun awaitFirst(current: ClientExchange): CoapMessage? = try {
+        select {
+            current.onReceiveCatching { result ->
+                result.getOrElse { throw it ?: CancellationException("Observation cancelled") }
+            }
+            if (canRenew) renewals.onReceive { null }
+            onTimeout(client.requestTimeout) { throw current.responseTimeout(client.requestTimeout) }
+        }
+    } catch (e: Throwable) {
+        withContext(NonCancellable) { current.cancel() }
+        throw e
     }
 
     /**
@@ -665,8 +843,15 @@ internal class ClientObservation(
         /** The pause after the first failed body, doubled with each further one. */
         val RETRY_DELAY = 1.seconds
 
-        /** The least time between two registrations that [renew] asks for. */
+        /** The least time between two registrations that the age of the state asks for. */
         val RENEWAL_INTERVAL = 1.minutes
+
+        /** How much longer than the download of a state the time is at least until it is asked for again. */
+        const val DOWNLOAD_PAUSE = 10
+
+        /** RFC 7641 §3.3.1: how long a client waits at least, once the state is older than its Max-Age. */
+        val LEAST_PAUSE = 5.seconds
+        val MOST_PAUSE = 15.seconds
 
         /** The failures of a registration after which the server may still have the client as an observer. */
         val DEREGISTERING_FAILURES = setOf(
@@ -677,3 +862,15 @@ internal class ClientObservation(
         )
     }
 }
+
+/**
+ * Whether [other] says the same. Not compared is what may differ each time: how old it is, a value of Echo, and the ETag,
+ * which some servers count up with each answer. The payload tells the same.
+ */
+internal fun CoapResponse.isSameStateAs(other: CoapResponse): Boolean =
+    code == other.code && stateOptions() == other.stateOptions() && payload.contentEquals(other.payload)
+
+private fun CoapResponse.stateOptions() = options.filter { it.number !in OPTIONS_OF_AN_ANSWER }
+
+private val OPTIONS_OF_AN_ANSWER =
+    listOf(CoapOptions.OBSERVE, CoapOptions.MAX_AGE, CoapOptions.ECHO, CoapOptions.ETAG).map { it.number }.toSet()

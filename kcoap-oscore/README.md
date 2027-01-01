@@ -201,7 +201,7 @@ no longer knows, and when either side has used up its sequence numbers.
 | Late messages | The request of step 3 is at most 186 seconds old, by a clock of the server that may stand still while the device sleeps. Somebody on the path can hold back a later one for longer; a resource that must not run late asks for [fresh requests](../docs/guide-client-server.md#fresh-requests) |
 | Forward secrecy | **None.** Whoever learns the Master Secret can read every session recorded before. EDHOC has it |
 | Random numbers | Both sides depend on them. Without a good source, use a store |
-| Observations | They end with the keys, and no message says so: `observe` goes on waiting. Observe [again at intervals](../docs/guide-client-server.md#observing-for-good) |
+| Observations | They end with the keys, and no message says so. Over UDP `observe` finds out when it registers again after the Max-Age, and fails; `observeWithRetry` [goes on](../docs/guide-client-server.md#observing-for-good) |
 | A POST or PATCH when the server restarted | It ends with `CoapException.Reason.UNVERIFIED_RESPONSE`: the server may have run it before the restart, when somebody on the path held the response back. Every other method goes again by itself |
 | No-Response for everything | Such a request fails until another one got a response. After a restart of the server they are lost without a sign, except for Confirmable ones over UDP, and those too when the server, or a slow network behind a proxy, takes longer than a second. Ask for a response from time to time |
 | Q-Block | A body waits for a request under way that brings the first keys, for 93 seconds at most, and goes in RFC 7959 blocks if there is none. A restart of the server ends one that is under way |

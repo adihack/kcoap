@@ -129,8 +129,7 @@ object Libcoap {
     }
 
     /** Starts `coap-server -p <port>` with [arguments], and `-w <port>` for WebSockets if [webSockets]. */
-    fun startServer(vararg arguments: String, webSockets: Boolean = false): Server {
-        val port = freeUdpAndTcpPort()
+    fun startServer(vararg arguments: String, webSockets: Boolean = false, port: Int = freeUdpAndTcpPort()): Server {
         val webSocketPort = if (webSockets) freeTcpPort() else null
         val name = "kcoap-interop-${UUID.randomUUID()}"
         val webSocketArguments = webSocketPort?.let { listOf("-w", "$it") } ?: emptyList()

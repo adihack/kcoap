@@ -26,6 +26,11 @@ internal class NotificationOrder {
         return fresher
     }
 
+    /** Forgets the freshest notification, so that the next one is it: the server may count from somewhere else now. */
+    fun reset() {
+        freshestValue = null
+    }
+
     companion object {
         private const val HALF: Long = 1L shl 23
         private val SILENCE = 128.seconds

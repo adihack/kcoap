@@ -434,6 +434,14 @@ internal class ReliableMessaging(
         ping.writtenAt = now + backlog
     }
 
+    /**
+     * Sends a keep-alive Ping now (§3.4), whatever the interval for it is: the connection is aborted when nothing comes
+     * within [ReliableTransportConfig.pingTimeout]. One that is under way already does the same.
+     */
+    fun probe(now: Duration) {
+        if (phase == Phase.ESTABLISHED && keepAlivePing == null) keepAlivePing = ping(now)
+    }
+
     /** Forgets [ping], whose sender stopped waiting. */
     fun cancelPing(ping: PendingPing) {
         pings.remove(ping)
@@ -517,9 +525,8 @@ internal class ReliableMessaging(
     }
 
     private fun keepAliveDeadline(): Duration? {
-        val interval = probeInterval ?: return null
         if (phase != Phase.ESTABLISHED) return null
-        val ping = keepAlivePing ?: return lastReceivedAt + interval
+        val ping = keepAlivePing ?: return probeInterval?.let { lastReceivedAt + it }
         // Not written yet: the write-stall timeout watches over the messages before it.
         return ping.writtenAt?.plus(config.pingTimeout)
     }

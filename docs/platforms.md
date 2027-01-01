@@ -441,17 +441,30 @@ exceeds the budget in [bundle-budget.properties](../samples/js-consumer/bundle-b
 
 ## Mobile lifecycle
 
-Phones suspend apps, change networks and sleep; kcoap leaves the policy to the application and behaves as follows
-today. The helpers of roadmap E9 (a re-observe helper, a battery-aware keepalive policy, an endpoint event and an
-application-driven rebind when a datagram transport fails) are not built yet.
+Phones suspend apps, change networks and sleep. Only the application knows when, so it tells kcoap, with one call. Set up
+like this, a client goes on after all of that by itself:
+
+```kotlin
+val client = CoapClient(ReopeningTransport.open { KtorUdpTransport.bind() }, scope)
+// when the device joined another network, and when the app is back in the foreground:
+client.endpoint.networkChanged()
+// instead of observe:
+client.observeWithRetry(request) { showOffline() }.collect { show(it) }
+```
+
+None of this has run on a physical phone yet. A keepalive that depends on the battery (roadmap E9) is not built.
 
 **What kcoap does when the network goes away.**
 
-- **A datagram transport that fails ends its endpoint.** When `receive` of the UDP transport throws (a socket the
-  system closed or reclaimed, a network that went away), the endpoint ends with `closeCause`
-  `CoapException(TRANSPORT_FAILED)`: pending requests, observations and the server fail, and every later call fails
-  at once with that reason. Recreating the endpoint, with a new transport, is the application's decision
-  (`awaitClosed()` tells it when).
+- **A datagram transport that fails ends its endpoint**, unless it is a `ReopeningTransport`. When `receive` of the UDP
+  transport throws (a socket the system closed or reclaimed, a network that went away), the endpoint ends with
+  `closeCause` `CoapException(TRANSPORT_FAILED)`: pending requests, observations and the server fail, and every later
+  call fails at once with that reason (`awaitClosed()` tells the application when).
+- **A `ReopeningTransport`** opens another socket instead, with the function that it was given, and the endpoint goes on.
+  Observations register again. A Confirmable request that was not acknowledged is sent again from the new socket; the
+  server takes it for a new one, so a POST can run twice if its answer was lost with the old socket, unless OSCORE
+  protects it. One that was acknowledged waits for an answer that went to the old port, and times out. When opening fails
+  it tries again, after one second at first and once a minute in the end. It is for UDP, not for a DTLS transport.
 - **A closed connection** (TCP, TLS, WebSocket) fails the exchanges on it with `CONNECTION_CLOSED` and ends its
   observations; the next request opens a new connection. `ReliableTransportConfig.idleTimeout` (30 s) releases
   connections this side opened, and `keepAliveInterval` (off by default) sends a CoAP Ping on a quiet connection and
@@ -461,14 +474,16 @@ application-driven rebind when a datagram transport fails) are not built yet.
   the time that what was sent before it needs, at 1 MiB per `writeStallTimeout` (17 KB/s by default). A server whose
   clients take data all the time and more slowly than that needs a longer `writeStallTimeout`; on the JVM that timeout
   itself would drop them, since ktor's sockets show progress in steps of 1 MiB.
-- **An observation over UDP does not notice that the server is gone.** Nothing is sent to it, so its `Flow` stays
-  open and silent; the client does not re-register by itself after Max-Age (RFC 7641 §3.3.1). An app that resumes,
-  or changes network, cancels the collection and collects again, which registers anew. Over a connection the
-  observation fails with `CONNECTION_CLOSED` when the connection does.
+- **An observation over UDP hears nothing from a server that is gone.** So it registers again once the last state is
+  older than its Max-Age, and then goes on or fails ([observing for good](guide-client-server.md#observing-for-good)).
+  Over a connection it fails with `CONNECTION_CLOSED` when the connection does.
+- **`CoapEndpoint.networkChanged()`** finds out at once what would otherwise take minutes: observations over UDP register
+  again, unless Q-Block carries them, connections that the client opened get a Ping and are dropped when nothing comes back within `pingTimeout`, and
+  `observeWithRetry` ends its pause.
 - **A new address is a new peer.** The server keys exchanges, observations and block-wise state by the client's
   `Endpoint` (its address and port over UDP), so after a network change it no longer knows the client's
-  observations, and an EDHOC handshake in progress has to start again (its pending session is bound to the address
-  that sent message_1). OSCORE contexts are not bound to addresses and keep working; until DTLS Connection IDs
+  observations until they register again, and an EDHOC handshake in progress has to start again (its pending session is
+  bound to the address that sent message_1). OSCORE contexts are not bound to addresses and keep working; until DTLS Connection IDs
   (RFC 9146, with E1) there is no rebinding below OSCORE.
 - **Q-Block bodies** in flight end with their exchange; a body is not resumed across endpoints.
 - **A response cache may think too little time has passed.** A client with `CoapClientConfig.responseCache` ages what it
@@ -483,6 +498,9 @@ application-driven rebind when a datagram transport fails) are not built yet.
 - **Give the endpoint a scope that matches its lifetime**: the process (an `Application`-level scope on Android, the
   app's on iOS) for contexts and endpoints that outlive a screen, not an Activity's or a view's. Cancelling the scope
   closes the endpoint.
+- **Call `client.endpoint.networkChanged()`** when the app is back in the foreground and when the system reports another
+  network: on Android in `onAvailable` of a `ConnectivityManager.NetworkCallback`, on iOS in the handler of an
+  `NWPathMonitor`. It costs a message or two for each observation and connection.
 - **Call `CoapClient.clearCache()` on resume** when the client has a response cache, for the reason above.
 - **Keep OSCORE sequence numbers durable.** The process can be killed at any moment, so a pre-shared context's
   `SequenceNumberStore` must be durable before `store()` returns, and one context name has one live
@@ -493,14 +511,13 @@ application-driven rebind when a datagram transport fails) are not built yet.
   ([getting started](getting-started.md#oscore-with-pre-shared-keys)). EDHOC-derived contexts are
   fresh per handshake and use `EphemeralSequenceNumberStore`; after a restart the app runs EDHOC again.
 - **Android.** In Doze and App Standby the system suspends network access outside maintenance windows, so
-  retransmissions run out and requests fail with `TRANSMISSION_TIMEOUT` or `RESPONSE_TIMEOUT`; observations wait
-  silently. Re-observe and retry when the app is back in the foreground or the network callback reports a new
-  network. UDP needs the `INTERNET` permission even on the loopback interface; multicast (not built yet) would need
-  a `MulticastLock`.
+  retransmissions run out and requests fail with `TRANSMISSION_TIMEOUT` or `RESPONSE_TIMEOUT`; an observation whose
+  state got old meanwhile fails, too, and `observeWithRetry` goes on. UDP needs the `INTERNET` permission even on the
+  loopback interface; multicast (not built yet) would need a `MulticastLock`.
 - **iOS and macOS.** A suspended app's sockets may be reclaimed by the system (Apple's TN2277), which ends a UDP
-  endpoint as above when the app resumes: recreate it. kcoap-transport-ktor uses BSD sockets, which do not bring up
-  the cellular radio by themselves and do not trigger VPN On Demand; the WebSocket client runs on URLSession (the
-  Darwin engine), which does. Talking to devices on the local network needs the Local Network permission
+  endpoint when the app resumes, unless it has a `ReopeningTransport`. kcoap-transport-ktor uses BSD sockets, which do
+  not bring up the cellular radio by themselves and do not trigger VPN On Demand; the WebSocket client runs on
+  URLSession (the Darwin engine), which does. Talking to devices on the local network needs the Local Network permission
   (`NSLocalNetworkUsageDescription`). A Network.framework adapter for these cases is roadmap E10.
 - **Browsers.** A tab in the background may be throttled or frozen, and a closed WebSocket fails its exchanges with
   `CONNECTION_CLOSED`; the next request reconnects.
