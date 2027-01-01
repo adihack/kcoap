@@ -31,8 +31,11 @@ internal sealed interface ResponseMode {
      *
      * One that [outlivesItsRequest] was open before: the request, which is somebody else's, only takes over the token
      * of an observation that goes on, whether the request arrives or not.
+     *
+     * One that [renews] is a registration on the token of an earlier one, which the server may still serve. So until the
+     * ACK came a notification may be from that one, and does not say that this request arrived.
      */
-    class Stream(val outlivesItsRequest: Boolean = false) : ResponseMode {
+    class Stream(val outlivesItsRequest: Boolean = false, val renews: Boolean = false) : ResponseMode {
         override fun toString(): String = "Stream"
     }
 

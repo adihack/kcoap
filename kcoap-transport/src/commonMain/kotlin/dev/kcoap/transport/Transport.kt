@@ -64,6 +64,13 @@ public sealed interface DatagramEvent {
      * bound to it. The client re-registers through a new session.
      */
     public class SessionEnded(public val endpoint: Endpoint.Secure, public val reason: SessionEndReason) : DatagramEvent
+
+    /**
+     * From now on datagrams leave from another address or port, for example because the transport had to open a new
+     * socket. Every peer sees a new peer, so what the old address stood for there is gone, observations above all. The
+     * endpoint acts as if the application had called `CoapEndpoint.networkChanged`.
+     */
+    public data object LocalAddressChanged : DatagramEvent
 }
 
 public enum class SessionEndReason {

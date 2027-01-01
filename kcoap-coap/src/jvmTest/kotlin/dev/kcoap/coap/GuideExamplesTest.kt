@@ -6,7 +6,7 @@ import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.client.RetryAfter
-import dev.kcoap.coap.security.MessageSecurityException
+import dev.kcoap.coap.client.observeWithRetry
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapResponseException
 import dev.kcoap.coap.server.CoapServer
@@ -27,9 +27,9 @@ import dev.kcoap.coap.stack.CoapException.Reason
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
-import dev.kcoap.coap.stack.plus
 import dev.kcoap.coap.stack.ReliableTransportConfig
 import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.coap.stack.plus
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
@@ -49,25 +49,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -135,36 +127,6 @@ class GuideExamplesTest {
 
         client.observe("$server/time").take(3).collect { println("time: ${it.payloadAsText()}") }
         client.close()
-    }
-
-    /**
-     * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
-     * when the server does not know the client's keys any more.
-     */
-    @OptIn(FlowPreview::class) // Flow.timeout
-    fun CoapClient.keepObserving(
-        uri: String,
-        silence: Duration,
-        renewKeys: suspend () -> Unit = {},
-    ): Flow<CoapResponse> = flow {
-        var keysAreLost = false
-        while (true) {
-            val observation = flow {
-                if (keysAreLost) renewKeys()
-                keysAreLost = false
-                emitAll(observe(uri).timeout(silence))
-            }
-            emitAll(
-                observation.catch { failure ->
-                    val reason = (failure as? CoapException)?.reason
-                    val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
-                    if (isRefused) keysAreLost = true
-                    val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
-                    if (isOver && failure !is TimeoutCancellationException) throw failure
-                },
-            )
-            delay(5.seconds) // so that a server that is down or refuses is not asked all the time
-        }
     }
 
     suspend fun peer(scope: CoroutineScope, port: Int): Pair<CoapClient, CoapServer> {
@@ -312,15 +274,15 @@ class GuideExamplesTest {
         val states = Channel<String>(Channel.UNLIMITED)
         val job = backgroundScope.launch {
             val failure = assertFailsWith<CoapException> {
-                val observation = client.keepObserving("coap://192.0.2.1:5683/state", 60.seconds)
-                observation.collect { states.send(it.payloadAsText()) }
+                val request = CoapRequest(CoapCode.GET, CoapUri.parse("coap://192.0.2.1/state"))
+                client.observeWithRetry(request).collect { states.send(it.payloadAsText()) }
             }
             assertEquals(Reason.CLOSED, failure.reason)
         }
         assertEquals("before", states.receive())
         first.close()
         val second = serve("after")
-        assertEquals("after", withTimeout(70.seconds) { states.receive() })
+        assertEquals("after", withTimeout(80.seconds) { states.receive() })
         // Where the client itself is over, so is the flow.
         client.close()
         withTimeout(70.seconds) { job.join() }

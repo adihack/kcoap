@@ -97,6 +97,7 @@ class OscoreThroughProxyTest {
         isRestored: Boolean = false,
         front: InMemoryLink.Connections? = null,
         namesProxy: Boolean = true,
+        renewObservations: Boolean = true,
         configure: ForwardProxyConfig.Builder.() -> Unit = {},
     ): Setup {
         val network = InMemoryNetwork(backgroundScope, Random(1))
@@ -134,6 +135,7 @@ class OscoreThroughProxyTest {
             val clientConfig = CoapClientConfig {
                 security = OscoreClient(context)
                 if (namesProxy) this.proxy = proxy.uri
+                this.renewObservations = renewObservations
             }
             val side = front?.client()
             val datagrams = if (side == null) network.attach().also { addresses += it.localEndpoint } else null
@@ -295,7 +297,7 @@ class OscoreThroughProxyTest {
      */
     @Test
     fun aClientThatIsGoneEndsItsObservationAtTheServer() = runTest {
-        val setup = setup(clients = 2)
+        val setup = setup(clients = 2, renewObservations = false)
         val received = List(2) { mutableListOf<String>() }
         val jobs = setup.clients.mapIndexed { index, client ->
             backgroundScope.launch {
@@ -316,6 +318,38 @@ class OscoreThroughProxyTest {
         assertEquals("secret-2", received[1].last(), "the other client has its own")
         jobs.forEach { it.cancel() }
         delay(1.seconds)
+        assertEquals(0, setup.counter.observerCount)
+        setup.assertIdle()
+    }
+
+    /**
+     * RFC 7641 §3.3.1: the proxy cannot tell that a protected registration is an older one sent again, and neither can the
+     * server. So the client ends that, and no observers pile up at the server of a resource that never changes.
+     */
+    @Test
+    fun anObservationThatRegistersAgainLeavesNothingBehind() = runTest {
+        val setup = setup()
+        val received = mutableListOf<String>()
+        val job = backgroundScope.launch {
+            setup.clients.single().observe("${setup.uri}/counter").collect { received += it.payloadAsText() }
+        }
+        delay(1.seconds)
+        repeat(60) {
+            delay(1.minutes)
+            assertTrue(setup.counter.observerCount <= 2, "${setup.counter.observerCount} after $it minutes")
+        }
+        val registrations = setup.toServer.filter { it.options.observe == 0L }
+        assertTrue(registrations.size in 48..56, "${registrations.size}")
+        assertEquals(registrations.size - 1, setup.toServer.count { it.options.observe == 1L })
+        assertEquals(listOf("secret-0"), received)
+        setup.counter.change()
+        delay(1.minutes)
+        assertEquals(listOf("secret-0", "secret-1"), received)
+        assertEquals(1, setup.counter.observerCount)
+        assertEquals(1, setup.proxy.server.stats().proxiedObservations)
+
+        job.cancel()
+        delay(5.minutes)
         assertEquals(0, setup.counter.observerCount)
         setup.assertIdle()
     }

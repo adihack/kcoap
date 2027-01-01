@@ -611,6 +611,31 @@ class ReliableMessagingTest {
         assertTrue(messaging.isClosed)
     }
 
+    /** [dev.kcoap.coap.stack.CoapEndpoint.networkChanged] asks at once, also without an interval for it. */
+    @Test
+    fun aProbeTestsTheConnectionNow() {
+        val messaging = established(ReliableTransportConfig(pingTimeout = 5.seconds, idleTimeout = null))
+        assertNull(messaging.nextDeadline())
+        messaging.probe(7.seconds)
+        val ping = messaging.takeEffects().written().single()
+        assertEquals(CoapCode.PING, ping.code)
+        assertEquals(12.seconds, messaging.nextDeadline())
+        messaging.probe(8.seconds)
+        assertTrue(messaging.takeEffects().isEmpty(), "one is under way")
+
+        messaging.receive(9.seconds, signal(CoapCode.PONG, ping.tokenHex))
+        messaging.takeEffects()
+        assertNull(messaging.nextDeadline())
+
+        messaging.probe(20.seconds)
+        messaging.takeEffects()
+        messaging.onTimer(25.seconds)
+        assertEquals(CoapCode.ABORT, messaging.takeEffects().written().single().code)
+        assertTrue(messaging.isClosed)
+        messaging.probe(26.seconds)
+        assertTrue(messaging.takeEffects().isEmpty())
+    }
+
     /** An accepted connection is tested by default, since a peer that vanished would keep it for good (§3.4). */
     @Test
     fun acceptedConnectionsAreTestedAfterALongSilence() {

@@ -125,6 +125,11 @@ internal class ClientExchange(
     @Volatile
     private var hasVerifiedResponse = false
 
+    /** Whether the request got an ACK without an answer in it (RFC 7252 §5.2.2): that comes in a message of its own. */
+    @Volatile
+    var awaitsSeparateResponse = false
+        private set
+
     /** How many responses failed verification and were dropped (RFC 8613 §8.4), for [responseTimeout]. */
     private val droppedResponses = AtomicInt(0)
 
@@ -147,6 +152,7 @@ internal class ClientExchange(
         when (outcome) {
             is DeliveryOutcome.Delivered -> {
                 val piggybacked = outcome.piggybacked
+                if (piggybacked == null) awaitsSeparateResponse = true
                 when {
                     piggybacked != null -> onResponse(piggybacked)
                     mode is ResponseMode.Inbox && isOpen -> report(mode.inbox, ExchangeEvent.Acknowledged(this))
@@ -180,6 +186,9 @@ internal class ClientExchange(
     }
 
     private val outlivesItsRequest: Boolean get() = (mode as? ResponseMode.Stream)?.outlivesItsRequest == true
+
+    /** Whether the request is a registration on the token of an earlier one ([ResponseMode.Stream.renews]). */
+    val renews: Boolean get() = (mode as? ResponseMode.Stream)?.renews == true
 
     /** What [inspect] found, which decides how the endpoint answers the response at the messaging layer. */
     sealed interface Inspection {
@@ -344,7 +353,8 @@ internal class ClientExchange(
         if (!isOlder && !awaitsBlock(response)) settleRequest()
         if (!isOpen) return true
         log.debug { "Response ${response.code}" }
-        hasVerifiedResponse = true
+        // Of an older registration, which says nothing about this one: it still fails when nobody acknowledges it.
+        if (!isOlder || !renews) hasVerifiedResponse = true
         when (mode) {
             ResponseMode.Single, ResponseMode.Unwanted, is ResponseMode.Overheard -> {
                 close()
@@ -396,15 +406,15 @@ internal class ClientExchange(
     }
 
     /**
-     * Whether [response] is a notification that was on its way when this exchange, a deregistration, took over the
-     * token of the observation (RFC 7641 §3.6). It is no answer to a request that is still queued or not acknowledged,
-     * which has to go on, or the server keeps the observer until its next notification. A [ResponseMode.Stream] hands
-     * it on all the same: there the observation goes on
-     * ([dev.kcoap.coap.client.ClientObservation.deregisterWith]).
+     * Whether [response] is a notification that was on its way when this exchange, a deregistration or a registration sent
+     * again, took over the token of the observation (RFC 7641 §3.3.1, §3.6). It is no answer to a request that is still
+     * queued or not acknowledged, which has to go on, or the server keeps the observer until its next notification, or
+     * never learns the client's new address. A [ResponseMode.Stream] hands it on all the same: there the observation goes
+     * on ([dev.kcoap.coap.client.ClientObservation.deregisterWith]).
      */
     private fun isOlderNotification(response: CoapMessage): Boolean {
-        val isDeregistering = request?.options?.observe == 1L
-        return isDeregistering && CoapOptions.OBSERVE.number in response.options && delivery?.isDone == false
+        val tookOver = renews || request?.options?.observe == 1L
+        return tookOver && CoapOptions.OBSERVE.number in response.options && delivery?.isDone == false
     }
 
     /** Ends the exchange after an [Inspection.Rejected] response. */

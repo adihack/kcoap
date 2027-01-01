@@ -36,8 +36,8 @@ milestones are identifiers, so the ones still open (12, 13) keep theirs.
 In order, as far as the order is known:
 
 1. **Platforms.** A run on physical phones, an iPhone among them; a JS facade and npm package (PL-4); the Apple
-   facade and XCFramework for Swift-only apps (E4, kcoap-apple); the mobile lifecycle helpers (E9:
-   re-observe, keepalive policy, transport rebind); a Network.framework adapter (E10).
+   facade and XCFramework for Swift-only apps (E4, kcoap-apple); what is left of the mobile lifecycle helpers (E9), a
+   keepalive policy that depends on the battery; a Network.framework adapter (E10).
 2. **Crypto.**
 
    | # | Item | Modules | Verified by | State |

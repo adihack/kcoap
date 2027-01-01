@@ -177,6 +177,12 @@ sealed interface dev.kcoap.transport/DatagramEvent { // dev.kcoap.transport/Data
         final val reason // dev.kcoap.transport/DatagramEvent.SessionEnded.reason|{}reason[0]
             final fun <get-reason>(): dev.kcoap.transport/SessionEndReason // dev.kcoap.transport/DatagramEvent.SessionEnded.reason.<get-reason>|<get-reason>(){}[0]
     }
+
+    final object LocalAddressChanged : dev.kcoap.transport/DatagramEvent { // dev.kcoap.transport/DatagramEvent.LocalAddressChanged|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.transport/DatagramEvent.LocalAddressChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.kcoap.transport/DatagramEvent.LocalAddressChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.kcoap.transport/DatagramEvent.LocalAddressChanged.toString|toString(){}[0]
+    }
 }
 
 sealed interface dev.kcoap.transport/Endpoint { // dev.kcoap.transport/Endpoint|null[0]

@@ -222,7 +222,7 @@ What clients see:
 |---|---|
 | UDP | Nothing tells them. A request that was not acknowledged is sent again for up to 45 seconds, so a restart that takes less loses few of them. One that was acknowledged and not answered fails with the client's own timeout |
 | TCP, TLS, WebSocket | Requests whose handler was cancelled get 5.03, then a Release and the end of the connection (RFC 8323 §5.5). The next request opens a new one |
-| Observations | They are gone. Over a connection the client notices. **Over UDP it does not**: it hears nothing more until it registers again, so clients that must not miss a change register again now and then |
+| Observations | They are gone. Over a connection the client notices. **Over UDP nothing tells it**: a kcoap client registers again once the last state is older than its Max-Age, 60 seconds unless the resource says otherwise, and hears of no change until then. Other clients may wait for ever |
 
 A restarted server has also forgotten which requests it has seen. A POST that ran, but whose answer was lost in the
 restart, comes again and runs again. Where that matters, let the client send an identifier with it that the handler
@@ -231,8 +231,15 @@ remembers.
 ### When the endpoint fails
 
 When the UDP socket fails, for example because its network interface went away, the endpoint ends with
-`TRANSPORT_FAILED` and everything on it fails. It does not open a new one: only the application knows whether the
-address is still the right one. The simplest is to end the process and let the supervisor start it again:
+`TRANSPORT_FAILED` and everything on it fails. It does not open a new one by itself, since only the application knows
+whether the address is still the right one. If it is, give the endpoint a transport that opens the next socket when one
+fails. The server goes on then, with its keys and its observers:
+
+```kotlin
+val transport = ReopeningTransport.open { KtorUdpTransport.bind(port = 5683) }
+```
+
+Otherwise the simplest is to end the process and let the supervisor start it again:
 
 ```kotlin
 fun main() = runBlocking {
@@ -250,7 +257,7 @@ longer pauses, and warns in the log.
 
 **With `ServerRederivation`** there is nothing to store or to restore. The first request of each client after a restart
 gets a 4.01 with which the two agree on new keys, for one more round trip. It counts as `FRESHNESS_CHALLENGE`, and the
-client answers it by itself. Observations are gone, as after any restart, and clients register again. A client belongs
+client answers it by itself. Observations are gone, as after any restart, until the clients register again. A client belongs
 to one running server at a time: two servers with the same parameters, behind a load balancer or during a rolling
 update, take the context away from each other. Give each server clients of its own.
 
@@ -276,7 +283,8 @@ They live in memory and end with the process. Each client learns it from a 4.01 
 again. After a restart all of them do that at once. `EdhocServer` keeps 64 handshakes at a time and, once half of these are
 taken, asks clients over UDP to prove their address first. The others are refused with an error and have to try again
 later, so let clients wait a random time before they do, and raise `maxPendingSessions` if thousands come back together.
-A client that observed something has to register again after the handshake.
+A client that observed something has to register again after the handshake, which `observeWithRetry` does with its
+`renewKeys` ([observing for good](guide-client-server.md#observing-for-good)).
 
 ## Proxies, load balancers and NAT
 
@@ -310,8 +318,10 @@ Connections over TCP, TLS and WebSocket stay where they are; a client that conne
 
 - Notifications no longer reach it, and neither side is told. The server finds out with the next Confirmable
   notification: at least one every 24 hours, and one after 100 others. Set `confirmableNotificationInterval` or
-  `maxNonConfirmableNotifications` in `CoapServerConfig` lower to forget such observers sooner. The client has to
-  register again from time to time.
+  `maxNonConfirmableNotifications` in `CoapServerConfig` lower to forget such observers sooner. A kcoap
+  client registers again once the last state is older than its Max-Age, but not before 65 to 75 seconds, and each
+  notification puts that off. So a short Max-Age helps with a router that waits longer than that. With one that forgets
+  sooner, use TCP with `ReliableTransportConfig.keepAliveInterval` on the client.
 - The client's next request comes from another port, and is another client to the server, except for OSCORE: its context
   does not depend on the address.
 - Clients behind NAT that have to be reached are better off with TCP or WebSocket, and with a `keepAliveInterval` below
@@ -388,8 +398,8 @@ which nobody guesses. Each request of the client under the new keys is 5 bytes l
 messages between the client and the proxy sees the identifier, and can still end the handshake.
 
 **When a device was restarted**, it has forgotten its observers, and over UDP nobody is told. The proxy registers again
-when the next client asks for the same thing after the last notification's Max-Age. The clients that were waiting have to
-[start again](guide-client-server.md#observing-for-good) themselves, as without a proxy.
+when a client asks for the same thing after the last notification's Max-Age. Clients with kcoap do that by themselves
+([observing for good](guide-client-server.md#observing-for-good)), as without a proxy.
 
 **To stop**, close the server first and then the upstream endpoint, which is yours.
 
@@ -459,8 +469,9 @@ keys.value = newContext
 ```
 
 An observation stays with the key that it began with. If the server removes that context, the observation ends without a
-message, since nothing can protect one any more, and the client keeps waiting. So the client registers again under the
-new key first, as `collectLatest` does here, and only then the server removes the old context.
+message, since nothing can protect one any more. The client learns it when it registers again after the Max-Age, and the
+flow fails with `UNVERIFIED_RESPONSE`. So the client registers under the new key first, as `collectLatest` does here, and
+only then the server removes the old context.
 
 ### A key in the wrong hands
 

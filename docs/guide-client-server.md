@@ -133,10 +133,10 @@ suspend fun useServer(scope: CoroutineScope) {
   representation that cannot be downloaded, since a request got no answer or an error or the resource kept changing,
   does not end the flow: it goes on with the newest notification or asks again, reports
   `EndpointEvent.PartialBodyDropped`, and fails after the fifth such failure in a row.
-- An observation ends with its server, and only over a connection does the client notice: the flow fails with
-  `CONNECTION_CLOSED`. Over UDP it stays silent for good, since nothing tells a client that the server restarted
-  ([operating.md](operating.md)). To go on observing, register again after an error and after a silence that the
-  server would not keep. [Below](#observing-for-good) is a flow that does.
+- An observation ends with its server. Over a connection the client notices: the flow fails with `CONNECTION_CLOSED`.
+  Over UDP nothing tells it, so it registers again once the last state is older than its Max-Age. The flow goes on, or
+  fails with `TRANSMISSION_TIMEOUT` if the server does not answer. [Below](#observing-for-good) is a flow that goes on
+  after that, too.
 - A request with a Block2 option of its own that names a later block, `options { block2(BlockOption(4, false, 6)) }`,
   gets that block alone, with its Block2 and Size2 options. Every other response holds the whole body.
 - `CoapClientConfig { ... }` sets the request timeout, which bounds the sending of a request and then the wait for its
@@ -166,46 +166,36 @@ suspend fun useServer(scope: CoroutineScope) {
 
 ### Observing for good
 
-`observe` makes one registration. This flow registers again when that failed, ended or fell silent:
+`observe` fails when the server cannot be reached. `observeWithRetry` begins again then, until the collector stops:
 
 ```kotlin
-/**
- * The state of [uri], across restarts of the server. [silence] is longer than any pause of the server. [renewKeys] runs
- * when the server does not know the client's keys any more.
- */
-@OptIn(FlowPreview::class) // Flow.timeout
-fun CoapClient.keepObserving(
-    uri: String,
-    silence: Duration,
-    renewKeys: suspend () -> Unit = {},
-): Flow<CoapResponse> = flow {
-    var keysAreLost = false
-    while (true) {
-        val observation = flow {
-            if (keysAreLost) renewKeys()
-            keysAreLost = false
-            emitAll(observe(uri).timeout(silence))
-        }
-        emitAll(
-            observation.catch { failure ->
-                val reason = (failure as? CoapException)?.reason
-                val isRefused = reason == Reason.UNVERIFIED_RESPONSE || failure.cause is MessageSecurityException
-                if (isRefused) keysAreLost = true
-                val isOver = reason == null || reason == Reason.CLOSED || reason == Reason.TRANSPORT_FAILED
-                if (isOver && failure !is TimeoutCancellationException) throw failure
-            },
-        )
-        delay(5.seconds) // so that a server that is down or refuses is not asked all the time
-    }
-}
+val request = CoapRequest(CoapCode.GET, CoapUri.parse("coap://192.0.2.1/state"))
+client.observeWithRetry(request) { showOffline() }
+    .collect { response -> if (response.isSuccess) show(response.payloadAsText()) }
 ```
 
-Choose a `silence` above the time between two notifications. If the resource changes rarely, it is how long the client
-may show an old state after a restart, and a registration that was still alive costs two more requests. An error code of
-the server, such as a 4.04, is an element of the flow too: look at `isSuccess`.
+It pauses for 2 seconds at first, then longer each time up to a minute, and adds a random part, so that the clients of a
+server that restarts do not come all at once. `pause` sets other times. An error code of the server, such as a 4.04, is
+an element of the flow too: look at `isSuccess`. The flow goes on after one that may pass, such as a 5.03, and completes
+after the others.
 
-With EDHOC, `renewKeys` is not optional. A server that restarted has lost the keys, refuses every registration, and only a
-new handshake helps:
+How soon the client notices that the server restarted, or that nothing arrives any more:
+
+- **Over UDP** it takes the Max-Age of the last state and 5 to 15 seconds more, a minute at least. Then the client
+  registers again (RFC 7641 §3.3.1). An answer that says nothing new is not emitted. Each registration costs a request
+  and an answer, and the download of a representation that needs several blocks; after a slow download the client waits
+  ten times as long as that took. So give a resource that changes rarely a long Max-Age, if clients may show its old
+  state for that long after a restart; without the option it is 60 seconds.
+  `CoapClientConfig { renewObservations = false }` turns this off, and then a client waits for ever.
+- **Over TCP, TLS and WebSocket** it notices when the connection ends, or when a Ping gets no answer
+  (`ReliableTransportConfig.keepAliveInterval`, off by default).
+- **At once** when the application calls `client.endpoint.networkChanged()`, as it should when a phone joined another
+  network or the application is back in the foreground ([mobile lifecycle](platforms.md#mobile-lifecycle)).
+
+An observation whose notifications come with Q-Block does not register again over UDP.
+
+With EDHOC, pass `renewKeys`. A server that restarted has lost the keys, refuses every registration, and only a new
+handshake helps. It runs when two registrations in a row were refused. Without `renewKeys` the flow fails then:
 
 ```kotlin
 suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {
@@ -225,7 +215,7 @@ suspend fun renewKeys(client: CoapClient, server: CoapUri, config: EdhocInitiato
     }
 }
 
-client.keepObserving("coap://192.0.2.1/state", 60.seconds) { renewKeys(client, server, config, peers) }
+client.observeWithRetry(request, renewKeys = { renewKeys(client, server, config, peers) })
 ```
 
 A handshake that gets no answer is tried again. So is one that the server has no place for now, that a restart of the

@@ -65,6 +65,13 @@ public final class dev/kcoap/transport/Connector$DefaultImpls {
 public abstract interface class dev/kcoap/transport/DatagramEvent {
 }
 
+public final class dev/kcoap/transport/DatagramEvent$LocalAddressChanged : dev/kcoap/transport/DatagramEvent {
+	public static final field INSTANCE Ldev/kcoap/transport/DatagramEvent$LocalAddressChanged;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kcoap/transport/DatagramEvent$Received : dev/kcoap/transport/DatagramEvent {
 	public fun <init> (Ldev/kcoap/transport/Endpoint;[B)V
 	public final fun getDatagram ()[B

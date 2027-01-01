@@ -249,8 +249,9 @@ suspend fun oscoreClient(scope: CoroutineScope, server: ClientRederivation) {
   does that by itself.
 - **After a restart of the server, a POST or PATCH may fail once** with `CoapException(UNVERIFIED_RESPONSE)`. The server
   may have run it before it restarted, so the client leaves it to you whether to send it again. The next request works.
-- **An observation ends with the old keys, and nobody tells the client**: `observe` goes on waiting. Observe
-  [again at intervals](guide-client-server.md#observing-for-good).
+- **An observation ends with the old keys, and nobody tells the client.** Over UDP it learns it when it registers again
+  after the Max-Age, and `observe` fails. `observeWithRetry`
+  [goes on](guide-client-server.md#observing-for-good).
 - **With libcoap's server** the first request after a restart of the server fails, whatever its method, and the next one
   brings the new keys ([more](../kcoap-oscore/README.md#keys-that-are-new-after-each-restart)).
 - **One object for each server, and one process for each Sender ID.** Two processes that use the same one take the

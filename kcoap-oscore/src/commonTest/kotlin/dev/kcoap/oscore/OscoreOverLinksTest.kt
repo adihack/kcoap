@@ -145,7 +145,16 @@ abstract class OscoreOverLinksTest {
             }
             val endpoint = CoapEndpoint(scope, config, clientSide.transport, clientSide.connectors, clientSide.listeners)
             val resolver = EndpointResolver { uri -> clientSide.peer(EndpointResolver.Default.resolve(uri)) }
-            return CoapClient(endpoint, CoapClientConfig { this.security = security; this.resolver = resolver; this.echoRetry = echoRetry })
+            return CoapClient(
+                endpoint,
+                CoapClientConfig {
+                    this.security = security
+                    this.resolver = resolver
+                    this.echoRetry = echoRetry
+                    // These tests look at what the server sends by itself; RenewedOscoreObservationTest has the rest.
+                    renewObservations = false
+                },
+            )
         }
     }
 

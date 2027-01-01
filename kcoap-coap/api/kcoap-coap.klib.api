@@ -575,6 +575,8 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final fun <get-proxy>(): dev.kcoap.coap/CoapUri? // dev.kcoap.coap.client/CoapClientConfig.proxy.<get-proxy>|<get-proxy>(){}[0]
     final val qBlock // dev.kcoap.coap.client/CoapClientConfig.qBlock|{}qBlock[0]
         final fun <get-qBlock>(): dev.kcoap.coap.client/QBlockClientConfig // dev.kcoap.coap.client/CoapClientConfig.qBlock.<get-qBlock>|<get-qBlock>(){}[0]
+    final val renewObservations // dev.kcoap.coap.client/CoapClientConfig.renewObservations|{}renewObservations[0]
+        final fun <get-renewObservations>(): kotlin/Boolean // dev.kcoap.coap.client/CoapClientConfig.renewObservations.<get-renewObservations>|<get-renewObservations>(){}[0]
     final val requestTimeout // dev.kcoap.coap.client/CoapClientConfig.requestTimeout|{}requestTimeout[0]
         final fun <get-requestTimeout>(): kotlin.time/Duration? // dev.kcoap.coap.client/CoapClientConfig.requestTimeout.<get-requestTimeout>|<get-requestTimeout>(){}[0]
     final val resolver // dev.kcoap.coap.client/CoapClientConfig.resolver|{}resolver[0]
@@ -610,6 +612,9 @@ final class dev.kcoap.coap.client/CoapClientConfig { // dev.kcoap.coap.client/Co
         final var qBlock // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock|{}qBlock[0]
             final fun <get-qBlock>(): dev.kcoap.coap.client/QBlockClientConfig // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock.<get-qBlock>|<get-qBlock>(){}[0]
             final fun <set-qBlock>(dev.kcoap.coap.client/QBlockClientConfig) // dev.kcoap.coap.client/CoapClientConfig.Builder.qBlock.<set-qBlock>|<set-qBlock>(dev.kcoap.coap.client.QBlockClientConfig){}[0]
+        final var renewObservations // dev.kcoap.coap.client/CoapClientConfig.Builder.renewObservations|{}renewObservations[0]
+            final fun <get-renewObservations>(): kotlin/Boolean // dev.kcoap.coap.client/CoapClientConfig.Builder.renewObservations.<get-renewObservations>|<get-renewObservations>(){}[0]
+            final fun <set-renewObservations>(kotlin/Boolean) // dev.kcoap.coap.client/CoapClientConfig.Builder.renewObservations.<set-renewObservations>|<set-renewObservations>(kotlin.Boolean){}[0]
         final var requestTimeout // dev.kcoap.coap.client/CoapClientConfig.Builder.requestTimeout|{}requestTimeout[0]
             final fun <get-requestTimeout>(): kotlin.time/Duration? // dev.kcoap.coap.client/CoapClientConfig.Builder.requestTimeout.<get-requestTimeout>|<get-requestTimeout>(){}[0]
             final fun <set-requestTimeout>(kotlin.time/Duration?) // dev.kcoap.coap.client/CoapClientConfig.Builder.requestTimeout.<set-requestTimeout>|<set-requestTimeout>(kotlin.time.Duration?){}[0]
@@ -1089,6 +1094,7 @@ final class dev.kcoap.coap.stack/CoapEndpoint { // dev.kcoap.coap.stack/CoapEndp
     final var closeCause // dev.kcoap.coap.stack/CoapEndpoint.closeCause|{}closeCause[0]
         final fun <get-closeCause>(): dev.kcoap.coap.stack/CoapException? // dev.kcoap.coap.stack/CoapEndpoint.closeCause.<get-closeCause>|<get-closeCause>(){}[0]
 
+    final fun networkChanged() // dev.kcoap.coap.stack/CoapEndpoint.networkChanged|networkChanged(){}[0]
     final fun stats(): dev.kcoap.coap.stack/EndpointStats // dev.kcoap.coap.stack/CoapEndpoint.stats|stats(){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.stack/CoapEndpoint.toString|toString(){}[0]
     final suspend fun awaitClosed(): dev.kcoap.coap.stack/CoapException // dev.kcoap.coap.stack/CoapEndpoint.awaitClosed|awaitClosed(){}[0]
@@ -1322,6 +1328,20 @@ final class dev.kcoap.coap.stack/ReliableTransportConfig { // dev.kcoap.coap.sta
     }
 }
 
+final class dev.kcoap.coap.stack/ReopeningTransport : dev.kcoap.transport/DatagramTransport { // dev.kcoap.coap.stack/ReopeningTransport|null[0]
+    final val maxDatagramSize // dev.kcoap.coap.stack/ReopeningTransport.maxDatagramSize|{}maxDatagramSize[0]
+        final fun <get-maxDatagramSize>(): kotlin/Int // dev.kcoap.coap.stack/ReopeningTransport.maxDatagramSize.<get-maxDatagramSize>|<get-maxDatagramSize>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.stack/ReopeningTransport.toString|toString(){}[0]
+    final suspend fun close() // dev.kcoap.coap.stack/ReopeningTransport.close|close(){}[0]
+    final suspend fun receive(): dev.kcoap.transport/DatagramEvent // dev.kcoap.coap.stack/ReopeningTransport.receive|receive(){}[0]
+    final suspend fun send(dev.kcoap.transport/Endpoint, kotlin/ByteArray) // dev.kcoap.coap.stack/ReopeningTransport.send|send(dev.kcoap.transport.Endpoint;kotlin.ByteArray){}[0]
+
+    final object Companion { // dev.kcoap.coap.stack/ReopeningTransport.Companion|null[0]
+        final suspend fun open(dev.kcoap.log/LoggerFactory = ..., kotlin.coroutines/SuspendFunction0<dev.kcoap.transport/DatagramTransport>): dev.kcoap.coap.stack/ReopeningTransport // dev.kcoap.coap.stack/ReopeningTransport.Companion.open|open(dev.kcoap.log.LoggerFactory;kotlin.coroutines.SuspendFunction0<dev.kcoap.transport.DatagramTransport>){}[0]
+    }
+}
+
 final class dev.kcoap.coap.stack/TransmissionParameters { // dev.kcoap.coap.stack/TransmissionParameters|null[0]
     constructor <init>(kotlin.time/Duration = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin/Int = ..., kotlin.time/Duration = ..., kotlin.time/Duration = ..., kotlin/Int = ...) // dev.kcoap.coap.stack/TransmissionParameters.<init>|<init>(kotlin.time.Duration;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.time.Duration;kotlin.Int;kotlin.time.Duration;kotlin.time.Duration;kotlin.Int){}[0]
 
@@ -1368,6 +1388,7 @@ final class dev.kcoap.coap.stack/TransmissionParameters { // dev.kcoap.coap.stac
     }
 }
 
+final fun (dev.kcoap.coap.client/CoapClient).dev.kcoap.coap.client/observeWithRetry(dev.kcoap.coap/CoapRequest, kotlin.ranges/ClosedRange<kotlin.time/Duration> = ..., kotlin.coroutines/SuspendFunction0<kotlin/Unit>? = ..., kotlin/Function1<dev.kcoap.coap.stack/CoapException, kotlin/Unit> = ...): kotlinx.coroutines.flow/Flow<dev.kcoap.coap/CoapResponse> // dev.kcoap.coap.client/observeWithRetry|observeWithRetry@dev.kcoap.coap.client.CoapClient(dev.kcoap.coap.CoapRequest;kotlin.ranges.ClosedRange<kotlin.time.Duration>;kotlin.coroutines.SuspendFunction0<kotlin.Unit>?;kotlin.Function1<dev.kcoap.coap.stack.CoapException,kotlin.Unit>){}[0]
 final fun (dev.kcoap.coap.stack/EndpointEventListener).dev.kcoap.coap.stack/plus(dev.kcoap.coap.stack/EndpointEventListener): dev.kcoap.coap.stack/EndpointEventListener // dev.kcoap.coap.stack/plus|plus@dev.kcoap.coap.stack.EndpointEventListener(dev.kcoap.coap.stack.EndpointEventListener){}[0]
 final fun dev.kcoap.coap.client/CoapClientConfig(kotlin/Function1<dev.kcoap.coap.client/CoapClientConfig.Builder, kotlin/Unit>): dev.kcoap.coap.client/CoapClientConfig // dev.kcoap.coap.client/CoapClientConfig|CoapClientConfig(kotlin.Function1<dev.kcoap.coap.client.CoapClientConfig.Builder,kotlin.Unit>){}[0]
 final fun dev.kcoap.coap.server/ForwardProxyConfig(kotlin/Function1<dev.kcoap.coap.server/ForwardProxyConfig.Builder, kotlin/Unit>): dev.kcoap.coap.server/ForwardProxyConfig // dev.kcoap.coap.server/ForwardProxyConfig|ForwardProxyConfig(kotlin.Function1<dev.kcoap.coap.server.ForwardProxyConfig.Builder,kotlin.Unit>){}[0]

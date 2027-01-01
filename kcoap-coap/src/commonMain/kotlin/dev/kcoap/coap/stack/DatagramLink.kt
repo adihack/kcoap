@@ -409,6 +409,7 @@ internal class DatagramLink(
                 when (event) {
                     is DatagramEvent.Received -> withMessaging { now -> onDatagram(now, event.from, event.datagram) }
                     is DatagramEvent.SessionEnded -> onSessionEnded(event.endpoint, event.reason)
+                    DatagramEvent.LocalAddressChanged -> endpoint.networkChanged()
                 }
             } catch (thrown: Throwable) {
                 val e = failureOf(thrown)

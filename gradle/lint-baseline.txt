@@ -289,7 +289,7 @@
 4 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreMessageSizeTest.kt
 1 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreOverConnectionsTest.kt
 1 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreOverDatagramsTest.kt
-21 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreOverLinksTest.kt
+20 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreOverLinksTest.kt
 27 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscorePartsTest.kt
 24 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreQBlockTest.kt
 18 max-line-length kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/Rfc8613VectorsTest.kt
@@ -474,7 +474,6 @@
 1 semicolon kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreCacheScopeTest.kt
 3 semicolon kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreEndToEndTest.kt
 6 semicolon kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreLoggingTest.kt
-2 semicolon kcoap-oscore/src/commonTest/kotlin/dev/kcoap/oscore/OscoreOverLinksTest.kt
 2 semicolon kcoap-oscore/src/jvmTest/kotlin/dev/kcoap/oscore/OscoreQBlockEndToEndTest.kt
 1 semicolon kcoap-transport-ktor-websocket/src/commonTest/kotlin/dev/kcoap/transport/ktor/websocket/KtorWebSocketConnectionTest.kt
 1 semicolon kcoap-transport-ktor-websocket/src/jvmTest/kotlin/dev/kcoap/transport/ktor/websocket/HostileWebSocketServerTest.kt

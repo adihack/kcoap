@@ -6,6 +6,7 @@ import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
+import dev.kcoap.coap.stack.ReopeningTransport
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -93,6 +94,56 @@ class EndpointOverRealSocketsTest {
         overUdp.close()
         overTcp.close()
         servers.forEach { it.close() }
+    }
+
+    /** The sockets that a [ReopeningTransport] opened, each on the port of the first one if [keepsPort]. */
+    private class Sockets(private val keepsPort: Boolean) {
+        private val opened = MutableStateFlow(emptyList<KtorUdpTransport>())
+        val ports get() = opened.value.map { it.localEndpoint.port }
+
+        suspend fun transport() = ReopeningTransport.open {
+            val port = if (keepsPort) ports.firstOrNull() ?: 0 else 0
+            KtorUdpTransport.bind("127.0.0.1", port).also { socket -> opened.update { it + socket } }
+        }
+
+        /** As iOS does with the sockets of an application that it suspends. */
+        suspend fun takeAway() = opened.value.last().close()
+    }
+
+    @Test
+    fun aClientGoesOnWhenItsSocketIsTakenAway() = withScope { scope ->
+        val transport = KtorUdpTransport.bind("127.0.0.1")
+        val server = CoapServer(transport, scope, routes = resources).apply { add(counter) }
+        val sockets = Sockets(keepsPort = false)
+        val client = CoapClient(sockets.transport(), scope)
+        val authority = "coap://127.0.0.1:${transport.localEndpoint.port}"
+        val seen = client.observe("$authority/counter").onEach {
+            // So the server tells the new state to a port that nobody has any more.
+            sockets.takeAway()
+            counter.countUp()
+        }.take(3).toList()
+        assertEquals(listOf("1", "2", "3"), seen.map { it.payloadAsText() })
+        sockets.takeAway()
+        assertEquals("Hello", client.get("$authority/hello").payloadAsText())
+        assertTrue(sockets.ports.size > 3, "${sockets.ports}")
+        client.close()
+        server.close()
+    }
+
+    @Test
+    fun aServerGoesOnAtItsPortWhenItsSocketIsTakenAway() = withScope { scope ->
+        val sockets = Sockets(keepsPort = true)
+        val server = CoapServer(sockets.transport(), scope, routes = resources)
+        val client = CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope)
+        val uri = "coap://127.0.0.1:${sockets.ports.single()}/hello"
+        repeat(2) {
+            assertEquals("Hello", client.get(uri).payloadAsText())
+            sockets.takeAway()
+        }
+        assertEquals("Hello", client.get(uri).payloadAsText())
+        assertEquals(List(3) { sockets.ports.first() }, sockets.ports)
+        client.close()
+        server.close()
     }
 
     /** One packet from anybody must not stop a server. */

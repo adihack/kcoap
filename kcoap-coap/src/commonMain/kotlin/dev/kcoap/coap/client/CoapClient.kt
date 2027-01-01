@@ -438,7 +438,14 @@ public class CoapClient private constructor(
      * without Observe, or an error code, which is emitted last). It fails with [CoapException] when the
      * registration gets no response or a Reset, or, under message security, only a response that could not be
      * verified ([CoapException.Reason.UNVERIFIED_RESPONSE]). Once established, the observation ignores such
-     * responses: they neither end it nor reach the collectors (ADR 0008).
+     * responses, but for one to the registration that it sends again: they neither end it nor reach the collectors
+     * (ADR 0008).
+     *
+     * Over UDP a server that restarted or that is gone says nothing. So the observation registers again when its state got
+     * older than its Max-Age ([CoapClientConfig.renewObservations]), and when the application says that the network changed
+     * ([CoapEndpoint.networkChanged]). Then the flow goes on with what is new, or fails with
+     * [CoapException.Reason.TRANSMISSION_TIMEOUT] or [CoapException.Reason.RESPONSE_TIMEOUT] when the server does not answer.
+     * [observeWithRetry] goes on after such a failure.
      *
      * A large representation is downloaded block by block (RFC 7959 §2.6). When that fails because a request got no
      * answer or an error, or the resource changed again and again, the observation goes on: after a pause it downloads the newest
@@ -469,12 +476,15 @@ public class CoapClient private constructor(
         val peer = resolve(request.uri)
         val registration = toldApart(message(request, peer).toBuilder().options { observe(0) }.build())
         val observation = acquire(peer, registration, request.isConfirmable)
+        var last: CoapResponse? = null
         try {
             emitAll(
                 observation.events.transformWhile { event ->
                     when (event) {
                         is ClientObservation.Event.Notification -> {
-                            emit(event.response)
+                            // No news may be news to a collector that is late, or so slow that it missed some.
+                            if (event.isNews || last?.isSameStateAs(event.response) != true) emit(event.response)
+                            last = event.response
                             true
                         }
                         is ClientObservation.Event.Final -> {
