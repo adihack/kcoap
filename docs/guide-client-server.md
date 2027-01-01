@@ -195,7 +195,8 @@ How soon the client notices that the server restarted, or that nothing arrives a
 An observation whose notifications come with Q-Block does not register again over UDP.
 
 With EDHOC, pass `renewKeys`. A server that restarted has lost the keys, refuses every registration, and only a new
-handshake helps. It runs when two registrations in a row were refused. Without `renewKeys` the flow fails then:
+handshake helps. It runs when two registrations in a row were refused, and after the first one when there were no keys
+to send it with. Without `renewKeys` the second such failure in a row ends the flow:
 
 ```kotlin
 suspend fun runEdhoc(client: CoapClient, server: CoapUri, config: EdhocInitiatorConfig, peers: PeerSecurity) {

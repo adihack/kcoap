@@ -51,7 +51,7 @@ is for those that want to go on. It is an extension on top of `observe`, without
 - The pause doubles from 2 seconds to a minute, with up to half as much again by chance.
 - New keys are the application's. `renewKeys` runs when two registrations in a row were refused. One refusal may have
   another reason: newer keys from another observation of the same server, or a registration that was sent again from a new
-  address, which the server takes for a replay.
+  address, which the server takes for a replay. When there are no keys to send a registration with, one failure is enough.
 - What cannot work ends the flow: three downloads in a row that failed, or a name without a resolver for it. A wait that
   the server asks for counts for an hour at most, since without OSCORE anybody may have asked.
 
