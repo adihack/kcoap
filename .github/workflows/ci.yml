@@ -147,6 +147,10 @@ jobs:
     name: Native tests (macOS and iOS simulator)
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      # These machines have 3 cores and 7 GB: more of Kotlin/Native's compilers at once would only take memory
+      # (gradle.properties).
+      GRADLE_OPTS: -Dorg.gradle.workers.max=4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
