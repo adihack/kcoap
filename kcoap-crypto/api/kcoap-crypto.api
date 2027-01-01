@@ -387,6 +387,8 @@ public final class dev/kcoap/crypto/x509/X509Certificate {
 	public final fun hasSerialNumber (Ljava/lang/String;)Z
 	public fun hashCode ()I
 	public final fun isCertificateAuthority ()Z
+	public final fun issuerAttribute (Ljava/lang/String;)Ljava/lang/String;
+	public final fun subjectAttribute (Ljava/lang/String;)Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 

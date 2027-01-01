@@ -123,9 +123,10 @@ when (val answer = validator.validate(chain)) {
   complete, in order and without extra certificates; the trust anchor may come along at its end.
 - **The identity cannot be forgotten.** A valid chain only says that an authority knows the peer, not that it is the
   one you meant to talk to. `dnsName`, `uri`, `ipAddress` and `commonName` compare names, `anyOf` allows several, and
-  a lambda decides on the certificate. `ExpectedIdentity.NotChecked` accepts every peer of the authority, and says so
-  where a reviewer sees it. A DNS name is compared with the subjectAltName only, never with the common name, and a
-  wildcard matches nothing (RFC 7925 §4.4.1).
+  a lambda decides on the certificate. An identity in another attribute of the subject is read by its OID, with
+  `certificate.subjectAttribute("1.3.6.1.4.1.…")`. `ExpectedIdentity.NotChecked` accepts every peer of the authority,
+  and says so where a reviewer sees it. A DNS name is compared with the subjectAltName only, never with the common
+  name, and a wildcard matches nothing (RFC 7925 §4.4.1).
 - **Purposes are named or refused.** Certificates with an extendedKeyUsage need one of the `purposes` you pass, such as
   `KeyPurpose.CLIENT_AUTH`, and all of a chain the same one; without any, only certificates that name none (or any) are
   accepted.

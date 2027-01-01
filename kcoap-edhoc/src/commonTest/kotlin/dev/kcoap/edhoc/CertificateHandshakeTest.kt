@@ -9,6 +9,9 @@ import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.crypto.x509.CertificateFields
 import dev.kcoap.crypto.x509.ExpectedIdentity
 import dev.kcoap.crypto.x509.KeyPurpose
+import dev.kcoap.crypto.x509.TestCertificates.oid
+import dev.kcoap.crypto.x509.TestCertificates.sequence
+import dev.kcoap.crypto.x509.TestCertificates.tlv
 import dev.kcoap.crypto.x509.TestIssuer
 import dev.kcoap.crypto.x509.TestIssuer.Companion.DIGITAL_SIGNATURE
 import dev.kcoap.crypto.x509.TestIssuer.Companion.KEY_AGREEMENT
@@ -89,6 +92,41 @@ class CertificateHandshakeTest {
 
     private fun trusting(validator: CertificateValidator, chains: List<List<ByteArray>> = emptyList()) =
         TrustedCredentials(backend, emptyList(), validator, chains)
+
+    /** A device whose identity is an attribute of its maker, and neither in the commonName nor in the subjectAltName. */
+    @Test
+    fun theIdentityOfAPeerMayBeInAnAttributeOfItsSubject() = runTest {
+        val deviceId = "1.3.6.1.4.1.37244.1.1"
+        val fleet = fleet()
+        val suite = CipherSuite.SUITE_2
+        val method = EdhocMethod.SIGNATURE_SIGNATURE
+        val (device, _) = fleet.peer("unused", AuthenticationKind.SIGNATURE, suite) {
+            val value = tlv(0x0C, "device-7".encodeToByteArray())
+            subject = sequence(tlv(0x31, sequence(oid("2b0601040182a27c0101"), value)))
+            extensions.removeAt(extensions.lastIndex)
+        }
+        val (gateway, _) = fleet.peer("gateway.example", AuthenticationKind.SIGNATURE, suite)
+        suspend fun handshake(expected: String) = Fixtures.handshake(
+            backend,
+            configs(
+                method, suite, device, gateway,
+                trusting(fleet.validator("gateway.example")),
+                trusting(
+                    X509PathValidator(
+                        backend,
+                        listOf(X509Certificate.parse(fleet.root.certificate)),
+                        { it.subjectAttribute(deviceId) == expected },
+                        clock = clock,
+                    ),
+                ),
+            ),
+        )
+
+        val seen = handshake("device-7").responderSession.peerCredential.certificate!!
+        assertEquals("device-7", seen.subjectAttribute(deviceId))
+        assertNull(seen.subjectCommonName)
+        assertFailsWith<EdhocException> { handshake("device-8") }
+    }
 
     /** With signatures and with static Diffie-Hellman keys, on every curve, by value and by thumbprint. */
     @Test

@@ -301,6 +301,68 @@ class CertificateFieldsTest {
     }
 
     @Test
+    fun anAttributeOfANameIsFoundByItsIdentifier() {
+        fun attribute(type: String, tag: Int, value: ByteArray) = tlv(0x31, sequence(oid(type), tlv(tag, value)))
+        val deviceId = "2b0601040182a27c0101" // 1.3.6.1.4.1.37244.1.1
+        val uuid = "6983f09da7ebcfdee0c7a1a7b2c0948cc8f9d776"
+        val named = parse {
+            subject = sequence(
+                attribute("550403", 0x0C, "x".encodeToByteArray()),
+                attribute(deviceId, 0x0C, "Gerät 7".encodeToByteArray()),
+                attribute(uuid, 0x13, "printable".encodeToByteArray()),
+                attribute("550405", 0x16, "ia5".encodeToByteArray()),
+                attribute("55040a", 0x0C, "one".encodeToByteArray()),
+                attribute("55040a", 0x0C, "two".encodeToByteArray()),
+                attribute("55040b", 0x04, "bytes".encodeToByteArray()),
+                attribute("55040c", 0x0C, byteArrayOf(-1)),
+                attribute("550407", 0x13, byteArrayOf(-28)),
+            )
+            issuer = sequence(attribute(deviceId, 0x0C, "authority".encodeToByteArray()))
+        }
+
+        assertEquals("x", named.subjectAttribute("2.5.4.3"))
+        assertEquals("Gerät 7", named.subjectAttribute("1.3.6.1.4.1.37244.1.1"))
+        assertEquals("printable", named.subjectAttribute("2.25.329800735698586629295641978511506172918"))
+        assertEquals("ia5", named.subjectAttribute("2.5.4.5"))
+        assertEquals("authority", named.issuerAttribute("1.3.6.1.4.1.37244.1.1"))
+        assertNull(named.issuerAttribute("2.5.4.3"))
+        assertNull(named.subjectAttribute("1.3.6.1.4.1.37244.1"), "only the start of one")
+        assertNull(named.subjectAttribute("2.5.4.10"), "nothing says which of two the issuer checked")
+        assertNull(named.subjectAttribute("2.5.4.11"), "an OCTET STRING is no text")
+        assertNull(named.subjectAttribute("2.5.4.12"), "not UTF-8")
+        assertNull(named.subjectAttribute("2.5.4.7"), "not ASCII")
+        val wrongOnes = listOf(
+            "", "2", "3.1", "1.40", "0.100", "2.5.", ".2.5", "2..5", "2.05", "2.5.4.x", "2.-5", "2.٣", "99999999999.1",
+        )
+        for (wrong in wrongOnes) {
+            assertFailsWith<IllegalArgumentException>(wrong) { named.subjectAttribute(wrong) }
+        }
+    }
+
+    @Test
+    fun anObjectIdentifierHasTheEncodingOfX690() {
+        // From an encoder written for this test alone.
+        val known = mapOf(
+            "0.0" to "00", "1.39" to "4f", "2.39" to "77", "2.47" to "7f", "2.48" to "8100", "2.999" to "8837",
+            "2.100.3" to "813403", "1.2.840.113549.1.9.1" to "2a864886f70d010901",
+            "2.999.18446744073709551616" to "883782808080808080808000",
+        )
+        for ((dotted, encoded) in known) assertEquals(encoded, objectIdentifierOf(dotted), dotted)
+    }
+
+    /** What an application decides on after the validation is what was validated. */
+    @Test
+    fun theNamesDoNotChangeWithTheCallersArray() {
+        val der = TestCertificates.certificate(
+            TestCertificates.algorithm(TestCertificates.X25519), ByteArray(32) { 9 }, "device",
+        )
+        val certificate = X509Certificate.parse(der)
+        der.fill('!'.code.toByte())
+        assertEquals("device", certificate.subjectAttribute("2.5.4.3"))
+        assertEquals("Test CA", certificate.issuerAttribute("2.5.4.3"))
+    }
+
+    @Test
     fun namesHaveOneEncoding() {
         fun attribute(type: String, tag: Int, value: ByteArray) = sequence(oid(type), tlv(tag, value))
         val organization = attribute("55040a", 0x13, "Org".encodeToByteArray())
