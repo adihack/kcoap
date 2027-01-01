@@ -208,6 +208,14 @@ public class CoapEndpoint private constructor(
     /** Completes when a server attaches or the first request goes out; only then does the endpoint receive. */
     private val attached = CompletableDeferred<Unit>()
 
+    private val networkChange = MutableStateFlow(0)
+
+    /**
+     * Counts each [networkChanged], and the end of the endpoint: what somebody waits for may have become pointless. A count
+     * and no event, so that who was busy at that moment finds out afterwards.
+     */
+    internal val networkChanges: StateFlow<Int> = networkChange.asStateFlow()
+
     init {
         log.info { "Endpoint started on ${describeTransports(connectors, listeners)}" }
         // Keep this last: it starts undispatched and reads every field above. Undispatched, the try below
@@ -233,14 +241,6 @@ public class CoapEndpoint private constructor(
         attached.complete(Unit)
     }
 
-    private val networkChange = MutableStateFlow(0)
-
-    /**
-     * Counts each [networkChanged], and the end of the endpoint: what somebody waits for may have become pointless. A count
-     * and no event, so that who was busy at that moment finds out afterwards.
-     */
-    internal val networkChanges: StateFlow<Int> = networkChange.asStateFlow()
-
     /**
      * Tells the endpoint that the device may reach its peers in another way than before, or not any more: call it when the
      * device joined another network, and when the application is back after it was suspended. What would otherwise wait for
@@ -254,8 +254,9 @@ public class CoapEndpoint private constructor(
      * - [dev.kcoap.coap.client.observeWithRetry] tries again without waiting any longer.
      *
      * Requests over UDP that are under way go on, and those that the server acknowledged before the change may wait for an
-     * answer that went to the old address, until they time out. A call costs a message or two for each observation and connection, so make
-     * one for each change and not in a loop. It returns at once, from any thread; on a closed endpoint it does nothing.
+     * answer that went to the old address, until they time out. A call costs a message or two for each observation and
+     * connection, so make one for each change and not in a loop. It returns at once, from any thread; on a closed endpoint
+     * it does nothing.
      */
     public fun networkChanged() {
         if (isClosed) return

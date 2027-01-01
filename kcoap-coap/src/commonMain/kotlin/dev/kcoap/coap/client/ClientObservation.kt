@@ -55,9 +55,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * passed on. An unverified response, an error without message security (RFC 8613 §8.2), fails a registration
  * that has no verified answer yet with [CoapException.Reason.UNVERIFIED_RESPONSE], also one that was sent again, and
  * is dropped afterwards; it never has the registration sent again with its Echo value (ADR 0008). A notification whose
- * Block2 follow-up gets only an unverified answer is dropped too, and the observation waits for the next. On a reliable transport, which delivers in order, the Observe value MUST be ignored and every
- * notification is passed on (RFC 8323 §7.1). Large notifications are completed with Block2 requests
- * (RFC 7959 §2.6). A response without Observe, or a non-2.xx one, ends the observation (§3.2).
+ * Block2 follow-up gets only an unverified answer is dropped too, and the observation waits for the next. On a reliable
+ * transport, which delivers in order, the Observe value MUST be ignored and every notification is passed on (RFC 8323
+ * §7.1). Large notifications are completed with Block2 requests (RFC 7959 §2.6). A response without Observe, or a
+ * non-2.xx one, ends the observation (§3.2).
  *
  * A body that could not be downloaded, since a request for a block got no answer or an error, or the representation kept
  * changing, does not end the observation: the registration is as good as before, and a notification only says that there is a
