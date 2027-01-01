@@ -111,6 +111,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
+      # These machines have 3 cores and 7 GB: more of Kotlin/Native's compilers at once would only take memory
+      # (gradle.properties).
+      GRADLE_OPTS: -Dorg.gradle.workers.max=4
       # Whether this version goes to Maven Central. Not a pre-release: a month's quota there holds one release
       # (docs/releasing.md). And only if it is set up: secrets cannot appear in a step's condition, so the job says it.
       TO_MAVEN_CENTRAL: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && !contains(needs.notes.outputs.version, '-') }}
@@ -206,6 +209,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # As in publish-central.
+      GRADLE_OPTS: -Dorg.gradle.workers.max=4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
