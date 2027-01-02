@@ -30,6 +30,21 @@ class TransportTypesTest {
     }
 
     @Test
+    fun aTransportWhoseLinksAreAlikeTakesAsMuchForEveryPeer() {
+        val transport = object : DatagramTransport {
+            override val maxDatagramSize = 1280
+
+            override suspend fun send(to: Endpoint, datagram: ByteArray) = Unit
+
+            override suspend fun receive(): DatagramEvent = DatagramEvent.LocalAddressChanged
+
+            override suspend fun close() = Unit
+        }
+        assertEquals(1280, transport.maxDatagramSize(udp))
+        assertEquals(1280, transport.maxDatagramSize(Endpoint.Opaque("ble", "aa:bb")))
+    }
+
+    @Test
     fun endpointVariants() {
         assertEquals(Endpoint.Tcp("h", 5683), Endpoint.Tcp("h", 5683))
         assertFailsWith<IllegalArgumentException> { Endpoint.Tcp("h", 70000) }
