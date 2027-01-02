@@ -35,7 +35,7 @@ that agrees on Diffie-Hellman secrets, which fewer stores have.
 | PKCS#11, through `SunPKCS11` | `JcaPrivateKey` | ES256, ES384 | P-256, P-384 | SoftHSM 2.6 |
 | Any other JCA provider | `JcaPrivateKey` | what it has of ES256, ES384, Ed25519, ML-DSA | what it has of P-256, P-384, X25519, X448 | the JDK's providers and Bouncy Castle's |
 | Secure Enclave, Keychain | `SecKeyPrivateKey` | ES256; ES384 outside the Secure Enclave | P-256; P-384 outside the Secure Enclave | `SecKey`s in memory, on macOS and the iOS simulator |
-| WebCrypto, not extractable | `WebCryptoPrivateKey` | ES256, ES384, Ed25519 | P-256, P-384, X25519 | Node.js, Chrome, Firefox |
+| WebCrypto, not extractable | `WebCryptoPrivateKey` | ES256, ES384, Ed25519 | P-256, P-384, X25519 | Node.js, Chrome, Firefox, Safari |
 
 **Not tested on hardware.** An emulator's KeyStore and SoftHSM are software that follows the rules of the real thing, and
 CI's Macs have no Secure Enclave. Keys from there are used through the same calls, but try yours before you rely on it.

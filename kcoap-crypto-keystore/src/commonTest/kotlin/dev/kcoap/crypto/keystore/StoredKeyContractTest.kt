@@ -56,6 +56,7 @@ abstract class StoredKeyContractTest {
                 val data = ByteArray(size) { (it * 7).toByte() }
                 val signature = crypto.sign(algorithm, keys.privateKey, data)
                 assertEquals(algorithm.signatureLength, signature.size)
+                if (size == 0 && !verifiesOverNothing(algorithm)) continue
                 assertTrue(software.verify(algorithm, keys.publicKey, data, signature), "$algorithm over $size bytes")
             }
         }
@@ -115,6 +116,13 @@ abstract class StoredKeyContractTest {
             credential(checkNotNull(pair), index + 1, LocalCredential::staticDiffieHellman)
         }
         repeat(2) { handshake(EdhocMethod.STATIC_DH_STATIC_DH, initiator, responder) }
+    }
+
+    /** Whether the platform verifies what it signed over an empty message itself: Safari does not with Ed25519. */
+    private suspend fun verifiesOverNothing(algorithm: SignatureAlgorithm): Boolean {
+        val keys = software.generateKeyPair(algorithm.keyType)
+        val signature = software.sign(algorithm, keys.privateKey, ByteArray(0))
+        return software.verify(algorithm, keys.publicKey, ByteArray(0), signature)
     }
 
     private suspend fun handshake(method: EdhocMethod, ours: LocalCredential, theirs: LocalCredential) {
