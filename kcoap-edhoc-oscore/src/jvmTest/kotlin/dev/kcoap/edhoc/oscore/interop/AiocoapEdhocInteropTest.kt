@@ -188,8 +188,7 @@ internal class AiocoapEdhocInteropTest : ForeignPeerTest(Aiocoap.IMAGE) {
         assertContentEquals(UdpDevice.firmware, download.payload)
         assertEquals("2.04", upload.code)
         assertContentEquals(PeerRun.BIG, device.uploads.single())
-        assertEquals(4, states.payloads.size)
-        assertEquals(states.payloads.map { it.decodeToString() }.distinct().size, 4, "$states")
+        states.assertCountsUp(size = 4)
 
         val identity = assertIs<EdhocIdentity>(device.lights.single().identity)
         assertEquals(aiocoap.credential, identity.peerCredential)
