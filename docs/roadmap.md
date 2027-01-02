@@ -49,7 +49,7 @@ In order, as far as the order is known:
 3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
    multicast (RFC 7252), the companions' gaps, EDHOC's reverse flow and suite 25;
    each lands with its libcoap or libedhoc cross-test.
-4. **Large bodies and proxies.** Streamed bodies beside the `ByteArray` API (E6). A kcoap server can front browsers now
+4. **Proxies.** A kcoap server can front browsers now
    (E11 in part, [ADR 0026](adr/0026-forward-proxy.md)): from WebSockets, TCP or UDP to devices on UDP. HTTP on the
    client's side (RFC 8075) and a cache in the proxy only if somebody needs them.
 

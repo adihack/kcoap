@@ -61,6 +61,11 @@ import kotlin.time.Duration.Companion.seconds
  * from when, and counting from the first block would discard any body that takes longer than that to
  * arrive, such as a large one over a slow link, while its blocks are still coming. Not thread safe: the
  * driver serializes all calls.
+ *
+ * With a [window] the one body is not assembled and never delivered: [take] gives out its blocks in order, and what [head]
+ * says before that. [maxBodySize] does not count then, since only the blocks that came before one that is missing are kept,
+ * in [window] bytes, or two sets if that is more. One beyond that is dropped as if it was lost. Once a block was given out,
+ * there is no starting over with another body, so the transfer fails when the representation changes.
  */
 internal class QBlock2Receiver(
     private val mode: BodyMode,
@@ -70,6 +75,7 @@ internal class QBlock2Receiver(
     private val missingBlockMBit: Boolean = false,
     private val allowsBert: Boolean = false,
     private val carriesBody: Boolean = true,
+    private val window: Int? = null,
 ) {
     private val sets = timing.sets
 
@@ -81,9 +87,16 @@ internal class QBlock2Receiver(
         val contentFormat: Int?,
         val lifetime: Duration,
         now: Duration,
+        isKept: Boolean,
     ) {
         val count: Long = maxOf(1L, (size2 + unit - 1) / unit)
-        val buffer = ByteArray(size2.toInt())
+
+        /** The whole body, or nothing when its blocks go into [chunks]. */
+        val buffer = ByteArray(if (isKept) size2.toInt() else 0)
+
+        /** With a window: the blocks that [take] did not give out yet, and the first of them. */
+        val chunks = HashMap<Long, ByteArray>()
+        var next = 0L
         val received = ReceivedBlocks(count)
         var block0: CoapMessage? = null
         var observe: Long? = null
@@ -117,6 +130,34 @@ internal class QBlock2Receiver(
     var isFailed: Boolean = false
         private set
 
+    /** Whether the body may be dropped for another one: not when the application has a part of it. */
+    private val mayStartOver: Boolean get() = restartable && (body?.next ?: 0L) == 0L
+
+    /** With a [window]: the response without its body, once the first block is here. */
+    val head: CoapMessage? get() = body?.takeIf { it.block0 != null }?.let(::assembled)
+
+    /** With a [window]: the size of the body. */
+    val size: Long get() = body?.size2 ?: 0L
+
+    /** With a [window]: whether all of the body is here, though [take] may not have given it out. */
+    val isWhole: Boolean get() = body?.received?.isComplete ?: false
+
+    /** With a [window]: whether [take] gave out all of the body. */
+    val isAtEnd: Boolean get() = body?.let { it.next >= it.count } ?: false
+
+    /** With a [window]: the next block of the body, or null when it is not here yet. */
+    fun take(): ByteArray? {
+        val body = body ?: return null
+        return body.chunks.remove(body.next)?.also { body.next++ }
+    }
+
+    /** With a [window]: the application had a block until [now], which does not count as waiting for the next one. */
+    fun onResumed(now: Duration) {
+        val body = body ?: return
+        body.lastActivity = now
+        body.retries = 0
+    }
+
     /** Whether a body is being assembled. */
     val isAssembling: Boolean get() = body?.let { !it.isDelivered } ?: false
 
@@ -133,8 +174,9 @@ internal class QBlock2Receiver(
         val isOtherBody = current == null || !current.etag.contentEquals(etag)
         if (isOtherBody && superseded.any { it.contentEquals(etag) }) return drop("A block of a superseded body")
         if (current != null && isOtherBody) {
-            if (current.isDelivered && !restartable) return drop("A block of another body after delivery")
-            if (!restartable) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
+            if (current.isDelivered && !mayStartOver) return drop("A block of another body after delivery")
+            if (!mayStartOver && isWhole) return drop("A block of another body after the whole one")
+            if (!mayStartOver) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
             // libcoap runs the handler again for block 0, or for any block once the body is gone from its cache. For a
             // request that left the body out, that is the answer to another one (RFC 8132 §2).
             if (isFollowUp && !carriesBody) return discard(current, REPRESENTATION_CHANGED)
@@ -147,7 +189,9 @@ internal class QBlock2Receiver(
             return drop("A block of a body already delivered")
         }
         val size2 = options.size2 ?: return drop("No Size2")
-        if (size2 > maxBodySize) return fail(CoapException.Reason.BLOCKWISE_FAILED, "Response body of $size2 bytes exceeds $maxBodySize")
+        if (window == null && size2 > maxBodySize) {
+            return fail(CoapException.Reason.BLOCKWISE_FAILED, "Response body of $size2 bytes exceeds $maxBodySize")
+        }
         if (body == null && (size2 + block.size - 1) / block.size > ReceivedBlocks.MAX_COUNT) {
             val diagnostic = "Response body of $size2 bytes needs more than 2^20 blocks of ${block.size}"
             return fail(CoapException.Reason.BLOCKWISE_FAILED, diagnostic)
@@ -164,7 +208,7 @@ internal class QBlock2Receiver(
     private fun onBlockWithoutETag(now: Duration, response: CoapMessage, block: BlockOption): List<QBlockAction<Nothing>> {
         val current = body
         if (current == null || current.isDelivered || response.options.size2 != null) return drop("No ETag")
-        if (!restartable) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
+        if (!mayStartOver) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
         supersede(current)
         return askForWholeBody(now, block.sizeExponent)
     }
@@ -225,7 +269,8 @@ internal class QBlock2Receiver(
         val maxAge = response.options.maxAge.seconds
         val lifetime = maxOf(minOf(timing.nonPartialTimeout, maxAge), timing.receiveLadder)
         restart = null
-        return Body(etag, size2, block.sizeExponent, block.size, response.options.contentFormat, lifetime, now)
+        val format = response.options.contentFormat
+        return Body(etag, size2, block.sizeExponent, block.size, format, lifetime, now, isKept = window == null)
     }
 
     private fun accept(now: Duration, body: Body, response: CoapMessage, block: BlockOption, size2: Long): List<QBlockAction<Nothing>> {
@@ -242,16 +287,22 @@ internal class QBlock2Receiver(
         val fills = if (block.isBert) payload.isNotEmpty() && payload.size % body.unit == 0 else payload.size == body.unit
         if (block.more && (!fills || end >= size2)) return drop("Block ${block.number} with M set does not fill its size")
         if (!block.more && end != size2) return drop("Last block ${block.number} does not end at Size2 $size2")
+        if (window != null && block.number >= body.next + maxOf(window / body.unit, 2 * timing.maxPayloads)) {
+            return drop("No room for block ${block.number} yet")
+        }
         val units = if (block.isBert) maxOf(1L, (payload.size.toLong() + body.unit - 1) / body.unit) else 1L
         if (!body.received.addRange(block.number, units)) return drop("Duplicate block ${block.number}")
-        payload.copyInto(body.buffer, destinationOffset = block.offset.toInt())
+        when (window) {
+            null -> payload.copyInto(body.buffer, destinationOffset = block.offset.toInt())
+            else -> body.chunks[block.number] = payload
+        }
         body.lastActivity = now
         body.retries = 0
         if (block.number == 0L) body.block0 = response
         if (body.observe == null) body.observe = options.observe
         if (body.received.isComplete) {
             body.isDelivered = true
-            return listOf(QBlockAction.Deliver(null, assembled(body)))
+            return if (window == null) listOf(QBlockAction.Deliver(null, assembled(body))) else emptyList()
         }
         if (mode == BodyMode.CON) return followUp(now, body)
         if (mode != BodyMode.NON) return emptyList()
@@ -304,7 +355,7 @@ internal class QBlock2Receiver(
 
     /** The Q-Block2 options asking for [missing], which is ascending. */
     private fun options(body: Body, missing: List<Long>): List<BlockOption> {
-        if (restartable && carriesBody && 0L in missing) return listOf(BlockOption(0, true, body.sizeExponent))
+        if (mayStartOver && carriesBody && 0L in missing) return listOf(BlockOption(0, true, body.sizeExponent))
         if (!missingBlockMBit) return missing.map { BlockOption(it, false, body.sizeExponent) }
         val result = ArrayList<BlockOption>()
         var index = 0

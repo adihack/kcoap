@@ -42,6 +42,12 @@ import kotlin.time.Duration
  * prefers the last one received; RFC 9177 Figure 5 does this, Figure 14 uses another token of the body. Not
  * thread safe: the driver serializes all calls.
  *
+ * With a [window] the body is not assembled, but goes to a handler in pieces: [takeReady] gives out the blocks in order as
+ * soon as none is missing before them, and the request delivered has no payload. The blocks that wait, for one before them
+ * or for the handler ([onTaken]), have at most [window] bytes, or two sets if that is more. Datagrams know no other way to hold a client back (§7.2: it sends
+ * its next set without a 2.31 too), so a Non-confirmable block beyond that is dropped as if it was lost, and asked for again
+ * when there is room. A Confirmable one was acknowledged, or will be, and is not sent again, so it ends the body.
+ *
  * @param first the first block that arrived, which fixes Size1 and the block size of the body.
  */
 internal class QBlock1Receiver<R>(
@@ -49,6 +55,7 @@ internal class QBlock1Receiver<R>(
     private val mode: BodyMode,
     private val timing: QBlockTiming,
     now: Duration,
+    private val window: Int? = null,
 ) {
     private val block0 = requireNotNull(first.options.qBlock1) { "Not a Q-Block1 request: $first" }
 
@@ -79,7 +86,19 @@ internal class QBlock1Receiver<R>(
     private var reportedSet = -1L
     private var continuedSet = -1L
 
-    /** The payload bytes held so far: those of the blocks that arrived, each once. */
+    /** With a [window]: the first block that [takeReady] did not give out, and how many it gave out that still wait. */
+    private var next = 0L
+    private var waiting = 0
+
+    /** When the handler last took a block, or [now] at the start. */
+    private var takenAt = now
+
+    private val room: Long = if (window == null) count else maxOf(window / unit, 2 * timing.maxPayloads).toLong()
+
+    /** The first block there is no room for. */
+    private val end: Long get() = minOf(count, next - waiting + room)
+
+    /** The payload bytes held so far: those of the blocks that arrived, each once, and were not given out. */
     var heldBytes: Long = 0
         private set
 
@@ -107,6 +126,12 @@ internal class QBlock1Receiver<R>(
         val units = if (block.isBert) maxOf(1L, (payload.size.toLong() + unit - 1) / unit) else 1L
         if (block.number + units > count) {
             return listOf(QBlockAction.Reject(ref, CoapCode.BAD_REQUEST, "Block ${block.number} is beyond Size1 $size1"))
+        }
+        if (block.number >= end) {
+            if (mode == BodyMode.NON) return listOf(QBlockAction.NoResponse(ref))
+            isDiscarded = true
+            val why = "The blocks come faster than they are used"
+            return listOf(QBlockAction.Reject(ref, CoapCode.SERVICE_UNAVAILABLE, why))
         }
         val previousHighest = received.highest
         val isNew = hold(block.number, units, payload)
@@ -160,11 +185,33 @@ internal class QBlock1Receiver<R>(
         return new.isNotEmpty()
     }
 
+    /**
+     * The blocks that are next in the body, in order, for the handler: with a [window] the only way they leave. They wait for
+     * the handler until [onTaken] says otherwise.
+     */
+    fun takeReady(): List<ByteArray> {
+        val ready = ArrayList<ByteArray>()
+        while (true) {
+            val chunk = chunks.remove(next) ?: break
+            next++
+            heldBytes -= chunk.size
+            ready += chunk
+        }
+        waiting += ready.size
+        return ready
+    }
+
+    /** Of the blocks that [takeReady] gave out, [waiting] still wait for the handler. */
+    fun onTaken(now: Duration, waiting: Int) {
+        if (waiting < this.waiting) takenAt = now
+        this.waiting = waiting
+    }
+
     /** When [onTimer] must run next, or null once the body ended. */
     fun nextDeadline(): Duration? = when {
         isComplete || isDiscarded -> null
         mode == BodyMode.NON -> maxOf(lastActivity, last408At) + timing.receiveWait(retries)
-        else -> lastActivity + timing.nonPartialTimeout
+        else -> maxOf(lastActivity, takenAt) + timing.nonPartialTimeout
     }
 
     fun onTimer(now: Duration): List<QBlockAction<R>> {
@@ -177,8 +224,14 @@ internal class QBlock1Receiver<R>(
         val highestSet = sets.of(received.highest)
         val missing = received.missing(0..sets.last(highestSet, count), timing.maxPayloads)
             .ifEmpty { sets.numbers(highestSet + 1, count).toList() }
-        retries++
+            .filter { it < end }
         last408At = now
+        if (missing.isEmpty()) {
+            // There is no room for more until the handler takes some, for which it has as long as a client that is silent.
+            val isOver = now >= maxOf(lastActivity, takenAt) + timing.nonPartialTimeout
+            return if (isOver) discard("The handler stopped") else emptyList()
+        }
+        retries++
         return listOf(QBlockAction.Send408(ref, missing))
     }
 
@@ -191,8 +244,16 @@ internal class QBlock1Receiver<R>(
         return listOf(QBlockAction.Discard(reason))
     }
 
-    /** The completing request with the whole body, without Q-Block1 and Size1. */
+    /** The completing request with the whole body, if that was kept, without Q-Block1 and Size1. */
     private fun assembled(request: CoapMessage): CoapMessage = request.toBuilder().apply {
+        payload = if (window == null) joined() else ByteArray(0)
+        options {
+            remove(CoapOptions.Q_BLOCK1.number)
+            remove(CoapOptions.SIZE1.number)
+        }
+    }.build()
+
+    private fun joined(): ByteArray {
         val body = ByteArray(size1.toInt())
         for (num in chunks.keys.sorted()) {
             val chunk = checkNotNull(chunks[num])
@@ -200,12 +261,8 @@ internal class QBlock1Receiver<R>(
             chunk.copyInto(body, destinationOffset = offset, endIndex = minOf(chunk.size, body.size - offset))
         }
         chunks.clear()
-        payload = body
-        options {
-            remove(CoapOptions.Q_BLOCK1.number)
-            remove(CoapOptions.SIZE1.number)
-        }
-    }.build()
+        return body
+    }
 
     override fun toString(): String = "QBlock1Receiver($size1 bytes, $received, $mode)"
 }

@@ -56,14 +56,14 @@
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
-11 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
+10 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
 3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClientConfig.kt
-19 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt
+17 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockClient.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockSupport.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ResponseStore.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/AddressVerification.kt
-7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/BlockwiseServer.kt
-36 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServer.kt
+6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/BlockwiseServer.kt
+34 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServer.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServerConfig.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EchoValues.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EntityTags.kt
@@ -88,7 +88,7 @@
 5 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/PeerLink.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlock1Receiver.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlock1Sender.kt
-8 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlock2Receiver.kt
+7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlock2Receiver.kt
 7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlock2Sender.kt
 7 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/QBlockCheck.kt
 3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/stack/ReliableConnections.kt

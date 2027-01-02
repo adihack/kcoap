@@ -411,7 +411,9 @@ class KcoapClientAgainstLibcoapQBlockTest {
             assertTrue(most <= 50, "unconfirmed requests at most four sets and a few: $most")
             val missing = received().first { it.message.code == CoapCode.REQUEST_ENTITY_INCOMPLETE }
             assertContentEquals(byteArrayOf(0x02), missing.message.payload)
-            assertContentEquals(upload, client.get("${server.uri}/example_data") { nonConfirmable() }.payload)
+            // Confirmable: in bursts libcoap would count its Message IDs into those of the 2.31s above, and kcoap has to drop
+            // such blocks as duplicates (interop/README.md, "Message IDs reused").
+            assertContentEquals(upload, client.get("${server.uri}/example_data").payload)
             assertNoMessageMixesBlockAndQBlock()
         }
     }

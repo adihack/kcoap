@@ -19,6 +19,22 @@ public final class dev/kcoap/coap/BlockOption$Companion {
 	public final fun sizeExponentFor (I)I
 }
 
+public abstract interface class dev/kcoap/coap/BodySource {
+	public static final field Companion Ldev/kcoap/coap/BodySource$Companion;
+	public static final field MAX_SIZE J
+	public abstract fun getSize ()J
+	public abstract fun read (JILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/coap/BodySource$Companion {
+	public static final field MAX_SIZE J
+}
+
+public final class dev/kcoap/coap/BodySourceKt {
+	public static final fun BodySource (JLkotlin/jvm/functions/Function3;)Ldev/kcoap/coap/BodySource;
+	public static final fun asBodySource ([B)Ldev/kcoap/coap/BodySource;
+}
+
 public final class dev/kcoap/coap/CoapCode {
 	public static final field Companion Ldev/kcoap/coap/CoapCode$Companion;
 	public static final synthetic fun box-impl (I)Ldev/kcoap/coap/CoapCode;
@@ -266,8 +282,10 @@ public final class dev/kcoap/coap/CoapResponse {
 
 public final class dev/kcoap/coap/CoapResponse$Companion {
 	public final fun changed ()Ldev/kcoap/coap/CoapResponse;
+	public final fun content (Ldev/kcoap/coap/BodySource;[BLjava/lang/Integer;)Ldev/kcoap/coap/CoapResponse;
 	public final fun content (Ljava/lang/String;I)Ldev/kcoap/coap/CoapResponse;
 	public final fun content ([BLjava/lang/Integer;)Ldev/kcoap/coap/CoapResponse;
+	public static synthetic fun content$default (Ldev/kcoap/coap/CoapResponse$Companion;Ldev/kcoap/coap/BodySource;[BLjava/lang/Integer;ILjava/lang/Object;)Ldev/kcoap/coap/CoapResponse;
 	public static synthetic fun content$default (Ldev/kcoap/coap/CoapResponse$Companion;Ljava/lang/String;IILjava/lang/Object;)Ldev/kcoap/coap/CoapResponse;
 	public static synthetic fun content$default (Ldev/kcoap/coap/CoapResponse$Companion;[BLjava/lang/Integer;ILjava/lang/Object;)Ldev/kcoap/coap/CoapResponse;
 	public final fun created ([Ljava/lang/String;)Ldev/kcoap/coap/CoapResponse;

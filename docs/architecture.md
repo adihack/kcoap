@@ -103,7 +103,8 @@ Adapters           one per runtime capability or library, thin
 ```
 
 Bodies are byte arrays, assembled by Block-wise or Q-Block and bounded by `maxRequestBodySize` and
-`maxResponseBodySize`; streamed bodies are planned as new functions beside them (roadmap E6).
+`maxResponseBodySize`. A large one can go in pieces instead, from a `BodySource` and into a `Flow`, so that neither side
+holds it ([ADR 0032](adr/0032-bodies-in-pieces.md)).
 
 Block-wise appears twice on purpose: RFC 8613 allows it before OSCORE (inner, end to end) and after
 OSCORE (outer, for proxies), so the layers compose instead of forming a fixed stack.
@@ -896,7 +897,7 @@ The RFCs have three things that behave like streams. They are abstracted at diff
 |---|---|---|---|
 | CoAP over TCP, TLS, WebSocket | RFC 8323 | transport | `ByteStreamConnection`, `MessageConnection` |
 | Observe notifications | RFC 7641 | API | `Flow<CoapResponse>`, cold: collecting registers, cancelling deregisters |
-| Large bodies | RFC 7959, RFC 9177 | API | `ByteArray`, assembled by Block-wise or Q-Block and bounded by the body-size limits; a streamed body (a `Source`/`Sink` or `Flow` API beside the `ByteArray` one) is planned, roadmap E6 |
+| Large bodies | RFC 7959, RFC 9177 | API | `ByteArray`, assembled by Block-wise or Q-Block and bounded by the body-size limits. In pieces: `BodySource`, read at any place, to send; `Flow<ByteArray>`, whose collector sets the pace, to receive |
 
 EDHOC has no streams: it is message based and transport agnostic. Over CoAP its messages are
 correlated by a prefixed connection identifier (RFC 9528 Appendix A.2), and kcoap-edhoc-oscore carries them

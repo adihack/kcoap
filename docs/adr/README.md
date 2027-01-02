@@ -35,6 +35,7 @@ implemented. New records take the next number.
 | [0027](0027-oscore-rederivation.md) | OSCORE without stored state: new keys after a restart (RFC 8613 Appendix B.2), for clients that the application names; signaling messages stay unprotected | Accepted |
 | [0029](0029-cwt-credentials.md) | Tokens (CWT) and COSE messages: the receiver's keys decide on the algorithm, and only the claims that a validator accepted authorize | Accepted |
 | [0030](0030-observations-that-recover.md) | Observations over UDP register again after their Max-Age; `observeWithRetry`, `networkChanged` and `ReopeningTransport` for what the application has to decide | Accepted |
+| [0032](0032-bodies-in-pieces.md) | Bodies in pieces: a `BodySource` that is read at any place to send, a `Flow` that sets the pace to receive, and the memory limits as Q-Block's window | Accepted |
 
 No record has the number 0028. The full design these come from, with the review findings behind each, is in
 [../target-architecture.md](../target-architecture.md). Every work package that settles a decision its §5 lists adds

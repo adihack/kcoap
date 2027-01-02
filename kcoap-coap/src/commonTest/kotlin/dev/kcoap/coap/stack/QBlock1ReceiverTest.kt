@@ -245,4 +245,74 @@ class QBlock1ReceiverTest {
         assertIs<QBlockAction.NoResponse<Long>>(receiver.block(3))
         assertEquals(block(3, true), upload(3, total).options.qBlock1)
     }
+
+    // ---------------------------------------------------------------- a body in pieces (ADR 0032)
+
+    private fun inPieces(mode: BodyMode = BodyMode.NON, window: Int = 1) =
+        QBlock1Receiver<Long>(upload(0, total), mode, timing, Duration.ZERO, window)
+
+    @Test
+    fun blocksComeOutInOrderAndTheBodyIsNotAssembled() {
+        val receiver = inPieces()
+        receiver.block(1)
+        receiver.block(2)
+        assertEquals(emptyList(), receiver.takeReady().map { it.size }, "block 0 is missing")
+        assertEquals(128, receiver.heldBytes)
+        receiver.block(0)
+        assertContentEquals(bytes(total).copyOf(192), receiver.takeReady().reduce(ByteArray::plus))
+        assertEquals(0, receiver.heldBytes)
+        receiver.onTaken(Duration.ZERO, waiting = 0)
+        for (num in 3L..24L) {
+            receiver.block(num)
+            receiver.takeReady()
+            receiver.onTaken(Duration.ZERO, waiting = 0)
+        }
+        val deliver = assertIs<QBlockAction.Deliver<Long>>(receiver.block(25))
+        assertEquals(0, deliver.message.payloadSize)
+        assertNull(deliver.message.options.qBlock1)
+        assertEquals(listOf(7), receiver.takeReady().map { it.size }, "the last block is given out like every other")
+    }
+
+    /** Room for two sets, and 30 more minutes for the handler to take one. */
+    @Test
+    fun aBlockWithoutRoomIsAskedForOnceThereIsSome() {
+        val receiver = inPieces()
+        for (num in 0L..19L) receiver.block(num)
+        assertEquals(20, receiver.takeReady().size)
+        receiver.onTaken(Duration.ZERO, waiting = 20)
+        assertIs<QBlockAction.NoResponse<Long>>(receiver.block(20))
+        assertEquals(emptyList(), receiver.onTimer(4.seconds), "nothing can be asked for")
+        assertEquals(8.seconds, receiver.nextDeadline())
+        receiver.onTaken(7.seconds, waiting = 15)
+        val later = assertIs<QBlockAction.Send408<Long>>(receiver.onTimer(8.seconds).single())
+        assertEquals((20L..24L).toList(), later.missing)
+    }
+
+    @Test
+    fun aHandlerThatTakesNothingEndsTheBody() {
+        val receiver = inPieces()
+        for (num in 0L..19L) receiver.block(num)
+        receiver.takeReady()
+        receiver.onTaken(Duration.ZERO, waiting = 20)
+        receiver.onTaken(100.seconds, waiting = 20)
+        assertEquals(emptyList(), receiver.onTimer(timing.nonPartialTimeout - 1.seconds))
+        receiver.onTaken(timing.nonPartialTimeout, waiting = 19)
+        receiver.onTaken(timing.nonPartialTimeout, waiting = 20)
+        assertEquals(emptyList(), receiver.onTimer(timing.nonPartialTimeout + 4.seconds), "it took one")
+        assertIs<QBlockAction.Discard>(receiver.onTimer(timing.nonPartialTimeout * 2).single())
+        assertTrue(receiver.isDiscarded)
+    }
+
+    @Test
+    fun aConfirmableBlockWithoutRoomEndsTheBody() {
+        val receiver = inPieces(BodyMode.CON)
+        for (num in 0L..19L) receiver.block(num)
+        receiver.takeReady()
+        receiver.onTaken(3.seconds, waiting = 20)
+        receiver.onTaken(9.seconds, waiting = 19)
+        assertEquals(9.seconds + timing.nonPartialTimeout, receiver.nextDeadline())
+        assertIs<QBlockAction.NoResponse<Long>>(receiver.block(20))
+        assertEquals(CoapCode.SERVICE_UNAVAILABLE, assertIs<QBlockAction.Reject<Long>>(receiver.block(21)).code)
+        assertTrue(receiver.isDiscarded)
+    }
 }

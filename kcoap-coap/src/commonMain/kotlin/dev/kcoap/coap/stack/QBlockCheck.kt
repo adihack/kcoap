@@ -48,7 +48,7 @@ internal object QBlockCheck {
      *   mix sizes, or repeat next to Q-Block1 (§4.4, §4.7).
      * - 4.13 with Size1: Size1 above [maxBodySize] (RFC 7959 §2.9.3, §7.1).
      */
-    fun request(request: CoapMessage, allowsBert: Boolean, maxBodySize: Int): QBlockViolation? {
+    fun request(request: CoapMessage, allowsBert: Boolean, maxBodySize: Long): QBlockViolation? {
         val options = request.options
         val qBlock1Options = options.all(Q_BLOCK1)
         val qBlock2Options = options.all(Q_BLOCK2)
@@ -76,12 +76,12 @@ internal object QBlockCheck {
         return null
     }
 
-    private fun checkQBlock1(request: CoapMessage, block: BlockOption, maxBodySize: Int): QBlockViolation? {
+    private fun checkQBlock1(request: CoapMessage, block: BlockOption, maxBodySize: Long): QBlockViolation? {
         val options = request.options
         if (options.requestTags.isEmpty()) return badRequest("Q-Block1 without Request-Tag")
         val size1 = options.size1 ?: return badRequest("Q-Block1 without Size1")
         if (size1 > maxBodySize) {
-            return QBlockViolation(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Body of $size1 bytes exceeds $maxBodySize", maxBodySize.toLong())
+            return QBlockViolation(CoapCode.REQUEST_ENTITY_TOO_LARGE, "Body of $size1 bytes exceeds $maxBodySize", maxBodySize)
         }
         if ((size1 + block.size - 1) / block.size > ReceivedBlocks.MAX_COUNT) {
             return badRequest("Body of $size1 bytes needs more than 2^20 blocks of ${block.size}")
