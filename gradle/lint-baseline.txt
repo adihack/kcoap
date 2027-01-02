@@ -62,7 +62,7 @@
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/QBlockSupport.kt
 2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ResponseStore.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/AddressVerification.kt
-6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/BlockwiseServer.kt
+5 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/BlockwiseServer.kt
 34 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServer.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/CoapServerConfig.kt
 1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/server/EchoValues.kt

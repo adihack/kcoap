@@ -65,7 +65,9 @@ internal class BlockwiseServer(
     var representationCount: Int = 0
         private set
     private val uploads = TransferCache<Upload>(config.maxConcurrentTransfers, lifetime, ::abandon) { it.isUnderWay }
-    private val representations = TransferCache<Representation>(config.maxConcurrentTransfers, lifetime) { it.isUnderWay }
+    private val representations = TransferCache<Representation>(
+        config.maxConcurrentTransfers, lifetime, isSpare = ::isSpare,
+    ) { it.isUnderWay }
 
     /**
      * @property hasIfNoneMatch whether block 0 had If-None-Match, which holds for the whole body (RFC 7959 §2.10).
@@ -91,7 +93,17 @@ internal class BlockwiseServer(
     private class Representation(val response: CoapResponse) {
         /** Whether the client asked for a block after the first, and not yet for the last. */
         var isUnderWay = false
+
+        /** Whether the client asked for the last block. */
+        var isRead = false
     }
+
+    /**
+     * Whether the client of a representation has all of it, or can ask for it again: that of a GET or FETCH, and so of a
+     * notification. The answer to another method it would only get by having the effect twice (RFC 7252 §5.1).
+     */
+    private fun isSpare(key: OperationKey, representation: Representation): Boolean =
+        representation.isRead || key.method == CoapCode.GET.value || key.method == CoapCode.FETCH.value
 
     sealed interface Block1Result {
         /** Answer this block with [response]: 2.31 Continue or an error. */
@@ -300,6 +312,7 @@ internal class BlockwiseServer(
                 // One the client has all of makes room first. Were it kept as under way, a client with many of them
                 // would lose its newest instead, before it can ask for the second block.
                 it.isUnderWay = requested.offset + requested.size < it.response.payloadSize
+                it.isRead = !it.isUnderWay
             }
         } ?: return null
         return cut(token, requested, cached.response, reserve, limits).block

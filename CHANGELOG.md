@@ -6,6 +6,13 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
+### Fixed
+
+- **The answer to an upload is no longer lost to the notifications it causes.** When a client, or a proxy, observed one
+  resource with 16 or more different requests, and both its notifications and the answer to a PUT or POST took several
+  blocks, a server that had no room left dropped the answer for the notifications: the client got 4.08, or 5.02 through
+  a proxy, also when it tried again. Now a client loses first what it can ask for again.
+
 ## 0.2.0-rc2 - 2027-01-02
 
 **This is the second release candidate of 0.2.0**, for trying kcoap in real applications. Like the first it is on GitHub
