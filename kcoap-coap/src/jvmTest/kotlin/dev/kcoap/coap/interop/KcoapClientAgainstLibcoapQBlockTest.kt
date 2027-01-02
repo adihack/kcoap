@@ -392,9 +392,9 @@ class KcoapClientAgainstLibcoapQBlockTest {
     @Test
     fun k4ALongUploadWithAnEarlyLossWaitsForTheFirst408WithBoundedTokens() = withServer("-L", "7", "-v", "7") { server ->
         val lost = mutableSetOf<Long>()
+        // 300 blocks, and no 2.31 from libcoap while block 2 is missing: more than the 256 exchanges per peer.
+        val upload = body(300 * 64, 13)
         withClient(dropOut = { message -> message.options.qBlock1?.number == 2L && lost.add(2L) }) { client ->
-            // 300 blocks, and no 2.31 from libcoap while block 2 is missing: more than the 256 exchanges per peer.
-            val upload = body(300 * 64, 13)
             var most = 0
 
             val response = coroutineScope {
@@ -411,8 +411,11 @@ class KcoapClientAgainstLibcoapQBlockTest {
             assertTrue(most <= 50, "unconfirmed requests at most four sets and a few: $most")
             val missing = received().first { it.message.code == CoapCode.REQUEST_ENTITY_INCOMPLETE }
             assertContentEquals(byteArrayOf(0x02), missing.message.payload)
-            // Confirmable: in bursts libcoap would count its Message IDs into those of the 2.31s above, and kcoap has to drop
-            // such blocks as duplicates (interop/README.md, "Message IDs reused").
+            assertNoMessageMixesBlockAndQBlock()
+        }
+        // From a socket of its own: to the one above, libcoap would count its Message IDs into those of the 2.31s it just
+        // sent there, and kcoap has to drop such blocks as duplicates (interop/README.md, "Message IDs reused").
+        withClient { client ->
             assertContentEquals(upload, client.get("${server.uri}/example_data").payload)
             assertNoMessageMixesBlockAndQBlock()
         }
