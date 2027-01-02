@@ -429,11 +429,12 @@ internal class DatagramLink(
      */
     private suspend fun onSessionEnded(peer: Endpoint, reason: SessionEndReason) {
         log.info { "$peer is gone: $reason" }
-        withMessaging {
-            links.remove(peer)?.hasEnded = true
-            onSessionEnded(peer, reason)
+        endpoint.onLinkEnded(to(peer), sessionEnded(peer)) {
+            withMessaging {
+                links.remove(peer)?.hasEnded = true
+                onSessionEnded(peer, reason)
+            }
         }
-        endpoint.onLinkEnded(to(peer), sessionEnded(peer))
     }
 
     private suspend fun receiveLoop(): CoapException? {

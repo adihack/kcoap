@@ -7,6 +7,7 @@ import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.asBodySource
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
@@ -50,6 +51,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -166,6 +168,13 @@ class OscoreQBlockEndToEndTest {
         ) {
             resource("big") { get { CoapResponse.content(big, ContentFormat.OCTET_STREAM) } }
             add(observed)
+            resource("firmware") {
+                get { CoapResponse.content(big.asBodySource(), etag = byteArrayOf(1)) }
+                putStreamed(maxSize = 1_000_000) { body ->
+                    stored += body.toList().reduce(ByteArray::plus)
+                    CoapResponse.changed()
+                }
+            }
             resource("store") {
                 put {
                     stored += payload
@@ -218,6 +227,27 @@ class OscoreQBlockEndToEndTest {
         assertTrue(setup.inner.any { it.options.block1 != null }, "RFC 7959 carried the request body")
         assertTrue(setup.events.none { it is EndpointEvent.QBlockFallback }, "nothing was tried and rejected")
         assertProtectedOnTheWire(setup)
+    }
+
+    /** Bodies in pieces (ADR 0032), also while every tenth datagram is lost. */
+    @Test
+    fun bodiesGoInPiecesInQBlockInsideOscore() = runTest {
+        for (lossRate in listOf(0.0, 0.1)) {
+            val setup = setup()
+            setup.network.conditions = LinkConditions(lossRate = lossRate)
+            val big = body(3000, 1)
+
+            val put = setup.client.put(setup.uri("/firmware"), big.asBodySource()) { nonConfirmable() }
+            val pieces = setup.client.download(setup.uri("/firmware"), { nonConfirmable() }) { it.body.toList() }
+
+            assertEquals(CoapCode.CHANGED, put.code)
+            assertContentEquals(big, setup.stored.single())
+            assertEquals(47, pieces.size)
+            assertContentEquals(big, pieces.reduce(ByteArray::plus))
+            assertTrue(setup.inner.any { it.options.qBlock1 != null } && setup.inner.none { it.has(blockOptions) })
+            assertProtectedOnTheWire(setup)
+            setup.close()
+        }
     }
 
     @Test

@@ -24,7 +24,7 @@ internal class BlockSizing private constructor(val chunk: Int, val sizeExponent:
      * 1024-byte boundary before the end and the final block carries at most 1024 bytes. Both are valid BERT
      * blocks; it costs one message at most.
      */
-    fun length(offset: Long, total: Int): Int {
+    fun length(offset: Long, total: Long): Int {
         val remaining = total - offset
         if (!isBert || remaining <= unit || remaining > chunk) return chunk
         return ((remaining - 1) / unit * unit).toInt()

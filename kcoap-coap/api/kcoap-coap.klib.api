@@ -499,6 +499,7 @@ abstract class dev.kcoap.coap.server/CoapResource { // dev.kcoap.coap.server/Coa
     final fun find(kotlin.collections/List<kotlin/String>): dev.kcoap.coap.server/CoapResource? // dev.kcoap.coap.server/CoapResource.find|find(kotlin.collections.List<kotlin.String>){}[0]
     final fun methodNotAllowed(): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.methodNotAllowed|methodNotAllowed(){}[0]
     final fun remove(kotlin/String): dev.kcoap.coap.server/CoapResource? // dev.kcoap.coap.server/CoapResource.remove|remove(kotlin.String){}[0]
+    open fun streamedBodyLimit(dev.kcoap.coap/CoapCode): kotlin/Long? // dev.kcoap.coap.server/CoapResource.streamedBodyLimit|streamedBodyLimit(dev.kcoap.coap.CoapCode){}[0]
     open fun toString(): kotlin/String // dev.kcoap.coap.server/CoapResource.toString|toString(){}[0]
     open suspend fun handle(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handle|handle(dev.kcoap.coap.server.RequestContext){}[0]
     open suspend fun handleDelete(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handleDelete|handleDelete(dev.kcoap.coap.server.RequestContext){}[0]
@@ -508,6 +509,7 @@ abstract class dev.kcoap.coap.server/CoapResource { // dev.kcoap.coap.server/Coa
     open suspend fun handlePatch(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handlePatch|handlePatch(dev.kcoap.coap.server.RequestContext){}[0]
     open suspend fun handlePost(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handlePost|handlePost(dev.kcoap.coap.server.RequestContext){}[0]
     open suspend fun handlePut(dev.kcoap.coap.server/RequestContext): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handlePut|handlePut(dev.kcoap.coap.server.RequestContext){}[0]
+    open suspend fun handleStreamed(dev.kcoap.coap.server/RequestContext, kotlinx.coroutines.flow/Flow<kotlin/ByteArray>): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.server/CoapResource.handleStreamed|handleStreamed(dev.kcoap.coap.server.RequestContext;kotlinx.coroutines.flow.Flow<kotlin.ByteArray>){}[0]
 }
 
 abstract class dev.kcoap.coap.server/ObservableResource : dev.kcoap.coap.server/CoapResource { // dev.kcoap.coap.server/ObservableResource|null[0]
@@ -537,6 +539,9 @@ final class dev.kcoap.coap.client/CoapClient { // dev.kcoap.coap.client/CoapClie
     final fun observe(dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): kotlinx.coroutines.flow/Flow<dev.kcoap.coap/CoapResponse> // dev.kcoap.coap.client/CoapClient.observe|observe(dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final fun observe(kotlin/String, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): kotlinx.coroutines.flow/Flow<dev.kcoap.coap/CoapResponse> // dev.kcoap.coap.client/CoapClient.observe|observe(kotlin.String;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.client/CoapClient.toString|toString(){}[0]
+    final suspend fun <#A1: kotlin/Any?> download(dev.kcoap.coap/CoapRequest, kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.client/StreamedResponse, #A1>): #A1 // dev.kcoap.coap.client/CoapClient.download|download(dev.kcoap.coap.CoapRequest;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.client.StreamedResponse,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> download(dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.client/StreamedResponse, #A1>): #A1 // dev.kcoap.coap.client/CoapClient.download|download(dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.client.StreamedResponse,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> download(kotlin/String, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ..., kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.client/StreamedResponse, #A1>): #A1 // dev.kcoap.coap.client/CoapClient.download|download(kotlin.String;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.client.StreamedResponse,0:0>){0§<kotlin.Any?>}[0]
     final suspend fun clearCache() // dev.kcoap.coap.client/CoapClient.clearCache|clearCache(){}[0]
     final suspend fun close() // dev.kcoap.coap.client/CoapClient.close|close(){}[0]
     final suspend fun delete(dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.delete|delete(dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
@@ -553,12 +558,17 @@ final class dev.kcoap.coap.client/CoapClient { // dev.kcoap.coap.client/CoapClie
     final suspend fun patch(kotlin/String, kotlin/ByteArray, kotlin/Int, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.patch|patch(kotlin.String;kotlin.ByteArray;kotlin.Int;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun ping(dev.kcoap.coap/CoapUri): kotlin/Boolean // dev.kcoap.coap.client/CoapClient.ping|ping(dev.kcoap.coap.CoapUri){}[0]
     final suspend fun ping(kotlin/String): kotlin/Boolean // dev.kcoap.coap.client/CoapClient.ping|ping(kotlin.String){}[0]
+    final suspend fun post(dev.kcoap.coap/CoapUri, dev.kcoap.coap/BodySource, kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.post|post(dev.kcoap.coap.CoapUri;dev.kcoap.coap.BodySource;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun post(dev.kcoap.coap/CoapUri, kotlin/ByteArray = ..., kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.post|post(dev.kcoap.coap.CoapUri;kotlin.ByteArray;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
+    final suspend fun post(kotlin/String, dev.kcoap.coap/BodySource, kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.post|post(kotlin.String;dev.kcoap.coap.BodySource;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun post(kotlin/String, kotlin/ByteArray = ..., kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.post|post(kotlin.String;kotlin.ByteArray;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
+    final suspend fun put(dev.kcoap.coap/CoapUri, dev.kcoap.coap/BodySource, kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.put|put(dev.kcoap.coap.CoapUri;dev.kcoap.coap.BodySource;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun put(dev.kcoap.coap/CoapUri, kotlin/ByteArray = ..., kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.put|put(dev.kcoap.coap.CoapUri;kotlin.ByteArray;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
+    final suspend fun put(kotlin/String, dev.kcoap.coap/BodySource, kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.put|put(kotlin.String;dev.kcoap.coap.BodySource;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun put(kotlin/String, kotlin/ByteArray = ..., kotlin/Int? = ..., kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.put|put(kotlin.String;kotlin.ByteArray;kotlin.Int?;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun request(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, kotlin/Function1<dev.kcoap.coap/CoapRequest.Builder, kotlin/Unit> = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.request|request(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;kotlin.Function1<dev.kcoap.coap.CoapRequest.Builder,kotlin.Unit>){}[0]
     final suspend fun request(dev.kcoap.coap/CoapRequest): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.request|request(dev.kcoap.coap.CoapRequest){}[0]
+    final suspend fun request(dev.kcoap.coap/CoapRequest, dev.kcoap.coap/BodySource): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/CoapClient.request|request(dev.kcoap.coap.CoapRequest;dev.kcoap.coap.BodySource){}[0]
     final suspend fun send(dev.kcoap.coap/CoapRequest): dev.kcoap.coap/CoapResponse? // dev.kcoap.coap.client/CoapClient.send|send(dev.kcoap.coap.CoapRequest){}[0]
 }
 
@@ -690,6 +700,24 @@ final class dev.kcoap.coap.client/RetryAfter { // dev.kcoap.coap.client/RetryAft
         final val DEFAULT_MAX_WAIT // dev.kcoap.coap.client/RetryAfter.Companion.DEFAULT_MAX_WAIT|{}DEFAULT_MAX_WAIT[0]
             final fun <get-DEFAULT_MAX_WAIT>(): kotlin.time/Duration // dev.kcoap.coap.client/RetryAfter.Companion.DEFAULT_MAX_WAIT.<get-DEFAULT_MAX_WAIT>|<get-DEFAULT_MAX_WAIT>(){}[0]
     }
+}
+
+final class dev.kcoap.coap.client/StreamedResponse { // dev.kcoap.coap.client/StreamedResponse|null[0]
+    final val body // dev.kcoap.coap.client/StreamedResponse.body|{}body[0]
+        final fun <get-body>(): kotlinx.coroutines.flow/Flow<kotlin/ByteArray> // dev.kcoap.coap.client/StreamedResponse.body.<get-body>|<get-body>(){}[0]
+    final val code // dev.kcoap.coap.client/StreamedResponse.code|{}code[0]
+        final fun <get-code>(): dev.kcoap.coap/CoapCode // dev.kcoap.coap.client/StreamedResponse.code.<get-code>|<get-code>(){}[0]
+    final val contentFormat // dev.kcoap.coap.client/StreamedResponse.contentFormat|{}contentFormat[0]
+        final fun <get-contentFormat>(): kotlin/Int? // dev.kcoap.coap.client/StreamedResponse.contentFormat.<get-contentFormat>|<get-contentFormat>(){}[0]
+    final val isSuccess // dev.kcoap.coap.client/StreamedResponse.isSuccess|{}isSuccess[0]
+        final fun <get-isSuccess>(): kotlin/Boolean // dev.kcoap.coap.client/StreamedResponse.isSuccess.<get-isSuccess>|<get-isSuccess>(){}[0]
+    final val options // dev.kcoap.coap.client/StreamedResponse.options|{}options[0]
+        final fun <get-options>(): dev.kcoap.coap/OptionSet // dev.kcoap.coap.client/StreamedResponse.options.<get-options>|<get-options>(){}[0]
+    final val size // dev.kcoap.coap.client/StreamedResponse.size|{}size[0]
+        final fun <get-size>(): kotlin/Long? // dev.kcoap.coap.client/StreamedResponse.size.<get-size>|<get-size>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kcoap.coap.client/StreamedResponse.toString|toString(){}[0]
+    final suspend fun toResponse(): dev.kcoap.coap/CoapResponse // dev.kcoap.coap.client/StreamedResponse.toResponse|toResponse(){}[0]
 }
 
 final class dev.kcoap.coap.server/AccessRequest { // dev.kcoap.coap.server/AccessRequest|null[0]
@@ -1054,9 +1082,12 @@ final class dev.kcoap.coap.server/ResourceBuilder { // dev.kcoap.coap.server/Res
     final fun ipatch(kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.ipatch|ipatch(kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]
     final fun observable(dev.kcoap.coap/CoapMessageType = ...) // dev.kcoap.coap.server/ResourceBuilder.observable|observable(dev.kcoap.coap.CoapMessageType){}[0]
     final fun on(dev.kcoap.coap/CoapCode, kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.on|on(dev.kcoap.coap.CoapCode;kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]
+    final fun onStreamed(dev.kcoap.coap/CoapCode, kotlin/Long, kotlin.coroutines/SuspendFunction2<dev.kcoap.coap.server/RequestContext, kotlinx.coroutines.flow/Flow<kotlin/ByteArray>, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.onStreamed|onStreamed(dev.kcoap.coap.CoapCode;kotlin.Long;kotlin.coroutines.SuspendFunction2<dev.kcoap.coap.server.RequestContext,kotlinx.coroutines.flow.Flow<kotlin.ByteArray>,dev.kcoap.coap.CoapResponse>){}[0]
     final fun patch(kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.patch|patch(kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]
     final fun post(kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.post|post(kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]
+    final fun postStreamed(kotlin/Long, kotlin.coroutines/SuspendFunction2<dev.kcoap.coap.server/RequestContext, kotlinx.coroutines.flow/Flow<kotlin/ByteArray>, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.postStreamed|postStreamed(kotlin.Long;kotlin.coroutines.SuspendFunction2<dev.kcoap.coap.server.RequestContext,kotlinx.coroutines.flow.Flow<kotlin.ByteArray>,dev.kcoap.coap.CoapResponse>){}[0]
     final fun put(kotlin.coroutines/SuspendFunction1<dev.kcoap.coap.server/RequestContext, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.put|put(kotlin.coroutines.SuspendFunction1<dev.kcoap.coap.server.RequestContext,dev.kcoap.coap.CoapResponse>){}[0]
+    final fun putStreamed(kotlin/Long, kotlin.coroutines/SuspendFunction2<dev.kcoap.coap.server/RequestContext, kotlinx.coroutines.flow/Flow<kotlin/ByteArray>, dev.kcoap.coap/CoapResponse>) // dev.kcoap.coap.server/ResourceBuilder.putStreamed|putStreamed(kotlin.Long;kotlin.coroutines.SuspendFunction2<dev.kcoap.coap.server.RequestContext,kotlinx.coroutines.flow.Flow<kotlin.ByteArray>,dev.kcoap.coap.CoapResponse>){}[0]
     final fun recognize(kotlin/IntArray...) // dev.kcoap.coap.server/ResourceBuilder.recognize|recognize(kotlin.IntArray...){}[0]
     final fun resource(kotlin/String, kotlin/Function1<dev.kcoap.coap.server/ResourceBuilder, kotlin/Unit> = ...): dev.kcoap.coap.server/ObservableResource // dev.kcoap.coap.server/ResourceBuilder.resource|resource(kotlin.String;kotlin.Function1<dev.kcoap.coap.server.ResourceBuilder,kotlin.Unit>){}[0]
 }

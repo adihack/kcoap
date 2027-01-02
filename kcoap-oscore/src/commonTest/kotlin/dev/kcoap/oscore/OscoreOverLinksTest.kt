@@ -9,6 +9,7 @@ import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.OptionSet
+import dev.kcoap.coap.asBodySource
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
@@ -54,6 +55,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -212,6 +214,13 @@ abstract class OscoreOverLinksTest {
                     CoapResponse.changed()
                 }
             }
+            resource("firmware") {
+                get { CoapResponse.content(body(BIG).asBodySource(), etag = byteArrayOf(1)) }
+                putStreamed(maxSize = 1_000_000) { body ->
+                    stored += body.toList().reduce(ByteArray::plus)
+                    CoapResponse.changed()
+                }
+            }
         }
         return Setup(link, server, side, config, counter, repository, events, seen, stored, door)
     }
@@ -265,7 +274,51 @@ abstract class OscoreOverLinksTest {
         assertContentEquals(body(BIG), setup.stored.single())
         val messages = setup.wire.filter { it.isRequest || it.isResponse }
         assertTrue(messages.size > 4, "in blocks: ${messages.size} messages")
-        assertTrue(messages.none { it.options.block1 != null || it.options.block2 != null }, "no outer Block options")
+        val outer = messages.filter { it.options.block1 != null || it.options.block2 != null }
+        assertEquals(emptyList(), outer, "no outer Block options")
+    }
+
+    /** Each block is protected by itself, so bodies go in pieces as they do without OSCORE (ADR 0032). */
+    @Test
+    fun bodiesGoInPiecesInsideOscore() = runTest {
+        for (isRestarted in listOf(false, true)) {
+            val setup = setup(isRestarted)
+            val client = protectedClient(setup)
+
+            assertEquals(CoapCode.CHANGED, client.put(setup.uri("/firmware"), body(BIG).asBodySource()).code)
+            val pieces = client.download(setup.uri("/firmware")) { it.body.toList() }
+
+            assertContentEquals(body(BIG), setup.stored.single())
+            assertTrue(pieces.size > 1, "in ${pieces.size} pieces")
+            assertContentEquals(body(BIG), pieces.reduce(ByteArray::plus))
+            val messages = setup.wire.filter { it.isRequest || it.isResponse }
+            val outer = messages.filter { it.options.block1 != null || it.options.block2 != null }
+            assertEquals(emptyList(), outer, "no outer Block options")
+        }
+    }
+
+    /**
+     * A download goes on in the context it began in when the client gets another one meanwhile, as every call does, and
+     * fails without one the server knows.
+     */
+    @Test
+    fun aDownloadKeepsItsContext() = runTest {
+        val setup = setup()
+        val (clientId, serverId) = byteArrayOf(0x0c) to byteArrayOf(0x0d)
+        setup.repository.add(ephemeralContext(SecurityContextParameters(secret, serverId, clientId), crypto))
+        var context = ephemeralContext(clientParameters, crypto)
+        val client = setup.client(backgroundScope, OscoreClient(ClientContextResolver { _, _ -> context }))
+
+        val body = client.download(setup.uri("/firmware")) { response ->
+            val first = response.body.first()
+            context = ephemeralContext(SecurityContextParameters(secret, clientId, serverId), crypto)
+            first + response.body.toList().reduce(ByteArray::plus)
+        }
+
+        assertContentEquals(body(BIG), body)
+        val options = setup.wire.filter { it.isRequest }.mapNotNull { it.options.oscore }
+        val kids = options.mapNotNull { OscoreOptionValue.decode(it).kid?.toList() }
+        assertEquals(setOf(listOf<Byte>(0x0a)), kids.toSet())
     }
 
     /** RFC 8613 §8.3: notifications are protected with the registration's context, and arrive in order. */

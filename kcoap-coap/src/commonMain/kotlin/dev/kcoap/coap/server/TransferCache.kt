@@ -19,11 +19,13 @@ import kotlin.time.Duration
  * verified: the requests to its public resources, and [OuterBlocks]. Then the one used longest ago goes.
  * Choosing takes time in proportion to [capacity], and only when full. Not thread safe.
  *
+ * @param onDropped told of each transfer that ends before its time, and why: it gave way, expired or lost its peer.
  * @param isUnderWay whether a transfer went past its first block and did not reach its last.
  */
 internal class TransferCache<V : Any>(
     private val capacity: Int,
-    lifetime: Duration,
+    private val lifetime: Duration,
+    private val onDropped: (V, String) -> Unit = { _, _ -> },
     private val isUnderWay: (V) -> Boolean,
 ) {
     private val entries = ExpiringCache<OperationKey, V>(capacity, lifetime)
@@ -34,14 +36,20 @@ internal class TransferCache<V : Any>(
     val keys: List<OperationKey> get() = entries.keys
 
     /** The transfer with [key], whose lifetime starts again, or null. */
-    fun get(key: OperationKey, now: Duration): V? = entries.get(key, now)
+    fun get(key: OperationKey, now: Duration): V? {
+        dropExpired(now)
+        return entries.get(key, now)
+    }
+
+    private fun dropExpired(now: Duration) =
+        entries.prune(now).forEach { onDropped(it, "The client sent nothing for $lifetime") }
 
     /** Keeps [value] in place of an earlier one with [key]; returns the peer that lost a transfer to make room, or null. */
     fun put(key: OperationKey, value: V, now: Duration): Endpoint? {
-        entries.remove(key)
-        entries.prune(now)
+        entries.remove(key)?.let { onDropped(it, "The client began again") }
+        dropExpired(now)
         val victim = if (entries.size >= capacity) victimFor(key.peer) else null
-        victim?.let { entries.remove(it) }
+        victim?.let { entries.remove(it) }?.let { onDropped(it, "It gave way to another transfer") }
         entries.put(key, value, now)
         return victim?.peer
     }
@@ -50,12 +58,12 @@ internal class TransferCache<V : Any>(
 
     /** Drops every transfer of [peer]. */
     fun forget(peer: Endpoint) {
-        entries.removeAll { it.peer == peer }
+        entries.removeAll { it.peer == peer }.forEach { onDropped(it, "The client's session or connection ended") }
     }
 
     /** Drops the expired transfers; returns when the next one expires, or null when none is left. */
     fun prune(now: Duration): Duration? {
-        entries.prune(now)
+        dropExpired(now)
         return entries.earliestExpiry
     }
 

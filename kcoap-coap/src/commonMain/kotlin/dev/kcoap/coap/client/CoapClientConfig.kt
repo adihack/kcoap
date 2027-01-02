@@ -82,7 +82,10 @@ public class CoapClientConfig private constructor(builder: Builder) {
      */
     public val preferredBlockSize: Int? = builder.preferredBlockSize
 
-    /** The largest body assembled from Block2 transfers. */
+    /**
+     * The largest body assembled from Block2 transfers. [CoapClient.download] is not bound by it, except by how much may wait
+     * for the application with Q-Block2, and [StreamedResponse.toResponse].
+     */
     public val maxResponseBodySize: Int = builder.maxResponseBodySize
 
     /**

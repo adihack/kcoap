@@ -5,6 +5,7 @@ import dev.kcoap.coap.CoapResponse
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlinx.coroutines.flow.Flow
 
 /**
  * A resource of a [CoapServer], identified by its path from the root. Subclass it and override the
@@ -209,6 +210,36 @@ public abstract class CoapResource(public val name: String) {
 
     /** iPATCH (RFC 8132 §3). */
     public open suspend fun handleIPatch(context: RequestContext): CoapResponse = methodNotAllowed()
+
+    /**
+     * The most bytes that the body of a [method] request may have when [handleStreamed] takes it in pieces, as it comes; null,
+     * the default, when [handle] gets it whole, in memory and within [CoapServerConfig.maxRequestBodySize]. Asked for POST,
+     * PUT, PATCH and iPATCH. A larger body is refused with 4.13 Request Entity Too Large and this size (RFC 7959 §2.9.3), at
+     * the first block if the client announces its size.
+     */
+    public open fun streamedBodyLimit(method: CoapCode): Long? = null
+
+    /**
+     * Handles a request whose body it takes in pieces, for a method with a [streamedBodyLimit]: for a body that is not to be
+     * held in memory, such as a firmware file.
+     *
+     * [body] has the bytes in order, in pieces of any size, none if the body is empty. The handler starts with the first
+     * block. The client gets the answer to a block, and so sends the next one, when the handler is done with what the block
+     * brought and wants more: a slow handler slows the client down. [body] goes by once; collected again, it goes on where
+     * it stopped.
+     *
+     * The body may end before its time, when the client goes away or begins again. Collecting then fails with a
+     * [dev.kcoap.coap.stack.CoapException], and what the handler returns is for nobody. So nothing may take effect before
+     * the end of [body] (RFC 7959 §2.5): write to a temporary file, and put it in its place afterwards.
+     *
+     * An error that the handler returns before the end goes out at once and ends the upload. A success waits for the last
+     * block, and the rest of the body is dropped.
+     *
+     * [RequestContext.payload] is empty, and the Size1 option of [RequestContext.options] says how large the body will be,
+     * if the client said so.
+     */
+    public open suspend fun handleStreamed(context: RequestContext, body: Flow<ByteArray>): CoapResponse =
+        methodNotAllowed()
 
     protected fun methodNotAllowed(): CoapResponse = CoapResponse(CoapCode.METHOD_NOT_ALLOWED)
 

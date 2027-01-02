@@ -8,7 +8,6 @@ import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
 import dev.kcoap.coap.OptionSet
-import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.UnprotectedRequest
 import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.BodyLease
@@ -50,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The server side of Q-Block (RFC 9177) for a [CoapServer] with [QBlockServerConfig.isEnabled]: it drives the
@@ -71,7 +71,9 @@ import kotlinx.coroutines.withContext
  *   handled concurrently, so on a multi-threaded dispatcher that need not be the last one to arrive, which
  *   §4.3 allows (any token of the body, preferably the last). A Reset to a 4.08 discards
  *   the body. The final response is remembered for NON_PARTIAL_TIMEOUT, so that a block sent again gets it
- *   again (§4.3: a duplicate is answered as the first was).
+ *   again (§4.3: a duplicate is answered as the first was). For a handler that takes the body in pieces
+ *   ([CoapResource.handleStreamed]) the blocks go to it in order as they come, within the window of [QBlock1Receiver],
+ *   and the set that it has not taken yet gets no 2.31.
  * - **Q-Block2 bodies** (§4.4, §4.7). A 2.01, 2.02, 2.04 or 2.05 with a payload, answering a request that
  *   carried Q-Block1 or Q-Block2, goes out as a [ServedBody], even when it fits one block: Non-confirmable
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next
@@ -174,9 +176,10 @@ internal class QBlockServer(
     /**
      * A Q-Block1 body that was completed: the final [response] (null while the handler still runs), the
      * number of the block that completed it and that block's request ([completing]), the ETag of the Q-Block2
-     * body that carried the response, if one did, and the [observation] a FETCH registration added.
+     * body that carried the response, if one did, and the [observation] a FETCH registration added. One that the handler
+     * [ended early][isEarly] did not get all of its blocks.
      */
-    private class CompletedBody(val completingNumber: Long) {
+    private class CompletedBody(val completingNumber: Long, val isEarly: Boolean) {
         var response: CoapResponse? = null
         var etag: ByteArray? = null
         var completing: QBlockRequest? = null
@@ -190,10 +193,16 @@ internal class QBlockServer(
 
     /**
      * The reply to [ref], a request that carries Q-Block1 or Q-Block2 and that [accepts], for [resource]; null
-     * when it was rejected without one (RFC 7252 §5.4.1).
+     * when it was rejected without one (RFC 7252 §5.4.1). With [streaming] its handler takes a body in pieces.
      */
-    suspend fun answer(ref: QBlockRequest, resource: CoapResource, key: OperationKey, limits: MessageLimits): Reply? {
-        val violation = QBlockCheck.request(ref.request, limits.allowsBert, config.maxRequestBodySize)
+    suspend fun answer(
+        ref: QBlockRequest,
+        resource: CoapResource,
+        key: OperationKey,
+        limits: MessageLimits,
+        streaming: RequestBodyStream.Streaming?,
+    ): Reply? {
+        val violation = QBlockCheck.request(ref.request, limits.allowsBert, streaming?.maxSize ?: config.maxRequestBodySize.toLong())
         if (violation != null) {
             if (violation.resetIfNonConfirmable && !ref.inbound.isConfirmable) {
                 // The messaging layer logs the Reset, with the diagnostic, and reports it.
@@ -204,7 +213,8 @@ internal class QBlockServer(
             val refusal = CoapResponse.error(violation.code, violation.diagnostic)
             return Reply.Single(violation.size1?.let { size1 -> refusal.withOptions { size1(size1) } } ?: refusal)
         }
-        return if (ref.request.options.qBlock1 != null) receive(ref, resource, key, limits) else download(ref, resource, key, limits)
+        if (ref.request.options.qBlock1 == null) return download(ref, resource, key, limits)
+        return receive(ref, resource, key, limits, streaming)
     }
 
     /**
@@ -228,34 +238,49 @@ internal class QBlockServer(
 
         /**
          * What [body]'s receiver answers; [record] when the block completed the body, and [evicted], the peer
-         * whose record of a completed body gave way to it.
+         * whose record of a completed body gave way to it. For a handler that takes the body in pieces, [piece] is the last
+         * one the block brought, and [isBehind] says that the handler has more than a set of them before it.
          */
         class Next(
             val body: PartialBody,
             val action: QBlockAction<QBlockRequest>,
+            val piece: RequestBodyStream.Piece? = null,
+            val isBehind: Boolean = false,
             val record: CompletedBody? = null,
             val evicted: Endpoint? = null,
         ) : Upload
     }
 
-    private suspend fun receive(ref: QBlockRequest, resource: CoapResource, key: OperationKey, limits: MessageLimits): Reply {
+    private suspend fun receive(
+        ref: QBlockRequest,
+        resource: CoapResource,
+        key: OperationKey,
+        limits: MessageLimits,
+        streaming: RequestBodyStream.Streaming?,
+    ): Reply {
         val block = checkNotNull(ref.request.options.qBlock1)
         val now = endpoint.now()
-        return when (val upload = locked { receive(ref, key, block, now) }) {
+        return when (val upload = locked { receive(ref, key, block, now, streaming) }) {
             is Upload.Repeat -> repeat(ref, key, upload.record, limits)
             Upload.Duplicate -> Reply.None
             is Upload.Refused -> refuse(ref.inbound.peer, upload.limit)
             is Upload.Next -> {
                 upload.evicted?.let { endpoint.report(EndpointEvent.LimitReached(it, Limit.CACHED_BODIES)) }
-                next(ref, resource, upload, limits)
+                endedEarly(ref, resource, upload, limits) ?: next(ref, resource, upload, limits)
             }
         }
     }
 
     /** Under [lock]: hands the block to its body, starting one if it is the first. */
-    private fun receive(ref: QBlockRequest, key: OperationKey, block: BlockOption, now: Duration): Upload {
+    private fun receive(
+        ref: QBlockRequest,
+        key: OperationKey,
+        block: BlockOption,
+        now: Duration,
+        streaming: RequestBodyStream.Streaming?,
+    ): Upload {
         completed.get(key, now)?.let { record ->
-            val isFinal = !block.more || block.number == record.completingNumber
+            val isFinal = !block.more || block.number == record.completingNumber || showsLoss(record, block.number)
             return if (isFinal && record.response != null) Upload.Repeat(record) else Upload.Duplicate
         }
         var isFirst = false
@@ -268,30 +293,101 @@ internal class QBlockServer(
             if (limit != null) return Upload.Refused(limit)
             val mode = BodyMode.of(ref.inbound.message.type, ref.inbound.link.capabilities)
             isFirst = true
-            PartialBody(key, QBlock1Receiver(ref.request, mode, timing, now)).also { partials[key] = it }
+            val window = if (streaming == null) null else config.maxRequestBodySize
+            PartialBody(key, QBlock1Receiver(ref.request, mode, timing, now, window)).also { partials[key] = it }
         }
+        body.settle(now)
         val action = body.receiver.onBlock(now, ref.request, ref).single()
         if (isFirst && action is QBlockAction.Reject) {
             // Nothing of the body was taken, so nothing of it stays (plan row 39: refused before any state).
             removePartial(body)
             return Upload.Next(body, action)
         }
+        if (isFirst && streaming != null) body.stream = streaming.begin(opening(ref.request))
+        val piece = body.feed()
         if (!body.receiver.isComplete) {
-            schedule(body)
-            return Upload.Next(body, action)
+            if (body.receiver.isDiscarded) removePartial(body) else schedule(body)
+            return Upload.Next(body, action, piece, body.isBehind(timing.maxPayloads))
         }
         removePartial(body)
-        // From now on a copy of a block is a duplicate of a completed body, also while the handler runs.
-        val record = CompletedBody(block.number)
+        val (record, evicted) = complete(key, block, now, isEarly = false)
+        return Upload.Next(body, action, piece, record = record, evicted = evicted)
+    }
+
+    /**
+     * Whether block [num] shows that the client did not get the response that ended its upload early: it begins another set.
+     * With the response a client sends no more, and without one it would go on until it may send no further block (§7.2).
+     */
+    private fun showsLoss(record: CompletedBody, num: Long): Boolean {
+        val set = timing.sets.of(num)
+        return record.isEarly && set > timing.sets.of(record.completingNumber) && num == timing.sets.first(set)
+    }
+
+    /**
+     * Under [lock]: the body with [key] ended with [block]. From now on a copy of a block is a duplicate of a completed
+     * body, also while the handler runs. Returns the record of it, and the peer whose record gave way.
+     */
+    private fun complete(
+        key: OperationKey,
+        block: BlockOption,
+        now: Duration,
+        isEarly: Boolean,
+    ): Pair<CompletedBody, Endpoint?> {
+        val record = CompletedBody(block.number, isEarly)
         val evicted = completed.put(key, record, now)?.peer
         ensureSweeper()
-        return Upload.Next(body, action, record, evicted)
+        return record to evicted
+    }
+
+    /** [request], that of the first block that came, as the handler of a body in pieces gets it: with the size of the body. */
+    private fun opening(request: CoapMessage): CoapMessage = request.toBuilder().apply {
+        payload = ByteArray(0)
+        options { remove(CoapOptions.Q_BLOCK1.number) }
+    }.build()
+
+    /**
+     * For a block [ref] of a body that a handler takes in pieces, and not its last: the reply that ends the upload, when the
+     * handler answered with an error already, which may come on any request of the body (§4.3). A success before the end
+     * waits for the last block. Otherwise null, once the handler is done with the block where waiting for that slows the
+     * client down ([pace]).
+     */
+    private suspend fun endedEarly(ref: QBlockRequest, resource: CoapResource, upload: Upload.Next, limits: MessageLimits): Reply? {
+        val body = upload.body
+        val stream = body.stream?.takeIf { upload.record == null } ?: return null
+        val answer = stream.answerNow() ?: upload.piece?.let { pace(ref, stream, it, upload) }
+        val error = answer?.takeUnless { it.isSuccess } ?: return null
+        val (record, evicted) = locked {
+            // Another request of the body got the answer, or its last block came meanwhile and will.
+            if (body.isDropped) return Reply.None
+            removePartial(body)
+            complete(body.key, checkNotNull(ref.request.options.qBlock1), endpoint.now(), isEarly = true)
+        }
+        evicted?.let { endpoint.report(EndpointEvent.LimitReached(it, Limit.CACHED_BODIES)) }
+        return complete(ref, resource, body.key, opening(ref.request), record, limits, error)
+    }
+
+    /**
+     * Waits until the handler is done with [piece], or has an answer, where the client waits for what [ref] gets: a 2.31
+     * asks for the next set (§7.2), and a Confirmable block lets the next one go (§7.1), until messaging acknowledges it by
+     * itself. Every other block gets nothing, and holding its request would only keep others from being served.
+     */
+    private suspend fun pace(
+        ref: QBlockRequest,
+        stream: RequestBodyStream,
+        piece: RequestBodyStream.Piece,
+        upload: Upload.Next,
+    ): CoapResponse? = when {
+        ref.inbound.isConfirmable -> withTimeoutOrNull(endpoint.config.separateResponseDelay ?: Duration.INFINITE) { stream.answerAfter(piece) }
+        upload.action is QBlockAction.Send231 && !upload.isBehind -> stream.answerAfter(piece)
+        else -> null
     }
 
     private suspend fun next(ref: QBlockRequest, resource: CoapResource, upload: Upload.Next, limits: MessageLimits): Reply {
         val body = upload.body
         return when (val action = upload.action) {
             is QBlockAction.NoResponse -> Reply.None
+            // The client sends its next set some time later without a 2.31 (§7.2), which is soon enough.
+            is QBlockAction.Send231 if upload.isBehind -> Reply.None
             is QBlockAction.Send231 -> Reply.Single(
                 CoapResponse(CoapCode.CONTINUE, OptionSet.build { qBlock1(BlockOption(action.num, true, body.receiver.sizeExponent)) }),
             )
@@ -300,7 +396,8 @@ internal class QBlockServer(
                 Reply.Single(missingBlocks(action.missing), owner = resetOwner(body))
             }
             is QBlockAction.Reject -> Reply.Single(CoapResponse.error(action.code, action.diagnostic))
-            is QBlockAction.Deliver -> complete(ref, resource, body.key, action.message, checkNotNull(upload.record), limits)
+            is QBlockAction.Deliver ->
+                complete(ref, resource, body.key, action.message, checkNotNull(upload.record), limits, body.stream?.answer())
             else -> {
                 log.debug { "Ignored a block from ${body.peer}: $action" }
                 Reply.None
@@ -308,7 +405,10 @@ internal class QBlockServer(
         }
     }
 
-    /** The body is whole: the handler runs on [assembled], and its response goes on the completing request. */
+    /**
+     * The body is whole: the handler runs on [assembled], and its response goes on the completing request. One that took
+     * the body in pieces has [produced] it already.
+     */
     private suspend fun complete(
         ref: QBlockRequest,
         resource: CoapResource,
@@ -316,11 +416,12 @@ internal class QBlockServer(
         assembled: CoapMessage,
         record: CompletedBody,
         limits: MessageLimits,
+        produced: CoapResponse?,
     ): Reply {
-        log.debug { "Q-Block1 body of ${assembled.payloadSize} bytes from ${ref.inbound.peer} is complete" }
+        log.debug { "Q-Block1 body of ${ref.request.options.size1} bytes from ${ref.inbound.peer} is done with" }
         val answered = try {
             // A FETCH registration is uploaded with Observe on every block; its token is the completing one's (Figure 14).
-            server.respondTo(resource, assembled, ref.inbound, ref.unprotected, key, requestedBlockSize(ref))
+            server.respondTo(resource, assembled, ref.inbound, ref.unprotected, key, requestedBlockSize(ref), produced)
         } catch (e: Throwable) {
             locked { if (completed.peek(key, endpoint.now()) === record) completed.remove(key) }
             throw e
@@ -404,6 +505,7 @@ internal class QBlockServer(
             if (body.isDropped || body.timerAt != at) return
             body.timer = null
             body.timerAt = null
+            body.settle(endpoint.now())
             val next = try {
                 body.receiver.onTimer(endpoint.now())
             } catch (e: Throwable) {
@@ -589,7 +691,7 @@ internal class QBlockServer(
      * even 16 bytes fit.
      */
     private fun blockSize(response: CoapResponse, limits: MessageLimits, limit: Int): Int? {
-        val header = response.withOptions {
+        val header = CoapResponse(response.code, response.options).withOptions {
             remove(CoapOptions.ETAG.number)
             etag(ByteArray(ETAG_LENGTH))
             qBlock2(BlockOption(BlockOption.MAX_NUMBER, true, 6))
@@ -728,7 +830,12 @@ internal class QBlockServer(
             val sent: Pair<QBlockRequest, CoapCode>? = when (action) {
                 is QBlockAction.SendBlock -> when (val target = action.ref) {
                     is QBlockRequest -> {
-                        val block = body.block(action.num, action.more, target.token, body.observeFor(target))
+                        val block = try {
+                            body.block(action.num, action.more, target.token, body.observeFor(target))
+                        } catch (thrown: Throwable) {
+                            unreadable(body, target, action.num, failureOf(thrown))
+                            return answered
+                        }
                         val isSent = respond(target, block, blockOwner(body, action.num, target))
                         // The rest of the body would be protected with the same context.
                         if (!isSent && endsWithItsContext(body, target, action.num)) return answered
@@ -755,6 +862,17 @@ internal class QBlockServer(
             if (answered == null && sent != null && answering != null && sent.first.inbound === answering) answered = sent.second
         }
         return answered
+    }
+
+    /**
+     * Block [num] of [body] cannot be read from its [CoapResponse.source], for [target]: the body stops, and 5.00 tells the
+     * client so, which waits no longer for the rest. Its observer goes too (RFC 7641 §3.2).
+     */
+    private suspend fun unreadable(body: ServedBody, target: QBlockRequest, num: Long, e: Exception) {
+        log.error(e) { "Could not read block $num of $body" }
+        locked { stop(body, endpoint.now()) }
+        respond(target, CoapResponse(CoapCode.INTERNAL_SERVER_ERROR).toMessage(target.token))
+        body.observation?.let { server.observations.remove(it, ObserverRemoved.Reason.ERROR_RESPONSE, "5.00") }
     }
 
     /**
@@ -857,7 +975,7 @@ internal class QBlockServer(
         val copies = 1L + endpoint.parameters.maxRetransmit
         return blocks.sumOf { action ->
             val target = action.ref
-            val size = UdpMessageCodec.encode(body.block(action.num, action.more, target.token, body.observeFor(target))).size.toLong()
+            val size = body.encodedSize(action.num, action.more, target.token, body.observeFor(target)).toLong()
             val inbound = (target as? QBlockRequest)?.inbound ?: return@sumOf size
             val isConfirmable = inbound.link.capabilities.hasMessageTypes && inbound.message.type == CoapMessageType.CON
             if (isConfirmable && (inbound.isAnswered || !piggybacked.add(inbound))) size * copies else size
@@ -1159,7 +1277,7 @@ internal class QBlockServer(
         val bodies = partials.values + served.entryList.map { it.second } + sending
         State(
             partials.size,
-            partials.values.sumOf { it.receiver.heldBytes },
+            partials.values.sumOf { it.heldBytes },
             served.size,
             sending.size,
             completed.size,

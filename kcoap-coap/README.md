@@ -118,6 +118,12 @@ then message security (OSCORE through the SPI), then messaging, then the transpo
   for notifications (§2.6), both shared fairly between clients; If-None-Match on the first block only (§2.10);
   block sizes from the link's limits: the transport's `maxDatagramSize` over datagrams, the peer's
   Max-Message-Size on a connection.
+- **Bodies in pieces** ([ADR 0032](../docs/adr/0032-bodies-in-pieces.md)), for files that neither side should hold in
+  memory: a `BodySource` is read block by block as it goes out, for any number of peers at once (`CoapClient.put`, `post`,
+  `request`, `CoapResponse.content`), and a `Flow` takes what comes in at the pace of its collector
+  (`CoapClient.download`, `putStreamed`, `CoapResource.handleStreamed`). With Q-Block too, within a window over datagrams;
+  what is taken in pieces on a connection comes with Block1 and Block2. How to use them:
+  [guide](../docs/guide-client-server.md#large-files).
 - **RFC 9175 Request-Tag**: requests other than GET that ask one resource for something at the same time, from any client
   of the endpoint, carry a tag each but for the first, so neither their bodies nor their answers mix (§3.5.2). A request
   that runs alone carries none, unless the one before it did not conclude, which one that wants no response never does:

@@ -1106,7 +1106,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 | E3. kcoap-crypto-pq | Landed ([ADR 0025](adr/0025-post-quantum-in-common-kotlin.md)): ML-KEM and ML-DSA whole, not ML-DSA verification first, since suite -24 needs both; the incremental XOF and SHA3 are `@InternalKcoapApi`, not public; C2 passes on the targets that Linux runs |
 | E4. kcoap-apple | Curated Swift facade, owned scope, optional SKIE, XCFramework as an SPM binary target |
 | E5. linuxArm64 | Done: in UNIVERSAL and SOCKETS, tested on an ARM machine in CI ([testing](testing.md#on-arm-linux)) |
-| E6. Large-body streaming | New functions alongside the ByteArray API |
+| E6. Large-body streaming | Landed ([ADR 0032](adr/0032-bodies-in-pieces.md)): new functions alongside the ByteArray API |
 | E7. Key-store and platform validator adapters | The key stores landed as kcoap-crypto-keystore ([ADR 0031](adr/0031-keys-in-key-stores.md)); the validators on the platform's trust store are open (roadmap 13) |
 | E8. Message-level AES-CCM on WebCrypto | Only if a browser benchmark shows the need |
 | E9. Mobile lifecycle | Transport-failure semantics, re-observe helper, keepalive policy, transport rebind |
@@ -1193,7 +1193,6 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 | Platform certificate validators (U10) | After E2 |
 | kcoap-apple, XCFramework, SKIE (API-02, MB-9) | After the first publish |
 | mingwX64, tvOS, watchOS (U7) | Demand plus a CI runner. x64 Apple targets and androidNative are not planned |
-| Large-body streaming (API-11) | E6 |
 | HTTP transport, Netty, Network.framework | OSCORE-over-HTTP users; E10's triggers |
 | Coverage numbers for non-JVM targets | Accepted gap. The same commonTest runs everywhere |
 | Public sans-IO API level (MB-1) | After B1 has been stable for one release |

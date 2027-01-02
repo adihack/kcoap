@@ -32,6 +32,11 @@ outlive its socket.
   `CombinedTransport` makes one endpoint of several links, for example UDP and BLE.
   `EdhocServer.forgetPendingSessions(peer)` drops the handshakes of a peer that is gone. The
   [guide](docs/guide-client-server.md#over-a-link-of-your-own) has an example.
+- **Bodies in pieces**, for files too large to hold in memory, with Block-wise transfer and Q-Block and also under OSCORE.
+  To send, `CoapClient.put`, `post` and `request` and `CoapResponse.content` take a `BodySource`, which serves any number
+  of peers at once. To receive there are `CoapClient.download` and, in a server, `putStreamed`, `postStreamed` and
+  `CoapResource.handleStreamed`. The [guide](docs/guide-client-server.md#large-files) has an example, and
+  [ADR 0032](docs/adr/0032-bodies-in-pieces.md) the reasons.
 
 ### Changed
 
