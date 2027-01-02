@@ -54,7 +54,8 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
   ([TLS per runtime](docs/platforms.md#tls-support-per-runtime)).
 - **Certificates** can be pinned or validated up to an authority of yours in EDHOC, and CBOR Web Tokens likewise.
   [Revocation is not checked](kcoap-crypto/README.md#certificates), and RSA is not supported there.
-- **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more.
+- **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more. The release after 0.2.0-rc1 can also send
+  and take them [in pieces](docs/guide-client-server.md#large-files).
 - **Missing from the RFCs:** multicast and HTTP proxies in CoAP, OSCORE over HTTP, and the reverse message flow in EDHOC.
   The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
