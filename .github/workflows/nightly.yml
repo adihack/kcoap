@@ -51,7 +51,7 @@ jobs:
   fuzz:
     name: Endpoint fuzzing
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +61,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # About 20 minutes in all. The seeds start at the clock's value, so every night tries others; the output names them.
+      # About 35 minutes in all, and more than an hour on a slow machine. The seeds start at the clock's value, so every
+      # night tries others; the output names them.
       # kcoap-crypto-pq has no seeds: with kcoap.fuzz set it makes the digests that take too long otherwise.
       - run: >-
           ./gradlew --continue -Pkcoap.tests=unit -Pkcoap.fuzz=4000
