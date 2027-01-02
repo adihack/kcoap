@@ -87,13 +87,13 @@
           <li>A JDK 17 or newer, to run Gradle.</li>
           <li>A CoAP server that speaks WebSockets: a kcoap server on the JVM or Linux, as below. It can be <a href="/features/#proxy">the proxy</a> in front of UDP devices too.</li>
           <li>The build sets no minimum browser version. Kotlin/Wasm needs a browser with WebAssembly garbage collection.</li>
-          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
+          <li>kcoap 0.2.0-rc2, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">Usable from Kotlin only</span>
-          <p>kcoap 0.2.0-rc1 is on GitHub Packages, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox, in Safari and on Node.js, and the js WebSocket client in Chrome against a JVM server. In Safari 0.2.0-rc1 <a href="#crypto-safari">lacks P-256</a>. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
+          <p>kcoap 0.2.0-rc2 is on GitHub Packages, its <code>js</code> and <code>wasmJs</code> artifacts included. It has no npm package and no TypeScript declarations, so your browser code is Kotlin/JS or Kotlin/Wasm. CI runs the common tests in headless Chrome and Firefox, in Safari and on Node.js, and the js WebSocket client in Chrome against a JVM server. The <code>wasmJs</code> WebSocket engine has not run against a real server yet.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -131,7 +131,7 @@
     }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor-websocket"</span>)
@@ -147,7 +147,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -256,7 +256,8 @@ peers.<span class="tok-f">install</span>(client, device, protection)
         <p class="code-note code-note-names"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/></svg><span>Names checked. <code>EdhocThroughProxyTest</code> runs these calls on js and wasmJs, in Chrome, Firefox and Safari too, but over an in-memory network. Nobody has run EDHOC over a real WebSocket in a browser, or a real browser through the proxy.</span></p>
         <ul>
           <li><strong>What the gateway sees:</strong> which device you ask, how much and when. It cannot read what OSCORE protects, but it can drop it. The device needs OSCORE, with EDHOC or a pre-shared key, since the gateway forwards for everybody who may use it. It needs no kcoap: any CoAP server over UDP will do.</li>
-          <li><strong>Suite 2</strong> (P-256) needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so it runs in every current Chrome and Firefox. <span id="crypto-safari">In Safari 0.2.0-rc1 cannot use P-256</span>, which the next version fixes: take suite 0 there, for which the device needs X25519 and Ed25519.</li>
+          <li><strong>Suite 2</strong> (P-256) needs neither X25519, Ed25519 nor ChaCha20-Poly1305, so it runs in every current Chrome, Firefox and Safari.</li>
+          <li><strong>A private key that no script can read.</strong> WebCrypto can keep a key so that not even your own page gets its bytes: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-keystore/README.md#browsers"><code>kcoap-crypto-keystore</code></a> lets EDHOC use one.</li>
           <li><strong>Prefer EDHOC to pre-shared keys.</strong> A user can clear a site’s storage at any time, so a browser is a bad place for the sequence numbers of a pre-shared key. If you have one, <code>ClientRederivation</code> stores nothing. Its server needs Appendix B.2 of OSCORE too, and good random numbers, and whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>).</li>
           <li><strong>libcoap’s proxy</strong> works too, within limits: devices on port 5683, and request bodies of one message, which keeps post-quantum EDHOC out (<a href="https://github.com/adihack/kcoap/blob/main/docs/adr/0009-browser-topology-interop.md">ADR 0009</a>).</li>
         </ul>
@@ -312,7 +313,7 @@ peers.<span class="tok-f">install</span>(client, device, protection)
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

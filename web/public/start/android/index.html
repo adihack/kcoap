@@ -86,13 +86,13 @@
           <li>An app with <code>minSdk</code> 26 or higher, built with the Android Gradle plugin. The sample uses AGP 9.4.1 with compileSdk and targetSdk 36.</li>
           <li>Kotlin 2.4 or newer. AGP 9 compiles Kotlin with the Kotlin Gradle plugin on the build’s classpath; the sample puts 2.5.0 there, the version kcoap is built with.</li>
           <li>A JDK 17 or newer, to run Gradle.</li>
-          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
+          <li>kcoap 0.2.0-rc2, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">On emulators, not on a phone</span>
-          <p>The tests of kcoap 0.2.0-rc1 run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
+          <p>The tests of kcoap 0.2.0-rc2 run on emulators at API levels 26, 29, 33 and 36, with Android’s own cryptography and TLS. A phone may have other providers than the emulators, and none has been tried.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -129,7 +129,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -141,7 +141,7 @@
               <div class="tab-panel" data-tab-label="Version catalog">
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -268,13 +268,13 @@ kcoap = [
         <h3>Not done yet on Android</h3>
         <ul>
           <li>No run on a physical phone, and <a href="/features/#audit">no audit</a> of kcoap from outside.</li>
-          <li>No Android Keystore backend; keys are opaque handles, so one can hold them later.</li>
-          <li>No lifecycle handling beyond what your scope does. <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#mobile-lifecycle">Mobile lifecycle</a> says what your app has to do when the network changes or the phone sleeps.</li>
+          <li>No run with a key in a phone’s secure hardware. <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-keystore/README.md#android"><code>kcoap-crypto-keystore</code></a> lets EDHOC sign with a key in the Android KeyStore, and its tests use the KeyStore of the emulators.</li>
+          <li>kcoap does not see by itself that the network changed or the phone slept: your app tells it, with <code>CoapEndpoint.networkChanged()</code>. <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#mobile-lifecycle">Mobile lifecycle</a> shows how.</li>
         </ul>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc2</code></dt>
           <dd>Check that the repositories in <code>settings.gradle.kts</code> include GitHub Packages. With <code>RepositoriesMode.FAIL_ON_PROJECT_REPOS</code>, repositories in a module’s build file are refused.</dd>
           <dt>R8 fails the release build on missing Bouncy Castle classes</dt>
           <dd>Check that <code>kcoap-crypto-default</code> is on the classpath: its jar carries the rules.</dd>
@@ -307,7 +307,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

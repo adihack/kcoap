@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JVM servers and desktop · kcoap</title>
-<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc2 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <link rel="canonical" href="https://kcoap.dev/start/jvm/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="kcoap">
 <meta property="og:title" content="JVM servers and desktop · kcoap">
-<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta property="og:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc2 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta property="og:url" content="https://kcoap.dev/start/jvm/">
 <meta property="og:image" content="https://kcoap.dev/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
 <meta property="og:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="JVM servers and desktop · kcoap">
-<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc1 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
+<meta name="twitter:description" content="Set up kcoap on the JVM: add kcoap 0.2.0-rc2 from GitHub Packages, and run a first CoAP server and client over UDP, TCP and WebSockets. Java 17 or newer.">
 <meta name="twitter:image" content="https://kcoap.dev/assets/og-image.png">
 <meta name="twitter:image:alt" content="The kcoap logo and the words: CoAP, OSCORE and EDHOC for Kotlin Multiplatform.">
 </head>
@@ -85,7 +85,7 @@
         <ul>
           <li>A JDK 17 or newer, to build and run your application.</li>
           <li>Kotlin 2.4 or newer in your project. The samples use 2.5.0, the version kcoap is built with.</li>
-          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
+          <li>kcoap 0.2.0-rc2, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="setup">Set up</h2>
@@ -111,7 +111,7 @@
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)
@@ -128,7 +128,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -332,7 +332,7 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <dl class="qa-list">
-          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.2.0-rc1</code></dt>
+          <dt>Could not find <code>dev.kcoap:kcoap-coap:0.2.0-rc2</code></dt>
           <dd>Check that GitHub Packages is in your repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>An error about inlining bytecode built with JVM target 17</dt>
           <dd>Your project compiles for an older JVM. Build it with a JDK 17 or newer, or set the Kotlin <code>jvmTarget</code> to 17 or newer.</dd>
@@ -366,7 +366,7 @@ kotlin-jvm = { id = <span class="tok-s">"org.jetbrains.kotlin.jvm"</span>, versi
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

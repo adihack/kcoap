@@ -66,7 +66,7 @@
         <p class="hero-brand"><img src="/assets/kcoap-logo.svg" alt="" width="56" height="56">kcoap</p>
         <h1 id="hero-title"><span class="visually-hidden">kcoap: </span>CoAP, OSCORE and EDHOC for <span class="accent">Kotlin Multiplatform</span></h1>
         <p class="lede">CoAP is the web protocol for small devices and weak networks. It works like HTTP, with requests, responses and URIs, but in small messages over UDP. OSCORE encrypts the messages end to end, and EDHOC agrees on the keys for that. kcoap is a library with all three, for clients and servers.</p>
-        <p class="status-line"><a class="status-pill" href="#status">In development</a> <span>The release candidate <code>0.2.0-rc1</code> is out.</span></p>
+        <p class="status-line"><a class="status-pill" href="#status">In development</a> <span>The release candidate <code>0.2.0-rc2</code> is out.</span></p>
         <div class="btn-row">
           <a class="btn btn-primary btn-lg" href="/start/">Get started <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-secondary btn-lg" href="https://github.com/adihack/kcoap"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="5.5" r="2.25"/><circle cx="6" cy="18.5" r="2.25"/><circle cx="18" cy="8" r="2.25"/><path d="M6 7.75v8.5M18 10.25c0 4-5 3.5-10.5 7"/></svg> View on GitHub</a>
@@ -202,7 +202,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="7.5" cy="12" r="4"/><path d="M11.5 12h10M17.5 12v3M20.5 12v2.25"/></svg></div>
           <h3><a href="/features/#crypto">Capability-aware crypto</a></h3>
-          <p>One asynchronous <code>CryptoBackend</code> over JCA, CryptoKit, OpenSSL or WebCrypto. EDHOC offers only the suites the backend can run. Keys are opaque handles, so a hardware backend can hold them; none ships yet.</p>
+          <p>One asynchronous <code>CryptoBackend</code> over JCA, CryptoKit, OpenSSL or WebCrypto. EDHOC offers only the suites the backend can run. Private keys can stay in the key store of the platform.</p>
         </article>
         <article class="card card-link">
           <div class="card-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="7" width="7" height="10" rx="1.6"/><path d="M2 12h6M16 12h6M5.5 9.5 8 12l-2.5 2.5M19.5 9.5 22 12l-2.5 2.5"/></svg></div>
@@ -333,7 +333,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
       <div class="section-head">
         <p class="eyebrow">Get started</p>
         <h2 id="setup-title">Add it to your build</h2>
-        <p class="lede">Name the modules you need, with one version for all of them. 0.2.0-rc1 is on GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</p>
+        <p class="lede">Name the modules you need, with one version for all of them. 0.2.0-rc2 is on GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</p>
       </div>
       <ol class="steps">
         <li>
@@ -353,7 +353,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
 }
 
 <span class="tok-f">dependencies</span> {
-    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>))
+    <span class="tok-f">implementation</span>(<span class="tok-f">platform</span>(<span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>))
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)            <span class="tok-c">// client, server</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)  <span class="tok-c">// UDP, TCP</span>
     <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-crypto-default"</span>)  <span class="tok-c">// cryptography</span>
@@ -365,7 +365,7 @@ client.<span class="tok-f">get</span>(<span class="tok-s">"coap://192.0.2.1/ligh
               <p class="tab-panel-title">Version catalog</p>
               <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-c"># gradle/libs.versions.toml</span>
 <span class="tok-k">[versions]</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -419,14 +419,14 @@ kcoap = [
       <div class="grid grid-2">
         <article class="card status-card">
           <h3>Releases</h3>
-          <p class="status-big"><code>0.2.0-rc1</code> <span class="badge badge-done badge-dot">released</span></p>
-          <p>The release candidate of 0.2.0, to try in real applications. It closes more than 40 weaknesses of 0.1.0, the version on Maven Central, so do not use that one. The API changed, with a migration note for each change. New in it:</p>
+          <p class="status-big"><code>0.2.0-rc2</code> <span class="badge badge-done badge-dot">released</span></p>
+          <p>The second release candidate of 0.2.0, to try in real applications. Both close more than 40 weaknesses of 0.1.0, the version on Maven Central, so do not use that one. The API changed, with a migration note for each change. New since the first candidate:</p>
           <ul class="checks">
-            <li><span class="visually-hidden">Done: </span>A CoAP proxy, and clients that use one</li>
-            <li><span class="visually-hidden">Done: </span>CBOR Web Tokens as credentials for EDHOC</li>
-            <li><span class="visually-hidden">Done: </span>Pre-shared keys that need no stored state</li>
-            <li><span class="visually-hidden">Done: </span>Post-quantum EDHOC on every target</li>
-            <li><span class="visually-hidden">Done: </span>64-bit ARM Linux, for a Raspberry Pi and the like</li>
+            <li><span class="visually-hidden">Done: </span>Private keys in the Android KeyStore, the Secure Enclave, a PKCS#11 token or WebCrypto</li>
+            <li><span class="visually-hidden">Done: </span>Files too large for memory, sent and received in pieces</li>
+            <li><span class="visually-hidden">Done: </span>Observations that notice a restart of the server, and clients that outlive a change of the network</li>
+            <li><span class="visually-hidden">Done: </span>Links of your own, such as BLE, beside UDP in one endpoint</li>
+            <li><span class="visually-hidden">Done: </span>EDHOC with P-256 in Safari</li>
           </ul>
           <p><a href="https://github.com/adihack/kcoap/blob/main/CHANGELOG.md">The changelog</a> has the rest.</p>
           <p class="card-foot"><a class="link-arrow" href="/releases/">Releases and versioning</a></p>
@@ -474,7 +474,7 @@ kcoap = [
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>
