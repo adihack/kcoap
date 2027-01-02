@@ -9,10 +9,26 @@ package dev.kcoap.crypto.x509
  */
 internal class DistinguishedName private constructor(
     private val encoded: ByteArray,
-    val isEmpty: Boolean,
-    /** The commonName (OID 2.5.4.3) if there is exactly one, in a UTF8String, PrintableString or IA5String. */
-    val commonName: String?,
+    /** Each attribute's type, as [DerReader.readObjectIdentifier] has it, and its value. */
+    private val attributes: List<Pair<String, DerReader.Element>>,
 ) {
+    val isEmpty: Boolean get() = attributes.isEmpty()
+
+    /** The commonName (OID 2.5.4.3) if there is exactly one, in a UTF8String, PrintableString or IA5String. */
+    val commonName: String? = single(OID_COMMON_NAME)?.let(::text)
+
+    /** The text of the one attribute of the type [oid], `2.5.4.3` for example; see [X509Certificate.subjectAttribute]. */
+    fun attribute(oid: String): String? {
+        val value = single(objectIdentifierOf(oid)) ?: return null
+        return try {
+            text(value)
+        } catch (_: CertificateFormatException) {
+            null
+        }
+    }
+
+    private fun single(type: String): DerReader.Element? = attributes.filter { it.first == type }.singleOrNull()?.second
+
     override fun equals(other: Any?): Boolean = other is DistinguishedName && encoded.contentEquals(other.encoded)
 
     override fun hashCode(): Int = encoded.contentHashCode()
@@ -20,10 +36,10 @@ internal class DistinguishedName private constructor(
     companion object {
         /** `Name ::= SEQUENCE OF RelativeDistinguishedName`, each a non-empty SET OF AttributeTypeAndValue. */
         fun read(reader: DerReader): DistinguishedName {
-            val name = reader.read(DerReader.SEQUENCE)
-            val rdns = name.reader()
-            val isEmpty = rdns.isAtEnd
-            val commonNames = mutableListOf<DerReader.Element>()
+            // A copy: the values are read when somebody asks for them, and the caller may use its array again by then.
+            val name = reader.read(DerReader.SEQUENCE).encoded()
+            val rdns = DerReader(name).read(DerReader.SEQUENCE).reader()
+            val attributes = mutableListOf<Pair<String, DerReader.Element>>()
             while (!rdns.isAtEnd) {
                 val rdn = rdns.read(DerReader.SET).reader()
                 ensure(!rdn.isAtEnd) { "Empty relative distinguished name" }
@@ -37,10 +53,10 @@ internal class DistinguishedName private constructor(
                     val type = fields.readObjectIdentifier()
                     val value = fields.read()
                     fields.expectEnd("an attribute of a name")
-                    if (type == OID_COMMON_NAME) commonNames += value
+                    attributes += type to value
                 }
             }
-            return DistinguishedName(name.encoded(), isEmpty, commonNames.singleOrNull()?.let(::text))
+            return DistinguishedName(name, attributes)
         }
 
         /** Whether [first] sorts before [second], as DER orders the elements of a SET OF (X.690 §11.6). */
@@ -57,11 +73,11 @@ internal class DistinguishedName private constructor(
             if (value.tag !in TEXT_TAGS) return null
             val content = value.content()
             // Bytes beyond ASCII are no character of the other two, and each reader would make another one of them.
-            ensure(value.tag == DerReader.UTF8_STRING || content.all { it >= 0 }) { "The commonName is not ASCII" }
+            ensure(value.tag == DerReader.UTF8_STRING || content.all { it >= 0 }) { "A name is not ASCII" }
             return try {
                 content.decodeToString(throwOnInvalidSequence = true)
             } catch (e: CharacterCodingException) {
-                throw CertificateFormatException("The commonName is not valid UTF-8", e)
+                throw CertificateFormatException("A name is not valid UTF-8", e)
             }
         }
 

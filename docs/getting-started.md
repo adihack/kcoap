@@ -426,6 +426,12 @@ suspend fun edhocClient(scope: CoroutineScope, config: EdhocInitiatorConfig) {
   (`session.edhoc.peerCredential`). Its secrets are wiped, since the
   OSCORE keys can be derived again from them (RFC 9528 §9.8). For more keys from its exporter, pass
   `keepsSessionKeys = true` to the handshake and destroy the session yourself.
+- Each side names the session with a connection identifier, which every OSCORE request to it carries afterwards. By
+  default it is one random byte, as short as possible, which EDHOC sends as an integer from -24 to 23 (RFC 9528
+  §3.3.2). For a peer that does not get along with these, or a device
+  [behind a proxy](operating.md#a-coap-proxy-for-devices), choose longer ones in `EdhocInitiatorConfig` or
+  `EdhocResponderConfig`:
+  `connectionIdentifiers = ConnectionIdentifierProvider { crypto, _ -> ConnectionIdentifier(crypto.randomBytes(6)) }`.
 - A handshake fails with an `EdhocException`, also a `KcoapException`: `EdhocPeerErrorException` when the server
   sent an EDHOC error (with the suite to retry with, if that was the problem), `EdhocTransferException` when it did
   not answer with EDHOC at all. With `isTransient` the server was busy, or a proxy did not reach it: try again later.

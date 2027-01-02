@@ -287,8 +287,10 @@ final class dev.kcoap.coap/CoapOption { // dev.kcoap.coap/CoapOption|null[0]
 }
 
 final class dev.kcoap.coap/CoapRequest { // dev.kcoap.coap/CoapRequest|null[0]
-    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.coap/OptionSet = ..., kotlin/ByteArray = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kcoap.coap/CoapRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.coap.OptionSet;kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(dev.kcoap.coap/CoapCode, dev.kcoap.coap/CoapUri, dev.kcoap.coap/OptionSet = ..., kotlin/ByteArray = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kcoap.coap/CoapRequest.<init>|<init>(dev.kcoap.coap.CoapCode;dev.kcoap.coap.CoapUri;dev.kcoap.coap.OptionSet;kotlin.ByteArray;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
+    final val avoidsQBlock // dev.kcoap.coap/CoapRequest.avoidsQBlock|{}avoidsQBlock[0]
+        final fun <get-avoidsQBlock>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.avoidsQBlock.<get-avoidsQBlock>|<get-avoidsQBlock>(){}[0]
     final val bypassesCache // dev.kcoap.coap/CoapRequest.bypassesCache|{}bypassesCache[0]
         final fun <get-bypassesCache>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.bypassesCache.<get-bypassesCache>|<get-bypassesCache>(){}[0]
     final val isConfirmable // dev.kcoap.coap/CoapRequest.isConfirmable|{}isConfirmable[0]
@@ -317,6 +319,9 @@ final class dev.kcoap.coap/CoapRequest { // dev.kcoap.coap/CoapRequest|null[0]
         final val uri // dev.kcoap.coap/CoapRequest.Builder.uri|{}uri[0]
             final fun <get-uri>(): dev.kcoap.coap/CoapUri // dev.kcoap.coap/CoapRequest.Builder.uri.<get-uri>|<get-uri>(){}[0]
 
+        final var avoidsQBlock // dev.kcoap.coap/CoapRequest.Builder.avoidsQBlock|{}avoidsQBlock[0]
+            final fun <get-avoidsQBlock>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.Builder.avoidsQBlock.<get-avoidsQBlock>|<get-avoidsQBlock>(){}[0]
+            final fun <set-avoidsQBlock>(kotlin/Boolean) // dev.kcoap.coap/CoapRequest.Builder.avoidsQBlock.<set-avoidsQBlock>|<set-avoidsQBlock>(kotlin.Boolean){}[0]
         final var bypassesCache // dev.kcoap.coap/CoapRequest.Builder.bypassesCache|{}bypassesCache[0]
             final fun <get-bypassesCache>(): kotlin/Boolean // dev.kcoap.coap/CoapRequest.Builder.bypassesCache.<get-bypassesCache>|<get-bypassesCache>(){}[0]
             final fun <set-bypassesCache>(kotlin/Boolean) // dev.kcoap.coap/CoapRequest.Builder.bypassesCache.<set-bypassesCache>|<set-bypassesCache>(kotlin.Boolean){}[0]

@@ -136,4 +136,6 @@ And two sides have to be kept apart that look alike: tokens, Message IDs, block 
   proxy's `addresses` may be meant it gets 4.00.
 - A WebSocket or TCP client counts per connection. Whoever may open many connections has as many clients' places, so a
   proxy that strangers reach needs a bound on connections in front of it.
-- The upstream client does not use Q-Block, and Q-Block options lead to 4.02 (RFC 9177 marks them unsafe).
+- The upstream client does not use Q-Block, and Q-Block options lead to 4.02 (RFC 9177 marks them unsafe). A large
+  transfer through the proxy goes with Block1 and Block2, which costs a round trip to the device for each block, and is
+  held to `maxResponseBodySize` and the server's `maxRequestBodySize`.

@@ -326,6 +326,8 @@ final class dev.kcoap.crypto.x509/X509Certificate { // dev.kcoap.crypto.x509/X50
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kcoap.crypto.x509/X509Certificate.equals|equals(kotlin.Any?){}[0]
     final fun hasSerialNumber(kotlin/String): kotlin/Boolean // dev.kcoap.crypto.x509/X509Certificate.hasSerialNumber|hasSerialNumber(kotlin.String){}[0]
     final fun hashCode(): kotlin/Int // dev.kcoap.crypto.x509/X509Certificate.hashCode|hashCode(){}[0]
+    final fun issuerAttribute(kotlin/String): kotlin/String? // dev.kcoap.crypto.x509/X509Certificate.issuerAttribute|issuerAttribute(kotlin.String){}[0]
+    final fun subjectAttribute(kotlin/String): kotlin/String? // dev.kcoap.crypto.x509/X509Certificate.subjectAttribute|subjectAttribute(kotlin.String){}[0]
     final fun toString(): kotlin/String // dev.kcoap.crypto.x509/X509Certificate.toString|toString(){}[0]
 
     final object Companion { // dev.kcoap.crypto.x509/X509Certificate.Companion|null[0]

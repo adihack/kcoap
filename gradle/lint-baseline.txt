@@ -25,7 +25,6 @@
 1 max-line-length kcoap-cbor/src/jvmTest/kotlin/dev/kcoap/cbor/CborAllocationTest.kt
 3 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapOption.kt
 19 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapOptions.kt
-2 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapRequest.kt
 1 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapResponse.kt
 4 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/CoapUri.kt
 2 max-line-length kcoap-coap-message/src/commonMain/kotlin/dev/kcoap/coap/LinkFormat.kt
@@ -55,7 +54,7 @@
 9 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/MessageMutator.kt
 3 max-line-length kcoap-coap/src/commonFuzz/kotlin/dev/kcoap/coap/fuzz/Stamp.kt
 6 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/BlockwiseClient.kt
-2 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
+1 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CachingClient.kt
 4 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/ClientObservation.kt
 11 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClient.kt
 3 max-line-length kcoap-coap/src/commonMain/kotlin/dev/kcoap/coap/client/CoapClientConfig.kt

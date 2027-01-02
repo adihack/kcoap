@@ -20,6 +20,9 @@ outlive its socket.
 - **`ReopeningTransport`** opens another UDP socket when the one it has fails, as on iOS after an application was
   suspended, and the endpoint goes on. Without it the endpoint ends, as before. To the peer the client has another
   address then, so a request that was under way may be carried out twice, unless OSCORE protects it.
+- **`X509Certificate.subjectAttribute(oid)` and `issuerAttribute(oid)`** read an attribute of a name by its object
+  identifier, for devices whose identity is neither in the commonName nor in the subjectAltName.
+- **`CoapRequest.avoidsQBlock`** sends a request with Block1 and Block2 where Q-Block is on.
 
 ### Changed
 
@@ -32,6 +35,11 @@ outlive its socket.
   this yet ([ADR 0030](docs/adr/0030-observations-that-recover.md)).
 - **`DatagramEvent` has one more case**, `LocalAddressChanged`, for a transport that replaced its socket. *Migration:* an
   exhaustive `when` over it needs a branch.
+
+### Fixed
+
+- **EDHOC's messages went out with a Q-Block2 option** from a client with `QBlockMode.ASSUME_SUPPORTED`, which a server
+  without Q-Block refuses, and after a probe with `QBlockMode.PROBE`. They go with Block1 and Block2 now.
 
 ## 0.2.0-rc1 - 2026-12-31
 

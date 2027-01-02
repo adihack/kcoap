@@ -78,6 +78,26 @@ public class X509Certificate private constructor(
      */
     public val subjectCommonName: String? get() = subject.commonName
 
+    /**
+     * The text of the subject's attribute of the type [oid], in the usual form with dots, such as `2.5.4.5` for a serial
+     * number or an identifier of your own under `1.3.6.1.4.1`. For devices whose identity is neither in the commonName nor
+     * in [subjectAlternativeNames]:
+     *
+     * ```
+     * X509PathValidator(crypto, anchors, { certificate -> certificate.subjectAttribute(DEVICE_ID) == expected })
+     * ```
+     *
+     * Null when there is no such attribute, when there are several, as nothing says which of them the issuer checked, and
+     * when its value is no UTF8, printable or IA5 string, or not a valid one. A text may hold any character, line breaks
+     * included.
+     *
+     * @throws IllegalArgumentException when [oid] is no object identifier.
+     */
+    public fun subjectAttribute(oid: String): String? = subject.attribute(oid)
+
+    /** The text of the issuer's attribute of the type [oid], under the same rules as [subjectAttribute]. */
+    public fun issuerAttribute(oid: String): String? = issuer.attribute(oid)
+
     /** The names in the subjectAltName extension; empty when there is none. */
     public val subjectAlternativeNames: List<SubjectAlternativeName> get() = extensions.alternativeNames
 

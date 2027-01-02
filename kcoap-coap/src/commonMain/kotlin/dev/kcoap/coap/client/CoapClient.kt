@@ -299,7 +299,9 @@ public class CoapClient private constructor(
         val peer = resolve(request.uri)
         log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer" }
         val message = message(request, peer)
-        return caching?.send(peer, message, request.isConfirmable, request.bypassesCache) ?: send(peer, message, request.isConfirmable)
+        val mayUseQBlock = !request.avoidsQBlock
+        return caching?.send(peer, message, request.isConfirmable, request.bypassesCache, mayUseQBlock)
+            ?: send(peer, message, request.isConfirmable, mayUseQBlock)
     }
 
     /** Sends a [method] request to [uri], set up by [configure]. */
@@ -475,7 +477,7 @@ public class CoapClient private constructor(
         requireNoProxyOption(request)
         val peer = resolve(request.uri)
         val registration = toldApart(message(request, peer).toBuilder().options { observe(0) }.build())
-        val observation = acquire(peer, registration, request.isConfirmable)
+        val observation = acquire(peer, registration, request.isConfirmable, mayUseQBlock = !request.avoidsQBlock)
         var last: CoapResponse? = null
         try {
             emitAll(
@@ -574,8 +576,14 @@ public class CoapClient private constructor(
      * GETs do without. They ask for the same representation, which the server then keeps once for all of them. Only one
      * that has a body is [told apart][toldApart].
      */
-    internal suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse =
-        withTag(peer, message) { qBlock?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable) }
+    internal suspend fun send(
+        peer: Endpoint,
+        message: CoapMessage,
+        confirmable: Boolean,
+        mayUseQBlock: Boolean = true,
+    ): CoapResponse = withTag(peer, message) {
+        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable)
+    }
 
     /**
      * Like [send], for a [message] that [wants no response][wantsNoResponse]. Without one the operation did not conclude,
@@ -930,10 +938,14 @@ public class CoapClient private constructor(
     }
 
     /** The observation that [registration] asks for, shared by its collectors (RFC 7641 §3.1) and started if need be. */
-    private suspend fun acquire(peer: Endpoint, registration: CoapMessage, confirmable: Boolean): ClientObservation =
-        checkNotNull(acquire(peer, registration, confirmable, identity = null, holder = null) { emptyList() }) {
-            "Nothing limits a client's own observations"
-        }
+    private suspend fun acquire(
+        peer: Endpoint,
+        registration: CoapMessage,
+        confirmable: Boolean,
+        mayUseQBlock: Boolean,
+    ): ClientObservation = checkNotNull(
+        acquire(peer, registration, confirmable, identity = null, holder = null, mayUseQBlock) { emptyList() },
+    ) { "Nothing limits a client's own observations" }
 
     /**
      * The observation that [registration] asks for on behalf of [identity], which shares none with another; null when
@@ -946,6 +958,7 @@ public class CoapClient private constructor(
         confirmable: Boolean,
         identity: Any?,
         holder: Any?,
+        mayUseQBlock: Boolean = true,
         makeRoom: (Collection<ClientObservation>) -> List<Pair<ClientObservation, CoapException>>?,
     ): ClientObservation? {
         val operation = OperationKey.of(peer, identity, registration)
@@ -959,7 +972,8 @@ public class CoapClient private constructor(
                 }
             }
             val logger = loggerFor(peer, registration)
-            val observation = existing ?: ClientObservation(this, peer, key, registration, confirmable, logger).also {
+            val qBlock = qBlock.takeIf { mayUseQBlock }
+            val observation = existing ?: ClientObservation(this, peer, key, registration, confirmable, qBlock, logger).also {
                 observations[key] = it
                 observationsHeld = observations.size
                 it.start()

@@ -27,13 +27,19 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
     /** The options that keep a request away from the store ([goesAround]). */
     private val goesAround = if (client.config.proxy == null) GOES_AROUND + CoapOptions.PROXY_SCHEME.number else GOES_AROUND
 
-    /** The response to [message], from the store unless [bypasses], or from the server. */
-    suspend fun send(peer: Endpoint, message: CoapMessage, confirmable: Boolean, bypasses: Boolean): CoapResponse {
-        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable).first }
+    /** The response to [message], from the store unless [bypasses], or from the server, as [CoapClient.send] gets it. */
+    suspend fun send(
+        peer: Endpoint,
+        message: CoapMessage,
+        confirmable: Boolean,
+        bypasses: Boolean,
+        mayUseQBlock: Boolean,
+    ): CoapResponse {
+        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable, mayUseQBlock).first }
         val scope = if (goesAround(message)) null else client.scopeNow(peer, message)
         if (scope == null) {
             log.debug { "Cache for $peer: not used" }
-            return witnessed(peer, message, confirmable).first
+            return witnessed(peer, message, confirmable, mayUseQBlock).first
         }
         val key = OperationKey.of(peer, scope, message).withoutETags()
         // An application that names an ETag has a representation of its own, and wants to hear about that one.
@@ -50,7 +56,7 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
                 val etag = fill.validating?.etag
                 log.debug { "Cache for $peer: ${if (etag == null) "miss" else "validating"}" }
                 val asked = if (etag == null) message else message.toBuilder().options { etag(etag) }.build()
-                val (response, seen) = witnessed(peer, asked, confirmable)
+                val (response, seen) = witnessed(peer, asked, confirmable, mayUseQBlock)
                 store.complete(fill, response, isTrusted = seen === scope)?.let { return it }
             } finally {
                 withContext(NonCancellable) { store.end(fill) }
@@ -114,9 +120,14 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
      * writes too: message security may send requests through this client while it protects one, as EDHOC does with message_3,
      * and those are not exchanges of the outer call.
      */
-    private suspend fun witnessed(peer: Endpoint, message: CoapMessage, confirmable: Boolean): Pair<CoapResponse, CacheScope?> {
+    private suspend fun witnessed(
+        peer: Endpoint,
+        message: CoapMessage,
+        confirmable: Boolean,
+        mayUseQBlock: Boolean,
+    ): Pair<CoapResponse, CacheScope?> {
         val witness = ScopeWitness()
-        val response = withContext(witness) { client.send(peer, message, confirmable) }
+        val response = withContext(witness) { client.send(peer, message, confirmable, mayUseQBlock) }
         return response to witness.scope
     }
 

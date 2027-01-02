@@ -350,7 +350,12 @@ class CoapModelTest {
             request { bypassesCache = true },
             CoapRequest(CoapCode.POST, uri, request.options, request.payload, bypassesCache = true),
         )
+        assertEquals(
+            request { avoidsQBlock = true },
+            CoapRequest(CoapCode.POST, uri, request.options, request.payload, avoidsQBlock = true),
+        )
         val different = listOf(
+            request { avoidsQBlock = true },
             CoapRequest.Builder(CoapCode.PUT, uri).payload("body").accept(50).build(),
             request { bypassesCache = true },
             CoapRequest.Builder(CoapCode.POST, CoapUri.parse("coap://[::1]/y")).payload("body").accept(50).build(),
@@ -384,6 +389,9 @@ class CoapModelTest {
         val bypassing = request.toBuilder().apply { bypassesCache = true }.build()
         assertEquals("$request bypassing the cache", bypassing.toString())
         assertEquals(bypassing, bypassing.toBuilder().build())
+        val withoutQBlock = request.toBuilder().apply { avoidsQBlock = true }.build()
+        assertEquals("$request without Q-Block", withoutQBlock.toString())
+        assertEquals(withoutQBlock, withoutQBlock.toBuilder().build())
         assertEquals(4, request.payloadSize)
         assertFailsWith<IllegalArgumentException> { CoapRequest(CoapCode.CONTENT, CoapUri.parse("coap://[::1]/x")) }
     }

@@ -4,6 +4,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.MessageSecurityException
@@ -12,6 +13,10 @@ import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.QBlockCapabilities.Capability
 import dev.kcoap.coap.stack.TransmissionParameters
+import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
+import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.testkit.InMemoryTransport
 import dev.kcoap.transport.DatagramEvent
 import dev.kcoap.transport.Endpoint
@@ -33,6 +38,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -119,6 +125,38 @@ class QBlockSupportTest {
         assertTrue(sent.none { it.options.path == "/.well-known/core" }, "no probe in this mode")
         assertEquals(Capability.UNSUPPORTED, client.known(fixture.address(server.endpoint)))
         assertEquals(1, fixture.events.filterIsInstance<EndpointEvent.QBlockFallback>().size)
+    }
+
+    /** With a cache and without one, in both modes, and for an observation too; the next request uses Q-Block again. */
+    @Test
+    fun aRequestThatAvoidsQBlockGoesWithoutItAndWithoutAProbe() = runTest {
+        for (mode in listOf(QBlockMode.ASSUME_SUPPORTED, QBlockMode.PROBE)) {
+            for (cache in listOf(null, ResponseCacheConfig())) {
+                val fixture = StackFixture(this)
+                val server = fixture.server(CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = true))) {
+                    add(object : ObservableResource("big") {
+                        override suspend fun handleGet(context: RequestContext) = CoapResponse.content(body(3000))
+                        override suspend fun handlePut(context: RequestContext) = CoapResponse.changed()
+                    })
+                }
+                val config = CoapClientConfig {
+                    qBlock = QBlockClientConfig(mode)
+                    responseCache = cache
+                }
+                val client = fixture.client(config)
+                val uri = CoapUri.parse(fixture.uri(server, "/big"))
+
+                client.put(uri, body(3000)) { avoidsQBlock = true }
+                assertContentEquals(body(3000), client.get(uri) { avoidsQBlock = true }.payload)
+                val observed = CoapRequest.Builder(CoapCode.GET, uri).apply { avoidsQBlock = true }.build()
+                assertContentEquals(body(3000), client.observe(observed).first().payload)
+
+                val sent = fixture.sentBy(client.endpoint).filter { it.isRequest }
+                assertTrue(sent.none { it.hasQBlock() || it.options.path == "/.well-known/core" }, "$mode: $sent")
+                client.get(uri) { bypassesCache = true }
+                assertTrue(fixture.sentBy(client.endpoint).any { it.hasQBlock() }, "$mode")
+            }
+        }
     }
 
     @Test
