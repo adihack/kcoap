@@ -40,7 +40,7 @@ question on ([ADR 0001](../docs/adr/0001-crypto-capabilities.md)), so EDHOC offe
 
 ```kotlin
 dependencies {
-    val kcoap = "0.2.0-rc1"                                   // the first with this module; one for every kcoap module
+    val kcoap = "0.2.0-rc2"                                   // one version for every kcoap module
     implementation("dev.kcoap:kcoap-crypto-default:$kcoap")   // the classical algorithms, on cryptography-kotlin
     implementation("dev.kcoap:kcoap-crypto-pq:$kcoap")        // ML-KEM and ML-DSA
 }

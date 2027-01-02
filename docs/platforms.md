@@ -72,7 +72,7 @@ kotlin {
     }
     sourceSets {
         linuxArm64Main.dependencies {
-            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0-rc2"))
             implementation("dev.kcoap:kcoap-edhoc-oscore")
             implementation("dev.kcoap:kcoap-crypto-default")
             implementation("dev.kcoap:kcoap-transport-ktor")

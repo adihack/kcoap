@@ -19,6 +19,7 @@ import io.ktor.server.cio.CIO
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -43,10 +44,14 @@ import kotlinx.coroutines.withTimeout
  * 8323 §1, RFC 7252 §5.7.2), on real sockets of the loopback interface.
  */
 class ProxyLoopbackTest {
+    /**
+     * Each run of the handler has a number of its own, so the same one twice is something that the proxy passed on twice.
+     * With the number of ticks it would not be: a tick while the handler starts is in its answer already, and brings a
+     * notification with the same state all the same (RFC 7641 §4.5).
+     */
     private class Clock : ObservableResource("time") {
-        @Volatile
-        var ticks = 0
-        override suspend fun handleGet(context: RequestContext) = CoapResponse.content("$ticks")
+        private val runs = AtomicInteger()
+        override suspend fun handleGet(context: RequestContext) = CoapResponse.content("${runs.incrementAndGet()}")
     }
 
     private class Way(val client: CoapClient, val device: String, val clock: Clock, val proxy: CoapServer)
@@ -70,7 +75,6 @@ class ProxyLoopbackTest {
         scope.launch {
             while (isActive) {
                 delay(100.milliseconds)
-                clock.ticks++
                 clock.notifyObservers()
             }
         }
@@ -104,8 +108,8 @@ class ProxyLoopbackTest {
         assertEquals(CoapCode.CHANGED, client.put("$device/store", body).code)
         assertContentEquals(body, client.get("$device/store").payload)
 
-        val ticks = client.observe("$device/time").take(3).toList().map { it.payloadAsText().toInt() }
-        assertEquals(ticks.sorted().distinct(), ticks)
+        val runs = client.observe("$device/time").take(3).toList().map { it.payloadAsText().toInt() }
+        assertEquals(runs.sorted().distinct(), runs)
         while (clock.observerCount != 0 || proxy.stats().proxiedObservations != 0) delay(20.milliseconds)
         assertEquals(0, proxy.stats().proxiedExchanges)
     }

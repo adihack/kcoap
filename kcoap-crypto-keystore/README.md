@@ -18,7 +18,7 @@ The module is a decorator and one class per platform:
 
 ```kotlin
 dependencies {
-    val kcoap = "0.2.0"                                       // one version for every kcoap module
+    val kcoap = "0.2.0-rc2"                                   // one version for every kcoap module
     implementation("dev.kcoap:kcoap-crypto-default:$kcoap")   // the software backend
     implementation("dev.kcoap:kcoap-crypto-keystore:$kcoap")
 }
