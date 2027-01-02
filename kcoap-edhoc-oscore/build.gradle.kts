@@ -41,6 +41,7 @@ kotlin {
             implementation(project(":kcoap-transport-ktor-websocket"))
             // ThrowsDeclarationsTest reads the lists of every module.
             implementation(project(":kcoap-transport-ktor-websocket-server"))
+            implementation(project(":kcoap-crypto-keystore"))
             // docs/getting-started.md's post-quantum backend for the JVM, compiled by GettingStartedExamplesTest.
             implementation(project(":kcoap-crypto-bc"))
             // The metrics library of docs/operating.md's example, compiled by OperatingExamplesTest.

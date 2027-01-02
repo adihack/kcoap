@@ -25,6 +25,8 @@ import dev.kcoap.cose.CwtClaimsSet
 import dev.kcoap.cose.CwtValidator
 import dev.kcoap.crypto.Aead
 import dev.kcoap.crypto.AeadAuthenticationException
+import dev.kcoap.crypto.keystore.JcaPrivateKey
+import dev.kcoap.crypto.keystore.StoredPrivateKey
 import dev.kcoap.crypto.x509.SubjectPublicKeyInfo
 import dev.kcoap.crypto.x509.X509Certificate
 import dev.kcoap.edhoc.AuthenticationCredential
@@ -146,6 +148,7 @@ class ThrowsDeclarationsTest {
         coseMessagesAndTokensListKcoapExceptionAndCancellation()
         whatReadsBytesListsTheExceptionForMalformedOnes()
         whatAnApplicationPlugsInListsKcoapExceptionAndCancellation()
+        theKeysOfAKeyStoreListKcoapException()
         coapUriParseAndResolveListIllegalArgumentException()
         theMessageSecurityOperationsListMessageSecurityExceptionAndCancellation()
         val withList = publicClasses.flatMap { it.declaredMethods.toList<Executable>() + it.declaredConstructors }
@@ -319,6 +322,13 @@ class ThrowsDeclarationsTest {
         assertDeclares(runtimeFailures, ClientContextResolver::class.java.methodsNamed("contextFor"))
         assertDeclares(runtimeFailures, SecurityContextRepository::class.java.methodsNamed("find"))
         assertDeclares(runtimeFailures, MutableSecurityContextRepository::class.java.methodsNamed("addIfAbsent"))
+    }
+
+    @Test
+    fun theKeysOfAKeyStoreListKcoapException() {
+        assertDeclares(runtimeFailures, StoredPrivateKey::class.java.methodsNamed("sign", "keyAgreement"))
+        assertDeclares(runtimeFailures, JcaPrivateKey.Companion::class.java.methodsNamed("load"))
+        assertDeclares(setOf(KcoapException::class.java), JcaPrivateKey.Companion::class.java.methodsNamed("of"))
     }
 
     /** URIs are often typed in, so Swift catches a malformed one: a mistake that only the functions that parse list. */

@@ -1,8 +1,10 @@
 package dev.kcoap.crypto.keystore
 
+import dev.kcoap.common.KcoapException
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SignatureAlgorithm
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * A private key that stays in a key store, which computes with it: this is the reference to the key, and
@@ -31,6 +33,7 @@ public abstract class StoredPrivateKey protected constructor(type: KeyType) : Pr
      *
      * @throws StoredKeyException when the store does not sign.
      */
+    @Throws(KcoapException::class, CancellationException::class)
     public open suspend fun sign(algorithm: SignatureAlgorithm, data: ByteArray): ByteArray =
         throw StoredKeyException("The store does not sign with $this")
 
@@ -43,6 +46,7 @@ public abstract class StoredPrivateKey protected constructor(type: KeyType) : Pr
      *
      * @throws StoredKeyException when the store does not agree.
      */
+    @Throws(KcoapException::class, CancellationException::class)
     public open suspend fun keyAgreement(peerPublicKey: ByteArray): ByteArray =
         throw StoredKeyException("The store does not agree on secrets with $this")
 
