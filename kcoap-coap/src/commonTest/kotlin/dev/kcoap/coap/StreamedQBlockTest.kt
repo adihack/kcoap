@@ -61,13 +61,14 @@ class StreamedQBlockTest {
         seed: Int = 1,
         maxRequestBodySize: Int = 1 shl 20,
         maxResponseBodySize: Int = 1 shl 20,
+        hasQBlock: Boolean = true,
         routes: ResourceBuilder.() -> Unit,
     ): Setup {
         val fixture = StackFixture(this, seed)
         val config = CoapServerConfig(
             maxRequestBodySize = maxRequestBodySize,
             amplification = AmplificationPolicy.OFF,
-            qBlock = QBlockServerConfig(isEnabled = true),
+            qBlock = QBlockServerConfig(isEnabled = hasQBlock),
         )
         val client = fixture.client(CoapClientConfig {
             preferredBlockSize = 64
@@ -559,6 +560,75 @@ class StreamedQBlockTest {
             async { client.download(setup.uri("/firmware"), { nonConfirmable() }) { it.body.toList().joined() } }
         }.awaitAll()
         bodies.forEach { assertContentEquals(large, it) }
+    }
+
+    /** RFC 9177 §4.1: the source is read again from its start, and the peer is not asked with Q-Block a second time. */
+    @Test
+    fun withAServerWithoutQBlockBodiesInPiecesGoWithBlockwiseTransfer() = runTest {
+        for (isConfirmable in listOf(false, true)) {
+            for (uploadsFirst in listOf(false, true)) {
+                val received = Received()
+                val setup = setup(hasQBlock = false) {
+                    upload(received)
+                    firmware()
+                }
+                val upload = suspend {
+                    val source = large.asBodySource()
+                    val answer = setup.client.put(setup.uri("/upload"), source) { if (!isConfirmable) nonConfirmable() }
+                    assertEquals(CoapCode.CHANGED, answer.code)
+                }
+                val download = suspend {
+                    val firmware = setup.uri("/firmware")
+                    val body = setup.client.download(firmware, { if (!isConfirmable) nonConfirmable() }) { response ->
+                        assertEquals(3000L, response.size)
+                        response.body.toList().joined()
+                    }
+                    assertContentEquals(large, body)
+                }
+
+                for (transfer in if (uploadsFirst) listOf(upload, download) else listOf(download, upload)) transfer()
+
+                assertContentEquals(large, received.bodies.single().joined())
+                val tries = setup.messages.filter { it.options.qBlock1 != null || it.options.qBlock2 != null }
+                assertTrue(tries.isNotEmpty())
+                assertEquals(1, tries.map { it.options.path }.distinct().size, "only the first transfer tries")
+                assertEquals(0, setup.client.endpoint.exchangeCount())
+                assertEquals(0, setup.client.endpoint.leaseCount())
+            }
+        }
+    }
+
+    /** A server may answer Q-Block2 with Block2, as a proxy would that got the body so. */
+    @Test
+    fun aDownloadAnsweredWithBlock2GoesOnWithBlockwiseTransfer() = runTest {
+        val fixture = StackFixture(this)
+        val server = QBlockTestServer(fixture.transport(), backgroundScope, { fixture.now })
+        server.script = { from, request ->
+            val block = request.options.block2 ?: BlockOption(0, false, 2)
+            val end = minOf(large.size.toLong(), block.offset + 64).toInt()
+            send(from, CoapMessage.response(request, CoapCode.CONTENT) {
+                type = CoapMessageType.ACK
+                messageId = request.messageId
+                payload = large.copyOfRange(block.offset.toInt(), end)
+                options { block2(BlockOption(block.number, end < large.size, 2)) }
+            })
+            true
+        }
+        val client = fixture.client(CoapClientConfig {
+            preferredBlockSize = 64
+            maxResponseBodySize = 100
+            qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED)
+        })
+
+        val pieces = client.download(server.uri("/firmware")) { it.body.toList() }
+
+        assertEquals(List(46) { 64 } + 56, pieces.map { it.size })
+        assertContentEquals(large, pieces.joined())
+        val requests = fixture.sentBy(client.endpoint).filter { it.isRequest }
+        assertEquals(47, requests.size)
+        assertNotNull(requests.first().options.qBlock2)
+        assertTrue(requests.drop(1).all { it.options.qBlock2 == null && it.options.block2 != null }, "never both")
+        assertEquals(0, client.endpoint.leaseCount())
     }
 
     /** RFC 9177 Appendix B: there nothing holds back who sends, so bodies in pieces go with RFC 7959 instead. */

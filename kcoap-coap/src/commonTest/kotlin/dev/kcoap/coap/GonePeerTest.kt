@@ -3,9 +3,13 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.EndpointResolver
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.CoapServer
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapException
@@ -161,6 +165,48 @@ class GonePeerTest {
         delay(1.seconds)
         assertEquals(listOf(listOf("0"), listOf("0", "1")), received)
         jobs.forEach { it.cancel() }
+    }
+
+    /** A handler that takes the body in pieces learns at once that no more comes, and the client may begin again. */
+    @Test
+    fun theUploadOfAPeerThatLeavesEnds() = runTest {
+        for (usesQBlock in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val (link, endpoint) = linkEndpoint(fixture)
+            val sizes = mutableListOf<Int>()
+            val failures = mutableListOf<CoapException.Reason>()
+            CoapServer(endpoint, CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = usesQBlock))) {
+                resource("upload") {
+                    putStreamed(maxSize = 10_000) { body ->
+                        var size = 0
+                        try {
+                            body.collect { size += it.size }
+                        } catch (e: CoapException) {
+                            failures += e.reason
+                            throw e
+                        }
+                        sizes += size
+                        CoapResponse.changed()
+                    }
+                }
+            }
+            val mode = if (usesQBlock) QBlockMode.ASSUME_SUPPORTED else QBlockMode.OFF
+            val client = fixture.client(CoapClientConfig { qBlock = QBlockClientConfig(mode) })
+            val uri = "coap://127.0.0.1:${link.transport.localEndpoint.port}/upload"
+            val stuck = BodySource(3000) { offset, length ->
+                if (offset >= 2048) awaitCancellation()
+                ByteArray(length)
+            }
+            val first = launch { client.put(uri, stuck) { nonConfirmable() } }
+            delay(5.seconds)
+            assertEquals(emptyList(), failures)
+            link.disconnect(link.peer(fixture.address(client.endpoint)))
+            runCurrent()
+            assertEquals(listOf(CoapException.Reason.BLOCKWISE_FAILED), failures, "Q-Block: $usesQBlock")
+            first.cancel()
+            assertEquals(CoapCode.CHANGED, client.put(uri, ByteArray(3000).asBodySource()) { nonConfirmable() }.code)
+            assertEquals(listOf(3000), sizes)
+        }
     }
 
     /**

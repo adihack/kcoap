@@ -537,6 +537,18 @@ class StreamedUploadTest {
         assertEquals("3000", client.post(fixture.uri(server, "/firmware"), large).payloadAsText())
     }
 
+    /** A class that gives a limit and no handler for it: a mistake that the client is told of. */
+    @Test
+    fun aResourceClassWithoutAHandlerForABodyInPiecesRefusesIt() = runTest {
+        class Firmware : CoapResource("firmware") {
+            override fun streamedBodyLimit(method: CoapCode): Long = 100_000
+        }
+        val fixture = StackFixture(this)
+        val server = fixture.server { add(Firmware()) }
+        val answer = fixture.client().put(fixture.uri(server, "/firmware"), large.asBodySource())
+        assertEquals(CoapCode.METHOD_NOT_ALLOWED, answer.code)
+    }
+
     @Test
     fun theLastHandlerOfAMethodCounts() = runTest {
         val fixture = StackFixture(this)

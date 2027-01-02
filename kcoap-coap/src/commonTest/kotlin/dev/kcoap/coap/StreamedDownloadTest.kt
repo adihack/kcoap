@@ -54,6 +54,7 @@ class StreamedDownloadTest {
             assertEquals(3000L, response.size)
             assertNull(response.options.block2, "what describes a block is not the application's")
             assertNull(response.options.size2)
+            assertTrue(response.toString().endsWith(", a body of 3000 bytes"), "no byte of it: $response")
             response.body.toList()
         }
 
