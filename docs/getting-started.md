@@ -372,12 +372,15 @@ suspend fun storedKeys(file: Path): KeyPair {
         val made = crypto.generateKeyPair(KeyType.ED25519)
         val both = (made.privateKey as SoftwarePrivateKey).encoded() + made.publicKey // 32 bytes each
         val ownerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
-        Files.write(Files.createFile(file, ownerOnly), both)
+        val isPosix = "posix" in file.fileSystem.supportedFileAttributeViews() // not on Windows
+        Files.write(if (isPosix) Files.createFile(file, ownerOnly) else Files.createFile(file), both)
     }
     val stored = Files.readAllBytes(file)
     return crypto.importKeyPair(KeyType.ED25519, stored.copyOfRange(0, 32), stored.copyOfRange(32, 64))
 }
 ```
+
+Windows has no such permissions: keep the file in a folder that only the user can open, such as their own.
 
 The other side never sees that file. Give it the bytes of `credential("client", 0x0c, keys).credential.encoded`, which
 hold only the public key, and let it read them with `AuthenticationCredential.ccs(bytes)` for its `TrustedCredentials`.

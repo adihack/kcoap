@@ -2,6 +2,7 @@ package dev.kcoap.transport.ktor
 
 import dev.kcoap.transport.Endpoint
 import io.ktor.network.selector.SelectorManager
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -24,7 +25,7 @@ class StalledConnectTest {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { full ->
             val waiting = List(8) { Socket() }
             try {
-                // A system whose queue of connections is full leaves the next one without an answer, but for Windows.
+                // A system whose queue of connections is full leaves the next one without an answer, but Windows refuses it.
                 assumeTrue(waiting.any { it.stalls(full) }, "this system answers whoever connects")
                 val selector = SelectorManager(Dispatchers.IO)
                 coroutineScope {
@@ -46,5 +47,7 @@ class StalledConnectTest {
         false
     } catch (e: SocketTimeoutException) {
         true
+    } catch (e: ConnectException) {
+        false
     }
 }

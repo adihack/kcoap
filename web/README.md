@@ -328,8 +328,9 @@ Some pages state the project's state on a given day. Update them when it changes
 - The release-freeze meter on `/releases/`, with its legend, the table of work packages and the date beside them:
   the record of what 0.1.0 waited for, all 13 merged by 6 November 2026 (TEMPLATE.md, section 7).
 - What nobody has tested or read yet, which several pages say: a run on a physical phone or on a Raspberry Pi,
-  Safari, a real browser through the proxy, `coaps+ws` against a TLS server on Apple's targets, in browsers and on
+  a real browser through the proxy, `coaps+ws` against a TLS server on Apple's targets, in browsers and on
   Node.js, an audit of kcoap.
-  `grep -rn -i -e raspberry -e physical -e safari -e 'TLS server' -e audit web/public` lists most of the places.
+  `grep -rn -i -e raspberry -e physical -e 'TLS server' -e audit web/public` lists most of the places.
+- P-256 in Safari, which 0.2.0-rc1 lacks and the next version has: `grep -rn -i safari web/public` lists the places.
 - The Swift smoke test, which passes in CI since its first run on 6 November 2026.
 - The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.

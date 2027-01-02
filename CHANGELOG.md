@@ -52,6 +52,11 @@ outlive its socket.
 
 - **EDHOC's messages went out with a Q-Block2 option** from a client with `QBlockMode.ASSUME_SUPPORTED`, which a server
   without Q-Block refuses, and after a probe with `QBlockMode.PROBE`. They go with Block1 and Block2 now.
+- **P-256 and P-384 did not work in Safari**, and so neither did EDHOC suites 2, 3, 6 and 24. Safari wants the public half
+  with a private key. `SoftwarePrivateKey` has a `publicKey` for it, which generated and imported keys bring along. Give
+  it to a key that you make yourself.
+- **On Windows a connection to a peer that stopped reading was not reset** when it closed: the system kept what was queued
+  and went on trying to send it. kcoap's tests run on Windows and in Safari now.
 
 ## 0.2.0-rc1 - 2026-12-31
 

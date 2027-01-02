@@ -66,7 +66,8 @@ class CurveVectorsTest {
     /**
      * The RFC's signatures verify everywhere, and not with any byte of the message or the signature changed. RFC 8032
      * signs without randomness, so a backend that signs alike twice makes the RFC's signature; one may hedge it with
-     * randomness (Apple's CryptoKit does), and then its own signature must verify.
+     * randomness (Apple's CryptoKit does), and then its own signature must verify. Safari verifies none over the empty
+     * message of TEST 1, which the contract of [CryptoBackend.verify] allows.
      */
     @Test
     fun rfc8032Section7_1Ed25519() = runTest {
@@ -78,7 +79,8 @@ class CurveVectorsTest {
             suspend fun verifies(message: ByteArray, signature: ByteArray) =
                 backend.verify(SignatureAlgorithm.EDDSA, pair.publicKey, message, signature)
 
-            assertTrue(verifies(message, signature), v.name)
+            val rejectsEmpty = message.isEmpty() && !verifies(message, signature)
+            assertTrue(rejectsEmpty || verifies(message, signature), v.name)
             assertFalse(verifies(message + 0, signature), "${v.name}, a longer message")
             for (at in listOf(0, message.size / 2, message.lastIndex).filter { it in message.indices }.distinct()) {
                 assertFalse(verifies(message.withBitChanged(at), signature), "${v.name}, message byte $at")
@@ -88,7 +90,7 @@ class CurveVectorsTest {
             }
 
             val own = backend.sign(SignatureAlgorithm.EDDSA, pair.privateKey, message)
-            assertTrue(verifies(message, own), "${v.name}, own signature")
+            assertEquals(!rejectsEmpty, verifies(message, own), "${v.name}, own signature")
             if (own contentEquals backend.sign(SignatureAlgorithm.EDDSA, pair.privateKey, message)) {
                 assertContentEquals(signature, own, v.name)
             }

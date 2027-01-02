@@ -245,6 +245,7 @@ over the old one:
 
 ```kotlin
 class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore {
+    private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
     private val lock = Mutex()
 
     override suspend fun load(contextName: String): Long? = lock.withLock {
@@ -263,9 +264,11 @@ class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore
                     channel.force(true) // the new value is on disk
                 }
                 // Readers see the old value or the new one, never a torn one.
-                Files.move(temporary, directory.resolve("$contextName.seq"), ATOMIC_MOVE, REPLACE_EXISTING)
-                // The rename is on disk too (Linux, Android, macOS; Windows cannot open a directory).
-                FileChannel.open(directory, READ).use { it.force(true) }
+                val file = directory.resolve("$contextName.seq")
+                Files.move(temporary, file, ATOMIC_MOVE, REPLACE_EXISTING)
+                // The rename is on disk too. Windows cannot open a directory, so there the renamed file is forced.
+                val renamed = if (isWindows) FileChannel.open(file, WRITE) else FileChannel.open(directory, READ)
+                renamed.use { it.force(true) }
             }
         }
     }

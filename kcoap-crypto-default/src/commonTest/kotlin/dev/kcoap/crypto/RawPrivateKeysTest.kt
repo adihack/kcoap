@@ -1,8 +1,12 @@
 package dev.kcoap.crypto
 
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
-import dev.kcoap.crypto.backend.softwareKeyOf
+import dev.kcoap.crypto.backend.pkcs8Of
+import dev.kcoap.crypto.backend.softwarePairOf
 import dev.kcoap.crypto.backend.withRawKey
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.EC
+import dev.whyoleg.cryptography.algorithms.ECDH
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -67,10 +71,39 @@ class RawPrivateKeysTest {
     @Test
     fun theEncodingOfAGeneratedKeyIsWipedOnceTheKeyHoldsItsOwnCopy() {
         val encoding = material.copyOf()
-        val key = softwareKeyOf(KeyType.ED25519, encoding)
+        val pair = softwarePairOf(KeyType.ED25519, ByteArray(32) { 5 }, encoding)
         assertTrue(encoding.all { it == 0.toByte() })
-        assertEquals(KeyType.ED25519, key.type)
-        assertContentEquals(material, key.encoded())
+        assertEquals(KeyType.ED25519, pair.type)
+        assertContentEquals(ByteArray(32) { 5 }, pair.publicKey)
+        assertContentEquals(material, (pair.privateKey as SoftwarePrivateKey).encoded())
+    }
+
+    /** What a platform gets that takes no P-256 or P-384 key without it. */
+    @Test
+    fun aKeyFromTheBackendKnowsItsPublicHalf() = runTest {
+        val backend = DefaultCryptoBackend()
+        for (type in listOf(KeyType.X25519, KeyType.ED25519, KeyType.P256, KeyType.P384)) {
+            val made = backend.generateKeyPair(type)
+            val key = made.privateKey as SoftwarePrivateKey
+            assertContentEquals(made.publicKey, key.publicKey, "$type, generated")
+            val imported = backend.importKeyPair(type, key.encoded(), made.publicKey).privateKey as SoftwarePrivateKey
+            assertContentEquals(made.publicKey, imported.publicKey, "$type, imported")
+        }
+        assertNull(SoftwarePrivateKey(KeyType.P256, material).publicKey)
+    }
+
+    /** Every platform reads the encoding, though only some need it, and finds the same key in it. */
+    @Test
+    fun thePkcs8EncodingIsTheKey() = runTest {
+        for ((type, curve) in listOf(KeyType.P256 to EC.Curve.P256, KeyType.P384 to EC.Curve.P384)) {
+            val made = DefaultCryptoBackend().generateKeyPair(type)
+            val raw = (made.privateKey as SoftwarePrivateKey).encoded()
+            val encoded = pkcs8Of(type, raw, made.publicKey)
+            val key = CryptographyProvider.Default.get(ECDH).privateKeyDecoder(curve)
+                .decodeFromByteArray(EC.PrivateKey.Format.DER, encoded)
+            assertContentEquals(raw, key.encodeToByteArray(EC.PrivateKey.Format.RAW), type.name)
+        }
+        assertFailsWith<IllegalArgumentException> { pkcs8Of(KeyType.X25519, material, material) }
     }
 
     /** Wiping the copies leaves the key usable: it signs and agrees again and again, with the same results. */

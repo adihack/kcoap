@@ -164,7 +164,8 @@ public object CapabilityInvariant {
                     "sign returned ${signature.size} bytes, not ${algorithm.signatureLength}"
                 }
                 val valid = step("verify") { backend.verify(algorithm, pair.publicKey, data, signature) }
-                expect(valid) { "verify rejects a signature of the backend's own" }
+                // The contract lets a platform reject what is signed over nothing (CryptoBackend.verify).
+                expect(valid || data.isEmpty()) { "verify rejects a signature of the backend's own" }
             }
             val signature = step("sign") { backend.sign(algorithm, pair.privateKey, message) }
             val otherMessage = message.flipped(0)

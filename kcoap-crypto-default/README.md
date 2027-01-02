@@ -37,7 +37,8 @@ the above. Both wrap this backend: `PostQuantumCryptoBackend(DefaultCryptoBacken
 
 Private keys are `SoftwarePrivateKey`s, raw key material in memory. The provider takes and hands out private
 keys as byte arrays, and the backend wipes each such copy once the provider is done with it; the provider's
-own key objects (JCA keys, say) cannot be wiped.
+own key objects (JCA keys, say) cannot be wiped. Safari takes a P-256 or P-384 private key only together with its public
+half. Those that were generated or imported have it. Give it to a `SoftwarePrivateKey` that you make yourself.
 
 `importKeyPair` checks that the private key belongs to the public key, which costs a few key operations, so
 import a static key once and keep the `KeyPair`. ML-KEM and ML-DSA keys, which this backend cannot use, get the
@@ -115,6 +116,7 @@ values.
 | `RawPrivateKeysTest` | the copies of a private key handed to the provider or taken from it are wiped, also when the provider fails, and keys stay usable after |
 | `SupportsMemoTest` | a provider that counts lookups is reached only by the first question about an algorithm, also when callers race on real threads (the testkit's `Stress`); the KEM and SHAKE256 answers, which never reach the provider, come from the memo too |
 | `MissingEngineTest` (JVM) | a JCA provider that hides or breaks one engine at a time: the capability contract holds, nothing missing is taken for a forgery, and a failure that passes is neither remembered nor taken for a wrong signature |
+| `PublicHalfNeededTest` (JVM) | a JCA provider that takes an EC private key only with its public half, as Safari does: the capability contract holds, and stored keys work |
 | `BouncyCastleDifferentialTest` (JVM) | CCM for every tag and nonce length, GCM and ChaCha20/Poly1305 against Bouncy Castle |
 | `ConsumerRulesTest` (JVM) | the jar's R8 rules cover every Bouncy Castle class cryptography-kotlin's JDK provider refers to (below) |
 

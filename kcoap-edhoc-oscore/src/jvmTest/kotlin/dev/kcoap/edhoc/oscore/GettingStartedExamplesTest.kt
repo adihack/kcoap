@@ -207,7 +207,8 @@ class GettingStartedExamplesTest {
             val made = crypto.generateKeyPair(KeyType.ED25519)
             val both = (made.privateKey as SoftwarePrivateKey).encoded() + made.publicKey // 32 bytes each
             val ownerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
-            Files.write(Files.createFile(file, ownerOnly), both)
+            val isPosix = "posix" in file.fileSystem.supportedFileAttributeViews() // not on Windows
+            Files.write(if (isPosix) Files.createFile(file, ownerOnly) else Files.createFile(file), both)
         }
         val stored = Files.readAllBytes(file)
         return crypto.importKeyPair(KeyType.ED25519, stored.copyOfRange(0, 32), stored.copyOfRange(32, 64))
@@ -415,7 +416,9 @@ class GettingStartedExamplesTest {
         val made = files.map { storedKeys(it) }
         val (clientKeys, serverKeys) = files.map { storedKeys(it) } // read again, as after a restart
         assertContentEquals(made[0].publicKey, clientKeys.publicKey)
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(files[0])))
+        if ("posix" in directory.fileSystem.supportedFileAttributeViews()) {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(files[0])))
+        }
         directory.deleteRecursively()
         val clientCredential = credential("client", 0x0c, clientKeys)
         val serverCredential = credential("server", 0x05, serverKeys)

@@ -306,9 +306,23 @@ class CapabilityInvariantTest {
         )
     }
 
+    /** As Safari does with Ed25519, which the contract of `verify` allows. */
+    @Test
+    fun aPlatformMayRejectWhatIsSignedOverNothing() = runTest {
+        val backend = object : CryptoBackend by base {
+            override suspend fun verify(
+                algorithm: SignatureAlgorithm,
+                publicKey: ByteArray,
+                data: ByteArray,
+                signature: ByteArray,
+            ) = data.isNotEmpty() && base.verify(algorithm, publicKey, data, signature)
+        }
+        assertNull(CapabilityInvariant.check(backend, SignatureAlgorithm.EDDSA))
+    }
+
     @Test
     fun aSignatureThatIsMisshapenAcceptsTooMuchOrRejectsTheStandardIsAViolation() = runTest {
-        val rfc8032PublicKey = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".hexToBytes()
+        val rfc8032PublicKey = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c".hexToBytes()
         val backend = object : CryptoBackend by base {
             override suspend fun sign(
                 algorithm: SignatureAlgorithm,
@@ -347,7 +361,7 @@ class CapabilityInvariantTest {
         )
         assertViolation(
             backend, SignatureAlgorithm.EDDSA, answer = true,
-            "verify does not reach the verdict of RFC 8032 §7.1 TEST 1",
+            "verify does not reach the verdict of RFC 8032 §7.1 TEST 2",
         )
         assertViolation(
             rejectsItsOwn, SignatureAlgorithm.EDDSA, answer = true,
