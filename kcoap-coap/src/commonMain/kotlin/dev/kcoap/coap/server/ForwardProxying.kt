@@ -400,6 +400,10 @@ internal class ForwardProxying(private val server: CoapServer, private val proxy
      * hears of what comes after. When the state the others have is past its Max-Age, the proxy registers again, since
      * the server may have forgotten it.
      *
+     * What the others hear while that GET is under way comes to the client after its answer, also when it is the older
+     * of the two. The proxy cannot tell which one the server read first, and if it left out the newer one, the client
+     * could keep an old state for good.
+     *
      * A client that cannot be an observer gets its answer all the same. Not so under OSCORE: there the request says
      * "observe" also inside, where the proxy cannot take it back (RFC 8613 §4.1.3.5.1), so the server would register
      * and the client would wait for notifications that never come. That one is refused instead.
