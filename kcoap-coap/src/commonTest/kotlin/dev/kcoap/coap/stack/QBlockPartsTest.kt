@@ -70,7 +70,7 @@ class QBlockPartsTest {
     // ---------------------------------------------------------------- structural checks, rows 6 to 12 and 39
 
     private fun check(message: CoapMessage, allowsBert: Boolean = false, maxBodySize: Int = 1 shl 20): QBlockViolation? =
-        QBlockCheck.request(message, allowsBert, maxBodySize)
+        QBlockCheck.request(message, allowsBert, maxBodySize.toLong())
 
     private fun get(vararg options: CoapOption): CoapMessage = CoapMessage.request(CoapCode.GET) {
         options { options.forEach { add(it) } }

@@ -362,14 +362,12 @@ public class CoapClient private constructor(
             log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer, as a stream" }
             val received = withTag(peer, message(request, peer), isOneCall = false) { message ->
                 val call = if (config.security == null) null else ProtectedCall()
-                Received(blockwise.download(peer, message, request.isConfirmable, call, receive))
+                qBlock?.takeUnless { request.avoidsQBlock }?.download(peer, message, request.isConfirmable, call, receive)
+                    ?: QBlockClient.Received(blockwise.download(peer, message, request.isConfirmable, call, receive))
             }
             received.value
         }
     }
-
-    /** What the block of [download] returned, which may be null. */
-    private class Received<R>(val value: R)
 
     /** Downloads [uri] with GET; see the other [download]. [configure] adds options or makes the GET Non-confirmable. */
     @Throws(KcoapException::class, CancellationException::class)
@@ -701,8 +699,8 @@ public class CoapClient private constructor(
     // ---------------------------------------------------------------- internals
 
     /**
-     * Sends [message], with [body] in place of its payload if not null, past the cache, and returns its whole response. While another request of this endpoint for the
-     * same thing is under way, it carries a Request-Tag from the first message to the last ([RequestTags]), also when
+     * Sends [message], with [body] in place of its payload if not null, past the cache, and returns its whole response.
+     * While another request of this endpoint for the same thing is under way, it carries a Request-Tag from the first message to the last ([RequestTags]), also when
      * that first message holds the whole request: the server keeps an answer in blocks under the options of the request
      * it answers. A server that does not know the option ignores it (RFC 7252 §5.4.1).
      *
@@ -716,7 +714,7 @@ public class CoapClient private constructor(
         mayUseQBlock: Boolean = true,
         body: BodySource? = null,
     ): CoapResponse = withTag(peer, message) {
-        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable, body)
+        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable, body) ?: blockwise.send(peer, it, confirmable, body)
     }
 
     /**

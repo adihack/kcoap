@@ -1,12 +1,14 @@
 package dev.kcoap.coap.client
 
 import dev.kcoap.coap.BlockOption
+import dev.kcoap.coap.BodySource
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapMessageType
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.ContentFormat
+import dev.kcoap.coap.asBodySource
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.security.MessageSecurityException
 import dev.kcoap.coap.security.ProtectedRequest
@@ -92,6 +94,13 @@ import kotlinx.coroutines.withContext
  * **Unverified answers.** Under message security, everything above happens for verified responses only. An
  * error that came without message security ([ExchangeEvent.Unverified], RFC 8613 §8.2) steers nothing: a body
  * ends with [CoapException.Reason.UNVERIFIED_RESPONSE], and an established observation ignores it (ADR 0008).
+ *
+ * **Bodies in pieces.** A [BodySource] is read block by block as the blocks go out. [download] gives the application the
+ * blocks of the response in order, and does nothing while it is busy with one: what comes meanwhile waits in the
+ * [ExchangeInbox], and what does not fit there is lost to a Non-confirmable body, which asks for it again, and not
+ * acknowledged to a Confirmable one. Nor does the body keep its lease for that long, so that the application may send other
+ * requests; the requests for more blocks take one of their own. Not on a reliable transport, where nothing holds the
+ * server back (Appendix B): there RFC 7959 does.
  *
  * **Silence.** A Non-confirmable download whose request gets no response at all is sent again on the
  * NON_RECEIVE_TIMEOUT ladder, at most NON_MAX_RETRANSMIT times, if its method may be repeated (GET, FETCH,
@@ -180,7 +189,7 @@ internal class QBlockClient(private val client: CoapClient) {
         }
         val isProtected = client.config.security != null
         if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
-        val transfer = Transfer(peer, registration, confirmable, capabilities, client.limits(peer), isProtected, observer)
+        val transfer = Transfer(peer, registration, confirmable, capabilities, client.limits(peer), isProtected, observer = observer)
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
@@ -192,23 +201,16 @@ internal class QBlockClient(private val client: CoapClient) {
     }
 
     /**
-     * Sends [request] with Q-Block and returns its whole response, or returns null when RFC 7959 must carry
-     * it: Q-Block does not apply to it or to [peer], or the peer rejected it without processing it.
+     * Sends [request], with [body] in place of its payload if not null, with Q-Block and returns its whole response, or
+     * returns null when RFC 7959 must carry it: Q-Block does not apply to it or to [peer], or the peer rejected it without
+     * processing it.
      */
-    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse? {
-        val capabilities = endpoint.capabilities(peer)
-        rfc7959Reason(request, capabilities)?.let { reason ->
-            client.loggerFor(peer, request).debug { "RFC 7959 for ${request.code}: $reason" }
-            return null
-        }
-        val isProtected = client.config.security != null
-        if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
-        val limits = client.limits(peer)
-        val transfer = Transfer(peer, request, confirmable, capabilities, limits, isProtected)
+    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): CoapResponse? {
+        val transfer = transfer(peer, request, confirmable, body) ?: return null
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
-                support.rejected(peer, isProtected, outcome.reason, outcome.isVerified)
+                support.rejected(peer, transfer.isProtected, outcome.reason, outcome.isVerified)
                 null
             }
             // The server answered with Block2: its other blocks are fetched with RFC 7959 only.
@@ -217,6 +219,77 @@ internal class QBlockClient(private val client: CoapClient) {
             )
             Outcome.NotReady -> null
         }
+    }
+
+    /** What the application made of a response ([download]), which may be null. */
+    class Received<R>(val value: R)
+
+    /**
+     * Sends [request], a GET or FETCH, with Q-Block and has [receive] take the body of the response in pieces, or returns
+     * null when RFC 7959 must carry it, as with [send]. Every request of it goes out under [call], null without message
+     * security.
+     */
+    suspend fun <R> download(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        call: ProtectedCall?,
+        receive: suspend (StreamedResponse) -> R,
+    ): Received<R>? {
+        if (!endpoint.capabilities(peer).hasMessageTypes) return null
+        suspend fun <T> inCall(action: suspend () -> T): T = if (call == null) action() else withContext(call) { action() }
+        val transfer = inCall { transfer(peer, request, confirmable, isStreamed = true) } ?: return null
+        try {
+            val response = when (val outcome = inCall { transfer.begin() }) {
+                null -> {
+                    val head = transfer.head
+                    val options = StreamedResponse.withoutBlockOptions(head.options)
+                    StreamedResponse(head.code, options, transfer.size, client.config.maxResponseBodySize) { inCall { transfer.next() } }
+                }
+                is Outcome.Done -> whole(outcome.response)
+                is Outcome.Fallback -> {
+                    support.rejected(peer, transfer.isProtected, outcome.reason, outcome.isVerified)
+                    return null
+                }
+                is Outcome.Rfc7959 -> {
+                    val begun = BlockwiseClient.Begun(outcome.followUps, outcome.first, outcome.isWhole)
+                    return Received(client.blockwise.receive(peer, begun, confirmable, call, receive))
+                }
+                Outcome.NotReady -> return null
+            }
+            try {
+                return Received(receive(response))
+            } finally {
+                response.close()
+            }
+        } finally {
+            withContext(NonCancellable) { transfer.end() }
+        }
+    }
+
+    /** [response], which came in one message, for who takes its body in pieces: in one. */
+    private fun whole(response: CoapResponse): StreamedResponse {
+        var rest: ByteArray? = response.payload.takeIf { it.isNotEmpty() }
+        val size = response.payloadSize.toLong()
+        return StreamedResponse(response.code, response.options, size, client.config.maxResponseBodySize) { rest.also { rest = null } }
+    }
+
+    /** The transfer that carries [request] with Q-Block, or null when RFC 7959 must ([send]). */
+    private suspend fun transfer(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        body: BodySource? = null,
+        isStreamed: Boolean = false,
+    ): Transfer? {
+        val capabilities = endpoint.capabilities(peer)
+        rfc7959Reason(request, capabilities)?.let { reason ->
+            client.loggerFor(peer, request).debug { "RFC 7959 for ${request.code}: $reason" }
+            return null
+        }
+        val isProtected = client.config.security != null
+        if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
+        return Transfer(peer, request, confirmable, capabilities, client.limits(peer), isProtected, body, isStreamed)
     }
 
     /**
@@ -281,7 +354,7 @@ internal class QBlockClient(private val client: CoapClient) {
     /**
      * One request and its body or bodies, from the first message to the end: an upload (Q-Block1), a
      * download (Q-Block2), or an upload whose response is a download (§4.7). Runs in the caller's coroutine;
-     * not thread safe.
+     * not thread safe. A download [isStreamed] runs in parts instead: [begin], [next] for each piece, and [end].
      */
     private inner class Transfer(
         private val peer: Endpoint,
@@ -290,7 +363,10 @@ internal class QBlockClient(private val client: CoapClient) {
         /** What the link to [peer] does: a body follows the request's message type only where it has types. */
         private val capabilities: LinkCapabilities,
         private val limits: MessageLimits,
-        private val isProtected: Boolean,
+        val isProtected: Boolean,
+        /** Where the body of the request is read from, which is larger than a block; null for the payload of [request]. */
+        source: BodySource? = null,
+        private val isStreamed: Boolean = false,
         /** The observation the request registers, which every body goes to ([observe]); null for a request. */
         private val observer: Observer? = null,
     ) {
@@ -327,7 +403,10 @@ internal class QBlockClient(private val client: CoapClient) {
         private var lastActivity = endpoint.now()
 
         // Upload (Q-Block1).
-        private val body = request.payload
+        private val body = source ?: request.payload.asBodySource()
+
+        /** Whether the request may go whole, as one whose body is not read from a source does when it fits. */
+        private val mayGoWhole = source == null
         private val base = request.toBuilder().apply {
             payload = ByteArray(0)
             options { remove(CoapOptions.REQUEST_TAG.number) }
@@ -380,35 +459,86 @@ internal class QBlockClient(private val client: CoapClient) {
 
         suspend fun run(): Outcome {
             try {
-                val upload = uploadBlockSize()
-                val leased = if (upload != null) body.size else UdpMessageCodec.encode(request).size
-                if (mode == BodyMode.NON || upload != null) {
-                    try {
-                        prepare(request, leased.takeIf { mode == BodyMode.NON })
-                    } catch (e: CoapException) {
-                        // Any other cause is a failure of what it sent, which would only fail once more. And RFC 7959
-                        // has no registration in blocks.
-                        val isRegistrationInBlocks = observer != null && upload != null
-                        if (e.cause !is MessageSecurityException || isRegistrationInBlocks) throw e
-                        logger.debug { "RFC 7959 for $method: ${e.message}" }
-                        return Outcome.NotReady
-                    }
-                }
-                if (upload != null) startUpload(upload) else startDownload()
+                start()
                 while (true) {
                     outcome?.let { return it }
-                    val deadline = nextDeadline()
-                    val wait = deadline - endpoint.now()
-                    val event = when {
-                        // An observation with no body in progress waits for its next notification, however long.
-                        deadline.isInfinite() -> inbox.receive()
-                        wait.isPositive() -> inbox.receive(wait)
-                        else -> inbox.tryReceive()
-                    }
-                    if (event == null) onTimer() else onEvent(event)
+                    step()
                 }
             } finally {
                 withContext(NonCancellable) { end() }
+            }
+        }
+
+        /** Sends the request, or the first blocks of its body. */
+        private suspend fun start() {
+            val upload = uploadBlockSize()
+            val leased = if (upload != null) body.size.toInt() else UdpMessageCodec.encode(request).size
+            if (mode == BodyMode.NON || upload != null) {
+                try {
+                    prepare(request, leased.takeIf { mode == BodyMode.NON })
+                } catch (e: CoapException) {
+                    // Any other cause is a failure of what it sent, which would only fail once more. And RFC 7959
+                    // has no registration in blocks.
+                    val isRegistrationInBlocks = observer != null && upload != null
+                    if (e.cause !is MessageSecurityException || isRegistrationInBlocks) throw e
+                    logger.debug { "RFC 7959 for $method: ${e.message}" }
+                    outcome = Outcome.NotReady
+                    return
+                }
+            }
+            if (upload != null) startUpload(upload) else startDownload()
+        }
+
+        /** Waits for what happens next, a message or the time for something, and acts on it. */
+        private suspend fun step() {
+            val deadline = nextDeadline()
+            val wait = deadline - endpoint.now()
+            val event = when {
+                // An observation with no body in progress waits for its next notification, however long.
+                deadline.isInfinite() -> inbox.receive()
+                wait.isPositive() -> inbox.receive(wait)
+                else -> inbox.tryReceive()
+            }
+            if (event == null) onTimer() else onEvent(event)
+        }
+
+        // ---------------------------------------------------------------- a download in pieces
+
+        /** What ended the download, for who asks for more after that. */
+        private var failure: CoapException? = null
+
+        /** The response without its body, and the size of that, once it has [begun][begin]. */
+        val head: CoapMessage get() = checkNotNull(receiver?.head) { "No block of the body came" }
+        val size: Long get() = checkNotNull(receiver).size
+
+        /** Runs until the first block of the body came, then null, or until there is none to take in pieces. */
+        suspend fun begin(): Outcome? {
+            start()
+            while (true) {
+                outcome?.let { return it }
+                if (receiver?.head != null) break
+                step()
+            }
+            releaseLease()
+            return null
+        }
+
+        /** The next piece of the body, or null after the last. What came while the application had the one before waits. */
+        suspend fun next(): ByteArray? {
+            failure?.let { throw it }
+            val receiver = checkNotNull(receiver)
+            lastActivity = endpoint.now()
+            receiver.onResumed(lastActivity)
+            while (true) {
+                val piece = receiver.take()
+                if (receiver.isAtEnd) end() else if (piece != null) releaseLease()
+                if (piece != null || receiver.isAtEnd) return piece
+                try {
+                    step()
+                } catch (e: CoapException) {
+                    failure = e
+                    throw e
+                }
             }
         }
 
@@ -428,7 +558,7 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         /** Forgets every token of the body (RFC 9177 §4.3) and gives the lease back. */
-        private suspend fun end() {
+        suspend fun end() {
             for (request in sent.values.toList()) request.exchange.cancel()
             sent.clear()
             followUps.clear()
@@ -443,14 +573,15 @@ internal class QBlockClient(private val client: CoapClient) {
          * Size1 and Request-Tag next to the request's options.
          */
         private fun uploadBlockSize(): Int? {
-            if (body.isEmpty()) return null
+            if (body.size == 0L) return null
             val reserve = client.securityReserve
             val single = request.toBuilder().options { qBlock2(BlockOption(0, true, downloadSizeExponent())) }.build()
             val limit = client.config.preferredBlockSize
-            if (limits.fits(Blockwise.withLongestToken(single), reserve) && body.size <= (limit ?: Int.MAX_VALUE)) return null
+            val isSmall = mayGoWhole && body.size <= (limit ?: Int.MAX_VALUE)
+            if (isSmall && limits.fits(Blockwise.withLongestToken(single), reserve)) return null
             val header = Blockwise.withLongestToken(base).toBuilder().options {
                 qBlock1(BlockOption(BlockOption.MAX_NUMBER, true, MAX_EXPONENT))
-                size1(body.size.toLong())
+                size1(body.size)
                 requestTag(ByteArray(TAG_LENGTH))
             }.build()
             return Blockwise.fittingBlockSize(limits, header, reserve, limit ?: Blockwise.MAX_BLOCK_SIZE)
@@ -458,12 +589,12 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         private suspend fun startUpload(blockSize: Int) {
-            Blockwise.checkNumbered(body.size.toLong(), blockSize)
+            Blockwise.checkNumbered(body.size, blockSize)
             generation++
             requestTag = nextRequestTag()
             sequences.clear()
             val sender = QBlock1Sender(
-                size1 = body.size,
+                size1 = body.size.toInt(),
                 blockSize = blockSize,
                 mode = mode,
                 timing = timing,
@@ -498,12 +629,13 @@ internal class QBlockClient(private val client: CoapClient) {
         }
 
         private suspend fun sendBlock(sender: QBlock1Sender, num: Long, more: Boolean, sequence: Int) {
-            val offset = (num * sender.blockSize).toInt()
+            val offset = num * sender.blockSize
+            val bytes = body.readForRequest(offset, minOf(body.size - offset, sender.blockSize.toLong()).toInt())
             val block = base.toBuilder().apply {
-                payload = body.copyOfRange(offset, minOf(body.size, offset + sender.blockSize))
+                payload = bytes
                 options {
                     qBlock1(BlockOption(num, more, sender.sizeExponent))
-                    size1(body.size.toLong())
+                    size1(body.size)
                     requestTag(requestTag)
                 }
             }.build()
@@ -585,6 +717,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 missingBlockMBit = config.missingBlockMBit,
                 allowsBert = limits.allowsBert,
                 carriesBody = carriesBody,
+                window = if (isStreamed) client.config.maxResponseBodySize else null,
             )
         }
 
@@ -683,8 +816,9 @@ internal class QBlockClient(private val client: CoapClient) {
                 remove(CoapOptions.SIZE1.number)
                 blocks.forEach { addQBlock2(it) }
             }.build()
-            if (isObserving && lease == null && !confirmable && capabilities.hasMessageTypes) {
-                // §7.2: the requests for a Non-confirmable notification body take one NSTART slot for the body.
+            if ((isObserving || isStreamed) && lease == null && !confirmable && capabilities.hasMessageTypes) {
+                // §7.2: the requests for a Non-confirmable notification body take one NSTART slot for the body, and those of
+                // a body in pieces until the application has the next one.
                 prepare(message, UdpMessageCodec.encode(message).size)
             }
             val exchange = open(message, sequence = null, blocks = blocks, isEchoRetry = isEchoRetry)

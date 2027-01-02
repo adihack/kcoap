@@ -4,6 +4,8 @@ import dev.kcoap.coap.BlockOption
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.OptionSet
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.stack.OperationKey
 import dev.kcoap.coap.stack.QBlock2Sender
 import dev.kcoap.transport.Endpoint
@@ -34,7 +36,6 @@ internal class ServedBody(
     val notification: NotificationBody? = null,
 ) : TimedBody() {
     private val etagBytes = etag.copyOf()
-    private val body = response.payload
     private val options = response.options.toBuilder().apply { STRIPPED.forEach { remove(it) } }.build()
 
     /** The Observe value of a body of an [observation] (RFC 7641 §4.4), the same on all its blocks (§4.5). */
@@ -68,20 +69,32 @@ internal class ServedBody(
 
     /**
      * Block [num] with M = [more] as a response with [token], carrying [observe] if not null; the type and
-     * Message ID are left to messaging.
+     * Message ID are left to messaging. Not under the lock: the bytes of a [CoapResponse.source] are read for it.
      */
-    fun block(num: Long, more: Boolean, token: ByteArray, observe: Long? = null): CoapMessage {
-        val size = sender.blockSize
-        val start = minOf(body.size.toLong(), num * size).toInt()
-        val end = minOf(body.size, start + size)
-        val blockOptions = options.toBuilder().apply {
-            etag(etagBytes)
-            size2(body.size.toLong())
-            qBlock2(BlockOption(num, more, sender.sizeExponent))
-            observe?.let { observe(it) }
-        }.build()
-        return CoapResponse(response.code, blockOptions, body.copyOfRange(start, end)).toMessage(token)
+    suspend fun block(num: Long, more: Boolean, token: ByteArray, observe: Long? = null): CoapMessage {
+        val start = startOf(num)
+        val payload = response.payloadSlice(start, start + sizeOf(num))
+        return CoapResponse(response.code, blockOptions(num, more, observe), payload).toMessage(token)
     }
+
+    /** How many bytes [block] has as a datagram, without reading what is in it. */
+    fun encodedSize(num: Long, more: Boolean, token: ByteArray, observe: Long? = null): Int {
+        val head = CoapResponse(response.code, blockOptions(num, more, observe)).toMessage(token)
+        val size = sizeOf(num)
+        // RFC 7252 §3: one byte marks where a payload begins.
+        return UdpMessageCodec.encode(head).size + if (size == 0) 0 else 1 + size
+    }
+
+    private fun startOf(num: Long): Int = minOf(response.payloadSize.toLong(), num * sender.blockSize).toInt()
+
+    private fun sizeOf(num: Long): Int = minOf(response.payloadSize - startOf(num), sender.blockSize)
+
+    private fun blockOptions(num: Long, more: Boolean, observe: Long?): OptionSet = options.toBuilder().apply {
+        etag(etagBytes)
+        size2(response.payloadSize.toLong())
+        qBlock2(BlockOption(num, more, sender.sizeExponent))
+        observe?.let { observe(it) }
+    }.build()
 
     /** A dropped body is done too: nothing of it goes out any more. */
     override fun drop() {

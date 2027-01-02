@@ -1,9 +1,11 @@
 package dev.kcoap.coap.server
 
+import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapResponse
 import dev.kcoap.coap.stack.CoapException
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -17,7 +19,15 @@ import kotlinx.coroutines.selects.select
  *
  * [offer], [end] and [abandon] are called in order, under the lock of whoever assembles the body.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class RequestBodyStream {
+    /**
+     * A body of at most [maxSize] bytes goes to the handler that [begin] starts, in pieces. [begin] gets the request of
+     * the first block, without its payload and the options of the block, but with the Size1 that announces the body. It is
+     * called under the lock of whoever assembles the body, so it must not wait for anything.
+     */
+    class Streaming(val maxSize: Long, val begin: (CoapMessage) -> RequestBodyStream)
+
     /** Some [bytes] of the body, and whether the handler came back for more after them. */
     class Piece(val bytes: ByteArray) {
         val isTaken = CompletableDeferred<Unit>()
@@ -26,10 +36,12 @@ internal class RequestBodyStream {
     private val pieces = Channel<Piece>(Channel.UNLIMITED)
     private val answer = CompletableDeferred<CoapResponse>()
 
-    /** Whether the rest of the body will not come, so that nobody waits for an answer of the handler. */
+    /** Why the rest of the body will not come, once it is known that it will not. */
     @Volatile
-    var isAbandoned: Boolean = false
-        private set
+    private var failure: CoapException? = null
+
+    /** Whether the rest of the body will not come, so that nobody waits for an answer of the handler. */
+    val isAbandoned: Boolean get() = failure != null
 
     /** The piece the handler has. */
     private var current: Piece? = null
@@ -42,7 +54,8 @@ internal class RequestBodyStream {
         while (true) {
             current?.isTaken?.complete(Unit)
             val piece = pieces.receiveCatching()
-            piece.exceptionOrNull()?.let { throw it }
+            // Before what still waits here, which is of no use without the rest.
+            failure?.let { throw it }
             emit((piece.getOrNull() ?: break).also { current = it }.bytes)
         }
     }
@@ -60,7 +73,7 @@ internal class RequestBodyStream {
     /** Hands [bytes], the next ones of the body, to the handler; one that has its answer already gets no more. */
     fun offer(bytes: ByteArray): Piece {
         val piece = Piece(bytes)
-        if (answer.isCompleted || pieces.trySend(piece).isFailure) piece.isTaken.complete(Unit)
+        if (answer.isCompleted || bytes.isEmpty() || pieces.trySend(piece).isFailure) piece.isTaken.complete(Unit)
         return piece
     }
 
@@ -71,8 +84,8 @@ internal class RequestBodyStream {
 
     /** The rest will not come, for [reason], which the handler learns when it asks for more. */
     fun abandon(reason: String) {
-        isAbandoned = true
-        pieces.close(CoapException(reason, CoapException.Reason.BLOCKWISE_FAILED))
+        failure = CoapException(reason, CoapException.Reason.BLOCKWISE_FAILED)
+        pieces.close()
     }
 
     /** Waits until the handler wants more than [piece], then null, or has an answer, maybe long before the end: then that. */
@@ -80,6 +93,9 @@ internal class RequestBodyStream {
         answer.onAwait { it }
         piece.isTaken.onAwait { null }
     }
+
+    /** The answer of the handler if it has one, without waiting. */
+    fun answerNow(): CoapResponse? = if (answer.isCompleted && !answer.isCancelled) answer.getCompleted() else null
 
     /** The answer of the handler, to the whole body. */
     suspend fun answer(): CoapResponse = answer.await()

@@ -643,7 +643,7 @@ public class CoapServer private constructor(
         // RFC 9177 §4.1: Q-Block1 and Q-Block2 count as recognized only where the Q-Block layer takes them. It does not
         // take requests that must be fresh, so that every one of their blocks goes past the check below (ADR 0021).
         val takesQBlock = qBlock.accepts(inbound, unprotected)
-        val qBlockAccepted = freshness == null && takesQBlock
+        val qBlockAccepted = freshness == null && takesQBlock && !pushesPastHandler(inbound, request, resource)
         val recognized = OptionCheck.SERVER_RECOGNIZED + (if (qBlockAccepted) OptionCheck.Q_BLOCK_RECOGNIZED else emptySet()) +
             (resource?.recognizedOptions ?: emptySet())
         val unrecognized = options.unrecognizedCritical(recognized)
@@ -681,8 +681,8 @@ public class CoapServer private constructor(
         val echo = options.echo
         val key = OperationKey.of(peer, unprotected?.identity, request)
         val isQBlock = qBlockAccepted && QBlockServer.carriesQBlock(options)
-        val streamed = streamedLimit(resource, request.code)
-        val limit = streamed ?: config.maxRequestBodySize.toLong()
+        val streaming = streaming(resource, request.code, inbound, unprotected)
+        val limit = streaming?.maxSize ?: config.maxRequestBodySize.toLong()
         if (block1 == null && options.qBlock1 == null && request.payloadSize > limit) {
             // RFC 7959 §2.9.3: a body of one message beyond the bound, Q-Block2 or not; Size1 says what fits.
             return refused(CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE).withOptions { size1(limit) })
@@ -704,7 +704,7 @@ public class CoapServer private constructor(
                 (resource as? ObservableResource)?.isObservable == true
             if (registers && checksAddress && !addressVerification.verify(peer, echo, now)) return challenge(peer, now)
             return qBlockOf(unprotected, inbound.link)
-                .answer(QBlockRequest(inbound, request, unprotected), resource, key, limits)
+                .answer(QBlockRequest(inbound, request, unprotected), resource, key, limits, streaming)
         }
 
         val blockwise = transfersOf(unprotected, inbound.link, resource)
@@ -728,9 +728,6 @@ public class CoapServer private constructor(
         var block1Control: BlockOption? = null
         var produced: CoapResponse? = null
         if (block1 != null) {
-            val streaming = streamed?.let { maxSize ->
-                BlockwiseServer.Streaming(maxSize) { first -> stream(resource, contextOf(first, inbound, unprotected, resource)) }
-            }
             when (val result = blockwise.receiveBlock1(key, request, block1, now, limits, streaming)) {
                 is BlockwiseServer.Block1Result.Respond -> return Reply.Single(result.response)
                 is BlockwiseServer.Block1Result.Assembled -> {
@@ -761,6 +758,25 @@ public class CoapServer private constructor(
      */
     internal fun streamedLimit(resource: CoapResource, method: CoapCode): Long? =
         if (method in STREAMED_METHODS) resource.streamedBodyLimit(method) else null
+
+    /**
+     * Whether [request] brings a block of a body for a handler that takes that in pieces over a connection with Q-Block1.
+     * There the client sends all of the body at once (RFC 9177 Appendix B), and nothing can slow it down to the handler's
+     * pace, as the answers to Block1 do. The client sends it that way after a 4.02.
+     */
+    private fun pushesPastHandler(inbound: InboundRequest, request: CoapMessage, resource: CoapResource?): Boolean =
+        request.options.qBlock1 != null && !inbound.link.capabilities.hasMessageTypes && resource != null &&
+            streamedLimit(resource, request.code) != null
+
+    /** How the handler of [resource] gets the body of a [method] request in pieces, or null when it does not. */
+    private fun streaming(
+        resource: CoapResource,
+        method: CoapCode,
+        inbound: InboundRequest,
+        unprotected: UnprotectedRequest?,
+    ): RequestBodyStream.Streaming? = streamedLimit(resource, method)?.let { maxSize ->
+        RequestBodyStream.Streaming(maxSize) { first -> stream(resource, contextOf(first, inbound, unprotected, resource)) }
+    }
 
     /** A request body on its way to the handler of [resource], which starts now. */
     private fun stream(resource: CoapResource, context: RequestContext): RequestBodyStream {
@@ -887,7 +903,8 @@ public class CoapServer private constructor(
      * (RFC 7641 §4.1), returned with the response, which then carries the Observe value: its notifications go
      * on the request's token as Q-Block2 bodies of at most [blockSize] bytes (RFC 9177 §4.5), and are found by
      * the client's follow-ups under [key]. A server unwilling or unable to add it answers as to a plain request,
-     * without Observe. Accept is honoured (RFC 7252 §5.10.4).
+     * without Observe. Accept is honoured (RFC 7252 §5.10.4). For a handler that took the body in pieces, [produced] is
+     * what it answered.
      */
     internal suspend fun respondTo(
         resource: CoapResource,
@@ -896,6 +913,7 @@ public class CoapServer private constructor(
         unprotected: UnprotectedRequest?,
         key: OperationKey,
         blockSize: Int,
+        produced: CoapResponse? = null,
     ): Reply.Single {
         val options = request.options
         val isObserveMethod = request.code == CoapCode.GET || request.code == CoapCode.FETCH
@@ -910,7 +928,7 @@ public class CoapServer private constructor(
         // From here on the client may deregister what this request registers.
         val pending = if (registering) observations.begin(inbound.peer, request.token, unprotected?.identity) else null
         val response = try {
-            val handled = acceptable(resource, options, invoke(resource, context))
+            val handled = acceptable(resource, options, produced ?: invoke(resource, context))
             val answer = entityTags.validated(request, handled)
             if (pending != null && observable != null && answer.isSuccess) {
                 val observation = ServerObservation(

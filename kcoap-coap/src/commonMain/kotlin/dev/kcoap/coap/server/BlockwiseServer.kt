@@ -113,12 +113,6 @@ internal class BlockwiseServer(
     }
 
     /**
-     * A body of at most [maxSize] bytes goes to the handler that [begin] starts, in pieces. [begin] gets the request of
-     * the first block, without its payload and Block1, but with the Size1 that announces the body; it is called under the lock, so it must not wait for anything.
-     */
-    class Streaming(val maxSize: Long, val begin: (CoapMessage) -> RequestBodyStream)
-
-    /**
      * The client is asked to send [block] of an upload again with an Echo value (RFC 9175 §2.3): its repeat has to have the
      * same [payload]. libcoap 4.3.5b sends the payload of the first block again under the number of the later one, and the
      * handler would run on a body the client never had; such a repeat ends the upload with 4.08 instead.
@@ -149,7 +143,7 @@ internal class BlockwiseServer(
         block: BlockOption,
         now: Duration,
         limits: MessageLimits,
-        streaming: Streaming? = null,
+        streaming: RequestBodyStream.Streaming? = null,
     ): Block1Result {
         val maxSize = streaming?.maxSize ?: config.maxRequestBodySize.toLong()
         var evicted: Endpoint? = null

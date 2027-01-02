@@ -31,7 +31,8 @@ class QBlock2ReceiverTest {
         maxBodySize: Int = 1 shl 20,
         allowsBert: Boolean = false,
         carriesBody: Boolean = true,
-    ) = QBlock2Receiver(mode, timing, maxBodySize, restartable, mBit, allowsBert, carriesBody)
+        window: Int? = null,
+    ) = QBlock2Receiver(mode, timing, maxBodySize, restartable, mBit, allowsBert, carriesBody, window)
 
     private fun QBlock2Receiver.feed(vararg nums: Long, at: Duration = Duration.ZERO, size: Int = size2, etag: Int = 1) =
         nums.flatMap { onBlock(at, download(it, size, etag = etag)) }
@@ -438,5 +439,66 @@ class QBlock2ReceiverTest {
     fun rfc9177Section4_4AnEmptyBodyIsOneEmptyBlock() {
         val delivered = assertIs<QBlockAction.Deliver<Nothing>>(receiver().feed(0, size = 0).single()).message
         assertEquals(0, delivered.payloadSize)
+    }
+
+    // ---------------------------------------------------------------- a body in pieces (ADR 0032)
+
+    private fun QBlock2Receiver.takeAll(): ByteArray = generateSequence { take() }.fold(ByteArray(0), ByteArray::plus)
+
+    @Test
+    fun aBodyInPiecesComesOutInOrder() {
+        val receiver = receiver(maxBodySize = 1, window = 1)
+        receiver.feed(1, 2)
+        assertNull(receiver.head, "what the response says is in block 0")
+        assertNull(receiver.take())
+        receiver.feed(0)
+        val head = checkNotNull(receiver.head)
+        assertEquals(0, head.payloadSize)
+        assertNull(head.options.qBlock2)
+        assertEquals(size2.toLong(), receiver.size)
+        assertContentEquals(bytes(size2).copyOf(192), receiver.takeAll())
+        receiver.feed(*(3L..9L).toList().toLongArray())
+        receiver.takeAll()
+        assertEquals(1, receiver.feed(11, 12, 13, 14, 15, 16, 17, 18, 19, 10).count { it is QBlockAction.SendContinue })
+        receiver.takeAll()
+        assertFalse(receiver.isAtEnd)
+        assertEquals(emptyList(), receiver.feed(20, 21, 22, 23, 24, 25), "nobody gets it whole")
+        assertContentEquals(bytes(size2).copyOfRange(20 * 64, size2), receiver.takeAll())
+        assertTrue(receiver.isAtEnd)
+        assertNull(receiver.nextDeadline())
+    }
+
+    @Test
+    fun aBlockBeyondTheWindowIsDropped() {
+        val receiver = receiver(window = 1)
+        receiver.feed(1)
+        assertEquals(listOf("No room for block 20 yet"), receiver.feed(20).drops())
+        assertEquals(listOf("No room for block 24 yet"), receiver(window = 24 * 64).also { it.feed(1) }.feed(24).drops())
+        receiver.feed(0)
+        receiver.takeAll()
+        assertEquals(emptyList(), receiver.feed(20).drops(), "there is room now")
+    }
+
+    @Test
+    fun aBodyInPiecesStartsOverOnlyBeforeTheFirst() {
+        val receiver = receiver(window = 1)
+        receiver.feed(0, 1)
+        assertEquals(emptyList(), receiver.feed(0, 1, etag = 2).filter { it is QBlockAction.Fail }, "nothing was given out")
+        receiver.take()
+        val failure = assertIs<QBlockAction.Fail>(receiver.feed(2, etag = 3).single())
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
+        assertTrue(receiver.isFailed)
+    }
+
+    /** While the application has a piece, nobody asks for the next one, and that is not the server's fault. */
+    @Test
+    fun theTimeOfTheApplicationDoesNotCount() {
+        val receiver = receiver(window = 1)
+        receiver.feed(0, 1)
+        receiver.takeAll()
+        receiver.onTimer(4.seconds)
+        receiver.onResumed(1000.seconds)
+        assertEquals(1004.seconds, receiver.nextDeadline())
+        assertEquals(1, receiver.onTimer(1004.seconds).requested().size)
     }
 }
