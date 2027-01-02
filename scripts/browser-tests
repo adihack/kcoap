@@ -3,7 +3,8 @@
 
     scripts/browser-tests [--part <part of a test's name>] <browser command> [<module>...]
 
-The command is google-chrome, chromium or firefox (on Ubuntu /snap/bin/firefox). The tests have to be compiled:
+The command is google-chrome, chromium or firefox (on Ubuntu /snap/bin/firefox), or safaridriver for Safari, which is not
+headless and on a Mac has to be let in once: `sudo safaridriver --enable`. The tests have to be compiled:
 `scripts/test browser` runs Gradle for that and then this. Without a module it takes every one whose tests are there, but
 for the js tests of kcoap-transport-ktor-websocket, which need the listener of BrowserAgainstJvmListenerTest.
 
@@ -12,11 +13,16 @@ Each module and target gets a browser of its own with a new profile under <modul
 results go to <module>/build/browser/<target>.txt and, as JUnit XML, to <module>/build/test-results/<target>BrowserTest.
 It exits with 1 when a test failed, when a page did not report, or when no test ran.
 """
+import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -89,7 +95,17 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # A browser may hang up before it has the whole answer, as Safari does when a page has no icon.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def start(browser, url, work):
+    """Opens [url] in the browser and returns what ends it."""
+    if Path(browser).name == "safaridriver":
+        return start_safari(browser, url, work)
     profile = work / "profile"
     subprocess.run(["rm", "-rf", str(profile)], check=True)
     profile.mkdir(parents=True)
@@ -104,7 +120,55 @@ def start(browser, url, work):
             "--no-default-browser-check", f"--user-data-dir={profile}", url,
         ]
     with open(work / "browser.log", "w") as log:
-        return subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True), profile
+        process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
+    return lambda: stop(process, profile)
+
+
+def start_safari(driver, url, work):
+    """Safari has no command for a page in a window of its own. It gives one, with a new profile, to WebDriver (W3C)."""
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    with open(work / "browser.log", "w") as log:
+        process = subprocess.Popen([driver, "--port", str(port)], stdout=log, stderr=log)
+
+    def ask(method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data, {"Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return json.load(answer)["value"]
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"safaridriver, {method} {path}: {error.read().decode(errors='replace')}") from None
+
+    def end():
+        process.terminate()
+        process.wait(10)
+
+    try:
+        for attempt in range(100):
+            try:
+                ask("GET", "/status")
+                break
+            except urllib.error.URLError:
+                if attempt == 99:
+                    raise
+                time.sleep(0.1)
+        # Without waiting for the page, which reports when it is done.
+        wanted = {"browserName": "safari", "pageLoadStrategy": "none"}
+        session = ask("POST", "/session", {"capabilities": {"alwaysMatch": wanted}})["sessionId"]
+        ask("POST", f"/session/{session}/url", {"url": url})
+    except BaseException:
+        end()
+        raise
+
+    def stop_safari():
+        try:
+            ask("DELETE", f"/session/{session}")
+        except (OSError, RuntimeError) as error:
+            print(f"Safari's session did not end: {error}")
+        end()
+
+    return stop_safari
 
 
 def stop(process, profile):
@@ -151,16 +215,16 @@ def run(browser, module, target, part):
     executable = executable_of(module, target)
     work = module / "build/browser"
     work.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), lambda *arguments: Handler(*arguments, directory=str(executable.parent)))
+    server = Server(("127.0.0.1", 0), lambda *arguments: Handler(*arguments, directory=str(executable.parent)))
     server.reported = threading.Event()
     server.report = None
     threading.Thread(target=server.serve_forever, daemon=True).start()
     query = {"module": executable.name} | ({"part": part} if part else {})
-    process, profile = start(browser, f"http://127.0.0.1:{server.server_port}/?{urlencode(query, quote_via=quote)}", work)
+    end = start(browser, f"http://127.0.0.1:{server.server_port}/?{urlencode(query, quote_via=quote)}", work)
     try:
         server.reported.wait(TIMEOUT)
     finally:
-        stop(process, profile)
+        end()
         server.shutdown()
     if server.report is None:
         log = (work / "browser.log").read_text(errors="replace").splitlines()[-20:]
@@ -171,7 +235,7 @@ def run(browser, module, target, part):
     found = [line.split("\t") for line in server.report.splitlines()]
     for line in found:
         if line[0] == "output":
-            print(f"[{Path(browser).name} {target}] {line[1]}")
+            print(f"[{Path(browser).name.removesuffix('driver')} {target}] {line[1]}")
     found = [("fail", "the page", *line[1:]) if line[0] == "error" else line for line in found if line[0] != "output"]
     write_junit(module, target, found)
     failed = [line for line in found if line[0] == "fail"]

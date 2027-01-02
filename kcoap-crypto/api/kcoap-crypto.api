@@ -275,8 +275,11 @@ public final class dev/kcoap/crypto/SignatureAlgorithm$Companion {
 
 public final class dev/kcoap/crypto/SoftwarePrivateKey : dev/kcoap/crypto/PrivateKey {
 	public fun <init> (Ldev/kcoap/crypto/KeyType;[B)V
+	public fun <init> (Ldev/kcoap/crypto/KeyType;[B[B)V
+	public synthetic fun <init> (Ldev/kcoap/crypto/KeyType;[B[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun destroy ()V
 	public final fun encoded ()[B
+	public final fun getPublicKey ()[B
 }
 
 public final class dev/kcoap/crypto/UnsupportedAlgorithmException : java/lang/Exception {

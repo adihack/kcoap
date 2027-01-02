@@ -22,6 +22,7 @@ import java.nio.file.StandardOpenOption.WRITE
  * `Files.readString` only with 33, so the value is read as bytes.
  */
 internal class FileSequenceNumberStore(private val directory: Path) : SequenceNumberStore {
+    private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
     private val lock = Mutex()
 
     override suspend fun load(contextName: String): Long? = lock.withLock {
@@ -40,9 +41,11 @@ internal class FileSequenceNumberStore(private val directory: Path) : SequenceNu
                     channel.force(true) // the new value is on disk
                 }
                 // Readers see the old value or the new one, never a torn one.
-                Files.move(temporary, directory.resolve("$contextName.seq"), ATOMIC_MOVE, REPLACE_EXISTING)
-                // The rename is on disk too.
-                FileChannel.open(directory, READ).use { it.force(true) }
+                val file = directory.resolve("$contextName.seq")
+                Files.move(temporary, file, ATOMIC_MOVE, REPLACE_EXISTING)
+                // The rename is on disk too. Windows cannot open a directory, so there the renamed file is forced.
+                val renamed = if (isWindows) FileChannel.open(file, WRITE) else FileChannel.open(directory, READ)
+                renamed.use { it.force(true) }
             }
         }
     }

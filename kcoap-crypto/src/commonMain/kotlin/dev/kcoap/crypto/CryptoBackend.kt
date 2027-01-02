@@ -106,7 +106,7 @@ public interface CryptoBackend {
         KeyImport.checkPublicKey(type, publicKey)
         val checked = KeyImport.privateKeyOf(type, privateKey)
         try {
-            return KeyPair(publicKey, SoftwarePrivateKey(type, checked))
+            return KeyPair(publicKey, SoftwarePrivateKey(type, checked, publicKey))
         } finally {
             checked.wipe()
         }
@@ -146,6 +146,9 @@ public interface CryptoBackend {
      * Returns false for a wrong signature, malformed ones included. Throws for a key that is none: one of the wrong
      * length, or a point that is not on the curve ([Sec1.uncompressed] checks it). An Ed25519 key of 32 bytes that
      * encodes no point either throws or verifies nothing, as the platform has it.
+     *
+     * A platform may also reject every signature over empty [data], as Safari does with Ed25519. No protocol that kcoap
+     * implements signs nothing.
      */
     public suspend fun verify(
         algorithm: SignatureAlgorithm,

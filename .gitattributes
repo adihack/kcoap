@@ -1,0 +1,5 @@
+# The same files on every system: Git for Windows would give the sources the line ends of Windows, which the tests that
+# compare files then find.
+* text=auto eol=lf
+# As the Gradle wrapper writes it.
+gradlew.bat -text

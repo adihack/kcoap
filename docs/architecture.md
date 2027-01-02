@@ -950,7 +950,7 @@ Browsers have no UDP or TCP, so `kcoap-transport-ktor` builds no web targets. A 
 out too: one js artifact serves browsers and Node.js, so socket code in it would ship to browsers
 ([target-architecture.md](target-architecture.md) §3.10). The WebSocket client's js tests run on Node.js against an
 npm `ws` server and in a headless browser against a JVM listener, and the js and wasmJs tests of every other module on
-Node.js and in headless Chrome and Firefox ([testing](testing.md#the-same-tests-on-every-target)).
+Node.js, in headless Chrome and Firefox and in Safari ([testing](testing.md#the-same-tests-on-every-target)).
 
 **Cryptography in the browser** is WebCrypto through `DefaultCryptoBackend`, plus common code. The
 backend never asks which platform it is on; it asks the provider what it has, and fills gaps with

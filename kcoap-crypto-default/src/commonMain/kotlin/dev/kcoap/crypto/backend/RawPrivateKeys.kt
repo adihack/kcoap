@@ -1,6 +1,8 @@
 package dev.kcoap.crypto.backend
 
+import dev.kcoap.common.hexToBytes
 import dev.kcoap.common.wipe
+import dev.kcoap.crypto.KeyPair
 import dev.kcoap.crypto.KeyType
 import dev.kcoap.crypto.PrivateKey
 import dev.kcoap.crypto.SoftwarePrivateKey
@@ -31,12 +33,40 @@ internal inline fun <T> PrivateKey.withRawKey(block: (raw: ByteArray) -> T): T {
     }
 }
 
+/** The public half of this key, if it is known. */
+internal val PrivateKey.publicHalf: ByteArray? get() = (this as? SoftwarePrivateKey)?.publicKey
+
 /**
- * A [SoftwarePrivateKey] of [type] holding [raw], a private key the platform has just encoded. The key keeps
- * a copy of its own, and [raw] is wiped.
+ * The pair of [publicKey] and [raw], a private key of [type] the platform has just encoded. The private key keeps a
+ * copy of its own, and [raw] is wiped.
  */
-internal fun softwareKeyOf(type: KeyType, raw: ByteArray): SoftwarePrivateKey = try {
-    SoftwarePrivateKey(type, raw)
+internal fun softwarePairOf(type: KeyType, publicKey: ByteArray, raw: ByteArray): KeyPair = try {
+    KeyPair(publicKey, SoftwarePrivateKey(type, raw, publicKey))
 } finally {
     raw.wipe()
 }
+
+/**
+ * The PKCS#8 encoding (RFC 5208) of the P-256 or P-384 private key [raw] with its public half, an uncompressed point
+ * (RFC 5915). The curve is named once, outside the inner structure: Safari refuses one that repeats it, and one without
+ * the public half. The caller wipes the result.
+ */
+internal fun pkcs8Of(type: KeyType, raw: ByteArray, publicKey: ByteArray): ByteArray {
+    val (beforePrivate, beforePublic) = when (type) {
+        KeyType.P256 -> P256_PKCS8
+        KeyType.P384 -> P384_PKCS8
+        else -> throw IllegalArgumentException("$type is not a NIST curve")
+    }
+    val encoded = ByteArray(beforePrivate.size + raw.size + beforePublic.size + publicKey.size)
+    beforePrivate.copyInto(encoded)
+    raw.copyInto(encoded, beforePrivate.size)
+    beforePublic.copyInto(encoded, beforePrivate.size + raw.size)
+    publicKey.copyInto(encoded, encoded.size - publicKey.size)
+    return encoded
+}
+
+// The DER before the private key, and between it and the public key. All lengths are fixed for a curve.
+private val P256_PKCS8 =
+    "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420".hexToBytes() to "a144034200".hexToBytes()
+private val P384_PKCS8 =
+    "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430".hexToBytes() to "a164036200".hexToBytes()

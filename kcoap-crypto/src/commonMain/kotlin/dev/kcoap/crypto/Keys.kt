@@ -2,6 +2,7 @@ package dev.kcoap.crypto
 
 import dev.kcoap.common.SecretGuard
 import dev.kcoap.common.wipe
+import kotlin.jvm.JvmOverloads
 
 /**
  * A private key, as a handle owned by a [CryptoBackend]. Protocol code never sees key material: it
@@ -35,9 +36,17 @@ public abstract class PrivateKey protected constructor(public val type: KeyType)
  * Once [destroy]ed, the key fails closed: [encoded] throws instead of handing out the overwritten bytes,
  * which would be a valid, publicly known key (an all-zero Ed25519 seed, or an X25519 scalar that clamps
  * to a fixed value).
+ *
+ * A key on an elliptic curve that a backend generated or imported also knows its [publicKey]. Give it to one that you
+ * make yourself: Safari cannot use a P-256 or P-384 key without it.
  */
-public class SoftwarePrivateKey(type: KeyType, encoded: ByteArray) : PrivateKey(type) {
+public class SoftwarePrivateKey @JvmOverloads constructor(
+    type: KeyType,
+    encoded: ByteArray,
+    publicKey: ByteArray? = null,
+) : PrivateKey(type) {
     private val material = encoded.copyOf()
+    private val publicBytes = publicKey?.copyOf()
 
     // Backends use the key while another thread may destroy it.
     private val guard = SecretGuard(material)
@@ -50,6 +59,9 @@ public class SoftwarePrivateKey(type: KeyType, encoded: ByteArray) : PrivateKey(
      */
     public fun encoded(): ByteArray =
         guard.read { material.copyOf() } ?: throw IllegalStateException("The private key was destroyed")
+
+    /** The public half in the raw encoding of the key's [KeyType], or null when whoever made this did not give it. */
+    public val publicKey: ByteArray? get() = publicBytes?.copyOf()
 
     /**
      * Overwrites the key material; [encoded] throws afterwards. A copy that another thread takes at this moment is

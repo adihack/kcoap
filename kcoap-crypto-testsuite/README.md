@@ -56,12 +56,13 @@ question twice (the answer must not change), then runs the operations the defaul
   | ChaCha20/Poly1305 | RFC 8439 §2.8.2 |
   | X25519, X448 | RFC 7748 §6.1 and §6.2 |
   | P-256 and P-384 ECDH | RFC 5903 §8.1 and §8.2: the secret is the x-coordinate of the shared point |
-  | Ed25519 | RFC 8032 §7.1 TEST 1, verified |
+  | Ed25519 | RFC 8032 §7.1 TEST 2, verified |
   | ES256, ES384 | RFC 6979 §A.2.5 and §A.2.6, the "sample" signatures with SHA-256 and SHA-384 as raw `r \|\| s`, verified |
   | ML-KEM, ML-DSA | NIST's ACVP cases (below) |
   | SHA-256, SHA-384, SHAKE256; HMAC | the FIPS 180-4 and FIPS 202 examples; RFC 4231 test case 1 |
 
-  Signatures are verified, not reproduced, since signers may hedge (Apple's CryptoKit does).
+  Signatures are verified, not reproduced, since signers may hedge (Apple's CryptoKit does). One over an empty message may be
+  rejected, as Safari does with every Ed25519 one (`CryptoBackend.verify`).
 - A no must throw `UnsupportedAlgorithmException`, never another exception and never a result.
 - SHAKE256 is a yes on every backend, since common code always computes it.
 

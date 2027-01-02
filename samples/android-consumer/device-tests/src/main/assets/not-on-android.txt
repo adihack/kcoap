@@ -9,6 +9,7 @@ dev.kcoap.coap.WriteOnlyOptionsTest runs the Kotlin compiler
 dev.kcoap.edhoc.oscore.OperatingExamplesTest#theMetricsCountRequestsRefusalsAndWhatTheServerHolds needs Micrometer, a library for servers
 dev.kcoap.edhoc.oscore.OperatingExamplesTest#requestsUnderOscoreTakeThreeQuartersOfTheEntriesFor247Seconds needs Micrometer
 dev.kcoap.crypto.MissingEngineTest takes engines away by the names that the JDK's providers have
+dev.kcoap.crypto.PublicHalfNeededTest makes a JCA provider with the constructor of Java 9, which Android does not have
 dev.kcoap.crypto.EcdsaSignatureCodecJcaTest needs the JDK's SHA256withECDSAinP1363Format
 dev.kcoap.crypto.x509.PkixDifferentialTest compares with the JDK's PKIX, of which Android has another implementation
 dev.kcoap.crypto.pq.AccumulatedVectorsJvmTest takes minutes on an emulator; AccumulatedVectorsTest has the first 100 rounds

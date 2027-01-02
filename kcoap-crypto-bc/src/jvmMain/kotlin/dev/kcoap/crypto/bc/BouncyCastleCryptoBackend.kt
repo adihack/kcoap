@@ -94,7 +94,8 @@ public class BouncyCastleCryptoBackend(
         MlDsa.of(type)?.let { dsa -> return withRandomBytes(dsa.seedLength) { seed -> dsa.generateKeyPair(seed) } }
         if (isGap(type)) {
             return withRandomBytes(type.publicKeyLength) { raw ->
-                KeyPair(ClassicalGaps.publicKeyOf(type, raw), SoftwarePrivateKey(type, raw))
+                val publicKey = ClassicalGaps.publicKeyOf(type, raw)
+                KeyPair(publicKey, SoftwarePrivateKey(type, raw, publicKey))
             }
         }
         return classical.generateKeyPair(type)

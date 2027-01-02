@@ -265,7 +265,11 @@ private class KtorTcpConnection(
     /** Closes the socket whatever is left to write, and has the system drop that too. */
     private suspend fun reset() {
         try {
-            ((socket as? Selectable)?.channel as? SocketChannel)?.setOption(StandardSocketOptions.SO_LINGER, 0)
+            val channel = (socket as? Selectable)?.channel as? SocketChannel
+            channel?.setOption(StandardSocketOptions.SO_LINGER, 0)
+            // Before ktor's coroutines end the stream, as they do when they are cancelled: after that Windows resets nothing
+            // and goes on sending what it has queued.
+            channel?.close()
         } catch (e: IOException) {
             // Closed meanwhile.
         }

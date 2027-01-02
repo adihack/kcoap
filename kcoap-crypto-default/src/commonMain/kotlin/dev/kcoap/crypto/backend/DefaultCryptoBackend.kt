@@ -223,7 +223,7 @@ public class DefaultCryptoBackend internal constructor(
         val type = privateKey.type
         return privateKey.withRawKey { raw ->
             val peer = checkedPublicKey(type, peerPublicKey)
-            val secret = using(PlatformOperation.KeyAgreement(type)) { agree(type, raw, peer) }
+            val secret = using(PlatformOperation.KeyAgreement(type)) { agree(type, raw, privateKey.publicHalf, peer) }
             // RFC 7748 §6.1, §6.2: a peer key of low order gives zeros whatever the private key, and some platforms
             // return them. A P-256 or P-384 key that passed the check has the order of the curve.
             if (type == KeyType.X25519 || type == KeyType.X448) {
@@ -236,7 +236,7 @@ public class DefaultCryptoBackend internal constructor(
     override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray): ByteArray {
         require(privateKey.type == algorithm.keyType) { "$algorithm needs a ${algorithm.keyType} key, got ${privateKey.type}" }
         return privateKey.withRawKey { raw ->
-            using(PlatformOperation.Signing(algorithm)) { signature(algorithm, raw, data) }
+            using(PlatformOperation.Signing(algorithm)) { signature(algorithm, raw, privateKey.publicHalf, data) }
         }
     }
 
@@ -334,32 +334,40 @@ public class DefaultCryptoBackend internal constructor(
     private suspend fun generate(type: KeyType): KeyPair = when (type) {
         KeyType.X25519, KeyType.X448 -> {
             val pair = platform(XDH).keyPairGenerator(type.xdhCurve()).generateKey()
-            KeyPair(
+            softwarePairOf(
+                type,
                 pair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW),
-                softwareKeyOf(type, pair.privateKey.encodeToByteArray(XDH.PrivateKey.Format.RAW)),
+                pair.privateKey.encodeToByteArray(XDH.PrivateKey.Format.RAW),
             )
         }
 
         KeyType.ED25519 -> {
             val pair = platform(EdDSA).keyPairGenerator(EdDSA.Curve.Ed25519).generateKey()
-            KeyPair(
+            softwarePairOf(
+                type,
                 pair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
-                softwareKeyOf(type, pair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)),
+                pair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW),
             )
         }
 
         KeyType.P256, KeyType.P384 -> {
             val pair = platform(ECDH).keyPairGenerator(type.ecCurve()).generateKey()
-            KeyPair(
+            softwarePairOf(
+                type,
                 pair.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
-                softwareKeyOf(type, pair.privateKey.encodeToByteArray(EC.PrivateKey.Format.RAW)),
+                pair.privateKey.encodeToByteArray(EC.PrivateKey.Format.RAW),
             )
         }
 
         else -> throw UnsupportedAlgorithmException(type.name)
     }
 
-    private suspend fun agree(type: KeyType, raw: ByteArray, peerPublicKey: ByteArray): ByteArray = when (type) {
+    private suspend fun agree(
+        type: KeyType,
+        raw: ByteArray,
+        publicKey: ByteArray?,
+        peerPublicKey: ByteArray,
+    ): ByteArray = when (type) {
         KeyType.X25519, KeyType.X448 -> {
             val xdh = platform(XDH)
             val own = xdh.privateKeyDecoder(type.xdhCurve()).decodeFromByteArray(XDH.PrivateKey.Format.RAW, raw)
@@ -369,7 +377,7 @@ public class DefaultCryptoBackend internal constructor(
 
         KeyType.P256, KeyType.P384 -> {
             val ecdh = platform(ECDH)
-            val own = ecdh.privateKeyDecoder(type.ecCurve()).decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
+            val own = ecPrivateKey(ecdh, type, raw, publicKey)
             val peer = ecdh.publicKeyDecoder(type.ecCurve()).decodeFromByteArray(EC.PublicKey.Format.RAW, peerPublicKey)
             own.sharedSecretGenerator().generateSharedSecretToByteArray(peer)
         }
@@ -377,22 +385,49 @@ public class DefaultCryptoBackend internal constructor(
         else -> throw UnsupportedAlgorithmException(type.name)
     }
 
-    private suspend fun signature(algorithm: SignatureAlgorithm, raw: ByteArray, data: ByteArray): ByteArray =
-        when (algorithm) {
-            SignatureAlgorithm.EDDSA ->
-                platform(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArray(EdDSA.PrivateKey.Format.RAW, raw)
-                    .signatureGenerator()
-                    .generateSignature(data)
+    private suspend fun signature(
+        algorithm: SignatureAlgorithm,
+        raw: ByteArray,
+        publicKey: ByteArray?,
+        data: ByteArray,
+    ): ByteArray = when (algorithm) {
+        SignatureAlgorithm.EDDSA ->
+            platform(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArray(EdDSA.PrivateKey.Format.RAW, raw)
+                .signatureGenerator()
+                .generateSignature(data)
 
-            SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
-                platform(ECDSA).privateKeyDecoder(algorithm.keyType.ecCurve())
-                    .decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
-                    .signatureGenerator(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
-                    .generateSignature(data)
+        SignatureAlgorithm.ES256, SignatureAlgorithm.ES384 ->
+            ecPrivateKey(platform(ECDSA), algorithm.keyType, raw, publicKey)
+                .signatureGenerator(algorithm.ecdsaDigest(), ECDSA.SignatureFormat.RAW)
+                .generateSignature(data)
 
-            else -> throw UnsupportedAlgorithmException(algorithm.name)
+        else -> throw UnsupportedAlgorithmException(algorithm.name)
+    }
+
+    /**
+     * The P-256 or P-384 private key [raw] as a key of [ec]. WebKit imports none without its public half, so what the
+     * platform refuses is tried once more together with [publicKey], if that is known.
+     */
+    private suspend fun <P : EC.PublicKey, K : EC.PrivateKey<P>> ecPrivateKey(
+        ec: EC<P, K, *>,
+        type: KeyType,
+        raw: ByteArray,
+        publicKey: ByteArray?,
+    ): K {
+        val decoder = ec.privateKeyDecoder(type.ecCurve())
+        return try {
+            decoder.decodeFromByteArray(EC.PrivateKey.Format.RAW, raw)
+        } catch (e: Throwable) {
+            if (publicKey == null || !isPlatformFailure(e)) throw e
+            val withPublicKey = pkcs8Of(type, raw, checkedPublicKey(type, publicKey))
+            try {
+                decoder.decodeFromByteArray(EC.PrivateKey.Format.DER, withPublicKey)
+            } finally {
+                withPublicKey.wipe()
+            }
         }
+    }
 
     private suspend fun verifier(algorithm: SignatureAlgorithm, publicKey: ByteArray): SignatureVerifier =
         when (algorithm) {
@@ -490,7 +525,7 @@ public class DefaultCryptoBackend internal constructor(
             override val algorithm: String get() = type.name
 
             override suspend fun rehearse(backend: DefaultCryptoBackend) {
-                backend.withFreshKey(type) { raw, publicKey -> backend.agree(type, raw, publicKey).wipe() }
+                backend.withFreshKey(type) { raw, publicKey -> backend.agree(type, raw, publicKey, publicKey).wipe() }
             }
         }
 
@@ -499,7 +534,7 @@ public class DefaultCryptoBackend internal constructor(
 
             override suspend fun rehearse(backend: DefaultCryptoBackend) {
                 backend.withFreshKey(signature.keyType) { raw, publicKey ->
-                    val signed = backend.signature(signature, raw, MESSAGE)
+                    val signed = backend.signature(signature, raw, publicKey, MESSAGE)
                     check(backend.verifier(signature, publicKey).tryVerifySignature(MESSAGE, signed)) {
                         "$signature does not verify its own signature"
                     }
