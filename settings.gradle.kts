@@ -47,6 +47,9 @@ include(
     ":kcoap-crypto-bc",
     // Core. Post-quantum backend in common Kotlin: ML-KEM (FIPS 203) and ML-DSA (FIPS 204) on every target.
     ":kcoap-crypto-pq",
+    // Adapter, UNIVERSAL. Private keys that stay in a key store: Android KeyStore and PKCS#11 through JCA, Apple's SecKey
+    // (Secure Enclave, Keychain), WebCrypto keys that are not extractable.
+    ":kcoap-crypto-keystore",
     // Support, UNIVERSAL, common code only (kcoap.core). The conformance suites every CryptoBackend's tests
     // extend: the supports invariant, NIST's ACVP ML-KEM and ML-DSA vectors, a capability report per target.
     ":kcoap-crypto-testsuite",

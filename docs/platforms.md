@@ -43,7 +43,7 @@ would ship to browsers.
 
 | Tier | Targets | Modules |
 |---|---|---|
-| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-crypto-pq, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
+| UNIVERSAL | every target above | the cores (kcoap-common, kcoap-crypto, kcoap-cbor, kcoap-cose, kcoap-transport, kcoap-coap-message, kcoap-coap, kcoap-oscore, kcoap-edhoc, kcoap-edhoc-oscore), kcoap-crypto-default, kcoap-crypto-pq, kcoap-crypto-keystore, kcoap-transport-ktor-websocket, kcoap-testkit, kcoap-crypto-testsuite |
 | SOCKETS | `jvm`, the Apple targets, `linuxX64`, `linuxArm64`; not `js` or `wasmJs` | kcoap-transport-ktor (UDP, TCP, and on the JVM and Android `coaps+tcp`, client and server), kcoap-transport-ktor-websocket-server |
 | JVM_LIBRARY | `jvm` | kcoap-crypto-bc |
 

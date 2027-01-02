@@ -55,35 +55,10 @@ same way with every backend on every platform:
 ## Keys in a key store
 
 Android KeyStore, the Secure Enclave, a PKCS#11 token or a non-extractable WebCrypto key hold private keys
-that never leave them. Such a store plugs in as a decorator of a software backend that overrides only the
-private-key operations, and the same decorator then serves EDHOC (`LocalCredential`) and DTLS
-(`DtlsLocalCredential`):
-
-```kotlin
-class KeyStoreKey(type: KeyType, val alias: String, private val store: PlatformKeyStore) : PrivateKey(type) {
-    // Release the handle and delete the entry if the key was ephemeral. destroy() must not throw:
-    // Android's KeyStore.deleteEntry can, so the failure is caught and reported here.
-    override fun destroy() {
-        try {
-            store.delete(alias)
-        } catch (e: Exception) {
-            log.warn(e) { "Key-store entry $alias was not deleted" }   // a kcoap or application logger
-        }
-    }
-}
-
-class KeyStoreBackend(
-    private val software: CryptoBackend,
-    private val store: PlatformKeyStore,              // the application's wrapper around the platform API
-) : CryptoBackend by software {
-    override suspend fun sign(algorithm: SignatureAlgorithm, privateKey: PrivateKey, data: ByteArray): ByteArray =
-        if (privateKey !is KeyStoreKey) software.sign(algorithm, privateKey, data)
-        // The store signs in DER, as JCA and SecKey do; COSE and the SPI want raw r || s.
-        else EcdsaSignatureCodec.fromDer(algorithm, store.sign(privateKey.alias, data)) ?: error("Malformed signature")
-    // The same for keyAgreement and decapsulate. Override supports(...) with static answers: a probe
-    // could create a persistent key or prompt for a biometric.
-}
-```
+that never leave them. [`kcoap-crypto-keystore`](../kcoap-crypto-keystore/README.md) has them all: a decorator of a software
+backend that sends the operations with a stored key to its store, and a class per platform for the key. An application adds a
+store of its own with one more subclass. The same backend then serves EDHOC (`LocalCredential`) and DTLS
+(`DtlsLocalCredential`).
 
 Protocol code calls `PrivateKey.destroy()` on the keys it owns, such as EDHOC's ephemeral keys (RFC 9528
 §9.8), whatever kind of handle they are; a software key overwrites its bytes and fails closed afterwards.

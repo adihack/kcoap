@@ -128,9 +128,13 @@ libedhoc, post-quantum suite included. EDHOC over CoAP and the EDHOC + OSCORE re
 run against aiocoap and Eclipse Californium. `ImpairedPathInteropTest` puts a relay between the peers that loses,
 duplicates, delays and reorders datagrams, drawn from a seed. See `interop/README.md`.
 
+`SoftHsmInteropTest` of kcoap-crypto-keystore signs and agrees on secrets with keys in a PKCS#11 token, SoftHSM 2. A token's
+library runs inside the process, where no container helps, so this one needs the package `softhsm2` on the machine.
+
 Whether a missing Docker or image counts is a Gradle property:
 
-- By default (`-Pkcoap.interop=optional`) the tests skip themselves, so `./gradlew check` works on any machine.
+- By default (`-Pkcoap.interop=optional`) the tests skip themselves without Docker or SoftHSM, so `./gradlew check` works
+  on any machine.
 - With `-Pkcoap.interop=required` a cross-test that did not run fails the build, which lists it and why it did not
   run. `scripts/test interop` sets it, and fails before the tests when Docker does not answer or an image does not
   build, and after them when none ran. CI and releases use that script, so a green interop job means every
@@ -156,9 +160,9 @@ the job's summary page:
 | Suite | Runs | Needs |
 |---|---|---|
 | `scripts/test unit` | levels 1–3 on every target the host builds (`allTests`): JVM, `linuxX64`, `js` and `wasmJs` on Node.js, and the Apple targets on macOS; then the [build checks](#build-checks) | a JDK |
-| `scripts/test interop` | level 4, with every cross-test required to run | Docker |
+| `scripts/test interop` | level 4, with every cross-test required to run | Docker, and the package `softhsm2` |
 | `scripts/test interop-strict` | one cross-test without its image, which must fail | Docker |
-| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required |
+| `scripts/test coverage` | every JVM test, the Kover HTML and XML reports, and the coverage floors | Docker for the interop share, which is skipped without it and otherwise required; then `softhsm2` too |
 | `scripts/test apple` | the common tests on `macosArm64` and `iosSimulatorArm64`, and `checkKotlinAbi` with natively built Apple klibs | macOS with Xcode |
 | `scripts/test linux-arm64 [part of a name]` | the common tests as programs for 64-bit ARM Linux, [on an ARM machine or in an emulator](#on-arm-linux) | on x64 Linux a JDK; on ARM Linux the linked programs |
 | `scripts/test swift` | the Swift smoke test ([kcoap-swift-smoke](../kcoap-swift-smoke/README.md)): links the `KcoapSmoke` framework for macOS, compiles `SwiftSmoke.swift` against it with `xcrun swiftc` and runs it | macOS with Xcode |

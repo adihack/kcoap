@@ -15,6 +15,7 @@ package dev.kcoap.common
  * | kcoap-cbor | `CborException` (RFC 8949), also for malformed COSE structures (RFC 9052) |
  * | kcoap-cose | `CoseException`, with its `Reason`, for a COSE message that does not verify (RFC 9052) |
  * | kcoap-crypto | `CertificateFormatException` (RFC 5280 §4.1) |
+ * | kcoap-crypto-keystore | `StoredKeyException`, for a key store that does not do its part |
  *
  * Catching `KcoapException` handles every such failure of any kcoap call at once; catching the subtype handles
  * those of one protocol. The signals of the SPIs between the layers stay outside this root, since each layer

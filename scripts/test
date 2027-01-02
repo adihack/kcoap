@@ -9,8 +9,8 @@
 #                           checkAndroidApiDependencies on the libraries behind them (against a baseline)
 #                           and verifyBomConstraints (kcoap-bom constrains exactly the published modules)
 #   scripts/test interop    the cross-tests against libcoap, libedhoc, aiocoap and Californium (builds their
-#                           Docker images); fails when Docker is missing, an image does not build or a
-#                           cross-test is skipped
+#                           Docker images) and a PKCS#11 token (the package softhsm2); fails when Docker is
+#                           missing, an image does not build or a cross-test is skipped
 #   scripts/test interop-strict
 #                           checks that promise: a cross-test without its image must fail
 #   scripts/test coverage   unit and interop tests with the Kover reports and the coverage floors; without
@@ -94,7 +94,7 @@ interop() {
     require_tests=--require-tests
     forget_jvm_results
     build_images
-    say "Interop tests against libcoap, libedhoc, aiocoap and Californium"
+    say "Interop tests against libcoap, libedhoc, aiocoap, Californium and SoftHSM"
     gradle jvmTest -Pkcoap.tests=interop -Pkcoap.interop=required --continue "$@"
 }
 

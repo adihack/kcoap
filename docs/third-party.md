@@ -36,7 +36,7 @@ means the JVM (Android included), `iosArm64`, `iosSimulatorArm64`, `macosArm64`,
 | Module | Targets | Third-party libraries it depends on directly |
 |---|---|---|
 | `kcoap-common`, `kcoap-crypto`, `kcoap-cbor`, `kcoap-cose`, `kcoap-transport`, `kcoap-coap-message`, `kcoap-edhoc`, `kcoap-crypto-pq` | all | the Kotlin standard library only |
-| `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc-oscore`, `kcoap-testkit` | all | kotlinx-coroutines-core |
+| `kcoap-coap`, `kcoap-oscore`, `kcoap-edhoc-oscore`, `kcoap-testkit`, `kcoap-crypto-keystore` | all | kotlinx-coroutines-core |
 | `kcoap-crypto-default` | all | cryptography-kotlin (`cryptography-core`, `cryptography-provider-optimal`), kotlinx-coroutines-core |
 | `kcoap-crypto-bc` | JVM | Bouncy Castle (`bcprov-jdk18on`) |
 | `kcoap-crypto-testsuite` | all | kotlin-test (`kotlin-test-junit5` on the JVM), kotlinx-coroutines-test |

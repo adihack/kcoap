@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -32,8 +33,19 @@ import kotlin.test.assertTrue
 class FileSequenceNumberStoreTest {
     private val directory: Path = createTempDirectory("kcoap-sequence-numbers")
 
+    /** Windows may hold the files of a killed process a moment longer than the process lives, so this tries again. */
     @AfterTest
-    fun deleteFiles() = directory.deleteRecursively()
+    fun deleteFiles() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (true) {
+            try {
+                return directory.deleteRecursively()
+            } catch (e: IOException) {
+                if (System.nanoTime() > deadline) throw e
+                Thread.sleep(50)
+            }
+        }
+    }
 
     @Test
     fun theReadmeAndTheAndroidSampleHaveTheStoreTestedHere() {
