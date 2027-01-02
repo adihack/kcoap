@@ -26,7 +26,7 @@ class TransportTypesTest {
         val error = SessionEndedException(secure, SessionEndReason.TIMEOUT)
         assertEquals(SessionEndReason.TIMEOUT, error.reason)
         assertSame(secure, error.endpoint)
-        assertEquals("DTLS session ended (TIMEOUT): Secure(9, epoch=1, via=Udp(host=192.0.2.1, port=5683), RAW_PUBLIC_KEY)", error.message)
+        assertEquals("Session ended (TIMEOUT): Secure(9, epoch=1, via=Udp(host=192.0.2.1, port=5683), RAW_PUBLIC_KEY)", error.message)
     }
 
     @Test

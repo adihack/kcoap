@@ -47,8 +47,8 @@ internal class QBlockWire(
 
     private val clientAddress = Endpoint.Udp("192.0.2.2", 40000)
     private val serverAddress = Endpoint.Udp("192.0.2.1", 5683)
-    private val clientMessaging = UdpMessaging(parameters, 1152, null, FixedRandom)
-    private val serverMessaging = UdpMessaging(parameters, 1152, null, FixedRandom)
+    private val clientMessaging = UdpMessaging(parameters, { 1152 }, null, FixedRandom)
+    private val serverMessaging = UdpMessaging(parameters, { 1152 }, null, FixedRandom)
 
     /** Messages on their way, delivered in order by [pump]. */
     private val inFlight = ArrayDeque<() -> Unit>()

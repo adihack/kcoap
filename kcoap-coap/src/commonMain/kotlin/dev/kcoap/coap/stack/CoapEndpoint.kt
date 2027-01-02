@@ -717,6 +717,9 @@ public class CoapEndpoint private constructor(
     /** Exchanges in the registry, for tests. */
     internal suspend fun exchangeCount(): Int = lock.withLock { exchanges.size }
 
+    /** The links that [DatagramLink] keeps for requests in progress, for tests. */
+    internal suspend fun datagramLinkCount(): Int = datagram?.linkCount() ?: 0
+
     /** What the datagram messaging layer keeps, for tests; null without a datagram transport. */
     internal suspend fun messagingSizes(): UdpMessaging.Sizes? = datagram?.sizes()
 
@@ -842,22 +845,24 @@ public class CoapEndpoint private constructor(
      */
     internal suspend fun onRequest(link: PeerLink, message: CoapMessage, sequence: Long = -1) {
         val request = InboundRequest(link, message, sequence)
-        val handler = requestHandler.load()
-        if (handler == null) {
-            if (link.capabilities.hasReset) {
-                request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
-            } else {
-                try {
-                    request.refuse(CoapMessage.response(message, CoapCode.NOT_IMPLEMENTED))
-                } catch (thrown: Throwable) {
-                    val e = failureOf(thrown)
-                    // Only a peer whose CSM allows no message at all does not take this one (RFC 8323 §5.3.1).
-                    log.debug { "Could not answer a request from ${request.peer} with 5.01: ${e.message}" }
-                }
-            }
-            return
+        var isRunning = false
+        try {
+            val handler = requestHandler.load()
+            if (handler == null) refuseWithoutServer(request) else isRunning = launchHandler(handler, request)
+        } finally {
+            if (!isRunning) link.requestDone()
         }
-        launchHandler(handler, request)
+    }
+
+    private suspend fun refuseWithoutServer(request: InboundRequest) {
+        if (request.link.capabilities.hasReset) return request.reject(EndpointEvent.MessageRejected.Reason.NO_SERVER)
+        try {
+            request.refuse(CoapMessage.response(request.message, CoapCode.NOT_IMPLEMENTED))
+        } catch (thrown: Throwable) {
+            val e = failureOf(thrown)
+            // Only a peer whose CSM allows no message at all does not take this one (RFC 8323 §5.3.1).
+            log.debug { "Could not answer a request from ${request.peer} with 5.01: ${e.message}" }
+        }
     }
 
     /**
@@ -865,16 +870,18 @@ public class CoapEndpoint private constructor(
      * [CoapEndpointConfig.maxConcurrentRequests] run, and fewer than
      * [CoapEndpointConfig.maxConcurrentRequestsPerConnection] for its connection; otherwise the request is refused
      * at once, so neither the receive loop nor the reader of a connection ever waits for a handler. Nor does a reader
-     * wait to send the refusal ([ConnectionDriver.refuse]).
+     * wait to send the refusal ([ConnectionDriver.refuse]). Returns whether it runs, and [PeerLink.requestDone] follows.
      */
-    private suspend fun launchHandler(handler: RequestHandler, request: InboundRequest) {
+    private suspend fun launchHandler(handler: RequestHandler, request: InboundRequest): Boolean {
         if (!handlerPermits.tryAcquire()) {
-            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS)
+            refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS)
+            return false
         }
         val linkPermits = request.link.handlerPermits
         if (linkPermits?.tryAcquire() == false) {
             handlerPermits.release()
-            return refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS_PER_CONNECTION)
+            refuseOverloaded(request, EndpointEvent.LimitReached.Limit.CONCURRENT_REQUESTS_PER_CONNECTION)
+            return false
         }
         var ran = false
         val job = scope.launch(handler.context + CoroutineName("coap-request")) {
@@ -892,8 +899,10 @@ public class CoapEndpoint private constructor(
         job.invokeOnCompletion {
             handlerPermits.release()
             linkPermits?.release()
+            request.link.requestDone()
             if (!ran) launchGuarded("answer a request whose handler never ran") { answerAbandoned(request) }
         }
+        return true
     }
 
     /**

@@ -194,7 +194,10 @@ public sealed interface EndpointEvent {
             "ResponseRejected(peer=$peer, reason=$reason" + (detail?.let { ", detail=$it" } ?: "") + ")"
     }
 
-    /** The DTLS session to [peer] ended for [reason]; its exchanges and observations were failed (RFC 7252 §9.1.1). */
+    /**
+     * The DTLS session to [peer] ended for [reason], or its link, where the transport says so
+     * ([dev.kcoap.transport.DatagramEvent.SessionEnded]); its exchanges and observations were failed (RFC 7252 §9.1.1).
+     */
     public class SessionEnded internal constructor(
         override val peer: Endpoint,
         public val reason: SessionEndReason,

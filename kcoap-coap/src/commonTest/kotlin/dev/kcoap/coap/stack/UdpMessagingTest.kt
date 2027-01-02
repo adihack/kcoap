@@ -50,7 +50,7 @@ class UdpMessagingTest {
         maxReservedMessageIds: Int = Int.MAX_VALUE,
         maxReservedMessageIdsPerPeer: Int = 0x10000,
     ) = UdpMessaging(
-        parameters, maxDatagramSize, separateResponseDelay, random, interceptors,
+        parameters, { maxDatagramSize }, separateResponseDelay, random, interceptors,
         maxDeduplicationEntries = maxDeduplicationEntries, maxPerPeer = maxPerPeer,
         maxDeduplicationEntriesPerPeer = maxDeduplicationEntriesPerPeer, maxTransmissions = maxTransmissions,
         maxReservedMessageIds = maxReservedMessageIds, maxReservedMessageIdsPerPeer = maxReservedMessageIdsPerPeer,
@@ -276,7 +276,7 @@ class UdpMessagingTest {
     fun rfc768ADatagramFromSourcePort0IsDroppedUnansweredAndLoggedOnceAtDebug() {
         val records = mutableListOf<LogRecord>()
         val logs = LoggerFactory(LogConfig.build { level = LogLevel.DEBUG; sink = LogSink { records += it } })
-        val messaging = UdpMessaging(params, 1152, 1.seconds, FixedRandom(0.0), loggerFactory = logs)
+        val messaging = UdpMessaging(params, { 1152 }, 1.seconds, FixedRandom(0.0), loggerFactory = logs)
         val portZero = Endpoint.Udp("192.0.2.9", 0)
 
         // A ping, a request and a malformed Confirmable message would each be answered (RFC 7252 §4.2, §4.3).

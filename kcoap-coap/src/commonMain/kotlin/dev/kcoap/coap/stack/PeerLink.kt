@@ -40,13 +40,16 @@ internal interface PeerLink {
     val isFromPeer: Boolean get() = capabilities.verifiesAddress || peerIdentity != PeerIdentity.None
 
     /**
-     * Whether the link is over for good: its connection closed (RFC 8323 §7.4), or its DTLS session ended (RFC 7252
-     * §9.1.1); plain datagrams have nothing that ends. Set before the endpoint drops what was bound to the link
+     * Whether the link is over for good: its connection closed (RFC 8323 §7.4), its DTLS session ended (RFC 7252
+     * §9.1.1), or the datagram transport said that the peer is gone, which one for UDP never does. Set before the endpoint drops what was bound to the link
      * ([RequestHandler.onSessionEnded]). Whoever binds something to a link asks under the lock under which that is
      * dropped, or once it is bound: then one of the two sees the other. Known of the link that a request came on
-     * ([InboundRequest.link]); [DatagramLink.to] makes links that do not hear of the end of their session.
+     * ([InboundRequest.link]) until its handler ends; [DatagramLink.to] makes links that do not hear of the end.
      */
     val hasEnded: Boolean
+
+    /** The handler of a request that came on this link has ended, or none ran; called once for each request. */
+    fun requestDone() {}
 
     /**
      * One permit per request handler that may run for this link at once, out of the endpoint's; null where only the

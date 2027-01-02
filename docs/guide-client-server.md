@@ -237,7 +237,7 @@ than GET or FETCH.
 | `TRANSMISSION_TIMEOUT`, `RESPONSE_TIMEOUT`, `RESET` | The peer did not acknowledge, did not answer in time, or refused | Retry later; check the address |
 | `RESPONSE_TIMEOUT` with a `MessageSecurityException` as `cause` | Responses came, but none verified, and RFC 8613 §8.4 drops those; the message says how many | Re-establish the context (run EDHOC), as for `UNVERIFIED_RESPONSE` |
 | `RESPONSE_TIMEOUT` with another `cause` | The security layer itself failed on the response, which is logged at ERROR | A fault on this side: fix what the cause names, such as a key store |
-| `SESSION_ENDED`, `CONNECTION_CLOSED` | The DTLS session or the connection ended, or the connection could not be opened: nobody listens on the port, or TLS does not accept the server's certificate or name | The next request opens a new one. When none could be opened, look at the message and `cause` first |
+| `SESSION_ENDED`, `CONNECTION_CLOSED` | The peer is gone: its DTLS session, its link or its connection ended, or the connection could not be opened: nobody listens on the port, or TLS does not accept the server's certificate or name | The next request opens a new one. When none could be opened, look at the message and `cause` first |
 | `BAD_RESPONSE`, `BLOCKWISE_FAILED` | The response broke the protocol, or a body could not be assembled | Report it; retrying rarely helps |
 | `MESSAGE_TOO_LARGE`, `IDENTIFIERS_EXHAUSTED` | A size limit, or a bound on exchanges or Message IDs (see [Limits](#limits-under-load)), was reached | Smaller bodies, fewer requests in flight |
 | `SECURITY` | Message security could not protect the request; nothing was sent | Fix the context or install a protection (run EDHOC) |
@@ -624,6 +624,69 @@ fun secureClient(scope: CoroutineScope, serverCa: X509Certificate, keyStore: Key
   refused, or the alert the server sent. On the server, the logger of the transport says it at DEBUG.
 
 What TLS each runtime has is in [platforms.md](platforms.md#tls-support-per-runtime).
+
+## Over a link of your own
+
+CoAP needs no IP network. Whatever carries packets of some dozen bytes to a peer and back can be a `DatagramTransport`:
+a BLE connection, a serial line with framing, a radio. Packets may get lost or come twice, as on UDP. A peer is an
+`Endpoint.Opaque`, with the name of the link and an address that means something to the transport:
+
+```kotlin
+/** What the application has: packets to and from devices, and the news that one of them is out of reach. */
+interface Radio {
+    class News(val device: String, val packet: ByteArray?)
+
+    suspend fun news(): News // fails when the radio is off
+    suspend fun write(device: String, packet: ByteArray)
+    fun packetSize(device: String): Int // as agreed with the device
+    fun stop()
+}
+
+class RadioTransport(private val radio: Radio) : DatagramTransport {
+    override val maxDatagramSize: Int = 128 // what every device takes
+
+    override fun maxDatagramSize(to: Endpoint): Int =
+        if (to is Endpoint.Opaque) radio.packetSize(to.address) else maxDatagramSize
+
+    override suspend fun send(to: Endpoint, datagram: ByteArray) {
+        require(to is Endpoint.Opaque) { "$to is not reached by radio" }
+        radio.write(to.address, datagram)
+    }
+
+    override suspend fun receive(): DatagramEvent {
+        val news = radio.news()
+        val device = Endpoint.Opaque("radio", news.device)
+        return news.packet?.let { DatagramEvent.Received(device, it) }
+            ?: DatagramEvent.SessionEnded(device, SessionEndReason.TIMEOUT)
+    }
+
+    override suspend fun close() = radio.stop()
+}
+
+/** One server for the devices on the network and those on the radio. */
+suspend fun hub(scope: CoroutineScope, port: Int, radio: Radio): CoapServer {
+    val udp = KtorUdpTransport.bind("127.0.0.1", port)
+    val transport = CombinedTransport(udp, links = mapOf("radio" to RadioTransport(radio)))
+    return CoapServer(transport, scope) { resource("time") { get { CoapResponse.content("12:00") } } }
+}
+
+/** A client for `coap://lamp-7/…`, where the host is the name of a device. */
+fun radioClient(scope: CoroutineScope, radio: Radio): CoapClient {
+    val config = CoapClientConfig { resolver = EndpointResolver { uri -> Endpoint.Opaque("radio", uri.host) } }
+    return CoapClient(RadioTransport(radio), scope, config)
+}
+```
+
+- **`SessionEnded` says that a peer is gone.** What is in progress with it fails at once with `SESSION_ENDED`, instead of
+  after a minute and a half of retransmissions, its observations end, and the other peers notice nothing. Report it
+  before the first packet of the peer's next connection. Without it all of this ends by its timeouts, as over UDP.
+- **Blocks follow the packet size of each peer**, `maxDatagramSize(to)`. CoAP's own header and options take 20 to 50
+  bytes of a packet and OSCORE about 20 more, and a block has at least 16. Smaller packets need segmentation below.
+- **OSCORE contexts stay** when a peer is gone, as they do not depend on a connection: a device that is back goes on
+  with its keys. A handshake of EDHOC that waits for its last message can be dropped with
+  `EdhocServer.forgetPendingSessions(peer)`.
+- **A `CombinedTransport`** makes one endpoint of several links. It fails as a whole when one of them fails, so put a
+  `ReopeningTransport` around a link that can be switched off.
 
 ## A proxy for other servers
 

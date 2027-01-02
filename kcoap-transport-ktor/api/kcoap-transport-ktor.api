@@ -70,6 +70,7 @@ public final class dev/kcoap/transport/ktor/KtorUdpTransport : dev/kcoap/transpo
 	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getLocalEndpoint ()Ldev/kcoap/transport/Endpoint$Udp;
 	public fun getMaxDatagramSize ()I
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;

@@ -79,8 +79,8 @@ public final class dev/kcoap/transport/DatagramEvent$Received : dev/kcoap/transp
 }
 
 public final class dev/kcoap/transport/DatagramEvent$SessionEnded : dev/kcoap/transport/DatagramEvent {
-	public fun <init> (Ldev/kcoap/transport/Endpoint$Secure;Ldev/kcoap/transport/SessionEndReason;)V
-	public final fun getEndpoint ()Ldev/kcoap/transport/Endpoint$Secure;
+	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/transport/SessionEndReason;)V
+	public final fun getEndpoint ()Ldev/kcoap/transport/Endpoint;
 	public final fun getReason ()Ldev/kcoap/transport/SessionEndReason;
 }
 
@@ -92,8 +92,13 @@ public abstract interface class dev/kcoap/transport/DatagramSecurity {
 public abstract interface class dev/kcoap/transport/DatagramTransport {
 	public abstract fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getMaxDatagramSize ()I
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public abstract fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class dev/kcoap/transport/DatagramTransport$DefaultImpls {
+	public static fun maxDatagramSize (Ldev/kcoap/transport/DatagramTransport;Ldev/kcoap/transport/Endpoint;)I
 }
 
 public abstract interface class dev/kcoap/transport/Endpoint {
@@ -238,8 +243,8 @@ public final class dev/kcoap/transport/SessionEndReason : java/lang/Enum {
 }
 
 public final class dev/kcoap/transport/SessionEndedException : java/lang/Exception {
-	public fun <init> (Ldev/kcoap/transport/Endpoint$Secure;Ldev/kcoap/transport/SessionEndReason;)V
-	public final fun getEndpoint ()Ldev/kcoap/transport/Endpoint$Secure;
+	public fun <init> (Ldev/kcoap/transport/Endpoint;Ldev/kcoap/transport/SessionEndReason;)V
+	public final fun getEndpoint ()Ldev/kcoap/transport/Endpoint;
 	public final fun getReason ()Ldev/kcoap/transport/SessionEndReason;
 }
 

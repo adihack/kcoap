@@ -12,6 +12,10 @@ import dev.kcoap.transport.PeerIdentity
 import dev.kcoap.transport.SessionEndReason
 import dev.kcoap.transport.SessionEndedException
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.decrementAndFetch
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -36,10 +40,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Everything RFC 7252 adds below the exchange layer stays here: message types and Message IDs, ACKs and
  * Resets, retransmission, deduplication, NSTART and the [BodyLease]s of Non-confirmable Q-Block bodies
- * (RFC 9177 §7.2), and the end of a DTLS session (§9.1.1). The endpoint's closed state is checked under this
+ * (RFC 9177 §7.2), and the end of a DTLS session or of a peer's link (§9.1.1). The endpoint's closed state is checked under this
  * lock before anything new is sent, and [close] fails what is in progress, so nothing new goes out after the
  * endpoint's terminal transition.
  */
+@OptIn(ExperimentalAtomicApi::class)
 internal class DatagramLink(
     val transport: DatagramTransport,
     private val endpoint: CoapEndpoint,
@@ -51,7 +56,7 @@ internal class DatagramLink(
     private val lock = Mutex()
     private val messaging = UdpMessaging(
         config.parameters,
-        transport.maxDatagramSize,
+        transport::maxDatagramSize,
         config.separateResponseDelay,
         config.random,
         config.interceptors,
@@ -66,11 +71,13 @@ internal class DatagramLink(
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
     /**
-     * The links of the DTLS sessions that sent requests, each until its session ends, so that a request in progress can
-     * tell ([PeerLink.hasEnded]); the endpoint of a session never comes back. The transport reports the end of every
-     * session ([DatagramEvent.SessionEnded]), so these are never more than it holds itself. Under [lock].
+     * The links of the peers with requests in progress, which all requests of a peer share until it is gone, so that each
+     * can tell ([PeerLink.hasEnded]), and is not taken for one of the peer that comes back at the same endpoint. Those
+     * whose requests are done stay until there are [sweepAt] links, so these are never more than twice the requests in
+     * progress, or [MIN_SWEEP]. Under [lock].
      */
-    private val sessions = HashMap<Endpoint, Peer>()
+    private val links = HashMap<Endpoint, Peer>()
+    private var sweepAt = MIN_SWEEP
 
     /**
      * What [messaging] keeps, for [CoapEndpoint.stats]: written under [lock] after every step of the state machine,
@@ -89,9 +96,10 @@ internal class DatagramLink(
         private set
 
     /** What one datagram may be (RFC 7252 §4.6): the transport's datagram size, in the UDP framing. */
-    val limits: MessageLimits = MessageLimits(
-        transport.maxDatagramSize, UdpMessageCodec, allowsBert = false, isReliable = false, config.maxUnfragmentedSize,
-    )
+    private val limits = limits(transport.maxDatagramSize)
+
+    private fun limits(size: Int) =
+        MessageLimits(size, UdpMessageCodec, allowsBert = false, isReliable = false, config.maxUnfragmentedSize)
 
     /** The link to [peer] over this transport. Links to one peer are equal, so they match the same exchanges. */
     fun to(peer: Endpoint): PeerLink = Peer(peer)
@@ -216,18 +224,22 @@ internal class DatagramLink(
     /** Body leases that hold a slot or wait for one, for tests. */
     suspend fun leaseCount(): Int = lock.withLock { messaging.leaseCount }
 
+    /** How many [links] are kept, for tests. */
+    suspend fun linkCount(): Int = lock.withLock { links.size }
+
     /** What the messaging layer keeps, for tests. */
     suspend fun sizes(): UdpMessaging.Sizes = lock.withLock { messaging.sizes }
 
     // ---------------------------------------------------------------- answering what arrived
 
     /**
-     * Answers the request [requestMessageId] from [peer], which arrived as [requestType]: piggybacked if still
+     * Answers the request [requestMessageId] on [link], which arrived as [requestType]: piggybacked if still
      * possible, else separately as [separateType] (Confirmable requests only); returns the transmission of a
-     * separate response. [repeatable] says that nothing acted on the request ([UdpMessaging.respond]).
+     * separate response. [repeatable] says that nothing acted on the request ([UdpMessaging.respond]). Nothing once the
+     * link has ended.
      */
-    suspend fun respond(
-        peer: Endpoint,
+    private suspend fun respond(
+        link: Peer,
         requestMessageId: Int,
         requestType: CoapMessageType,
         response: CoapMessage,
@@ -236,30 +248,47 @@ internal class DatagramLink(
         repeatable: Boolean = false,
         verified: Boolean = false,
     ): Transmission? = withMessaging { now ->
-        respond(now, peer, requestMessageId, requestType, response, owner, separateType, repeatable, verified)
-    }
-
-    /** Accepts a Confirmable message from [peer] with an Empty ACK (RFC 7252 §5.2.2); nothing for others. */
-    suspend fun acknowledge(peer: Endpoint, messageId: Int) {
-        withMessaging { now -> acknowledge(now, peer, messageId) }
+        if (link.hasEnded) {
+            log.debug { "Response ${response.code} not sent: ${link.peer} is gone" }
+            return@withMessaging null
+        }
+        respond(now, link.peer, requestMessageId, requestType, response, owner, separateType, repeatable, verified)
     }
 
     /**
-     * Leaves a Confirmable message from [peer] unanswered and forgets that it arrived, so its retransmission is
+     * [block], about a message that arrived on [link], unless the link has ended: its Message ID then says nothing, or is
+     * that of a message on the peer's next link.
+     */
+    private suspend fun unlessEnded(link: Peer, block: UdpMessaging.(now: Duration) -> Unit) {
+        withMessaging { now -> if (!link.hasEnded) block(now) }
+    }
+
+    /** Accepts a Confirmable message on [link] with an Empty ACK (RFC 7252 §5.2.2); nothing for others. */
+    private suspend fun acknowledge(link: Peer, messageId: Int) {
+        unlessEnded(link) { now -> acknowledge(now, link.peer, messageId) }
+    }
+
+    /**
+     * Leaves a Confirmable message on [link] unanswered and forgets that it arrived, so its retransmission is
      * delivered again (RFC 7252 §4.2, §4.5); see [UdpMessaging.forgetUnanswered].
      */
-    suspend fun forgetUnanswered(peer: Endpoint, messageId: Int) {
-        withMessaging { forgetUnanswered(peer, messageId) }
+    private suspend fun forgetUnanswered(link: Peer, messageId: Int) {
+        unlessEnded(link) { forgetUnanswered(link.peer, messageId) }
     }
 
-    /** Rejects a message from [peer] with a Reset (RFC 7252 §4.2, §4.3), for [reason]. */
-    suspend fun reject(peer: Endpoint, messageId: Int, reason: EndpointEvent.MessageRejected.Reason, detail: String?) {
-        withMessaging { reject(peer, messageId, reason, detail) }
+    /** Rejects a message on [link] with a Reset (RFC 7252 §4.2, §4.3), for [reason]. */
+    private suspend fun reject(
+        link: Peer,
+        messageId: Int,
+        reason: EndpointEvent.MessageRejected.Reason,
+        detail: String?,
+    ) {
+        unlessEnded(link) { reject(link.peer, messageId, reason, detail) }
     }
 
-    /** Nothing acted on the message [messageId] from [peer]; see [UdpMessaging.markRepeatable]. */
-    suspend fun markRepeatable(peer: Endpoint, messageId: Int) {
-        withMessaging { markRepeatable(peer, messageId) }
+    /** Nothing acted on the message [messageId] on [link]; see [UdpMessaging.markRepeatable]. */
+    private suspend fun markRepeatable(link: Peer, messageId: Int) {
+        unlessEnded(link) { markRepeatable(link.peer, messageId) }
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -299,6 +328,10 @@ internal class DatagramLink(
                     messaging.block(endpoint.now())
                 } finally {
                     effects = messaging.takeEffects()
+                    // Here, so that the end of a peer comes before its request or finds the link of it.
+                    for (effect in effects) {
+                        if (effect is MessagingEffect.DeliverRequest) effect.link = linkOfRequest(effect.from)
+                    }
                     wakeup = messaging.takeWakeup()
                     transmissionCount = messaging.outboundCount
                     deduplicationEntryCount = messaging.deduplicationEntryCount
@@ -331,7 +364,7 @@ internal class DatagramLink(
     private suspend fun execute(effect: MessagingEffect) {
         when (effect) {
             is MessagingEffect.Transmit -> transmit(effect)
-            is MessagingEffect.DeliverRequest -> endpoint.onRequest(linkOfRequest(effect.from), effect.message)
+            is MessagingEffect.DeliverRequest -> endpoint.onRequest(effect.link!!, effect.message)
             is MessagingEffect.DeliverResponse -> endpoint.onResponse(to(effect.from), effect.message)
             is MessagingEffect.Completed -> effect.transmission.owner?.onOutcome(effect.transmission, effect.outcome)
             is MessagingEffect.Event -> endpoint.report(effect.event)
@@ -340,9 +373,16 @@ internal class DatagramLink(
         }
     }
 
-    /** Like [to], for a request from [peer]: the requests of one DTLS session share a link, which ends with it. */
-    private suspend fun linkOfRequest(peer: Endpoint): PeerLink =
-        if (peer is Endpoint.Secure) lock.withLock { sessions.getOrPut(peer) { Peer(peer) } } else to(peer)
+    /** Like [to], for one more request from [peer], which ends with [PeerLink.requestDone]. Under [lock]. */
+    private fun linkOfRequest(peer: Endpoint): Peer {
+        if (links.size >= sweepAt) {
+            links.values.removeAll { it.requests.load() == 0 }
+            sweepAt = maxOf(2 * links.size, MIN_SWEEP)
+        }
+        val link = links.getOrPut(peer) { Peer(peer) }
+        link.requests.incrementAndFetch()
+        return link
+    }
 
     /** What an effect does, for the log line about one that failed. */
     private val MessagingEffect.purpose: String
@@ -356,7 +396,7 @@ internal class DatagramLink(
         }
 
     /**
-     * Sends one datagram. A [SessionEndedException] ends the peer's DTLS session. An
+     * Sends one datagram. A [SessionEndedException] ends all there is with the peer. An
      * [IllegalArgumentException] means the transport cannot carry this datagram to this peer at all, such
      * as an endpoint type it does not serve: a local error that no retransmission fixes, so the message
      * fails at once with [CoapException.Reason.TRANSPORT_FAILED] instead of looking like a silent peer
@@ -383,16 +423,17 @@ internal class DatagramLink(
     }
 
     /**
-     * RFC 7252 §9.1.1: the DTLS session to [peer] ended for [reason]. Its pending messages fail without being retransmitted,
-     * and its Message ID and deduplication state go; then the endpoint ends what the exchange layer had with it.
+     * RFC 7252 §9.1.1: the DTLS session or the link to [peer] ended for [reason]. Its pending messages fail without being
+     * retransmitted, and its Message ID and deduplication state go; then the endpoint ends what the exchange layer had
+     * with it. All of that is done when the receive loop takes the first datagram of a peer that comes back.
      */
     private suspend fun onSessionEnded(peer: Endpoint, reason: SessionEndReason) {
-        log.info { "Session to $peer ended: $reason" }
+        log.info { "$peer is gone: $reason" }
         withMessaging {
-            sessions.remove(peer)?.hasEnded = true
+            links.remove(peer)?.hasEnded = true
             onSessionEnded(peer, reason)
         }
-        endpoint.onLinkEnded(to(peer), CoapException("DTLS session to $peer ended", CoapException.Reason.SESSION_ENDED))
+        endpoint.onLinkEnded(to(peer), sessionEnded(peer))
     }
 
     private suspend fun receiveLoop(): CoapException? {
@@ -450,15 +491,27 @@ internal class DatagramLink(
 
     /** RFC 7252 messaging with one [peer], on the messaging layer this driver runs for all of them. */
     private inner class Peer(override val peer: Endpoint) : PeerLink {
-        override val limits: MessageLimits get() = this@DatagramLink.limits
+        override val limits: MessageLimits
+            get() {
+                val size = transport.maxDatagramSize(peer)
+                return this@DatagramLink.limits.takeIf { it.maxMessageSize == size } ?: limits(size)
+            }
 
         override val capabilities: LinkCapabilities get() = LinkCapabilities.DATAGRAM
 
         /** What the DTLS session authenticated, for an [Endpoint.Secure] peer. */
         override val peerIdentity: PeerIdentity get() = (peer as? Endpoint.Secure)?.identity ?: PeerIdentity.None
 
+        /** Written under [lock]. */
         @Volatile
         override var hasEnded: Boolean = false
+
+        /** Those in progress; more only under [lock], where [links] has this link. */
+        val requests = AtomicInt(0)
+
+        override fun requestDone() {
+            requests.decrementAndFetch()
+        }
 
         override fun checkPacing(confirmable: Boolean, pacing: Pacing) {
             if (pacing !is Pacing.Body) return
@@ -495,42 +548,42 @@ internal class DatagramLink(
         override suspend fun leaseBody(bodyBytes: Int, nonTimeoutRandom: Duration?): BodyLease = lease(peer, bodyBytes, nonTimeoutRandom)
 
         override suspend fun acceptResponse(response: CoapMessage) {
-            this@DatagramLink.acknowledge(peer, response.messageId)
+            this@DatagramLink.acknowledge(this, response.messageId)
         }
 
         override suspend fun deferResponse(response: CoapMessage) {
-            forgetUnanswered(peer, response.messageId)
+            forgetUnanswered(this, response.messageId)
         }
 
         override suspend fun rejectResponse(response: CoapMessage, reason: EndpointEvent.MessageRejected.Reason, detail: String?) {
-            this@DatagramLink.reject(peer, response.messageId, reason, detail)
+            this@DatagramLink.reject(this, response.messageId, reason, detail)
         }
 
         override suspend fun respond(request: InboundRequest, response: CoapMessage, owner: DeliveryOwner?, confirmable: Boolean): Delivery? {
             val separateType = if (confirmable) CoapMessageType.CON else CoapMessageType.NON
             return this@DatagramLink.respond(
-                peer, request.message.messageId, request.message.type, response, owner?.forTransmissions(),
+                this, request.message.messageId, request.message.type, response, owner?.forTransmissions(),
                 separateType, request.isRepeatable, request.isVerified,
             )
         }
 
         override suspend fun acknowledge(request: InboundRequest) {
-            this@DatagramLink.acknowledge(peer, request.message.messageId)
+            this@DatagramLink.acknowledge(this, request.message.messageId)
         }
 
         /** RFC 7967: an Empty ACK for a Confirmable request, nothing for a Non-confirmable one. */
         override suspend fun finishWithoutResponse(request: InboundRequest) {
             acknowledge(request)
-            if (request.isRepeatable) markRepeatable(peer, request.message.messageId)
-            if (request.isVerified) withMessaging { now -> markVerified(now, peer, request.message.messageId) }
+            if (request.isRepeatable) markRepeatable(this, request.message.messageId)
+            if (request.isVerified) unlessEnded(this) { now -> markVerified(now, peer, request.message.messageId) }
         }
 
         override suspend fun reject(request: InboundRequest, reason: EndpointEvent.MessageRejected.Reason, detail: String?) {
-            this@DatagramLink.reject(peer, request.message.messageId, reason, detail)
+            this@DatagramLink.reject(this, request.message.messageId, reason, detail)
         }
 
         override suspend fun leaveUnanswered(request: InboundRequest) {
-            if (request.isRepeatable) markRepeatable(peer, request.message.messageId)
+            if (request.isRepeatable) markRepeatable(this, request.message.messageId)
         }
 
         override suspend fun notify(message: CoapMessage, confirmable: Boolean, owner: DeliveryOwner, slotHold: Duration?): Delivery {
@@ -559,6 +612,8 @@ internal class DatagramLink(
     }
 
     private companion object {
+        const val MIN_SWEEP = 64
+
         /** The [TransmissionOwner] that reports a datagram's outcome to this [DeliveryOwner]. */
         fun DeliveryOwner.forTransmissions(): TransmissionOwner {
             val owner = this

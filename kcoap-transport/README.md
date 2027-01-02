@@ -7,8 +7,9 @@ markers, which every module above it reaches through this one; no third-party li
   `MessageConnection` (WebSocket): the three shapes RFC 7252 and RFC 8323 define. The two connection
   shapes share the sealed `Connection`; a `Connector` opens them for a peer and a
   `ConnectionListener` accepts them.
-- `DatagramEvent`: what a `DatagramTransport` receives: a datagram, the end of a DTLS session, or that the transport has
-  another local address from now on.
+- `DatagramEvent`: what a `DatagramTransport` receives: a datagram, that a peer is gone because its DTLS session or its
+  link ended, or that the transport has another local address from now on. How to write a transport for a link of your
+  own is in the [guide](../docs/guide-client-server.md#over-a-link-of-your-own).
 - `Endpoint`: what the messaging layer matches and deduplicates by. Its variants are final classes whose
   equality is written out as the RFCs' matching rule, not data classes:
   - `Endpoint.Udp`: an address and a port (RFC 7252 §5.3.2), the host kept and compared in `IpLiteral`

@@ -453,6 +453,31 @@ class EdhocServerSessionsTest {
         assertEquals(CoapCode.CHANGED, server.continueWith(alice, youngerId, youngerMessage3).code)
     }
 
+    /** The transport noticed that Alice is gone: her handshakes end, and nobody else's. */
+    @Test
+    fun theWaitingSessionsOfAPeerThatIsGoneCanBeForgotten() = runTest {
+        val peers = Peers.staticDiffieHellman(crypto)
+        val ephemeralKeys = mutableListOf<SoftwarePrivateKey>()
+        val config = peers.responderConfig(ephemeralKeys = recording(ephemeralKeys))
+        val server = EdhocServer(config, crypto, InMemoryContextRepository(), maxPendingSessionsPerPeer = 2)
+        val initiators = listOf(alice, alice, bob).map { peer ->
+            initiator(peers).also { it.processMessage2(server.start(peer, it).payload) }
+        }
+        assertEquals(CoapCode.INTERNAL_SERVER_ERROR, server.start(alice, initiator(peers)).code)
+        server.forgetPendingSessions(carol)
+        assertEquals(3, server.pendingSessions())
+        server.forgetPendingSessions(alice)
+        assertEquals(1, server.pendingSessions())
+        for (key in ephemeralKeys.take(2)) assertFailsWith<IllegalStateException>("Y is wiped") { key.encoded() }
+        val messages = initiators.map { it.createMessage3() }
+        val answers = messages.zip(listOf(alice, alice, bob)).map { (own, peer) ->
+            val (message3, session) = own
+            server.continueWith(peer, session.responderConnectionIdentifier, message3).code
+        }
+        assertEquals(listOf(CoapCode.BAD_REQUEST, CoapCode.BAD_REQUEST, CoapCode.CHANGED), answers)
+        assertEquals(CoapCode.CHANGED, server.start(alice, initiator(peers)).code)
+    }
+
     @Test
     fun failedAndAbortedSessionsGiveTheirPlaceBack() = runTest {
         val peers = Peers.create(crypto)

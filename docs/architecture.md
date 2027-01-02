@@ -455,7 +455,8 @@ endpoint unless the configuration names one.
 2. `DatagramEvent.SessionEnded` (or `SessionEndedException` from a send) fails the pending Confirmable
    messages of that endpoint without retransmitting, fails its exchanges and client observations
    (`CoapException.Reason.SESSION_ENDED`), removes its server observers and block-wise state, and drops
-   its deduplication, Message ID and token state.
+   its deduplication, Message ID and token state. A transport for another link says the same of a peer that is
+   gone. That one may come back at the same address, so what was still being worked on for it is not sent then.
 3. Block sizes and the message size limit come from the link's limits, the transport's
    `DatagramTransport.maxDatagramSize` on a datagram link, minus a configurable reserve when message
    security is on.
@@ -679,6 +680,7 @@ The interfaces are in `kcoap-transport` (`Transport.kt`, `Endpoint.kt`, `PeerIde
 ```kotlin
 public interface DatagramTransport {
     public val maxDatagramSize: Int
+    public fun maxDatagramSize(to: Endpoint): Int     // where links differ; else the same for every peer
     public suspend fun send(to: Endpoint, datagram: ByteArray)
     public suspend fun receive(): DatagramEvent       // Received(from, bytes) | SessionEnded(endpoint, reason)
     public suspend fun close()

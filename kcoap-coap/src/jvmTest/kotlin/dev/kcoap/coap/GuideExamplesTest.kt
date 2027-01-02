@@ -2,12 +2,14 @@ package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.client.ResponseCacheConfig
 import dev.kcoap.coap.client.RetryAfter
 import dev.kcoap.coap.client.observeWithRetry
 import dev.kcoap.coap.server.AmplificationPolicy
+import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.CoapResponseException
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -24,6 +26,7 @@ import dev.kcoap.coap.stack.CoapEndpoint
 import dev.kcoap.coap.stack.CoapEndpointConfig
 import dev.kcoap.coap.stack.CoapException
 import dev.kcoap.coap.stack.CoapException.Reason
+import dev.kcoap.coap.stack.CombinedTransport
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEventListener
 import dev.kcoap.coap.stack.MessageInterceptor
@@ -33,7 +36,10 @@ import dev.kcoap.coap.stack.plus
 import dev.kcoap.testkit.InMemoryConnections
 import dev.kcoap.testkit.InMemoryNetwork
 import dev.kcoap.testkit.LinkConditions
+import dev.kcoap.transport.DatagramEvent
+import dev.kcoap.transport.DatagramTransport
 import dev.kcoap.transport.Endpoint
+import dev.kcoap.transport.SessionEndReason
 import dev.kcoap.transport.ktor.DnsEndpointResolver
 import dev.kcoap.transport.ktor.KtorTcpConnector
 import dev.kcoap.transport.ktor.KtorTcpListener
@@ -56,6 +62,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -167,6 +175,50 @@ class GuideExamplesTest {
         val pages = listOf("https://app.example", "http://localhost:3000") // scheme, host and port
         val listener = KtorWebSocketListener.start(CIO, "127.0.0.1", port, allowedOrigins = pages)
         return CoapServer(listOf(listener), scope) { resource("hello") { get { CoapResponse.content("Hello") } } }
+    }
+
+    /** What the application has: packets to and from devices, and the news that one of them is out of reach. */
+    interface Radio {
+        class News(val device: String, val packet: ByteArray?)
+
+        suspend fun news(): News // fails when the radio is off
+        suspend fun write(device: String, packet: ByteArray)
+        fun packetSize(device: String): Int // as agreed with the device
+        fun stop()
+    }
+
+    class RadioTransport(private val radio: Radio) : DatagramTransport {
+        override val maxDatagramSize: Int = 128 // what every device takes
+
+        override fun maxDatagramSize(to: Endpoint): Int =
+            if (to is Endpoint.Opaque) radio.packetSize(to.address) else maxDatagramSize
+
+        override suspend fun send(to: Endpoint, datagram: ByteArray) {
+            require(to is Endpoint.Opaque) { "$to is not reached by radio" }
+            radio.write(to.address, datagram)
+        }
+
+        override suspend fun receive(): DatagramEvent {
+            val news = radio.news()
+            val device = Endpoint.Opaque("radio", news.device)
+            return news.packet?.let { DatagramEvent.Received(device, it) }
+                ?: DatagramEvent.SessionEnded(device, SessionEndReason.TIMEOUT)
+        }
+
+        override suspend fun close() = radio.stop()
+    }
+
+    /** One server for the devices on the network and those on the radio. */
+    suspend fun hub(scope: CoroutineScope, port: Int, radio: Radio): CoapServer {
+        val udp = KtorUdpTransport.bind("127.0.0.1", port)
+        val transport = CombinedTransport(udp, links = mapOf("radio" to RadioTransport(radio)))
+        return CoapServer(transport, scope) { resource("time") { get { CoapResponse.content("12:00") } } }
+    }
+
+    /** A client for `coap://lamp-7/…`, where the host is the name of a device. */
+    fun radioClient(scope: CoroutineScope, radio: Radio): CoapClient {
+        val config = CoapClientConfig { resolver = EndpointResolver { uri -> Endpoint.Opaque("radio", uri.host) } }
+        return CoapClient(RadioTransport(radio), scope, config)
     }
 
     suspend fun gateway(scope: CoroutineScope, port: Int, device: String): CoapServer {
@@ -530,6 +582,67 @@ class GuideExamplesTest {
                 client.close()
                 gateway.close()
                 device.close()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** What is written to one of two radios is news for the other, which knows it by [name]. */
+    private class TestRadio(private val name: String) : Radio {
+        private val news = Channel<Radio.News>(Channel.UNLIMITED)
+        lateinit var other: TestRadio
+        var largest = 0
+
+        override suspend fun news(): Radio.News = news.receive()
+
+        override suspend fun write(device: String, packet: ByteArray) {
+            check(device == other.name && packet.size <= packetSize(device)) { "$device, ${packet.size} bytes" }
+            largest = maxOf(largest, packet.size)
+            other.news.send(Radio.News(name, packet))
+        }
+
+        override fun packetSize(device: String): Int = 90
+
+        fun lose(device: String) {
+            news.trySend(Radio.News(device, packet = null))
+        }
+
+        override fun stop() {
+            news.close()
+        }
+    }
+
+    @Test
+    fun aRadioWorks() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            withTimeout(30.seconds) {
+                val port = freePort()
+                val atHub = TestRadio("hub")
+                val atLamp = TestRadio("lamp-7").also { it.other = atHub }
+                atHub.other = atLamp
+                val hub = hub(scope, port, atHub)
+                hub.add(
+                    object : CoapResource("never") {
+                        override suspend fun handleGet(context: RequestContext): CoapResponse = awaitCancellation()
+                    },
+                )
+                val lamp = radioClient(scope, atLamp)
+                assertEquals("12:00", lamp.get("coap://hub/time").payloadAsText())
+                val client = CoapClient(KtorUdpTransport.bind(), scope)
+                assertEquals("12:00", client.get("coap://127.0.0.1:$port/time").payloadAsText())
+                client.close()
+
+                val waiting = async { runCatching { lamp.get("coap://hub/never") } }
+                while (hub.endpoint.stats().runningHandlers == 0) delay(10.milliseconds)
+                atLamp.lose("hub")
+                val failure = waiting.await().exceptionOrNull() as CoapException
+                assertEquals(Reason.SESSION_ENDED, failure.reason)
+                assertEquals("12:00", lamp.get("coap://hub/time").payloadAsText())
+                assertTrue(atLamp.largest <= 90)
+                lamp.close()
+                hub.close()
             }
         } finally {
             scope.cancel()

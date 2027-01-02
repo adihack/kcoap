@@ -35,10 +35,11 @@ import kotlin.time.Duration.Companion.seconds
  *   holding a slot for as long as the caller asks (PROBING_RATE for requests), and Non-confirmable
  *   Q-Block bodies holding one slot for the whole body through a [BodyLease] (RFC 9177 §7.2),
  * - superseding an outstanding notification with a newer one at its next timeout (RFC 7641 §4.5.2),
- * - failing, never retransmitting, everything towards an ended DTLS session (§9.1.1).
+ * - failing, never retransmitting, everything towards an ended DTLS session or link (§9.1.1).
  *
  * Peers are compared by [Endpoint] equality only. Not thread safe: the driver serializes all calls.
  *
+ * @param maxDatagramSize the largest datagram that the transport takes for a peer.
  * @param separateResponseDelay how long a Confirmable request may stay unanswered before it gets an Empty
  *   ACK; null leaves that to the upper layer.
  * @param maxDeduplicationEntries the most received messages remembered, and [maxDeduplicationEntriesPerPeer]
@@ -54,7 +55,7 @@ import kotlin.time.Duration.Companion.seconds
  */
 internal class UdpMessaging(
     private val parameters: TransmissionParameters,
-    private val maxDatagramSize: Int,
+    private val maxDatagramSize: (Endpoint) -> Int,
     private val separateResponseDelay: Duration?,
     private val random: Random,
     private val interceptors: List<MessageInterceptor> = emptyList(),
@@ -724,13 +725,12 @@ internal class UdpMessaging(
     // ---------------------------------------------------------------- sessions and shutdown
 
     /**
-     * RFC 7252 §9.1.1: the DTLS session of [peer] ended for [reason]. Every transmission towards it fails instead of
-     * being retransmitted across epochs, and its deduplication state is dropped, since the endpoint is
-     * never seen again.
+     * RFC 7252 §9.1.1: the DTLS session of [peer] ended for [reason], or its link. Every transmission towards it fails
+     * instead of being retransmitted across epochs, and its deduplication state is dropped, since the endpoint is
+     * never seen again, or is another peer then, whose Message IDs begin anew.
      */
     fun onSessionEnded(peer: Endpoint, reason: SessionEndReason) {
-        val cause = CoapException("DTLS session to $peer ended", CoapException.Reason.SESSION_ENDED)
-        failAll(cause) { it == peer }
+        failAll(sessionEnded(peer)) { it == peer }
         received.forget(peer)
         messageIds.forget(peer)
         effects += MessagingEffect.Event(EndpointEvent.SessionEnded(peer, reason))
@@ -906,6 +906,7 @@ internal class UdpMessaging(
     private fun encodeForSending(peer: Endpoint, message: CoapMessage): ByteArray? {
         val intercepted = interceptors.intercept(message, log) { interceptor, current -> interceptor.onSend(peer, current) } ?: return null
         val bytes = UdpMessageCodec.encode(intercepted)
+        val maxDatagramSize = maxDatagramSize(peer)
         if (bytes.size > maxDatagramSize) {
             throw CoapException(
                 "Message of ${bytes.size} bytes exceeds the datagram size $maxDatagramSize",
@@ -942,6 +943,12 @@ private val CoapMessage.isIdempotentRequest: Boolean
         CoapCode.GET, CoapCode.PUT, CoapCode.DELETE, CoapCode.FETCH, CoapCode.IPATCH -> CoapOptions.OSCORE.number !in options
         else -> false
     }
+
+/** What everything in progress with [peer] fails with when its DTLS session or its link ended. */
+internal fun sessionEnded(peer: Endpoint): CoapException {
+    val what = if (peer is Endpoint.Secure) "DTLS session" else "link"
+    return CoapException("The $what to $peer ended", CoapException.Reason.SESSION_ENDED)
+}
 
 /** A copy of this message with the messaging-layer header fields set. */
 internal fun CoapMessage.withHeader(type: CoapMessageType, messageId: Int): CoapMessage =

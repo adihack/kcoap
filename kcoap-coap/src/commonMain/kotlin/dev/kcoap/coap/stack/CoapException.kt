@@ -52,8 +52,9 @@ public class CoapException(
         RESET,
 
         /**
-         * The secure session to the peer ended: its DTLS session over datagrams, which RFC 7252 §9.1.1 forbids
-         * retransmitting across. A connection that ends is [CONNECTION_CLOSED].
+         * The peer is gone, which a datagram transport says of a DTLS session that ended, across which RFC 7252 §9.1.1
+         * forbids retransmitting, and of a link of its own ([dev.kcoap.transport.DatagramEvent.SessionEnded]). A
+         * connection that ends is [CONNECTION_CLOSED].
          */
         SESSION_ENDED,
 
