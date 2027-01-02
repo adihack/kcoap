@@ -87,13 +87,13 @@
           <li>A JDK 17 or newer, to run Gradle.</li>
           <li>Kotlin 2.5 or newer in the shared module; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>The build sets no iOS or macOS deployment target yet, so none is documented.</li>
-          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
+          <li>kcoap 0.2.0-rc2, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="status">Install status</h2>
         <div class="callout callout-status">
           <span class="callout-title">No Swift package yet</span>
-          <p>kcoap 0.2.0-rc1 is on GitHub Packages, its iOS and macOS artifacts included. There is no XCFramework and no Swift Package Manager package. kcoap’s public suspend functions list <code>KcoapException</code> in <code>@Throws</code>, so their failures reach Swift as an <code>NSError</code>; a Swift smoke test in the macOS CI job checks that, and has passed since its first run on 6 November 2026. CI runs the common tests on macOS and the iOS simulator; nothing has run on an iPhone yet.</p>
+          <p>kcoap 0.2.0-rc2 is on GitHub Packages, its iOS and macOS artifacts included. There is no XCFramework and no Swift Package Manager package. kcoap’s public suspend functions list <code>KcoapException</code> in <code>@Throws</code>, so their failures reach Swift as an <code>NSError</code>; a Swift smoke test in the macOS CI job checks that, and has passed since its first run on 6 November 2026. CI runs the common tests on macOS and the iOS simulator; nothing has run on an iPhone yet.</p>
         </div>
 
         <h2 id="setup">Set up</h2>
@@ -125,7 +125,7 @@
 
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-c">// UDP and TCP, and the WebSocket client on URLSession</span>
@@ -142,7 +142,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -239,6 +239,8 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
         <ul>
           <li><strong>EDHOC stores nothing.</strong> Its keys are new for each session. Cipher suite 2 (P-256) runs on every platform.</li>
           <li><strong>A pre-shared key</strong> needs no store with <code>ClientRederivation</code>, if the server has Appendix B.2 of OSCORE too and both have good random numbers. Whoever learns the key can read what was recorded (<a href="https://github.com/adihack/kcoap/blob/main/docs/getting-started.md#which-way-to-take">which way to take</a>). Otherwise it needs a durable <code>SequenceNumberStore</code>, never <code>NSUserDefaults</code>: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-oscore/README.md#writing-a-durable-store">the POSIX recipe</a> runs on real files on macOS and the iOS simulator in CI, but without the <code>F_FULLFSYNC</code> that an iPhone or a Mac needs and that you put in.</li>
+          <li><strong>A private key</strong> can stay in the Secure Enclave or the Keychain, and EDHOC signs with it there: <a href="https://github.com/adihack/kcoap/blob/main/kcoap-crypto-keystore/README.md#iphone-and-mac"><code>kcoap-crypto-keystore</code></a>. Nobody has tried it with a real Secure Enclave.</li>
+          <li><strong>After the app was suspended</strong> iOS may have closed its UDP socket. A client on a <code>ReopeningTransport</code> opens another one and goes on: <a href="https://github.com/adihack/kcoap/blob/main/docs/platforms.md#mobile-lifecycle">mobile lifecycle</a>.</li>
           <li><strong>Post-quantum EDHOC</strong> works with <code>PostQuantumCryptoBackend(DefaultCryptoBackend())</code> from <code>kcoap-crypto-pq</code>: ML-KEM and ML-DSA in kcoap’s own code. <a href="/features/#audit">Like the rest of kcoap</a> it was not audited from outside.</li>
         </ul>
 
@@ -265,7 +267,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
           <dd>A malformed URI string is an <code>IllegalArgumentException</code>. The suspend functions of <code>CoapClient</code> that take the URI as a string list it in <code>@Throws</code>, so Swift can catch it when it calls them directly. A function of your own needs it in its <code>@Throws</code> too, as above.</dd>
           <dt>Could not find <code>dev.kcoap:kcoap-coap-iosarm64</code> or a similar artifact</dt>
           <dd>Since 0.2.0-rc1 there are no artifacts for single Apple targets. Name the module, <code>dev.kcoap:kcoap-coap</code>, without the target.</dd>
-          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc1</code></dt>
+          <dt>Could not find <code>dev.kcoap:…:0.2.0-rc2</code></dt>
           <dd>Check that GitHub Packages is in the shared module’s repositories, or in <code>dependencyResolutionManagement</code> when the settings file declares them.</dd>
           <dt>No variant for an Intel Mac or the Intel simulator</dt>
           <dd>kcoap builds only <code>iosArm64</code>, <code>iosSimulatorArm64</code> and <code>macosArm64</code>. Use an Apple silicon Mac.</dd>
@@ -294,7 +296,7 @@ kotlin-multiplatform = { id = <span class="tok-s">"org.jetbrains.kotlin.multipla
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

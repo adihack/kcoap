@@ -86,7 +86,7 @@
           <li>An x86-64 Linux machine or a Mac with Apple silicon to build on, with a JDK 17 or newer for Gradle. The Kotlin/Native toolchain downloads itself. It does not run on ARM Linux, so a program for a Raspberry Pi is built on another machine.</li>
           <li>Kotlin 2.5 or newer; the samples use 2.5.0, the version kcoap is built with.</li>
           <li>A gateway to run on: x86-64, or <a href="#arm">64-bit ARM with a 64-bit system</a>.</li>
-          <li>kcoap 0.2.0-rc1, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
+          <li>kcoap 0.2.0-rc2, a release candidate, comes from GitHub Packages, which asks for a token even for public packages: <a href="/start/#token">get one first</a>.</li>
         </ul>
 
         <h2 id="setup">Set up</h2>
@@ -115,7 +115,7 @@
     <span class="tok-f">linuxArm64</span> { binaries.<span class="tok-f">executable</span>() }
     <span class="tok-f">sourceSets</span> {
         commonMain.<span class="tok-f">dependencies</span> {
-            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc1"</span>
+            <span class="tok-k">val</span> bom = <span class="tok-s">"dev.kcoap:kcoap-bom:0.2.0-rc2"</span>
             <span class="tok-f">implementation</span>(project.dependencies.<span class="tok-f">platform</span>(bom))
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-coap"</span>)
             <span class="tok-f">implementation</span>(<span class="tok-s">"dev.kcoap:kcoap-transport-ktor"</span>)
@@ -130,7 +130,7 @@
                 <p class="tab-panel-title">Version catalog</p>
 <div class="code-block"><p class="code-block-label">gradle/libs.versions.toml</p><pre tabindex="0"><code><span class="tok-k">[versions]</span>
 kotlin = <span class="tok-s">"2.5.0"</span>
-kcoap = <span class="tok-s">"0.2.0-rc1"</span>
+kcoap = <span class="tok-s">"0.2.0-rc2"</span>
 
 <span class="tok-k">[libraries]</span>
 kcoap-bom = { module = <span class="tok-s">"dev.kcoap:kcoap-bom"</span>, version.ref = <span class="tok-s">"kcoap"</span> }
@@ -256,7 +256,7 @@ ssh pi@raspberrypi 'chmod +x gateway.kexe &amp;&amp; ./gateway.kexe'</code></pre
     <div class="footer-grid">
       <div class="footer-brand">
         <a class="brand" href="/"><img src="/assets/kcoap-logo.svg" alt="" width="32" height="32"><span>kcoap</span></a>
-        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc1</code>, on GitHub Packages.</p>
+        <p>CoAP, OSCORE and EDHOC for Kotlin Multiplatform. Latest release: <code>0.2.0-rc2</code>, on GitHub Packages.</p>
       </div>
       <div>
         <p class="footer-heading">Site</p>

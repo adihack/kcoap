@@ -316,7 +316,7 @@ version from [getting started](../docs/getting-started.md#add-kcoap-to-a-build):
 
 Some pages state the project's state on a given day. Update them when it changes:
 
-- The release: 0.2.0-rc1, on GitHub Packages, of 31 December 2026 ([with each release](#with-each-release)).
+- The release: 0.2.0-rc2, on GitHub Packages, of 2 January 2027 ([with each release](#with-each-release)).
 - **What CI has run.** The pages say that CI runs the tests on an ARM server and those of `kcoap-crypto-pq` on every
   target, and that it builds and runs a sample library from the published packages. Every one of these jobs passed on
   `main` at `518201d0`, on 31 December 2026.
@@ -331,6 +331,6 @@ Some pages state the project's state on a given day. Update them when it changes
   a real browser through the proxy, `coaps+ws` against a TLS server on Apple's targets, in browsers and on
   Node.js, an audit of kcoap.
   `grep -rn -i -e raspberry -e physical -e 'TLS server' -e audit web/public` lists most of the places.
-- P-256 in Safari, which 0.2.0-rc1 lacks and the next version has: `grep -rn -i safari web/public` lists the places.
+- Keys in hardware, which nobody has tried with `kcoap-crypto-keystore`: `grep -rn keystore web/public` lists the places.
 - The Swift smoke test, which passes in CI since its first run on 6 November 2026.
 - The `lastmod` dates in `sitemap.xml`: the day on which each page last changed.
