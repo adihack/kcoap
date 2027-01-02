@@ -25,7 +25,7 @@ production bundle under a [size budget](#bundle-size) and run in headless Chrome
 | `macosArm64` | Apple-silicon Macs | none set by kcoap | As for iOS. The Apple targets are compiled and tested only on macOS, in the CI `apple` job (`scripts/test apple`); Linux cross-compiles their klibs for the ABI dumps |
 | `linuxX64` | Linux servers and gateways | none set by kcoap | OpenSSL 3 comes linked into the binary (cryptography-kotlin's prebuilt provider) |
 | `linuxArm64` | Linux gateways with a 64-bit ARM processor and a 64-bit system, such as a Raspberry Pi | glibc 2.25 | As `linuxX64`, from the same code. CI runs the common tests on an ARM server ([testing](testing.md#on-arm-linux)). [How to build for a device, and what it needs](#a-device-with-arm-linux) |
-| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
+| `js` | Browsers and Node.js | none set by kcoap | Needs WebCrypto, which browsers offer in secure contexts (HTTPS or `localhost`), and the runtime's WebSocket. The common tests run on Node.js 24.16.0, the version the Kotlin Gradle plugin 2.5.0 downloads; they also run in headless Chrome and Firefox in the CI `browser` job and in Safari in the `safari` job ([testing](testing.md#the-same-tests-on-every-target)), and so does the production bundle of [samples/js-consumer](../samples/js-consumer/README.md) (Chrome in the CI `js-consumer` job), whose size has a [budget](#bundle-size) |
 | `wasmJs` | Browsers and Node.js | none set by kcoap | As for `js`, plus what Kotlin/Wasm needs of the runtime (WebAssembly garbage collection). The common tests run on Node.js 26.2.0, the Kotlin Gradle plugin's version for Wasm, and in the same browsers as those of `js` |
 
 A project for the JVM or Android needs Kotlin 2.4 or newer: kcoap is built with Kotlin 2.5.0, and a Kotlin compiler
@@ -34,8 +34,8 @@ to read the archives that kcoap publishes for them ([ADR 0024](adr/0024-kotlin-a
 [versioning](versioning.md#platform-and-toolchain-minimums) says how a raised minimum is released). Building kcoap
 itself needs a JDK 17 or newer, and a Mac with Xcode for the Apple artifacts.
 
-Not built ([target-architecture.md](target-architecture.md) §3.10 and §5): `mingwX64` (not without a Windows CI
-runner), tvOS and watchOS (on demand), the x64 Apple targets and `androidNative` (not planned; Android apps use the
+Not built ([target-architecture.md](target-architecture.md) §3.10 and §5): `mingwX64` (deferred; on Windows the jvm
+artifacts run), tvOS and watchOS (on demand), the x64 Apple targets and `androidNative` (not planned; Android apps use the
 jvm artifacts), and socket transports for Node.js: one js artifact serves browsers and Node.js, so sockets in it
 would ship to browsers.
 
@@ -187,11 +187,11 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
 | AES-CCM (all eight COSE variants), AES-GCM 128/192/256 | yes | yes | yes | yes | CI only | yes, but no 192-bit AES keys in Chrome | yes | yes |
 | ChaCha20/Poly1305 | yes | yes | yes | **no** | CI only | **no** (WebCrypto has none) | from Android 10 (API 29) on | **yes** |
 | P-256, P-384 with ECDH and ECDSA | yes | yes | yes | yes | CI only | yes | yes | yes |
-| X25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | on Android 16 (API 36); **no** on 13 and before | **yes** |
-| Ed25519 | yes | yes | yes | yes | CI only | Chrome and Firefox: yes | **no**, on 16 neither | **yes** |
+| X25519 | yes | yes | yes | yes | CI only | Chrome, Firefox and Safari: yes | on Android 16 (API 36); **no** on 13 and before | **yes** |
+| Ed25519 | yes | yes | yes | yes | CI only | Chrome, Firefox and Safari: yes | **no**, on 16 neither | **yes** |
 | ML-KEM-512/768/1024, ML-DSA-44/65/87 | with `kcoap-crypto-pq` | **yes** | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | with `kcoap-crypto-pq` | **yes** |
 | SHA-256, SHA-384, SHAKE256 | yes | yes | yes | yes | CI only | yes | yes | yes |
-| **EDHOC suites**, and -24 wherever `kcoap-crypto-pq` is added | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome and Firefox: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
+| **EDHOC suites**, and -24 wherever `kcoap-crypto-pq` is added | 0–6, 24 | 0–6, 24, -24 | 0–6, 24 | 0–3, 6, 24 | CI only | Chrome, Firefox and Safari: 0–3, 6, 24; without X25519 and Ed25519 2, 3 and 24 | **2, 3 and 24**, from Android 10 on also 5; on Android 16 also 6, and 0, 1 and 4 with method 3, where nobody signs | 0–6, 24, -24 |
 
 - **ES384 on Linux native** has a small timing leak that is not fixed yet
   ([SECURITY.md](../SECURITY.md#not-fixed-es384-signatures-on-linux-native)).
@@ -209,10 +209,14 @@ the suite's AEADs, hashes, key exchange and, for a method where a side signs, it
   X25519, Ed25519 and ChaCha20/Poly1305 where the platform lacks them, and leaves everything else to the platform.
   Without it, P-256 credentials work on every Android, with suites 2 and 3, which every implementation of EDHOC has to
   support (RFC 9528 §8).
-- **Browsers** are measured in headless Chrome and Firefox, js and wasmJs, by CI's browser job
-  ([testing](testing.md)), whose log has the same report. Both have X25519 and Ed25519, neither X448; Chrome refuses
-  AES keys of 192 bits, which no EDHOC suite needs, and Firefox takes them. Safari is not measured. WebCrypto's
-  coverage differs per browser and version, so `supports(...)` asks at runtime, and the backend memoizes per instance.
+- **Browsers** are measured in headless Chrome and Firefox and in Safari, js and wasmJs, by CI's browser jobs
+  ([testing](testing.md)), whose logs have the same report. All have X25519 and Ed25519, none X448; Chrome refuses
+  AES keys of 192 bits, which no EDHOC suite needs, and the others take them. WebCrypto's coverage differs per browser
+  and version, so `supports(...)` asks at runtime, and the backend memoizes per instance.
+- **Safari** takes a P-256 or P-384 private key only with its public half. A key that kcoap generated or imported has it;
+  give it to a `SoftwarePrivateKey` that you make yourself. Up to 0.2.0-rc1 kcoap did not pass it on, so there these
+  curves, and EDHOC suites 2, 3, 6 and 24, do not run in Safari. Safari also rejects every Ed25519 signature over an empty
+  message, which no protocol of kcoap's has.
 - **Suite 25** (X448, Ed448, SHAKE256) runs nowhere: kcoap's crypto layer does not model Ed448. Suite -24 is
   libedhoc's private post-quantum suite of draft-ietf-lake-pqsuites (ML-KEM-512, ML-DSA-44). No platform has its
   algorithms through cryptography-kotlin; they come from `kcoap-crypto-pq` on every target, or from `kcoap-crypto-bc` on

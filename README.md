@@ -204,11 +204,11 @@ only the cipher suites that run there.
 
 | Target | Runs on | Cryptography | Modules | Where CI runs the tests |
 |---|---|---|---|---|
-| `jvm` | Java 17 or newer | JCA | all | Java 21 on Linux |
+| `jvm` | Java 17 or newer | JCA | all | Java 21 on Linux and Windows |
 | `jvm` | Android 8.0 (API level 26) or newer | the system's JCA providers | all | emulators at API levels 26, 29, 33 and 36; not on a phone |
 | `iosArm64`, `iosSimulatorArm64`, `macosArm64` | iOS and macOS | CryptoKit, CommonCrypto | all but `kcoap-crypto-bc` | macOS and the iOS simulator; not on an iPhone |
 | `linuxX64`, `linuxArm64` | Linux on x64 and on 64-bit ARM, such as a Raspberry Pi with a 64-bit system | OpenSSL 3, linked in | all but `kcoap-crypto-bc` | Linux, on x64 and on an ARM server; not on a Raspberry Pi |
-| `js`, `wasmJs` | browsers, Node.js | WebCrypto | all but `kcoap-crypto-bc`, `kcoap-transport-ktor` and `kcoap-transport-ktor-websocket-server` | Node.js, headless Chrome and Firefox; not Safari |
+| `js`, `wasmJs` | browsers, Node.js | WebCrypto | all but `kcoap-crypto-bc`, `kcoap-transport-ktor` and `kcoap-transport-ktor-websocket-server` | Node.js, headless Chrome and Firefox, Safari on macOS; not on an iPhone |
 
 - **Android** has no Ed25519, and X25519 only on the newest versions. EDHOC runs suites 2, 3 and 24 there,
   5 from Android 10 on, and the others with [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) added. An app needs no R8
@@ -220,7 +220,7 @@ only the cipher suites that run there.
   there.
 - **Post-quantum EDHOC** runs everywhere with [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) added, and on the JVM and
   Android faster with `kcoap-crypto-bc`.
-- **Windows** is not tested.
+- **Windows** runs the `jvm` artifacts. There are no native ones for it.
 
 [Platforms](docs/platforms.md) has the minimum versions, the algorithms per platform, and what a mobile app must handle
 when it is suspended or changes networks.

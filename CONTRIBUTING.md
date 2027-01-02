@@ -71,7 +71,7 @@ tests included.
 | interop tests against libcoap and libedhoc | Docker |
 | the Apple targets (iOS, macOS) | a Mac with Xcode |
 | the Android sample app and the tests on Android | the Android SDK, and a device or, for the emulator, KVM |
-| the tests in a browser | Chrome, Chromium or Firefox |
+| the tests in a browser | Chrome, Chromium or Firefox, or a Mac for Safari |
 
 The first task that compiles for a native target downloads Kotlin's tools for all of them, those for ARM Linux (90 MB)
 included, and so does the first one after a change that adds a target. Without a network it fails, so run one, such as
