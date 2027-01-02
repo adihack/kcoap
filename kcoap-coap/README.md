@@ -11,7 +11,7 @@ an application that depends on kcoap-coap gets both, and imports the model from 
 
 | Package | What |
 |---|---|
-| `dev.kcoap.coap.stack` | `CoapEndpoint`, its config (`CoapEndpointConfig { ... }` or its `Builder`) and `TransmissionParameters`, `TokenGenerator`, `MessageInterceptor`, `EndpointEvent`, `ReopeningTransport`, `CoapException` (how an exchange failed, with its `Reason`); internally the exchange layer, the `PeerLink` seam with `DatagramLink` (on the sans-IO `UdpMessaging`) and `ConnectionLink` (on the sans-IO `ReliableMessaging`) |
+| `dev.kcoap.coap.stack` | `CoapEndpoint`, its config (`CoapEndpointConfig { ... }` or its `Builder`) and `TransmissionParameters`, `TokenGenerator`, `MessageInterceptor`, `EndpointEvent`, `ReopeningTransport`, `CombinedTransport` (several links in one endpoint), `CoapException` (how an exchange failed, with its `Reason`); internally the exchange layer, the `PeerLink` seam with `DatagramLink` (on the sans-IO `UdpMessaging`) and `ConnectionLink` (on the sans-IO `ReliableMessaging`) |
 | `dev.kcoap.coap.server` | `CoapServer`, `CoapResource`, `ObservableResource`, `RequestContext`, `ResourceAttributes`, the `ResourceBuilder` DSL |
 | `dev.kcoap.coap.client` | `CoapClient`, `CoapClientConfig` (`CoapClientConfig { ... }` or its `Builder`), `observeWithRetry`, `EndpointResolver`, `ObserveCancellation` |
 

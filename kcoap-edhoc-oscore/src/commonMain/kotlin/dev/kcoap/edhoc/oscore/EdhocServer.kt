@@ -186,6 +186,17 @@ public class EdhocServer(
     public suspend fun pendingSessions(): Int = pending.waitingCount()
 
     /**
+     * Drops the sessions of [peer] that wait for message_3 and wipes their secrets. It is for an application whose
+     * transport notices that a peer is gone, of which it hears with [dev.kcoap.coap.stack.EndpointEvent.SessionEnded].
+     * Without this they wait for [pendingSessionLifetime] and count against [maxPendingSessionsPerPeer] meanwhile, so a
+     * device whose connection keeps breaking during the handshake is refused for a while. The price is that a client
+     * that comes back at the same address cannot finish the handshake it began. OSCORE contexts stay.
+     */
+    public suspend fun forgetPendingSessions(peer: Endpoint) {
+        pending.forget(peer)
+    }
+
+    /**
      * Answers a POST from [peer] to the EDHOC resource whose body is [payload] and whose Echo option is [echo], null when
      * it has none ([dev.kcoap.coap.OptionSet.echo]) (RFC 9528 Appendix A.2.1):
      * a 2.04 with message_2 for `true, message_1`, a 2.04 with message_4 or without payload for

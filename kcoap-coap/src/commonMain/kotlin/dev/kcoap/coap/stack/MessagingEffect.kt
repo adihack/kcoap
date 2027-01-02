@@ -16,7 +16,10 @@ internal sealed interface MessagingEffect {
     class Transmit(val to: Endpoint, val bytes: ByteArray, val transmission: Transmission? = null) : MessagingEffect
 
     /** A new (not duplicate) request arrived; answer it with [UdpMessaging.respond] or [UdpMessaging.reject]. */
-    class DeliverRequest(val from: Endpoint, val message: CoapMessage) : MessagingEffect
+    class DeliverRequest(val from: Endpoint, val message: CoapMessage) : MessagingEffect {
+        /** The link it came on: set by the [DatagramLink], under the lock of the step that had this effect. */
+        var link: PeerLink? = null
+    }
 
     /**
      * A new separate response arrived in a Confirmable or Non-confirmable message. The upper layer must

@@ -97,6 +97,7 @@ public final class dev/kcoap/edhoc/oscore/EdhocServer {
 	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIIJJILdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ZLdev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ldev/kcoap/edhoc/EdhocResponderConfig;Ldev/kcoap/crypto/CryptoBackend;Ldev/kcoap/oscore/MutableSecurityContextRepository;ZIIIJJILdev/kcoap/oscore/SequenceNumberStore;Lkotlin/time/TimeSource;Ldev/kcoap/edhoc/oscore/EdhocSessionListener;ZLdev/kcoap/edhoc/oscore/EdhocServerEventListener;Ldev/kcoap/log/LoggerFactory;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun completeCombined (Ldev/kcoap/edhoc/ConnectionIdentifier;[BLdev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun forgetPendingSessions (Ldev/kcoap/transport/Endpoint;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun handle ([BLdev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun pendingSessions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }

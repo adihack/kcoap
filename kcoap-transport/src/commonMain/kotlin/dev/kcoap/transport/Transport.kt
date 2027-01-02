@@ -12,9 +12,17 @@ public interface DatagramTransport {
     /**
      * Largest datagram [send] accepts. Channel security lowers it by the record overhead, and the
      * messaging layer derives the maximum message size and block size from it, never from a constant.
-     * An endpoint reads it once, when it is created.
+     * An endpoint reads it once, when it is created. Where it is not the same for every peer, this is the smallest, and
+     * [maxDatagramSize] with an endpoint says what one of them takes.
      */
     public val maxDatagramSize: Int
+
+    /**
+     * Largest datagram [send] accepts for [to], for a transport whose links differ, as the MTU of a BLE connection is
+     * agreed with each device. An endpoint asks before every message and chooses its blocks by the answer, so this is
+     * quick, never fails, and does not become less while a body is under way, whose blocks would no longer fit.
+     */
+    public fun maxDatagramSize(to: Endpoint): Int = maxDatagramSize
 
     /**
      * Hands [datagram] to the network, which may lose it. It must not change the array: the messaging layer sends the
@@ -24,8 +32,8 @@ public interface DatagramTransport {
      * @throws IllegalArgumentException when this transport can never send it: for an [Endpoint] of a kind it does not
      *   serve, an address it cannot reach, or more than [maxDatagramSize] bytes. The message fails at once, for a
      *   client's request with the reason `TRANSPORT_FAILED`; the endpoint goes on.
-     * @throws SessionEndedException when the session of an [Endpoint.Secure] has ended. All that belongs to the session
-     *   ends with it, as for [DatagramEvent.SessionEnded].
+     * @throws SessionEndedException when [to] is gone and never comes back, as an [Endpoint.Secure] whose session ended.
+     *   All that belongs to it ends, as for [DatagramEvent.SessionEnded].
      * @throws Exception of the transport's own kind for what may pass, such as a route that is missing for now. It
      *   counts as a lost datagram, which a retransmission covers (RFC 7252 §4.2).
      */
@@ -57,13 +65,18 @@ public sealed interface DatagramEvent {
     public class Received(public val from: Endpoint, public val datagram: ByteArray) : DatagramEvent
 
     /**
-     * A DTLS session ended or was replaced by a new handshake; [endpoint] is dead.
+     * The peer at [endpoint] is gone: its DTLS session ended or was replaced by a new handshake, or its link did, such as
+     * a BLE connection or a cable, for a transport that notices. The others at the same transport go on.
      *
-     * RFC 7252 §9.1.1 forbids retransmission across epochs, so the messaging layer must fail, not
-     * resend, pending Confirmable messages and open exchanges for [endpoint], and end observations
-     * bound to it. The client re-registers through a new session.
+     * The endpoint fails what is in progress with the peer instead of sending it again, which RFC 7252 §9.1.1 forbids
+     * across DTLS epochs, and ends its observations, block-wise transfers and deduplication. The client registers again
+     * through a new session or link. OSCORE contexts and handshakes of EDHOC stay, as they belong to no address.
+     *
+     * An [Endpoint.Secure] never comes back. Any other may, with the same address, and is a new peer then. Such a
+     * transport reports the end here, before the first datagram of the next link, and not by a [SessionEndedException]
+     * that could overtake it: a send to a peer that is away is a datagram lost.
      */
-    public class SessionEnded(public val endpoint: Endpoint.Secure, public val reason: SessionEndReason) : DatagramEvent
+    public class SessionEnded(public val endpoint: Endpoint, public val reason: SessionEndReason) : DatagramEvent
 
     /**
      * From now on datagrams leave from another address or port, for example because the transport had to open a new
@@ -73,8 +86,9 @@ public sealed interface DatagramEvent {
     public data object LocalAddressChanged : DatagramEvent
 }
 
+/** Why a session or a link ended ([DatagramEvent.SessionEnded]). */
 public enum class SessionEndReason {
-    /** The peer sent `close_notify`. */
+    /** The peer ended it, over DTLS with a `close_notify`. */
     CLOSED_BY_PEER,
 
     /** This side closed it, for example to free resources (RFC 7252 §9.1.1 allows this). */
@@ -83,18 +97,18 @@ public enum class SessionEndReason {
     /** A fatal alert was sent or received. */
     ALERT,
 
-    /** Handshake retransmissions or idle time ran out. */
+    /** Handshake retransmissions or idle time ran out, or the peer is out of reach. */
     TIMEOUT,
 
-    /** A new handshake with the same peer replaced the session. */
+    /** A new handshake or a new link with the same peer replaced it. */
     REPLACED,
 }
 
-/** Thrown by [DatagramTransport.send] when the target [Endpoint.Secure] has ended. */
+/** Thrown by [DatagramTransport.send] when the session or the link to [endpoint] has ended. */
 public class SessionEndedException(
-    public val endpoint: Endpoint.Secure,
+    public val endpoint: Endpoint,
     public val reason: SessionEndReason,
-) : Exception("DTLS session ended ($reason): $endpoint")
+) : Exception("Session ended ($reason): $endpoint")
 
 /**
  * A connection for CoAP over a reliable transport (RFC 8323): a [ByteStreamConnection] (TCP, TLS) or a

@@ -26,7 +26,22 @@ class TransportTypesTest {
         val error = SessionEndedException(secure, SessionEndReason.TIMEOUT)
         assertEquals(SessionEndReason.TIMEOUT, error.reason)
         assertSame(secure, error.endpoint)
-        assertEquals("DTLS session ended (TIMEOUT): Secure(9, epoch=1, via=Udp(host=192.0.2.1, port=5683), RAW_PUBLIC_KEY)", error.message)
+        assertEquals("Session ended (TIMEOUT): Secure(9, epoch=1, via=Udp(host=192.0.2.1, port=5683), RAW_PUBLIC_KEY)", error.message)
+    }
+
+    @Test
+    fun aTransportWhoseLinksAreAlikeTakesAsMuchForEveryPeer() {
+        val transport = object : DatagramTransport {
+            override val maxDatagramSize = 1280
+
+            override suspend fun send(to: Endpoint, datagram: ByteArray) = Unit
+
+            override suspend fun receive(): DatagramEvent = DatagramEvent.LocalAddressChanged
+
+            override suspend fun close() = Unit
+        }
+        assertEquals(1280, transport.maxDatagramSize(udp))
+        assertEquals(1280, transport.maxDatagramSize(Endpoint.Opaque("ble", "aa:bb")))
     }
 
     @Test

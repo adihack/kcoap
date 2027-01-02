@@ -62,6 +62,8 @@ public class ReopeningTransport private constructor(
     /** That of the first transport; each later one must take datagrams as large. */
     override val maxDatagramSize: Int = first.maxDatagramSize
 
+    override fun maxDatagramSize(to: Endpoint): Int = current.maxDatagramSize(to)
+
     override suspend fun send(to: Endpoint, datagram: ByteArray) {
         current.send(to, datagram)
     }

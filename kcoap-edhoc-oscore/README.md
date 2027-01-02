@@ -86,7 +86,8 @@ make it keep (RFC 9528 §9.7):
 - **Expiry.** A session without message_3 after `pendingSessionLifetime` (MAX_TRANSMIT_WAIT, 93 s) is
   dropped on the injected `timeSource`, its ephemeral key and PRK_3e2m wiped
   (`EdhocServerEvent.SessionExpired`). A client's error message, and a handler cancelled mid-handshake,
-  wipe them too and give the place back.
+  wipe them too and give the place back. Where the transport notices that a peer is gone,
+  `EdhocServer.forgetPendingSessions(peer)` does it at once.
 
 - **Address check.** Once `addressVerificationThreshold` sessions are in progress (half of `maxPendingSessions`), a
   message_1 over UDP gets a 4.01 with an Echo option instead of message_2 (RFC 9528 Appendix A.2, RFC 9175 §2.4),
@@ -99,7 +100,7 @@ So a flood of message_1 from spoofed addresses costs the cryptography of 32 hand
 an HMAC per message beyond that; the other 32 places stay free for clients that answer. A threshold of 0 asks every
 client from the start, which locks out clients that do not support Echo; one above `maxPendingSessions` never asks.
 Behind a gateway all clients share its address: raise `maxPendingSessionsPerPeer` for it, and choose C_R of 6 random
-bytes, or anybody there ends the handshakes of the others by trying all 256
+bytes, or anybody there ends the handshakes of the others by trying all 48
 ([operating](../docs/operating.md#a-coap-proxy-for-devices)); the Echo passes through a proxy. `EdhocResource` hands
 the request's Echo option to `EdhocServer.handle(payload, peer, echo)`; a resource of your own does the same, or its
 clients cannot get in while the server is busy. A message_1 sent block-wise, which a large EAD_1 or a small block size

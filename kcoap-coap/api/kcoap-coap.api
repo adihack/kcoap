@@ -668,6 +668,18 @@ public final class dev/kcoap/coap/stack/CoapException$Reason : java/lang/Enum {
 	public static fun values ()[Ldev/kcoap/coap/stack/CoapException$Reason;
 }
 
+public final class dev/kcoap/coap/stack/CombinedTransport : dev/kcoap/transport/DatagramTransport {
+	public fun <init> ()V
+	public fun <init> (Ldev/kcoap/transport/DatagramTransport;Ljava/util/Map;Ldev/kcoap/log/LoggerFactory;)V
+	public synthetic fun <init> (Ldev/kcoap/transport/DatagramTransport;Ljava/util/Map;Ldev/kcoap/log/LoggerFactory;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getMaxDatagramSize ()I
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
+	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class dev/kcoap/coap/stack/EndpointEvent {
 	public abstract fun getPeer ()Ldev/kcoap/transport/Endpoint;
 }
@@ -990,6 +1002,7 @@ public final class dev/kcoap/coap/stack/ReopeningTransport : dev/kcoap/transport
 	public static final field Companion Ldev/kcoap/coap/stack/ReopeningTransport$Companion;
 	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getMaxDatagramSize ()I
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;

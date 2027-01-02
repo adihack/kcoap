@@ -1260,6 +1260,19 @@ final class dev.kcoap.coap.stack/CoapException : dev.kcoap.common/KcoapException
     }
 }
 
+final class dev.kcoap.coap.stack/CombinedTransport : dev.kcoap.transport/DatagramTransport { // dev.kcoap.coap.stack/CombinedTransport|null[0]
+    constructor <init>(dev.kcoap.transport/DatagramTransport? = ..., kotlin.collections/Map<kotlin/String, dev.kcoap.transport/DatagramTransport> = ..., dev.kcoap.log/LoggerFactory = ...) // dev.kcoap.coap.stack/CombinedTransport.<init>|<init>(dev.kcoap.transport.DatagramTransport?;kotlin.collections.Map<kotlin.String,dev.kcoap.transport.DatagramTransport>;dev.kcoap.log.LoggerFactory){}[0]
+
+    final val maxDatagramSize // dev.kcoap.coap.stack/CombinedTransport.maxDatagramSize|{}maxDatagramSize[0]
+        final fun <get-maxDatagramSize>(): kotlin/Int // dev.kcoap.coap.stack/CombinedTransport.maxDatagramSize.<get-maxDatagramSize>|<get-maxDatagramSize>(){}[0]
+
+    final fun maxDatagramSize(dev.kcoap.transport/Endpoint): kotlin/Int // dev.kcoap.coap.stack/CombinedTransport.maxDatagramSize|maxDatagramSize(dev.kcoap.transport.Endpoint){}[0]
+    final fun toString(): kotlin/String // dev.kcoap.coap.stack/CombinedTransport.toString|toString(){}[0]
+    final suspend fun close() // dev.kcoap.coap.stack/CombinedTransport.close|close(){}[0]
+    final suspend fun receive(): dev.kcoap.transport/DatagramEvent // dev.kcoap.coap.stack/CombinedTransport.receive|receive(){}[0]
+    final suspend fun send(dev.kcoap.transport/Endpoint, kotlin/ByteArray) // dev.kcoap.coap.stack/CombinedTransport.send|send(dev.kcoap.transport.Endpoint;kotlin.ByteArray){}[0]
+}
+
 final class dev.kcoap.coap.stack/EndpointStats { // dev.kcoap.coap.stack/EndpointStats|null[0]
     final val connections // dev.kcoap.coap.stack/EndpointStats.connections|{}connections[0]
         final fun <get-connections>(): kotlin/Int // dev.kcoap.coap.stack/EndpointStats.connections.<get-connections>|<get-connections>(){}[0]
@@ -1332,6 +1345,7 @@ final class dev.kcoap.coap.stack/ReopeningTransport : dev.kcoap.transport/Datagr
     final val maxDatagramSize // dev.kcoap.coap.stack/ReopeningTransport.maxDatagramSize|{}maxDatagramSize[0]
         final fun <get-maxDatagramSize>(): kotlin/Int // dev.kcoap.coap.stack/ReopeningTransport.maxDatagramSize.<get-maxDatagramSize>|<get-maxDatagramSize>(){}[0]
 
+    final fun maxDatagramSize(dev.kcoap.transport/Endpoint): kotlin/Int // dev.kcoap.coap.stack/ReopeningTransport.maxDatagramSize|maxDatagramSize(dev.kcoap.transport.Endpoint){}[0]
     final fun toString(): kotlin/String // dev.kcoap.coap.stack/ReopeningTransport.toString|toString(){}[0]
     final suspend fun close() // dev.kcoap.coap.stack/ReopeningTransport.close|close(){}[0]
     final suspend fun receive(): dev.kcoap.transport/DatagramEvent // dev.kcoap.coap.stack/ReopeningTransport.receive|receive(){}[0]

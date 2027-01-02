@@ -23,6 +23,11 @@ outlive its socket.
 - **`X509Certificate.subjectAttribute(oid)` and `issuerAttribute(oid)`** read an attribute of a name by its object
   identifier, for devices whose identity is neither in the commonName nor in the subjectAltName.
 - **`CoapRequest.avoidsQBlock`** sends a request with Block1 and Block2 where Q-Block is on.
+- **Links of your own.** A datagram transport can say of any peer that it is gone, not only of a DTLS session
+  (`DatagramEvent.SessionEnded`), and how large a packet each peer takes (`DatagramTransport.maxDatagramSize(to)`).
+  `CombinedTransport` makes one endpoint of several links, for example UDP and BLE.
+  `EdhocServer.forgetPendingSessions(peer)` drops the handshakes of a peer that is gone. The
+  [guide](docs/guide-client-server.md#over-a-link-of-your-own) has an example.
 
 ### Changed
 
@@ -35,6 +40,8 @@ outlive its socket.
   this yet ([ADR 0030](docs/adr/0030-observations-that-recover.md)).
 - **`DatagramEvent` has one more case**, `LocalAddressChanged`, for a transport that replaced its socket. *Migration:* an
   exhaustive `when` over it needs a branch.
+- **`DatagramEvent.SessionEnded.endpoint` and `SessionEndedException.endpoint` are an `Endpoint`**, no longer an
+  `Endpoint.Secure`. *Migration:* code that reads the session of it has to ask for `Endpoint.Secure` first.
 
 ### Fixed
 

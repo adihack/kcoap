@@ -172,6 +172,14 @@ internal class PendingSessions(
         }?.released?.await()
     }
 
+    /** Drops the sessions of [peer] that wait for message_3, with their secrets. */
+    suspend fun forget(peer: Endpoint): Unit = locked {
+        for (session in waiting.filter { it.peer.origin() == peer.origin() }) {
+            val responderId = drop(session, "The peer is gone")
+            log.debug { "Dropped session ${responderId.hex()} of $peer, which is gone" }
+        }
+    }
+
     /** Ends [session]: frees its C_R and its place under the bounds. Calling it again does nothing. */
     suspend fun release(session: Session) {
         locked { remove(session) }

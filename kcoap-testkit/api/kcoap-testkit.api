@@ -161,6 +161,7 @@ public final class dev/kcoap/testkit/InMemorySessions : dev/kcoap/transport/Data
 	public static synthetic fun endAll$default (Ldev/kcoap/testkit/InMemorySessions;Ldev/kcoap/transport/SessionEndReason;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun getLocalEndpoint ()Ldev/kcoap/transport/Endpoint$Udp;
 	public fun getMaxDatagramSize ()I
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun sessionTo (Ldev/kcoap/transport/Endpoint$Udp;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -173,6 +174,7 @@ public final class dev/kcoap/testkit/InMemoryTransport : dev/kcoap/transport/Dat
 	public fun getMaxDatagramSize ()I
 	public final fun inject (Ldev/kcoap/transport/DatagramEvent;)V
 	public final fun isClosed ()Z
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
@@ -207,6 +209,7 @@ public final class dev/kcoap/testkit/RebindingTransport : dev/kcoap/transport/Da
 	public final fun getSent ()I
 	public final fun getSwitchAt ()I
 	public final fun isRebound ()Z
+	public fun maxDatagramSize (Ldev/kcoap/transport/Endpoint;)I
 	public fun receive (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun send (Ldev/kcoap/transport/Endpoint;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;

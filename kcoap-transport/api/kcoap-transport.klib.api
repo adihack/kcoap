@@ -136,6 +136,7 @@ abstract interface dev.kcoap.transport/DatagramTransport { // dev.kcoap.transpor
     abstract suspend fun close() // dev.kcoap.transport/DatagramTransport.close|close(){}[0]
     abstract suspend fun receive(): dev.kcoap.transport/DatagramEvent // dev.kcoap.transport/DatagramTransport.receive|receive(){}[0]
     abstract suspend fun send(dev.kcoap.transport/Endpoint, kotlin/ByteArray) // dev.kcoap.transport/DatagramTransport.send|send(dev.kcoap.transport.Endpoint;kotlin.ByteArray){}[0]
+    open fun maxDatagramSize(dev.kcoap.transport/Endpoint): kotlin/Int // dev.kcoap.transport/DatagramTransport.maxDatagramSize|maxDatagramSize(dev.kcoap.transport.Endpoint){}[0]
 }
 
 abstract interface dev.kcoap.transport/MessageConnection : dev.kcoap.transport/Connection { // dev.kcoap.transport/MessageConnection|null[0]
@@ -170,10 +171,10 @@ sealed interface dev.kcoap.transport/DatagramEvent { // dev.kcoap.transport/Data
     }
 
     final class SessionEnded : dev.kcoap.transport/DatagramEvent { // dev.kcoap.transport/DatagramEvent.SessionEnded|null[0]
-        constructor <init>(dev.kcoap.transport/Endpoint.Secure, dev.kcoap.transport/SessionEndReason) // dev.kcoap.transport/DatagramEvent.SessionEnded.<init>|<init>(dev.kcoap.transport.Endpoint.Secure;dev.kcoap.transport.SessionEndReason){}[0]
+        constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.transport/SessionEndReason) // dev.kcoap.transport/DatagramEvent.SessionEnded.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.transport.SessionEndReason){}[0]
 
         final val endpoint // dev.kcoap.transport/DatagramEvent.SessionEnded.endpoint|{}endpoint[0]
-            final fun <get-endpoint>(): dev.kcoap.transport/Endpoint.Secure // dev.kcoap.transport/DatagramEvent.SessionEnded.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+            final fun <get-endpoint>(): dev.kcoap.transport/Endpoint // dev.kcoap.transport/DatagramEvent.SessionEnded.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
         final val reason // dev.kcoap.transport/DatagramEvent.SessionEnded.reason|{}reason[0]
             final fun <get-reason>(): dev.kcoap.transport/SessionEndReason // dev.kcoap.transport/DatagramEvent.SessionEnded.reason.<get-reason>|<get-reason>(){}[0]
     }
@@ -320,10 +321,10 @@ sealed interface dev.kcoap.transport/PeerIdentity { // dev.kcoap.transport/PeerI
 }
 
 final class dev.kcoap.transport/SessionEndedException : kotlin/Exception { // dev.kcoap.transport/SessionEndedException|null[0]
-    constructor <init>(dev.kcoap.transport/Endpoint.Secure, dev.kcoap.transport/SessionEndReason) // dev.kcoap.transport/SessionEndedException.<init>|<init>(dev.kcoap.transport.Endpoint.Secure;dev.kcoap.transport.SessionEndReason){}[0]
+    constructor <init>(dev.kcoap.transport/Endpoint, dev.kcoap.transport/SessionEndReason) // dev.kcoap.transport/SessionEndedException.<init>|<init>(dev.kcoap.transport.Endpoint;dev.kcoap.transport.SessionEndReason){}[0]
 
     final val endpoint // dev.kcoap.transport/SessionEndedException.endpoint|{}endpoint[0]
-        final fun <get-endpoint>(): dev.kcoap.transport/Endpoint.Secure // dev.kcoap.transport/SessionEndedException.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+        final fun <get-endpoint>(): dev.kcoap.transport/Endpoint // dev.kcoap.transport/SessionEndedException.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
     final val reason // dev.kcoap.transport/SessionEndedException.reason|{}reason[0]
         final fun <get-reason>(): dev.kcoap.transport/SessionEndReason // dev.kcoap.transport/SessionEndedException.reason.<get-reason>|<get-reason>(){}[0]
 }
