@@ -3,7 +3,9 @@ package dev.kcoap.coap
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.codec.ReliableMessageCodec
 import dev.kcoap.coap.codec.UdpMessageCodec
+import dev.kcoap.coap.server.CoapServerConfig
 import dev.kcoap.coap.server.ObservableResource
+import dev.kcoap.coap.server.QBlockServerConfig
 import dev.kcoap.coap.server.RequestContext
 import dev.kcoap.coap.server.ResourceBuilder
 import dev.kcoap.coap.stack.CoapEndpointConfig
@@ -56,6 +58,7 @@ class RequestOptionsTest {
             put { CoapResponse.changed() }
             post { CoapResponse.changed() }
         }
+        resource("streamed") { putStreamed(maxSize = 1000) { body -> CoapResponse.changed().also { body.collect {} } } }
         resource("big") { get { CoapResponse.content(ByteArray(300)) } }
         add(Gauge())
     }
@@ -94,6 +97,59 @@ class RequestOptionsTest {
         val client = fixture.client(endpointConfig = fixture.endpointConfig().logged())
         assertOptionsOfABadLengthAreIgnored(client, fixture.uri("/r"), fixture.events)
         assertEquals(1, fixture.events.count { it is EndpointEvent.ConnectionOpened && it.isInitiator }, "one connection for all")
+    }
+
+    /** Every critical option that kcoap knows, with each length that its value must not have. */
+    private val criticalOptionsOfABadLength: List<CoapOption> =
+        CoapOptions.all.filter { it.isCritical }.flatMap { definition ->
+            (0..9).map { CoapOption(definition.number, ByteArray(it) { 1 }) }.filter { !it.isWellFormed }
+        }
+
+    /** One that a server reads before it has checked them all would fail there, with a 5.00 and an ERROR record. */
+    private suspend fun assertCriticalOptionsOfABadLengthAreRefused(ask: suspend (CoapOption) -> CoapMessage) {
+        val numbers = criticalOptionsOfABadLength.map { it.number }.toSet()
+        val blocks = setOf(CoapOptions.BLOCK1, CoapOptions.BLOCK2, CoapOptions.Q_BLOCK1, CoapOptions.Q_BLOCK2)
+        assertTrue(numbers.containsAll(blocks.map { it.number }), "$numbers")
+        for (option in criticalOptionsOfABadLength) assertEquals(CoapCode.BAD_OPTION, ask(option).code, "$option")
+        assertEquals(emptyList(), errors)
+    }
+
+    private fun qBlock(isEnabled: Boolean) =
+        CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = isEnabled, onReliableTransports = isEnabled))
+
+    @Test
+    fun rfc7252Section5_4_3CriticalOptionsOfABadLengthAreRefusedOverUdp() = runTest {
+        for (hasQBlock in listOf(false, true)) {
+            val fixture = StackFixture(this)
+            val server = fixture.server(qBlock(hasQBlock), fixture.endpointConfig().logged(), routes = routes)
+            val client = RawClient.of(fixture, server)
+            for (path in listOf("r", "streamed")) {
+                assertCriticalOptionsOfABadLengthAreRefused { option ->
+                    client.ask(CoapCode.PUT, path, byteArrayOf(1)) { add(option) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rfc7252Section5_4_3CriticalOptionsOfABadLengthAreRefusedOverAConnection() = runTest {
+        for (hasQBlock in listOf(false, true)) {
+            val fixture = ReliableFixture(this)
+            val logged = fixture.endpointConfig().logged()
+            fixture.server(config = qBlock(hasQBlock), endpointConfig = logged, routes = routes)
+            val address = Endpoint.Tcp("127.0.0.1", 5683)
+            val connection = fixture.connections.connector.connect(address) as InMemoryByteStream
+            connection.write(ReliableMessageCodec.Tcp.encode(Signal.Csm(null, true).toMessage()))
+            delay(10.milliseconds)
+            for (path in listOf("r", "streamed")) {
+                assertCriticalOptionsOfABadLengthAreRefused { option ->
+                    connection.write(ReliableMessageCodec.Tcp.encode(request(CoapCode.PUT, path) { add(option) }))
+                    runCurrent()
+                    fixture.sent(byServer = true).last()
+                }
+            }
+            assertTrue(!connection.isClosed, "the connection stays")
+        }
     }
 
     /** RFC 7967 §2: the 4.02 for a critical option the server cannot read is no failure of the server, and may be suppressed. */
