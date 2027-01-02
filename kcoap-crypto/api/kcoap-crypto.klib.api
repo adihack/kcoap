@@ -409,7 +409,10 @@ final class dev.kcoap.crypto/KeyPair { // dev.kcoap.crypto/KeyPair|null[0]
 }
 
 final class dev.kcoap.crypto/SoftwarePrivateKey : dev.kcoap.crypto/PrivateKey { // dev.kcoap.crypto/SoftwarePrivateKey|null[0]
-    constructor <init>(dev.kcoap.crypto/KeyType, kotlin/ByteArray) // dev.kcoap.crypto/SoftwarePrivateKey.<init>|<init>(dev.kcoap.crypto.KeyType;kotlin.ByteArray){}[0]
+    constructor <init>(dev.kcoap.crypto/KeyType, kotlin/ByteArray, kotlin/ByteArray? = ...) // dev.kcoap.crypto/SoftwarePrivateKey.<init>|<init>(dev.kcoap.crypto.KeyType;kotlin.ByteArray;kotlin.ByteArray?){}[0]
+
+    final val publicKey // dev.kcoap.crypto/SoftwarePrivateKey.publicKey|{}publicKey[0]
+        final fun <get-publicKey>(): kotlin/ByteArray? // dev.kcoap.crypto/SoftwarePrivateKey.publicKey.<get-publicKey>|<get-publicKey>(){}[0]
 
     final fun destroy() // dev.kcoap.crypto/SoftwarePrivateKey.destroy|destroy(){}[0]
     final fun encoded(): kotlin/ByteArray // dev.kcoap.crypto/SoftwarePrivateKey.encoded|encoded(){}[0]
