@@ -735,21 +735,31 @@ public class CoapServer private constructor(
                     block1Control = result.control
                 }
                 is BlockwiseServer.Block1Result.Streamed -> {
+                    produced = answerTo(result, blockwise, key) ?: return Reply.Single(blockwise.goOn(result.control))
                     effective = result.request
-                    if (!block1.more) {
-                        produced = result.stream.answer()
-                        block1Control = result.control
-                    } else {
-                        // RFC 7959 §2.9: an error may end the upload early. A success waits for the last block, which the
-                        // client has to send before it takes one for the answer to its request (§2.3).
-                        produced = result.stream.answerAfter(result.piece)?.takeUnless { it.isSuccess }
-                            ?: return Reply.Single(blockwise.goOn(result.control))
-                        blockwise.end(key, result.stream, endpoint.now())
-                    }
+                    if (!block1.more) block1Control = result.control
                 }
             }
         }
         return handled(inbound, request, effective, block1Control, unprotected, target, key, now, produced)
+    }
+
+    /**
+     * What the handler that takes the body with [key] in pieces answers to [received]: to its last block whatever it is. To
+     * an earlier one only an error, which may end the upload early (RFC 7959 §2.9), or null when the client has to go on. A
+     * success waits for the last block, since the client takes one for the answer to that (§2.3).
+     *
+     * A function of its own for the same reason as [handled].
+     */
+    private suspend fun answerTo(
+        received: BlockwiseServer.Block1Result.Streamed,
+        blockwise: BlockwiseServer,
+        key: OperationKey,
+    ): CoapResponse? {
+        if (!received.control.more) return received.stream.answer()
+        val error = received.stream.answerAfter(received.piece)?.takeUnless { it.isSuccess } ?: return null
+        blockwise.end(key, received.stream, endpoint.now())
+        return error
     }
 
     /**

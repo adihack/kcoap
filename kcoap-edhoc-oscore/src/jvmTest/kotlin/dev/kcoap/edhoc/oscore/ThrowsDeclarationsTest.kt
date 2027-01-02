@@ -2,10 +2,12 @@ package dev.kcoap.edhoc.oscore
 
 import dev.kcoap.cbor.Cbor
 import dev.kcoap.cbor.CborReader
+import dev.kcoap.coap.BodySource
 import dev.kcoap.coap.CoapUri
 import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.EndpointResolver
 import dev.kcoap.coap.client.RetryAfter
+import dev.kcoap.coap.client.StreamedResponse
 import dev.kcoap.coap.codec.CoapFormatException
 import dev.kcoap.coap.codec.MessageCodec
 import dev.kcoap.coap.codec.ReliableStreamDecoder
@@ -181,14 +183,15 @@ class ThrowsDeclarationsTest {
     @Test
     fun everyRequestPingAndDiscoverOfCoapClientListsKcoapExceptionAndCancellation() {
         val methods = CoapClient::class.java.methodsNamed(
-            "request", "send", "get", "delete", "post", "put", "fetch", "patch", "ipatch", "ping", "discover",
+            "request", "send", "get", "delete", "post", "put", "fetch", "patch", "ipatch", "ping", "discover", "download",
         )
         // Each of the seven method shortcuts has a CoapUri and a String overload, besides the others.
         assertTrue(methods.size >= 20, "${methods.size} overloads")
         val (ofText, ofUri) = methods.partition { it.parameterTypes.first() == String::class.java }
-        assertEquals(9, ofText.size, "each but request and send has an overload that parses its URI")
+        assertEquals(12, ofText.size, "each but request and send has an overload that parses its URI, post and put one per kind of body")
         assertDeclares(runtimeFailures, ofUri)
         assertDeclares(runtimeFailures, RetryAfter::class.java.methodsNamed("request"))
+        assertDeclares(runtimeFailures, StreamedResponse::class.java.methodsNamed("toResponse"))
         // The overload parses, so it lists what CoapUri.parse does.
         assertDeclares(runtimeFailures + IllegalArgumentException::class.java, ofText)
     }
@@ -319,6 +322,8 @@ class ThrowsDeclarationsTest {
         assertDeclares(runtimeFailures, ClientContextResolver::class.java.methodsNamed("contextFor"))
         assertDeclares(runtimeFailures, SecurityContextRepository::class.java.methodsNamed("find"))
         assertDeclares(runtimeFailures, MutableSecurityContextRepository::class.java.methodsNamed("addIfAbsent"))
+        // What reads a file fails in ways of its own, which reach the client as the cause of a CoapException.
+        assertDeclares(setOf(Exception::class.java), BodySource::class.java.methodsNamed("read"))
     }
 
     /** URIs are often typed in, so Swift catches a malformed one: a mistake that only the functions that parse list. */

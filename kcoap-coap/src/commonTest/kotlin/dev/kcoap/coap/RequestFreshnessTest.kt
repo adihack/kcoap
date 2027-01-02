@@ -410,6 +410,36 @@ class RequestFreshnessTest {
         assertEquals(1, fixture.events.count { it is SecurityRejected }, "the second upload starts with a value")
     }
 
+    /** Every block goes past the check, so the handler of a body in pieces starts once the first one is fresh (ADR 0032). */
+    @Test
+    fun aBodyInPiecesReachesItsHandlerOnlyFresh() = runTest {
+        val fixture = StackFixture(this)
+        val bodies = mutableListOf<ByteArray>()
+        var starts = 0
+        val server = fixture.server(
+            CoapServerConfig(security = ServerSide(kids = setOf(1)), qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)),
+        ) {
+            resource("lock") {
+                freshness = RequestFreshness(within = 30.seconds)
+                putStreamed(maxSize = 1000) { body ->
+                    starts++
+                    bodies += body.toList().reduce(ByteArray::plus)
+                    CoapResponse.changed()
+                }
+            }
+        }
+        val body = Random(1).nextBytes(300)
+        for (mode in listOf(QBlockMode.OFF, QBlockMode.ASSUME_SUPPORTED)) {
+            val client = fixture.securedClient {
+                preferredBlockSize = 64
+                qBlock = QBlockClientConfig(mode, withMessageSecurity = true)
+            }
+            assertEquals(CoapCode.CHANGED, client.put(fixture.uri(server, "/lock"), body.asBodySource()).code, "$mode")
+        }
+        assertEquals(2, starts)
+        bodies.forEach { assertContentEquals(body, it) }
+    }
+
     /**
      * A handler that asks for an Echo value itself, as an EDHOC resource does (RFC 9528 Appendix A.2), asks when the
      * server has the whole body and is done with its blocks. The last one alone says nothing then, so all go again, once.
