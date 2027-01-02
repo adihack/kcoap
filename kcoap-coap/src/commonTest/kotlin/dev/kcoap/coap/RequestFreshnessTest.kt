@@ -417,7 +417,10 @@ class RequestFreshnessTest {
         val bodies = mutableListOf<ByteArray>()
         var starts = 0
         val server = fixture.server(
-            CoapServerConfig(security = ServerSide(kids = setOf(1)), qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true)),
+            CoapServerConfig(
+                security = ServerSide(kids = setOf(1)),
+                qBlock = QBlockServerConfig(isEnabled = true, withMessageSecurity = true),
+            ),
         ) {
             resource("lock") {
                 freshness = RequestFreshness(within = 30.seconds)

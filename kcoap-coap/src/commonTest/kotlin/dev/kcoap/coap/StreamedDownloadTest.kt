@@ -158,11 +158,13 @@ class StreamedDownloadTest {
     fun onlyAsMuchIsHeldAsTheClientHolds() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.serverOf(large)
-        fixture.client(CoapClientConfig { maxResponseBodySize = 2999 }).download(fixture.uri(server, "/large")) { response ->
+        val small = fixture.client(CoapClientConfig { maxResponseBodySize = 2999 })
+        small.download(fixture.uri(server, "/large")) { response ->
             val failure = assertFailsWith<CoapException> { response.toResponse() }
             assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
         }
-        fixture.client(CoapClientConfig { maxResponseBodySize = 3000 }).download(fixture.uri(server, "/large")) { response ->
+        val enough = fixture.client(CoapClientConfig { maxResponseBodySize = 3000 })
+        enough.download(fixture.uri(server, "/large")) { response ->
             assertContentEquals(large, response.toResponse().payload)
         }
     }
@@ -311,7 +313,9 @@ class StreamedDownloadTest {
     fun aSourceThatFailsIsAnInternalError() = runTest {
         val fixture = StackFixture(this)
         val server = fixture.server {
-            resource("broken") { get { CoapResponse.content(BodySource(5000) { _, _ -> error("bad sector") }, version) } }
+            resource("broken") {
+                get { CoapResponse.content(BodySource(5000) { _, _ -> error("bad sector") }, version) }
+            }
             resource("short") { get { CoapResponse.content(BodySource(5000) { _, _ -> ByteArray(1) }, version) } }
             resource("small") { get { CoapResponse.content(BodySource(5) { _, _ -> ByteArray(1) }, version) } }
         }
@@ -333,7 +337,8 @@ class StreamedDownloadTest {
 
         assertContentEquals(body, pieces.joined())
         assertEquals(source.lengths, pieces.map { it.size })
-        assertTrue(pieces.size < 200, "${pieces.size} pieces: BERT blocks carry more than 1024 bytes each (RFC 8323 §6)")
+        // RFC 8323 §6: a BERT block carries more than 1024 bytes.
+        assertTrue(pieces.size < 200, "${pieces.size} pieces")
     }
 
     @Test

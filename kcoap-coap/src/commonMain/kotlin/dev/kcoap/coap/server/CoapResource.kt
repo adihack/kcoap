@@ -238,7 +238,8 @@ public abstract class CoapResource(public val name: String) {
      * [RequestContext.payload] is empty, and the Size1 option of [RequestContext.options] says how large the body will be,
      * if the client said so.
      */
-    public open suspend fun handleStreamed(context: RequestContext, body: Flow<ByteArray>): CoapResponse = methodNotAllowed()
+    public open suspend fun handleStreamed(context: RequestContext, body: Flow<ByteArray>): CoapResponse =
+        methodNotAllowed()
 
     protected fun methodNotAllowed(): CoapResponse = CoapResponse(CoapCode.METHOD_NOT_ALLOWED)
 

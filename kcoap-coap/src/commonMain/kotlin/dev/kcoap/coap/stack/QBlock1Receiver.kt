@@ -130,7 +130,8 @@ internal class QBlock1Receiver<R>(
         if (block.number >= end) {
             if (mode == BodyMode.NON) return listOf(QBlockAction.NoResponse(ref))
             isDiscarded = true
-            return listOf(QBlockAction.Reject(ref, CoapCode.SERVICE_UNAVAILABLE, "The blocks come faster than they are used"))
+            val why = "The blocks come faster than they are used"
+            return listOf(QBlockAction.Reject(ref, CoapCode.SERVICE_UNAVAILABLE, why))
         }
         val previousHighest = received.highest
         val isNew = hold(block.number, units, payload)
@@ -227,7 +228,8 @@ internal class QBlock1Receiver<R>(
         last408At = now
         if (missing.isEmpty()) {
             // There is no room for more until the handler takes some, for which it has as long as a client that is silent.
-            return if (now >= maxOf(lastActivity, takenAt) + timing.nonPartialTimeout) discard("The handler stopped") else emptyList()
+            val isOver = now >= maxOf(lastActivity, takenAt) + timing.nonPartialTimeout
+            return if (isOver) discard("The handler stopped") else emptyList()
         }
         retries++
         return listOf(QBlockAction.Send408(ref, missing))

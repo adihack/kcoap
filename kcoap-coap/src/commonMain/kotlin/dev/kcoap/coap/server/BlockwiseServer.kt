@@ -185,7 +185,10 @@ internal class BlockwiseServer(
             when {
                 offset == received -> {
                     upload.received += payload.size
-                    if (upload.stream == null) upload.body.append(payload) else upload.latest = upload.stream.offer(payload)
+                    when (upload.stream) {
+                        null -> upload.body.append(payload)
+                        else -> upload.latest = upload.stream.offer(payload)
+                    }
                     upload.repeated = null
                 }
                 // A block sent again after its response was lost: already have it. With other bytes it is of another body, sent
@@ -213,7 +216,8 @@ internal class BlockwiseServer(
             if (block.more) return@locked Block1Result.Respond(goOn(control))
             uploads.remove(key)
             val whole = upload.body.toByteArray()
-            Block1Result.Assembled(bare(request, upload.hasIfNoneMatch).toBuilder().apply { this.payload = whole }.build(), control)
+            val assembled = bare(request, upload.hasIfNoneMatch).toBuilder().apply { this.payload = whole }.build()
+            Block1Result.Assembled(assembled, control)
         }
         evicted?.let(onEvicted)
         return result
@@ -339,11 +343,19 @@ internal class BlockwiseServer(
     /** One [block] of a response, and the [representation] its other blocks come from, null when there are none. */
     private class Cut(val block: CoapResponse, val representation: CoapResponse? = null)
 
-    private suspend fun cut(token: ByteArray, requested: BlockOption?, response: CoapResponse, reserve: Int, limits: MessageLimits): Cut {
+    private suspend fun cut(
+        token: ByteArray,
+        requested: BlockOption?,
+        response: CoapResponse,
+        reserve: Int,
+        limits: MessageLimits,
+    ): Cut {
         // RFC 7252 §5.9.1.3: a 2.03 has no payload, so Block2 and Size2 would describe a body that is not there.
         if (response.code == CoapCode.VALID && response.payloadSize == 0) return Cut(response)
         // One that is read from a source is larger than a block, and read block by block, however large messages may be.
-        if (requested == null && response.source == null && Blockwise.fits(response.toMessage(token), limits, reserve)) return Cut(response)
+        if (requested == null && response.source == null && Blockwise.fits(response.toMessage(token), limits, reserve)) {
+            return Cut(response)
+        }
         val total = response.payloadSize
         val needsETag = response.options.etags.isEmpty()
         // The largest header a block can have: an ETag of 8 bytes, a 3-byte Block2 and Size2.

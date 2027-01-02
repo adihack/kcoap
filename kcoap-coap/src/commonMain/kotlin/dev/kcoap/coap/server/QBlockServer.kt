@@ -71,7 +71,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   handled concurrently, so on a multi-threaded dispatcher that need not be the last one to arrive, which
  *   §4.3 allows (any token of the body, preferably the last). A Reset to a 4.08 discards
  *   the body. The final response is remembered for NON_PARTIAL_TIMEOUT, so that a block sent again gets it
- *   again (§4.3: a duplicate is answered as the first was).
+ *   again (§4.3: a duplicate is answered as the first was). For a handler that takes the body in pieces
+ *   ([CoapResource.handleStreamed]) the blocks go to it in order as they come, within the window of [QBlock1Receiver],
+ *   and the set that it has not taken yet gets no 2.31.
  * - **Q-Block2 bodies** (§4.4, §4.7). A 2.01, 2.02, 2.04 or 2.05 with a payload, answering a request that
  *   carried Q-Block1 or Q-Block2, goes out as a [ServedBody], even when it fits one block: Non-confirmable
  *   sets of MAX_PAYLOADS blocks on the request, NON_TIMEOUT_RANDOM apart unless a Continue asks for the next

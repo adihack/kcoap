@@ -185,7 +185,9 @@ internal class QBlock2Receiver(
             return drop("A block of a body already delivered")
         }
         val size2 = options.size2 ?: return drop("No Size2")
-        if (window == null && size2 > maxBodySize) return fail(CoapException.Reason.BLOCKWISE_FAILED, "Response body of $size2 bytes exceeds $maxBodySize")
+        if (window == null && size2 > maxBodySize) {
+            return fail(CoapException.Reason.BLOCKWISE_FAILED, "Response body of $size2 bytes exceeds $maxBodySize")
+        }
         if (body == null && (size2 + block.size - 1) / block.size > ReceivedBlocks.MAX_COUNT) {
             val diagnostic = "Response body of $size2 bytes needs more than 2^20 blocks of ${block.size}"
             return fail(CoapException.Reason.BLOCKWISE_FAILED, diagnostic)
@@ -286,7 +288,10 @@ internal class QBlock2Receiver(
         }
         val units = if (block.isBert) maxOf(1L, (payload.size.toLong() + body.unit - 1) / body.unit) else 1L
         if (!body.received.addRange(block.number, units)) return drop("Duplicate block ${block.number}")
-        if (window == null) payload.copyInto(body.buffer, destinationOffset = block.offset.toInt()) else body.chunks[block.number] = payload
+        when (window) {
+            null -> payload.copyInto(body.buffer, destinationOffset = block.offset.toInt())
+            else -> body.chunks[block.number] = payload
+        }
         body.lastActivity = now
         body.retries = 0
         if (block.number == 0L) body.block0 = response

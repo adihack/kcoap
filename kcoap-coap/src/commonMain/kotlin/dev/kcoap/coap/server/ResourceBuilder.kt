@@ -143,10 +143,12 @@ public class ResourceBuilder internal constructor(private val resource: DslResou
      *
      * See [CoapResource.handleStreamed] for what happens when the client goes away, and for errors before the end.
      */
-    public fun putStreamed(maxSize: Long, handler: StreamedRequestHandlerFunction): Unit = onStreamed(CoapCode.PUT, maxSize, handler)
+    public fun putStreamed(maxSize: Long, handler: StreamedRequestHandlerFunction): Unit =
+        onStreamed(CoapCode.PUT, maxSize, handler)
 
     /** Handles POST (RFC 7252 §5.8.2) with a body that [handler] takes in pieces; see [putStreamed]. */
-    public fun postStreamed(maxSize: Long, handler: StreamedRequestHandlerFunction): Unit = onStreamed(CoapCode.POST, maxSize, handler)
+    public fun postStreamed(maxSize: Long, handler: StreamedRequestHandlerFunction): Unit =
+        onStreamed(CoapCode.POST, maxSize, handler)
 
     /** Handles [method], one of POST, PUT, PATCH and iPATCH, with a body that [handler] takes in pieces; see [putStreamed]. */
     public fun onStreamed(method: CoapCode, maxSize: Long, handler: StreamedRequestHandlerFunction) {

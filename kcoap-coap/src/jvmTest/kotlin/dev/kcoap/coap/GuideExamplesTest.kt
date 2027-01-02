@@ -47,10 +47,20 @@ import dev.kcoap.transport.ktor.KtorUdpTransport
 import dev.kcoap.transport.ktor.websocket.KtorWebSocketConnector
 import dev.kcoap.transport.ktor.websocket.server.KtorWebSocketListener
 import io.ktor.server.cio.CIO
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.net.DatagramSocket
 import java.net.ServerSocket
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.outputStream
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -73,6 +83,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** The examples of `docs/guide-client-server.md`, compiled and run; ports are free ones instead of 5683. */
@@ -246,6 +257,44 @@ class GuideExamplesTest {
         val temperature = client.get("$device/temperature").payloadAsText()
         client.close()
         return temperature
+    }
+
+    /** A file as a body. Keep it open: a device may ask for a block again long after it got the last one. */
+    fun fileBody(file: FileChannel) = BodySource(file.size()) { offset, length ->
+        withContext(Dispatchers.IO) {
+            val bytes = ByteBuffer.allocate(length)
+            while (bytes.hasRemaining() && file.read(bytes, offset + bytes.position()) > 0) Unit
+            bytes.array()
+        }
+    }
+
+    /** One image for any number of devices, and logs of up to 100 MiB from each. */
+    fun ResourceBuilder.maintenance(image: BodySource, version: ByteArray, logs: Path) {
+        resource("firmware") {
+            get { CoapResponse.content(image, etag = version, contentFormat = ContentFormat.OCTET_STREAM) }
+        }
+        resource("log") {
+            putStreamed(maxSize = 100L shl 20) { pieces ->
+                val upload = Files.createTempFile(logs, "log", ".part")
+                try {
+                    upload.outputStream().use { file -> pieces.collect { file.write(it) } }
+                    Files.move(upload, logs.resolve("latest.log"), StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(upload) // the client went away
+                }
+                CoapResponse.changed()
+            }
+        }
+    }
+
+    suspend fun maintain(client: CoapClient, server: String, log: BodySource, target: OutputStream) {
+        val answer = client.put("$server/log", log, ContentFormat.OCTET_STREAM)
+        check(answer.isSuccess) { "No log taken: ${answer.code}" }
+        client.download("$server/firmware") { response ->
+            check(response.isSuccess) { "No firmware: ${response.toResponse().payloadAsText()}" }
+            println("${response.size} bytes to come")
+            response.body.collect { target.write(it) }
+        }
     }
 
     val reliableConfig = CoapEndpointConfig {
@@ -651,6 +700,37 @@ class GuideExamplesTest {
             }
         } finally {
             scope.cancel()
+        }
+    }
+
+    /** A file goes down and another up, in pieces, and both arrive whole. */
+    @Test
+    fun theLargeFilesWork() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val folder = Files.createTempDirectory("kcoap-guide")
+        try {
+            withTimeout(30.seconds) {
+                val image = Random(1).nextBytes(100_000)
+                val log = Random(2).nextBytes(60_000)
+                val file = Files.write(folder.resolve("image"), image)
+                val port = freePort()
+                FileChannel.open(file).use { channel ->
+                    val server = CoapServer(KtorUdpTransport.bind("127.0.0.1", port), scope) {
+                        maintenance(fileBody(channel), byteArrayOf(7), folder)
+                    }
+                    val client = CoapClient(KtorUdpTransport.bind("127.0.0.1"), scope)
+                    val target = ByteArrayOutputStream()
+                    maintain(client, "coap://127.0.0.1:$port", log.asBodySource(), target)
+                    assertContentEquals(image, target.toByteArray())
+                    assertContentEquals(log, Files.readAllBytes(folder.resolve("latest.log")))
+                    assertEquals(2, folder.listDirectoryEntries().size, "no part of an upload is left")
+                    client.close()
+                    server.close()
+                }
+            }
+        } finally {
+            scope.cancel()
+            folder.toFile().deleteRecursively()
         }
     }
 

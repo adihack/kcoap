@@ -94,6 +94,18 @@ abstract interface dev.kcoap.coap.security/UnprotectedRequest { // dev.kcoap.coa
     abstract suspend fun protectResponse(dev.kcoap.coap/CoapMessage): dev.kcoap.coap/CoapMessage // dev.kcoap.coap.security/UnprotectedRequest.protectResponse|protectResponse(dev.kcoap.coap.CoapMessage){}[0]
 }
 
+abstract interface dev.kcoap.coap/BodySource { // dev.kcoap.coap/BodySource|null[0]
+    abstract val size // dev.kcoap.coap/BodySource.size|{}size[0]
+        abstract fun <get-size>(): kotlin/Long // dev.kcoap.coap/BodySource.size.<get-size>|<get-size>(){}[0]
+
+    abstract suspend fun read(kotlin/Long, kotlin/Int): kotlin/ByteArray // dev.kcoap.coap/BodySource.read|read(kotlin.Long;kotlin.Int){}[0]
+
+    final object Companion { // dev.kcoap.coap/BodySource.Companion|null[0]
+        final const val MAX_SIZE // dev.kcoap.coap/BodySource.Companion.MAX_SIZE|{}MAX_SIZE[0]
+            final fun <get-MAX_SIZE>(): kotlin/Long // dev.kcoap.coap/BodySource.Companion.MAX_SIZE.<get-MAX_SIZE>|<get-MAX_SIZE>(){}[0]
+    }
+}
+
 final class dev.kcoap.coap.codec/CoapFormatException : kotlin/Exception { // dev.kcoap.coap.codec/CoapFormatException|null[0]
     constructor <init>(kotlin/String, kotlin/Int? = ..., dev.kcoap.coap/CoapMessageType? = ..., kotlin/Boolean = ...) // dev.kcoap.coap.codec/CoapFormatException.<init>|<init>(kotlin.String;kotlin.Int?;dev.kcoap.coap.CoapMessageType?;kotlin.Boolean){}[0]
 
@@ -367,6 +379,7 @@ final class dev.kcoap.coap/CoapResponse { // dev.kcoap.coap/CoapResponse|null[0]
 
     final object Companion { // dev.kcoap.coap/CoapResponse.Companion|null[0]
         final fun changed(): dev.kcoap.coap/CoapResponse // dev.kcoap.coap/CoapResponse.Companion.changed|changed(){}[0]
+        final fun content(dev.kcoap.coap/BodySource, kotlin/ByteArray, kotlin/Int? = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap/CoapResponse.Companion.content|content(dev.kcoap.coap.BodySource;kotlin.ByteArray;kotlin.Int?){}[0]
         final fun content(kotlin/ByteArray, kotlin/Int? = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap/CoapResponse.Companion.content|content(kotlin.ByteArray;kotlin.Int?){}[0]
         final fun content(kotlin/String, kotlin/Int = ...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap/CoapResponse.Companion.content|content(kotlin.String;kotlin.Int){}[0]
         final fun created(kotlin/Array<out kotlin/String>...): dev.kcoap.coap/CoapResponse // dev.kcoap.coap/CoapResponse.Companion.created|created(kotlin.Array<out|kotlin.String>...){}[0]
@@ -895,3 +908,5 @@ final object dev.kcoap.coap/SignalingOptions { // dev.kcoap.coap/SignalingOption
 }
 
 final fun (dev.kcoap.coap/CoapMessage).dev.kcoap.coap.security/proxiedOrigin(dev.kcoap.transport/Endpoint): dev.kcoap.coap/CoapUri? // dev.kcoap.coap.security/proxiedOrigin|proxiedOrigin@dev.kcoap.coap.CoapMessage(dev.kcoap.transport.Endpoint){}[0]
+final fun (kotlin/ByteArray).dev.kcoap.coap/asBodySource(): dev.kcoap.coap/BodySource // dev.kcoap.coap/asBodySource|asBodySource@kotlin.ByteArray(){}[0]
+final fun dev.kcoap.coap/BodySource(kotlin/Long, kotlin.coroutines/SuspendFunction2<kotlin/Long, kotlin/Int, kotlin/ByteArray>): dev.kcoap.coap/BodySource // dev.kcoap.coap/BodySource|BodySource(kotlin.Long;kotlin.coroutines.SuspendFunction2<kotlin.Long,kotlin.Int,kotlin.ByteArray>){}[0]

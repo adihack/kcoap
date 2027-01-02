@@ -75,7 +75,8 @@ public class StreamedResponse internal constructor(
         val held = ByteArrayBuilder()
         body.collect { piece ->
             if (held.size + piece.size > maxHeldSize) {
-                throw CoapException("The response body exceeds $maxHeldSize bytes", CoapException.Reason.BLOCKWISE_FAILED)
+                val what = "The response body exceeds $maxHeldSize bytes"
+                throw CoapException(what, CoapException.Reason.BLOCKWISE_FAILED)
             }
             held.append(piece)
         }

@@ -785,7 +785,9 @@ public class CoapServer private constructor(
         inbound: InboundRequest,
         unprotected: UnprotectedRequest?,
     ): RequestBodyStream.Streaming? = streamedLimit(resource, method)?.let { maxSize ->
-        RequestBodyStream.Streaming(maxSize) { first -> stream(resource, contextOf(first, inbound, unprotected, resource)) }
+        RequestBodyStream.Streaming(maxSize) { first ->
+            stream(resource, contextOf(first, inbound, unprotected, resource))
+        }
     }
 
     /** A request body on its way to the handler of [resource], which starts now. */
@@ -802,7 +804,10 @@ public class CoapServer private constructor(
         inbound: InboundRequest,
         unprotected: UnprotectedRequest?,
         resource: CoapResource,
-    ) = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
+    ): RequestContext {
+        val identity = unprotected?.identity
+        return RequestContext(request, inbound.peer, identity, resource, inbound, inbound.peerIdentity, entityTags)
+    }
 
     /**
      * The reply of the resource of [target] to [request], after the checks of [answer]. [effective] is the request with
@@ -1177,14 +1182,15 @@ public class CoapServer private constructor(
      * outcome logged at DEBUG, or for any other exception a bare 5.00, a failure logged at ERROR. An expired
      * `withTimeout` of the handler's own is such a failure; only the cancellation of the server's coroutine passes.
      */
-    private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse = invoke(resource, context, stream = null) {
-        if (streamedLimit(resource, context.method) == null) {
-            resource.handle(context)
-        } else {
-            val body = context.payload
-            resource.handleStreamed(context, if (body.isEmpty()) emptyFlow() else flowOf(body))
+    private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse =
+        invoke(resource, context, stream = null) {
+            if (streamedLimit(resource, context.method) == null) {
+                resource.handle(context)
+            } else {
+                val body = context.payload
+                resource.handleStreamed(context, if (body.isEmpty()) emptyFlow() else flowOf(body))
+            }
         }
-    }
 
     /**
      * Like the other one, for what [handler] answers. One that fails once the rest of its [stream] will not come does what it

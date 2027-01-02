@@ -183,12 +183,14 @@ class ThrowsDeclarationsTest {
     @Test
     fun everyRequestPingAndDiscoverOfCoapClientListsKcoapExceptionAndCancellation() {
         val methods = CoapClient::class.java.methodsNamed(
-            "request", "send", "get", "delete", "post", "put", "fetch", "patch", "ipatch", "ping", "discover", "download",
+            "request", "send", "get", "delete", "post", "put", "fetch", "patch", "ipatch", "ping", "discover",
+            "download",
         )
         // Each of the seven method shortcuts has a CoapUri and a String overload, besides the others.
         assertTrue(methods.size >= 20, "${methods.size} overloads")
         val (ofText, ofUri) = methods.partition { it.parameterTypes.first() == String::class.java }
-        assertEquals(12, ofText.size, "each but request and send has an overload that parses its URI, post and put one per kind of body")
+        // post and put have one for each kind of body.
+        assertEquals(12, ofText.size, "each but request and send has an overload that parses its URI")
         assertDeclares(runtimeFailures, ofUri)
         assertDeclares(runtimeFailures, RetryAfter::class.java.methodsNamed("request"))
         assertDeclares(runtimeFailures, StreamedResponse::class.java.methodsNamed("toResponse"))

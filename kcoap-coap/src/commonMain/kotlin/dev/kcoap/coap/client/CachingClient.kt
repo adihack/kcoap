@@ -40,7 +40,9 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
         mayUseQBlock: Boolean,
         body: BodySource? = null,
     ): CoapResponse {
-        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable, mayUseQBlock, body).first }
+        if (!isRead(message)) {
+            return write(peer, message) { witnessed(peer, message, confirmable, mayUseQBlock, body).first }
+        }
         // What a body in a source asks for cannot be part of a key.
         val scope = if (body != null || goesAround(message)) null else client.scopeNow(peer, message)
         if (scope == null) {

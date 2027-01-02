@@ -189,7 +189,8 @@ internal class QBlockClient(private val client: CoapClient) {
         }
         val isProtected = client.config.security != null
         if (support.capability(peer, isProtected) != QBlockCapabilities.Capability.SUPPORTED) return null
-        val transfer = Transfer(peer, registration, confirmable, capabilities, client.limits(peer), isProtected, observer = observer)
+        val limits = client.limits(peer)
+        val transfer = Transfer(peer, registration, confirmable, capabilities, limits, isProtected, observer = observer)
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
             is Outcome.Fallback -> {
@@ -205,7 +206,12 @@ internal class QBlockClient(private val client: CoapClient) {
      * returns null when RFC 7959 must carry it: Q-Block does not apply to it or to [peer], or the peer rejected it without
      * processing it.
      */
-    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): CoapResponse? {
+    suspend fun send(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        body: BodySource? = null,
+    ): CoapResponse? {
         val transfer = transfer(peer, request, confirmable, body) ?: return null
         return when (val outcome = transfer.run()) {
             is Outcome.Done -> outcome.response
@@ -237,14 +243,17 @@ internal class QBlockClient(private val client: CoapClient) {
         receive: suspend (StreamedResponse) -> R,
     ): Received<R>? {
         if (!endpoint.capabilities(peer).hasMessageTypes) return null
-        suspend fun <T> inCall(action: suspend () -> T): T = if (call == null) action() else withContext(call) { action() }
+        suspend fun <T> inCall(action: suspend () -> T): T =
+            if (call == null) action() else withContext(call) { action() }
         val transfer = inCall { transfer(peer, request, confirmable, isStreamed = true) } ?: return null
         try {
             val response = when (val outcome = inCall { transfer.begin() }) {
                 null -> {
                     val head = transfer.head
                     val options = StreamedResponse.withoutBlockOptions(head.options)
-                    StreamedResponse(head.code, options, transfer.size, client.config.maxResponseBodySize) { inCall { transfer.next() } }
+                    StreamedResponse(head.code, options, transfer.size, client.config.maxResponseBodySize) {
+                        inCall { transfer.next() }
+                    }
                 }
                 is Outcome.Done -> whole(outcome.response)
                 is Outcome.Fallback -> {
@@ -271,7 +280,9 @@ internal class QBlockClient(private val client: CoapClient) {
     private fun whole(response: CoapResponse): StreamedResponse {
         var rest: ByteArray? = response.payload.takeIf { it.isNotEmpty() }
         val size = response.payloadSize.toLong()
-        return StreamedResponse(response.code, response.options, size, client.config.maxResponseBodySize) { rest.also { rest = null } }
+        return StreamedResponse(response.code, response.options, size, client.config.maxResponseBodySize) {
+            rest.also { rest = null }
+        }
     }
 
     /** The transfer that carries [request] with Q-Block, or null when RFC 7959 must ([send]). */
@@ -531,7 +542,10 @@ internal class QBlockClient(private val client: CoapClient) {
             receiver.onResumed(lastActivity)
             while (true) {
                 val piece = receiver.take()
-                if (receiver.isAtEnd) end() else if (piece != null) releaseLease()
+                when {
+                    receiver.isAtEnd -> end()
+                    piece != null -> releaseLease()
+                }
                 if (piece != null || receiver.isAtEnd) return piece
                 try {
                     step()

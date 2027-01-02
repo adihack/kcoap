@@ -62,7 +62,8 @@ public fun ByteArray.asBodySource(): BodySource = BytesSource(this)
 
 private class BytesSource(private val bytes: ByteArray) : BodySource {
     override val size: Long get() = bytes.size.toLong()
-    override suspend fun read(offset: Long, length: Int): ByteArray = bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+    override suspend fun read(offset: Long, length: Int): ByteArray =
+        bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
     override fun toString(): String = "BodySource(${bytes.size} bytes)"
 }
 

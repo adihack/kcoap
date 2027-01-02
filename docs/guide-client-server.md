@@ -57,7 +57,7 @@ suspend fun startServer(scope: CoroutineScope): CoapServer {
   `securityIdentity`, and `acknowledge()` to promise a separate response early. Like the client's
   `CoapRequest` it leaves out the messaging-layer fields (type, Message ID, token), which differ by transport.
 - `CoapServerConfig.maxRequestBodySize` (1 MiB) bounds the request bodies the server assembles; larger ones
-  get 4.13 with Size1 (RFC 7959 §2.9.3).
+  get 4.13 with Size1 (RFC 7959 §2.9.3). A resource can take them [in pieces](#large-files) instead.
 - Large responses and request bodies go block-wise automatically, in blocks that fit the transport's
   datagram size. `/.well-known/core` lists every resource with handlers that the caller may use (see
   [Message security](#message-security)), with `obs` for observable ones.
@@ -297,6 +297,72 @@ fun ResourceBuilder.forecast(read: () -> String) = resource("forecast") {
   Proxy-Scheme or a Proxy-Uri of their own. Those of a client with `proxy` are cached, for each server apart. A body
   that came with Q-Block2 has the ETag of its transfer (see [Q-Block](#q-block-rfc-9177)), so validating it brings the
   whole body again.
+
+### Large files
+
+A body is a `ByteArray`, which both sides hold in memory. Where that is too much, for example for a firmware image that
+goes to a hundred devices at once, either side can send and take it in pieces. On the wire nothing differs, so the other
+side needs to know nothing of it:
+
+```kotlin
+/** A file as a body. Keep it open: a device may ask for a block again long after it got the last one. */
+fun fileBody(file: FileChannel) = BodySource(file.size()) { offset, length ->
+    withContext(Dispatchers.IO) {
+        val bytes = ByteBuffer.allocate(length)
+        while (bytes.hasRemaining() && file.read(bytes, offset + bytes.position()) > 0) Unit
+        bytes.array()
+    }
+}
+
+/** One image for any number of devices, and logs of up to 100 MiB from each. */
+fun ResourceBuilder.maintenance(image: BodySource, version: ByteArray, logs: Path) {
+    resource("firmware") {
+        get { CoapResponse.content(image, etag = version, contentFormat = ContentFormat.OCTET_STREAM) }
+    }
+    resource("log") {
+        putStreamed(maxSize = 100L shl 20) { pieces ->
+            val upload = Files.createTempFile(logs, "log", ".part")
+            try {
+                upload.outputStream().use { file -> pieces.collect { file.write(it) } }
+                Files.move(upload, logs.resolve("latest.log"), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(upload) // the client went away
+            }
+            CoapResponse.changed()
+        }
+    }
+}
+
+suspend fun maintain(client: CoapClient, server: String, log: BodySource, target: OutputStream) {
+    val answer = client.put("$server/log", log, ContentFormat.OCTET_STREAM)
+    check(answer.isSuccess) { "No log taken: ${answer.code}" }
+    client.download("$server/firmware") { response ->
+        check(response.isSuccess) { "No firmware: ${response.toResponse().payloadAsText()}" }
+        println("${response.size} bytes to come")
+        response.body.collect { target.write(it) }
+    }
+}
+```
+
+- **A `BodySource` is read at any place**, as the blocks go out, and may be up to 1 GiB. One source serves any number of
+  peers, and nothing is kept of it but the blocks on their way. Its bytes must not change: another version is another
+  source with another ETag. The ETag is yours to give, since the server does not read the whole body to make one.
+- **Whoever takes the pieces sets the pace.** The next block is asked for when `collect` is done with the last piece.
+- **Nothing may take effect before the last piece.** When the client goes away in the middle, `collect` fails, and what
+  the handler returns is for nobody. Write to a temporary file, as above. An error that the handler returns early goes
+  out at once and ends the upload.
+- **Limits.** `maxSize` bounds an upload in pieces, and a larger one gets 4.13. `maxRequestBodySize` and
+  `maxResponseBodySize` are for bodies in memory. A download in pieces has no limit but yours: `response.size` is what
+  the server announced, and nothing makes it keep to that.
+- **A download that stops can go on** with Block1 and Block2: collect `response.body` again inside the block of
+  `download`, for example with `retryWhen`, and it goes on with the block that is missing. If the resource has changed
+  meanwhile, it fails with `BLOCKWISE_FAILED`.
+- **With Q-Block** it works the same, also under OSCORE, within a window: `maxRequestBodySize` and `maxResponseBodySize`
+  say how much may wait for the application, and what comes beyond is dropped and asked for again. A handler that takes
+  nothing for NON_PARTIAL_TIMEOUT (247 seconds) loses the upload. Each Q-Block2 body has an ETag of its own, so a
+  download cannot go on once the server has dropped it (`QBlockServerConfig.maxCachedBodies`). What is
+  taken in pieces over TCP and WebSockets comes with Block1 and Block2, whose answers hold the sender back.
+- **The response cache** has no part in `download`.
 
 ## Client and server on one port
 

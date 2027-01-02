@@ -92,8 +92,9 @@ public class CoapResponse private constructor(
         CoapMessage.sharing(CoapMessageType.CON, code, 0, token.copyOf(), options, held())
 
     /** Two with a [BodySource] are equal when their options are: the ETag among them names the body. */
-    override fun equals(other: Any?): Boolean = other is CoapResponse && code == other.code && options == other.options &&
-        source?.size == other.source?.size && body.contentEquals(other.body)
+    override fun equals(other: Any?): Boolean =
+        other is CoapResponse && code == other.code && options == other.options &&
+            source?.size == other.source?.size && body.contentEquals(other.body)
 
     override fun hashCode(): Int = 31 * (31 * code.value + options.hashCode()) + body.contentHashCode()
 

@@ -41,7 +41,8 @@ internal class TransferCache<V : Any>(
         return entries.get(key, now)
     }
 
-    private fun dropExpired(now: Duration) = entries.prune(now).forEach { onDropped(it, "The client sent nothing for $lifetime") }
+    private fun dropExpired(now: Duration) =
+        entries.prune(now).forEach { onDropped(it, "The client sent nothing for $lifetime") }
 
     /** Keeps [value] in place of an earlier one with [key]; returns the peer that lost a transfer to make room, or null. */
     fun put(key: OperationKey, value: V, now: Duration): Endpoint? {

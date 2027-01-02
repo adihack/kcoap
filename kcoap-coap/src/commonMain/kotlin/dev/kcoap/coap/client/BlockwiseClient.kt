@@ -31,8 +31,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
      * Sends [request] (code, options, payload) and returns the whole response. Its body is [body] instead of the payload
      * if that is not null, which is larger than a block.
      */
-    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): CoapResponse =
-        checkNotNull(begin(peer, request, confirmable, body)?.let { answer(peer, it, confirmable) }) { "No response was wanted" }
+    suspend fun send(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        body: BodySource? = null,
+    ): CoapResponse {
+        val response = begin(peer, request, confirmable, body)?.let { answer(peer, it, confirmable) }
+        return checkNotNull(response) { "No response was wanted" }
+    }
 
     /**
      * Like [send], but for a [request] that [wants no response][wantsNoResponse] null, once its last block arrived or
@@ -52,7 +59,10 @@ internal class BlockwiseClient(private val client: CoapClient) {
         call: ProtectedCall?,
         receive: suspend (StreamedResponse) -> R,
     ): R {
-        val begun = if (call == null) begin(peer, request, confirmable) else withContext(call) { begin(peer, request, confirmable) }
+        val begun = when (call) {
+            null -> begin(peer, request, confirmable)
+            else -> withContext(call) { begin(peer, request, confirmable) }
+        }
         return receive(peer, checkNotNull(begun) { "No response was wanted" }, confirmable, call, receive)
     }
 
@@ -84,9 +94,20 @@ internal class BlockwiseClient(private val client: CoapClient) {
      */
     class Begun(val request: CoapMessage, val first: CoapMessage, val isWhole: Boolean, val isFinal: Boolean = false)
 
+    /** The payload, which is copied, so only for a request that goes in blocks. */
+    private fun CoapMessage.body(): BodySource = payload.asBodySource()
+
     /** Sends [request] with its whole body, or [body] in its place; null when nothing came to one that wants no response. */
-    private suspend fun begin(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): Begun? {
-        if (body != null) return upload(peer, request, body, confirmable, config.preferredBlockSize, client.limits(peer), CarriedEcho())
+    private suspend fun begin(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        body: BodySource? = null,
+    ): Begun? {
+        if (body != null) {
+            val blockSize = config.preferredBlockSize
+            return upload(peer, request, body, confirmable, blockSize, client.limits(peer), CarriedEcho())
+        }
         val reserve = client.securityReserve
         val limits = client.limits(peer)
         // §2.4 early negotiation: propose the configured block size for the response, unless the application has its own.
@@ -105,15 +126,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 client.exchangeOrNull(peer, single, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
                 if (!leavesNoRoom(e, echo, room = 0) || request.payloadSize <= Blockwise.MIN_BLOCK_SIZE) throw e
-                return upload(peer, request, request.payload.asBodySource(), confirmable, config.preferredBlockSize, limits, echo)
+                return upload(peer, request, request.body(), confirmable, config.preferredBlockSize, limits, echo)
             }
             // RFC 7959 §2.9.3: 4.13 to a request without Block1 is a hint to try Block1.
             if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && request.payloadSize > Blockwise.MIN_BLOCK_SIZE) {
-                return upload(peer, request, request.payload.asBodySource(), confirmable, response.options.block1?.size, limits, echo)
+                return upload(peer, request, request.body(), confirmable, response.options.block1?.size, limits, echo)
             }
             return Begun(single, response, isWhole = true)
         }
-        return upload(peer, request, request.payload.asBodySource(), confirmable, config.preferredBlockSize, limits, echo)
+        return upload(peer, request, request.body(), confirmable, config.preferredBlockSize, limits, echo)
     }
 
     /**

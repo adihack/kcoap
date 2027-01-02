@@ -213,7 +213,8 @@ class StreamedQBlockTest {
                 }
             }
         }
-        assertEquals(CoapCode.CHANGED, setup.client.put(setup.uri("/upload"), large.asBodySource()) { nonConfirmable() }.code)
+        val answer = setup.client.put(setup.uri("/upload"), large.asBodySource()) { nonConfirmable() }
+        assertEquals(CoapCode.CHANGED, answer.code)
         assertEquals(47, setup.messages.count { it.options.qBlock1 != null && it.isRequest })
         setup.assertDone()
     }
@@ -239,9 +240,13 @@ class StreamedQBlockTest {
     fun aSourceThatFailsFailsTheUploadAndTheHandlerLearnsOfIt() = runTest {
         val received = Received()
         val setup = setup { upload(received) }
-        val source = BodySource(3000) { offset, length -> if (offset < 1000) ByteArray(length) else error("bad sector") }
+        val source = BodySource(3000) { offset, length ->
+            if (offset < 1000) ByteArray(length) else error("bad sector")
+        }
 
-        val failure = assertFailsWith<CoapException> { setup.client.put(setup.uri("/upload"), source) { nonConfirmable() } }
+        val failure = assertFailsWith<CoapException> {
+            setup.client.put(setup.uri("/upload"), source) { nonConfirmable() }
+        }
 
         assertEquals("bad sector", failure.cause?.message)
         delay(5.minutes)
@@ -251,7 +256,11 @@ class StreamedQBlockTest {
     }
 
     /** Blocks sent by hand, in an order no client has. */
-    private suspend fun QBlockPeer.block(num: Long, type: CoapMessageType = CoapMessageType.NON, size: Int = large.size) {
+    private suspend fun QBlockPeer.block(
+        num: Long,
+        type: CoapMessageType = CoapMessageType.NON,
+        size: Int = large.size,
+    ) {
         val start = (num * 64).toInt()
         send(
             CoapMessage.request(CoapCode.PUT) {
@@ -302,7 +311,9 @@ class StreamedQBlockTest {
         assertEquals((20L..29L).toList(), MissingBlocks.decode(asked.payload))
         var answer: CoapMessage = asked
         while (answer.code != CoapCode.CHANGED) {
-            if (answer.code == CoapCode.REQUEST_ENTITY_INCOMPLETE) MissingBlocks.decode(answer.payload)?.forEach { peer.block(it) }
+            if (answer.code == CoapCode.REQUEST_ENTITY_INCOMPLETE) {
+                MissingBlocks.decode(answer.payload)?.forEach { peer.block(it) }
+            }
             answer = assertNotNull(peer.next(60.seconds))
         }
         assertContentEquals(large, received.bodies.single().joined())
@@ -349,7 +360,8 @@ class StreamedQBlockTest {
         for (isConfirmable in listOf(false, true)) {
             val setup = setup(maxResponseBodySize = 100) { firmware() }
 
-            val pieces = setup.client.download(setup.uri("/firmware"), { if (!isConfirmable) nonConfirmable() }) { response ->
+            val firmware = setup.uri("/firmware")
+            val pieces = setup.client.download(firmware, { if (!isConfirmable) nonConfirmable() }) { response ->
                 assertEquals(CoapCode.CONTENT, response.code)
                 assertEquals(ContentFormat.OCTET_STREAM, response.contentFormat)
                 assertEquals(3000L, response.size)
@@ -371,7 +383,8 @@ class StreamedQBlockTest {
             val body = Random(3).nextBytes(8000)
             val setup = setup(maxResponseBodySize = 1) { firmware(body) }
 
-            val pieces = setup.client.download(setup.uri("/firmware"), { if (!isConfirmable) nonConfirmable() }) { response ->
+            val firmware = setup.uri("/firmware")
+            val pieces = setup.client.download(firmware, { if (!isConfirmable) nonConfirmable() }) { response ->
                 response.body.toListSlowly()
             }
 
@@ -449,7 +462,12 @@ class StreamedQBlockTest {
     fun aSourceThatFailsEndsTheDownload() = runTest {
         val setup = setup {
             resource("broken") {
-                get { CoapResponse.content(BodySource(3000) { offset, n -> if (offset < 1000) ByteArray(n) else error("bad sector") }, version) }
+                get {
+                    val source = BodySource(3000) { offset, n ->
+                        if (offset < 1000) ByteArray(n) else error("bad sector")
+                    }
+                    CoapResponse.content(source, version)
+                }
             }
         }
         setup.client.download(setup.uri("/broken"), { nonConfirmable() }) { response ->
@@ -457,7 +475,8 @@ class StreamedQBlockTest {
             assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
             assertTrue("5.00" in failure.message.orEmpty(), failure.message)
         }
-        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, assertFailsWith<CoapException> { setup.client.get(setup.uri("/broken")) }.reason)
+        val failure = assertFailsWith<CoapException> { setup.client.get(setup.uri("/broken")) }
+        assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)
         setup.assertDone()
     }
 
@@ -519,7 +538,8 @@ class StreamedQBlockTest {
                     }
                     completed++
                 } catch (e: CoapException) {
-                    val isClean = e.reason == CoapException.Reason.RESPONSE_TIMEOUT || e.reason == CoapException.Reason.BLOCKWISE_FAILED
+                    val timedOut = e.reason == CoapException.Reason.RESPONSE_TIMEOUT
+                    val isClean = timedOut || e.reason == CoapException.Reason.BLOCKWISE_FAILED
                     assertTrue(isClean, "seed $seed: $e")
                 }
             }
@@ -547,7 +567,8 @@ class StreamedQBlockTest {
         val body = Random(2).nextBytes(100_000)
         val fixture = ReliableFixture(this)
         val received = Received()
-        fixture.server(config = CoapServerConfig(qBlock = QBlockServerConfig(isEnabled = true, onReliableTransports = true))) {
+        val onServer = QBlockServerConfig(isEnabled = true, onReliableTransports = true)
+        fixture.server(config = CoapServerConfig(qBlock = onServer)) {
             upload(received)
             firmware(body)
             resource("whole") { put { CoapResponse.content("${payload.size}") } }

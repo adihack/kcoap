@@ -473,7 +473,8 @@ class QBlock2ReceiverTest {
         val receiver = receiver(window = 1)
         receiver.feed(1)
         assertEquals(listOf("No room for block 20 yet"), receiver.feed(20).drops())
-        assertEquals(listOf("No room for block 24 yet"), receiver(window = 24 * 64).also { it.feed(1) }.feed(24).drops())
+        val larger = receiver(window = 24 * 64).also { it.feed(1) }
+        assertEquals(listOf("No room for block 24 yet"), larger.feed(24).drops())
         receiver.feed(0)
         receiver.takeAll()
         assertEquals(emptyList(), receiver.feed(20).drops(), "there is room now")
@@ -483,7 +484,8 @@ class QBlock2ReceiverTest {
     fun aBodyInPiecesStartsOverOnlyBeforeTheFirst() {
         val receiver = receiver(window = 1)
         receiver.feed(0, 1)
-        assertEquals(emptyList(), receiver.feed(0, 1, etag = 2).filter { it is QBlockAction.Fail }, "nothing was given out")
+        val actions = receiver.feed(0, 1, etag = 2)
+        assertEquals(emptyList(), actions.filter { it is QBlockAction.Fail }, "nothing was given out")
         receiver.take()
         val failure = assertIs<QBlockAction.Fail>(receiver.feed(2, etag = 3).single())
         assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason)

@@ -362,7 +362,8 @@ public class CoapClient private constructor(
             log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer, as a stream" }
             val received = withTag(peer, message(request, peer), isOneCall = false) { message ->
                 val call = if (config.security == null) null else ProtectedCall()
-                qBlock?.takeUnless { request.avoidsQBlock }?.download(peer, message, request.isConfirmable, call, receive)
+                qBlock?.takeUnless { request.avoidsQBlock }
+                    ?.download(peer, message, request.isConfirmable, call, receive)
                     ?: QBlockClient.Received(blockwise.download(peer, message, request.isConfirmable, call, receive))
             }
             received.value
@@ -714,7 +715,8 @@ public class CoapClient private constructor(
         mayUseQBlock: Boolean = true,
         body: BodySource? = null,
     ): CoapResponse = withTag(peer, message) {
-        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable, body) ?: blockwise.send(peer, it, confirmable, body)
+        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable, body)
+            ?: blockwise.send(peer, it, confirmable, body)
     }
 
     /**

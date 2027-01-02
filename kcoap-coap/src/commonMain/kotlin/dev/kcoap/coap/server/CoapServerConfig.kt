@@ -15,7 +15,8 @@ import kotlin.time.Duration.Companion.seconds
  * @property maxBlockSize the largest block the server sends or asks for (RFC 7959), 16..1024. The
  *   transport's datagram size may force smaller blocks.
  * @property maxRequestBodySize the largest request body the server assembles from Block1 transfers; larger
- *   ones get 4.13 Request Entity Too Large with Size1 (RFC 7959 §2.9.3).
+ *   ones get 4.13 Request Entity Too Large with Size1 (RFC 7959 §2.9.3). A handler that takes the body in pieces has a
+ *   limit of its own ([CoapResource.streamedBodyLimit]), and with Q-Block1 this is how much may wait for it.
  * @property maxConcurrentTransfers how many partial Block1 uploads and cached Block2 representations
  *   the server keeps, of each kind, for all clients together, each for EXCHANGE_LIFETIME after its last use. When one more would exceed it, a client that has a
  *   quarter of them loses one of its own, as does one that has half of them when another client starts one, and a

@@ -41,7 +41,10 @@ class StreamedUploadTest {
 
     // ---------------------------------------------------------------- the client reads a body in pieces
 
-    private suspend fun StackFixture.receiver(config: CoapServerConfig = CoapServerConfig(), onBody: (ByteArray) -> Unit): CoapServer =
+    private suspend fun StackFixture.receiver(
+        config: CoapServerConfig = CoapServerConfig(),
+        onBody: (ByteArray) -> Unit,
+    ): CoapServer =
         server(config) {
             resource("upload") {
                 for (method in listOf(CoapCode.PUT, CoapCode.POST, CoapCode.FETCH, CoapCode.PATCH)) {
@@ -130,7 +133,9 @@ class StreamedUploadTest {
         }
         assertEquals(2, received.size)
         received.forEach { assertContentEquals(large, it) }
-        assertFailsWith<IllegalArgumentException> { client.request(CoapRequest(CoapCode.PATCH, uri), large.asBodySource()) }
+        assertFailsWith<IllegalArgumentException> {
+            client.request(CoapRequest(CoapCode.PATCH, uri), large.asBodySource())
+        }
     }
 
     @Test
@@ -146,7 +151,9 @@ class StreamedUploadTest {
         assertEquals("bad sector", failure.cause?.message)
         assertFailsWith<CoapException> { client.put(uri, BodySource(3000) { _, _ -> ByteArray(1) }) }
         assertFailsWith<CoapException> { client.put(uri, BodySource(10) { _, _ -> ByteArray(11) }) }
-        assertFailsWith<CoapException> { client.put(uri, BodySource(BodySource.MAX_SIZE + 1) { _, length -> ByteArray(length) }) }
+        assertFailsWith<CoapException> {
+            client.put(uri, BodySource(BodySource.MAX_SIZE + 1) { _, length -> ByteArray(length) })
+        }
     }
 
     @Test
@@ -155,14 +162,20 @@ class StreamedUploadTest {
         val uri = CoapUri.parse("coap://10.0.0.1/a")
         val source = large.asBodySource()
         assertFailsWith<IllegalArgumentException> { client.request(CoapRequest(CoapCode.GET, uri), source) }
-        assertFailsWith<IllegalArgumentException> { client.request(CoapRequest(CoapCode.PUT, uri, payload = byteArrayOf(1)), source) }
+        assertFailsWith<IllegalArgumentException> {
+            client.request(CoapRequest(CoapCode.PUT, uri, payload = byteArrayOf(1)), source)
+        }
         assertFailsWith<IllegalArgumentException> { BodySource(-1) { _, _ -> ByteArray(0) } }
     }
 
     // ---------------------------------------------------------------- the handler takes a body in pieces
 
     /** Sends the blocks of one upload, each in a message of its own, as a client does or as one never would. */
-    private class Uploader(private val fixture: StackFixture, private val server: CoapServer, private val raw: InMemoryTransport) {
+    private class Uploader(
+        private val fixture: StackFixture,
+        private val server: CoapServer,
+        private val raw: InMemoryTransport,
+    ) {
         private var messageIds = 0
 
         suspend fun post(block: BlockOption, payload: ByteArray, options: OptionSet.Builder.() -> Unit = {}) {
@@ -221,7 +234,8 @@ class StreamedUploadTest {
         assertEquals(CoapCode.CHANGED, response.code)
         assertEquals(listOf(1024, 1024, 952), pieces.map { it.size })
         assertContentEquals(large, pieces.joined())
-        assertEquals(listOf(CoapCode.CONTINUE, CoapCode.CONTINUE, CoapCode.CHANGED), fixture.responses().map { it.code })
+        val answers = listOf(CoapCode.CONTINUE, CoapCode.CONTINUE, CoapCode.CHANGED)
+        assertEquals(answers, fixture.responses().map { it.code })
         assertEquals(BlockOption(2, false, 6), fixture.responses().last().options.block1, "§2.3 control usage")
         assertEquals(0, server.stats().block1Transfers)
     }
@@ -263,7 +277,8 @@ class StreamedUploadTest {
 
         assertEquals(CoapCode.CHANGED, client.put(uri, "hello".encodeToByteArray()).code)
         assertEquals(CoapCode.CHANGED, client.put(uri).code)
-        assertEquals(CoapCode.CHANGED, Uploader(fixture, server, fixture.transport()).send(0, more = false, "block".encodeToByteArray()).code)
+        val single = Uploader(fixture, server, fixture.transport()).send(0, more = false, "block".encodeToByteArray())
+        assertEquals(CoapCode.CHANGED, single.code)
         assertEquals(listOf(listOf("hello"), emptyList(), listOf("block")), bodies)
         val refused = client.put(uri, "longer".encodeToByteArray())
         assertEquals(CoapCode.REQUEST_ENTITY_TOO_LARGE, refused.code)
@@ -311,13 +326,19 @@ class StreamedUploadTest {
         val server = fixture.server {
             resource("upload") {
                 putStreamed(maxSize = 100_000) { body ->
-                    if (body.first()[0] == large[0]) CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT, "no image") else error("other")
+                    check(body.first()[0] == large[0])
+                    CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT, "no image")
                 }
             }
             resource("thrown") {
                 putStreamed(maxSize = 100_000) { throw CoapResponseException(CoapResponse(CoapCode.FORBIDDEN)) }
             }
-            resource("failing") { putStreamed(maxSize = 100_000) { body -> body.collect { error("disk full") }.let { CoapResponse.changed() } } }
+            resource("failing") {
+                putStreamed(maxSize = 100_000) { body ->
+                    body.collect { error("disk full") }
+                    CoapResponse.changed()
+                }
+            }
         }
         val client = fixture.client()
 
@@ -344,7 +365,8 @@ class StreamedUploadTest {
         }
 
         assertEquals(CoapCode.CHANGED, fixture.client().put(fixture.uri(server, "/upload"), large).code)
-        assertEquals(listOf(CoapCode.CONTINUE, CoapCode.CONTINUE, CoapCode.CHANGED), fixture.responses().map { it.code })
+        val answers = listOf(CoapCode.CONTINUE, CoapCode.CONTINUE, CoapCode.CHANGED)
+        assertEquals(answers, fixture.responses().map { it.code })
     }
 
     /** Collects what became of the handler's uploads. */
@@ -353,7 +375,10 @@ class StreamedUploadTest {
         val failures = mutableListOf<String>()
     }
 
-    private suspend fun StackFixture.logging(log: Log, config: CoapServerConfig = CoapServerConfig()): CoapServer = server(config) {
+    private suspend fun StackFixture.logging(
+        log: Log,
+        config: CoapServerConfig = CoapServerConfig(),
+    ): CoapServer = server(config) {
         resource("upload") {
             putStreamed(maxSize = 100_000) { body ->
                 val pieces = mutableListOf<ByteArray>()
@@ -374,7 +399,8 @@ class StreamedUploadTest {
         val fixture = StackFixture(this)
         val log = Log()
         val server = fixture.logging(log)
-        assertEquals(CoapCode.CONTINUE, Uploader(fixture, server, fixture.transport()).send(0, more = true, block(1)).code)
+        val other = Uploader(fixture, server, fixture.transport())
+        assertEquals(CoapCode.CONTINUE, other.send(0, more = true, block(1)).code)
 
         delay(4.minutes)
         assertEquals(emptyList(), log.failures)
@@ -419,7 +445,12 @@ class StreamedUploadTest {
     @Test
     fun aBlockOutOfSequenceEndsTheUpload() = runTest {
         val fixture = StackFixture(this)
-        for (wrong in listOf(BlockOption(3, true, 2) to block(3), BlockOption(1, true, 2) to block(9), BlockOption(0, true, 2) to null)) {
+        val wrongs = listOf(
+            BlockOption(3, true, 2) to block(3),
+            BlockOption(1, true, 2) to block(9),
+            BlockOption(0, true, 2) to null,
+        )
+        for (wrong in wrongs) {
             val log = Log()
             val uploads = Uploader(fixture, fixture.logging(log), fixture.transport())
             uploads.send(0, more = true, block(1))
@@ -525,7 +556,8 @@ class StreamedUploadTest {
         assertEquals("streamed", client.put(fixture.uri(server, "/a")).payloadAsText())
         assertEquals("whole", client.put(fixture.uri(server, "/b")).payloadAsText())
         assertEquals(CoapCode.METHOD_NOT_ALLOWED, client.get(fixture.uri(server, "/a")).code)
-        assertEquals(listOf("/a", "/b"), client.discover(fixture.uri(server)).map { it.target }.filter { it.length == 2 })
+        val targets = client.discover(fixture.uri(server)).map { it.target }
+        assertEquals(listOf("/a", "/b"), targets.filter { it.length == 2 })
     }
 
     @Test
@@ -539,14 +571,17 @@ class StreamedUploadTest {
                 }
             }
         }
-        assertContentEquals(large.reversedArray(), fixture.client().post(fixture.uri(server, "/upload"), large.asBodySource()).payload)
+        val answer = fixture.client().post(fixture.uri(server, "/upload"), large.asBodySource())
+        assertContentEquals(large.reversedArray(), answer.payload)
     }
 
     @Test
     fun anUploadSurvivesALossyNetwork() = runTest {
         val body = Random(4).nextBytes(60_000)
         val fixture = StackFixture(this)
-        fixture.network.conditions = LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = 30.milliseconds, jitter = 30.milliseconds)
+        val delay = 30.milliseconds
+        fixture.network.conditions =
+            LinkConditions(lossRate = 0.1, duplicationRate = 0.1, latency = delay, jitter = delay)
         val log = Log()
         val server = fixture.logging(log)
         val client = fixture.client(CoapClientConfig { preferredBlockSize = 512 })

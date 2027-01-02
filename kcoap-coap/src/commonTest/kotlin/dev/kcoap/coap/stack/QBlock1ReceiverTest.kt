@@ -284,7 +284,8 @@ class QBlock1ReceiverTest {
         assertEquals(emptyList(), receiver.onTimer(4.seconds), "nothing can be asked for")
         assertEquals(8.seconds, receiver.nextDeadline())
         receiver.onTaken(7.seconds, waiting = 15)
-        assertEquals((20L..24L).toList(), assertIs<QBlockAction.Send408<Long>>(receiver.onTimer(8.seconds).single()).missing)
+        val later = assertIs<QBlockAction.Send408<Long>>(receiver.onTimer(8.seconds).single())
+        assertEquals((20L..24L).toList(), later.missing)
     }
 
     @Test

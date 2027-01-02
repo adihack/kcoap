@@ -274,7 +274,8 @@ abstract class OscoreOverLinksTest {
         assertContentEquals(body(BIG), setup.stored.single())
         val messages = setup.wire.filter { it.isRequest || it.isResponse }
         assertTrue(messages.size > 4, "in blocks: ${messages.size} messages")
-        assertTrue(messages.none { it.options.block1 != null || it.options.block2 != null }, "no outer Block options")
+        val outer = messages.filter { it.options.block1 != null || it.options.block2 != null }
+        assertEquals(emptyList(), outer, "no outer Block options")
     }
 
     /** Each block is protected by itself, so bodies go in pieces as they do without OSCORE (ADR 0032). */
@@ -291,7 +292,8 @@ abstract class OscoreOverLinksTest {
             assertTrue(pieces.size > 1, "in ${pieces.size} pieces")
             assertContentEquals(body(BIG), pieces.reduce(ByteArray::plus))
             val messages = setup.wire.filter { it.isRequest || it.isResponse }
-            assertTrue(messages.none { it.options.block1 != null || it.options.block2 != null }, "no outer Block options")
+            val outer = messages.filter { it.options.block1 != null || it.options.block2 != null }
+            assertEquals(emptyList(), outer, "no outer Block options")
         }
     }
 
@@ -314,7 +316,8 @@ abstract class OscoreOverLinksTest {
         }
 
         assertContentEquals(body(BIG), body)
-        val kids = setup.wire.mapNotNull { message -> message.takeIf { it.isRequest }?.options?.oscore?.let { OscoreOptionValue.decode(it).kid?.toList() } }
+        val options = setup.wire.filter { it.isRequest }.mapNotNull { it.options.oscore }
+        val kids = options.mapNotNull { OscoreOptionValue.decode(it).kid?.toList() }
         assertEquals(setOf(listOf<Byte>(0x0a)), kids.toSet())
     }
 

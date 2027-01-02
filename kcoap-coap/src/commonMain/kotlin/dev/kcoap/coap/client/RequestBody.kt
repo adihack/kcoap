@@ -14,5 +14,6 @@ internal suspend fun BodySource.readForRequest(offset: Long, length: Int): ByteA
     readExactly(offset, length)
 } catch (thrown: Throwable) {
     val e = failureOf(thrown)
-    throw CoapException("Could not read the request body at $offset: ${e.message}", CoapException.Reason.BLOCKWISE_FAILED, e)
+    val what = "Could not read the request body at $offset: ${e.message}"
+    throw CoapException(what, CoapException.Reason.BLOCKWISE_FAILED, e)
 }
