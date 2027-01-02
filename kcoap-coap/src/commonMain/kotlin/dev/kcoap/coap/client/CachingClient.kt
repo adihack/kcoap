@@ -1,5 +1,6 @@
 package dev.kcoap.coap.client
 
+import dev.kcoap.coap.BodySource
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
@@ -27,19 +28,24 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
     /** The options that keep a request away from the store ([goesAround]). */
     private val goesAround = if (client.config.proxy == null) GOES_AROUND + CoapOptions.PROXY_SCHEME.number else GOES_AROUND
 
-    /** The response to [message], from the store unless [bypasses], or from the server, as [CoapClient.send] gets it. */
+    /**
+     * The response to [message], with [body] in place of its payload if not null, from the store unless [bypasses], or from
+     * the server, as [CoapClient.send] gets it.
+     */
     suspend fun send(
         peer: Endpoint,
         message: CoapMessage,
         confirmable: Boolean,
         bypasses: Boolean,
         mayUseQBlock: Boolean,
+        body: BodySource? = null,
     ): CoapResponse {
-        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable, mayUseQBlock).first }
-        val scope = if (goesAround(message)) null else client.scopeNow(peer, message)
+        if (!isRead(message)) return write(peer, message) { witnessed(peer, message, confirmable, mayUseQBlock, body).first }
+        // What a body in a source asks for cannot be part of a key.
+        val scope = if (body != null || goesAround(message)) null else client.scopeNow(peer, message)
         if (scope == null) {
             log.debug { "Cache for $peer: not used" }
-            return witnessed(peer, message, confirmable, mayUseQBlock).first
+            return witnessed(peer, message, confirmable, mayUseQBlock, body).first
         }
         val key = OperationKey.of(peer, scope, message).withoutETags()
         // An application that names an ETag has a representation of its own, and wants to hear about that one.
@@ -125,9 +131,10 @@ internal class CachingClient(private val client: CoapClient, config: ResponseCac
         message: CoapMessage,
         confirmable: Boolean,
         mayUseQBlock: Boolean,
+        body: BodySource? = null,
     ): Pair<CoapResponse, CacheScope?> {
         val witness = ScopeWitness()
-        val response = withContext(witness) { client.send(peer, message, confirmable, mayUseQBlock) }
+        val response = withContext(witness) { client.send(peer, message, confirmable, mayUseQBlock, body) }
         return response to witness.scope
     }
 

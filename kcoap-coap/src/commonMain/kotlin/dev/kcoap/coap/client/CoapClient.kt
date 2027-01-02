@@ -1,5 +1,6 @@
 package dev.kcoap.coap.client
 
+import dev.kcoap.coap.BodySource
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
@@ -14,6 +15,7 @@ import dev.kcoap.coap.authority
 import dev.kcoap.coap.security.CacheScope
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.security.ProtectedRequest
+import dev.kcoap.coap.stack.Blockwise
 import dev.kcoap.coap.stack.BoundEcho
 import dev.kcoap.coap.stack.ClientExchange
 import dev.kcoap.coap.stack.CoapEndpoint
@@ -295,14 +297,95 @@ public class CoapClient private constructor(
         }
     }
 
-    private suspend fun resolveAndSend(request: CoapRequest): CoapResponse {
+    private suspend fun resolveAndSend(request: CoapRequest, body: BodySource? = null): CoapResponse {
         val peer = resolve(request.uri)
-        log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer" }
+        log.debug {
+            val streamed = if (body == null) "" else " with ${body.size} bytes"
+            "${if (config.security == null) "$request" else "${request.method}"}$streamed to $peer"
+        }
         val message = message(request, peer)
         val mayUseQBlock = !request.avoidsQBlock
-        return caching?.send(peer, message, request.isConfirmable, request.bypassesCache, mayUseQBlock)
-            ?: send(peer, message, request.isConfirmable, mayUseQBlock)
+        return caching?.send(peer, message, request.isConfirmable, request.bypassesCache, mayUseQBlock, body)
+            ?: send(peer, message, request.isConfirmable, mayUseQBlock, body)
     }
+
+    /**
+     * Sends [request], which has no payload of its own, with a body that is read from [body] while it is sent, for one that
+     * is not to be held in memory, such as a firmware file. It goes in Block1 or Q-Block1 blocks, and no more of it is held
+     * than the blocks on their way, so the same source can go to many servers at the same time.
+     *
+     * For POST, PUT, FETCH, PATCH and iPATCH. Everything else is as with the other [request].
+     *
+     * @throws CoapException when the request does not complete, with [CoapException.Reason.BLOCKWISE_FAILED] also when
+     *   [body] cannot be read, whose exception is the cause, or is larger than [BodySource.MAX_SIZE].
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun request(request: CoapRequest, body: BodySource): CoapResponse {
+        require(request.method in METHODS_WITH_BODY) { "A ${request.method} has no body" }
+        require(request.payloadSize == 0) { "The request has a payload of its own besides the body" }
+        require(body.size == 0L || request.options.contentFormat != null || request.method !in METHODS_WITH_FORMAT) {
+            "The body of a ${request.method} needs a Content-Format (RFC 8132 §3)"
+        }
+        if (body.size <= Blockwise.MAX_BLOCK_SIZE) {
+            val whole = body.readForRequest(0, body.size.toInt())
+            return request(request.toBuilder().apply { payload = whole }.build())
+        }
+        requireResponse(request)
+        requireNoProxyOption(request)
+        return outsideSendLimit { resolveAndSend(request, body) }
+    }
+
+    /**
+     * Sends [request], a GET or FETCH, and has [receive] take the response while its body still comes, for a body that is not
+     * to be held in memory:
+     *
+     * ```
+     * client.download("coap://server/firmware") { response ->
+     *     check(response.isSuccess) { "No firmware: ${response.toResponse().payloadAsText()}" }
+     *     response.body.collect { file.write(it) }
+     * }
+     * ```
+     *
+     * [CoapClientConfig.maxResponseBodySize] does not bound the body, since nothing of it is kept: the application decides
+     * how much it takes. The download ends with [receive], also in the middle of the body. The response cache has no part
+     * in it. Returns what [receive] does.
+     *
+     * @throws CoapException when no response comes, and from [StreamedResponse.body] when the body does not come to its end.
+     */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun <R> download(request: CoapRequest, receive: suspend (StreamedResponse) -> R): R {
+        require(request.method == CoapCode.GET || request.method == CoapCode.FETCH) { "Only GET and FETCH download" }
+        requireResponse(request)
+        requireNoProxyOption(request)
+        return outsideSendLimit {
+            val peer = resolve(request.uri)
+            log.debug { "${if (config.security == null) "$request" else "${request.method}"} to $peer, as a stream" }
+            val received = withTag(peer, message(request, peer), isOneCall = false) { message ->
+                val call = if (config.security == null) null else ProtectedCall()
+                Received(blockwise.download(peer, message, request.isConfirmable, call, receive))
+            }
+            received.value
+        }
+    }
+
+    /** What the block of [download] returned, which may be null. */
+    private class Received<R>(val value: R)
+
+    /** Downloads [uri] with GET; see the other [download]. [configure] adds options or makes the GET Non-confirmable. */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun <R> download(
+        uri: CoapUri,
+        configure: CoapRequest.Builder.() -> Unit = {},
+        receive: suspend (StreamedResponse) -> R,
+    ): R = download(CoapRequest.Builder(CoapCode.GET, uri).apply(configure).build(), receive)
+
+    /** Downloads the CoAP URI [uri] with GET; see the other [download]. */
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
+    public suspend fun <R> download(
+        uri: String,
+        configure: CoapRequest.Builder.() -> Unit = {},
+        receive: suspend (StreamedResponse) -> R,
+    ): R = download(CoapUri.parse(uri), configure, receive)
 
     /** Sends a [method] request to [uri], set up by [configure]. */
     @Throws(KcoapException::class, CancellationException::class)
@@ -347,6 +430,24 @@ public class CoapClient private constructor(
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = post(CoapUri.parse(uri), payload, contentFormat, configure)
 
+    /** POST of [body], which is read while it is sent, in [contentFormat] to [uri]; see [request]. */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun post(
+        uri: CoapUri,
+        body: BodySource,
+        contentFormat: Int? = null,
+        configure: CoapRequest.Builder.() -> Unit = {},
+    ): CoapResponse = withBody(CoapCode.POST, uri, body, contentFormat, configure)
+
+    /** POST of [body], which is read while it is sent, to the CoAP URI [uri]; see [request]. */
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
+    public suspend fun post(
+        uri: String,
+        body: BodySource,
+        contentFormat: Int? = null,
+        configure: CoapRequest.Builder.() -> Unit = {},
+    ): CoapResponse = post(CoapUri.parse(uri), body, contentFormat, configure)
+
     /** PUT (RFC 7252 §5.8.3) of [payload] in [contentFormat] to [uri]; large bodies go in Block1 blocks. */
     @Throws(KcoapException::class, CancellationException::class)
     public suspend fun put(
@@ -364,6 +465,24 @@ public class CoapClient private constructor(
         contentFormat: Int? = null,
         configure: CoapRequest.Builder.() -> Unit = {},
     ): CoapResponse = put(CoapUri.parse(uri), payload, contentFormat, configure)
+
+    /** PUT of [body], which is read while it is sent, in [contentFormat] to [uri]; see [request]. */
+    @Throws(KcoapException::class, CancellationException::class)
+    public suspend fun put(
+        uri: CoapUri,
+        body: BodySource,
+        contentFormat: Int? = null,
+        configure: CoapRequest.Builder.() -> Unit = {},
+    ): CoapResponse = withBody(CoapCode.PUT, uri, body, contentFormat, configure)
+
+    /** PUT of [body], which is read while it is sent, to the CoAP URI [uri]; see [request]. */
+    @Throws(KcoapException::class, IllegalArgumentException::class, CancellationException::class)
+    public suspend fun put(
+        uri: String,
+        body: BodySource,
+        contentFormat: Int? = null,
+        configure: CoapRequest.Builder.() -> Unit = {},
+    ): CoapResponse = put(CoapUri.parse(uri), body, contentFormat, configure)
 
     /**
      * FETCH (RFC 8132 §2) of the part of [uri] that [payload] selects, in [contentFormat], which §2.3.1 requires: a
@@ -432,6 +551,20 @@ public class CoapClient private constructor(
         this.payload = payload
         contentFormat?.let { contentFormat(it) }
         configure()
+    }
+
+    private suspend fun withBody(
+        method: CoapCode,
+        uri: CoapUri,
+        body: BodySource,
+        contentFormat: Int?,
+        configure: CoapRequest.Builder.() -> Unit,
+    ): CoapResponse {
+        val request = CoapRequest.Builder(method, uri).apply {
+            contentFormat?.let { contentFormat(it) }
+            configure()
+        }
+        return request(request.build(), body)
     }
 
     /**
@@ -568,7 +701,7 @@ public class CoapClient private constructor(
     // ---------------------------------------------------------------- internals
 
     /**
-     * Sends [message], past the cache, and returns its whole response. While another request of this endpoint for the
+     * Sends [message], with [body] in place of its payload if not null, past the cache, and returns its whole response. While another request of this endpoint for the
      * same thing is under way, it carries a Request-Tag from the first message to the last ([RequestTags]), also when
      * that first message holds the whole request: the server keeps an answer in blocks under the options of the request
      * it answers. A server that does not know the option ignores it (RFC 7252 §5.4.1).
@@ -581,8 +714,9 @@ public class CoapClient private constructor(
         message: CoapMessage,
         confirmable: Boolean,
         mayUseQBlock: Boolean = true,
+        body: BodySource? = null,
     ): CoapResponse = withTag(peer, message) {
-        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable)
+        qBlock?.takeIf { mayUseQBlock }?.send(peer, it, confirmable) ?: blockwise.send(peer, it, confirmable, body)
     }
 
     /**
@@ -592,16 +726,26 @@ public class CoapClient private constructor(
     internal suspend fun sendSilently(peer: Endpoint, message: CoapMessage, confirmable: Boolean): CoapResponse? =
         withTag(peer, message) { blockwise.sendOrNull(peer, it, confirmable) }
 
-    private suspend fun <R : CoapResponse?> withTag(peer: Endpoint, message: CoapMessage, send: suspend (CoapMessage) -> R): R {
-        if (message.code == CoapCode.GET) return asOneCall { send(toldApart(message)) }
+    /**
+     * Has [send] send [message] with the Request-Tag it needs. Without [isOneCall] that sees to it itself that its requests
+     * go out in one context ([asOneCall]), and what it makes of a request that failed is its own business: one of them may
+     * still arrive, for all that is known here.
+     */
+    private suspend fun <R> withTag(
+        peer: Endpoint,
+        message: CoapMessage,
+        isOneCall: Boolean = true,
+        send: suspend (CoapMessage) -> R,
+    ): R {
+        if (message.code == CoapCode.GET) return asOneCall(isOneCall) { send(toldApart(message)) }
         val key = OperationKey.ofUpload(peer, message)
         val tag = endpoint.requestTags.acquire(key, endpoint.now())
         var isConcluded = false
         try {
             val tagged = if (tag == null) message else message.toBuilder().options { requestTag(tag) }.build()
-            return asOneCall { send(tagged) }.also { isConcluded = it != null }
+            return asOneCall(isOneCall) { send(tagged) }.also { isConcluded = isOneCall && it != null }
         } catch (e: CoapException) {
-            isConcluded = e.reason in AFTER_EVERY_ANSWER
+            isConcluded = isOneCall && e.reason in AFTER_EVERY_ANSWER
             throw e
         } finally {
             // A cancelled request must still settle what becomes of the absent option.
@@ -625,8 +769,8 @@ public class CoapClient private constructor(
     }
 
     /** Runs [send], whose requests all go out under message security, in one context, once one did ([ProtectedCall]). */
-    private suspend fun <R> asOneCall(send: suspend () -> R): R =
-        if (config.security == null) send() else withContext(ProtectedCall()) { send() }
+    private suspend fun <R> asOneCall(isOneCall: Boolean, send: suspend () -> R): R =
+        if (config.security == null || !isOneCall) send() else withContext(ProtectedCall()) { send() }
 
     /**
      * The peer for [target], which [CoapClientConfig.proxy] is when there is one, through [CoapClientConfig.resolver], with
@@ -1041,5 +1185,9 @@ public class CoapClient private constructor(
          * could not be sent. Whatever else fails it leaves one that may still arrive (RFC 9175 §3.5.1).
          */
         val AFTER_EVERY_ANSWER = setOf(CoapException.Reason.BLOCKWISE_FAILED, CoapException.Reason.MESSAGE_TOO_LARGE)
+
+        /** The methods whose body has a meaning (RFC 7252 §5.8, RFC 8132), and those that need a format for it. */
+        val METHODS_WITH_BODY = setOf(CoapCode.POST, CoapCode.PUT, CoapCode.FETCH, CoapCode.PATCH, CoapCode.IPATCH)
+        val METHODS_WITH_FORMAT = setOf(CoapCode.PATCH, CoapCode.IPATCH)
     }
 }

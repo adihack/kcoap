@@ -1,0 +1,86 @@
+package dev.kcoap.coap.server
+
+import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.stack.CoapException
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.selects.select
+
+/**
+ * A request body on its way from the blocks that bring it to the handler that takes it in pieces
+ * ([CoapResource.handleStreamed]). The handler runs in a coroutine of its own ([run]) from the first block to the last, and
+ * the requests of the blocks wait for it, each until the handler is done with what it brought ([answerAfter]). So a client
+ * that sends the next block once the last one is answered goes as fast as the handler, and nothing piles up here.
+ *
+ * [offer], [end] and [abandon] are called in order, under the lock of whoever assembles the body.
+ */
+internal class RequestBodyStream {
+    /** Some [bytes] of the body, and whether the handler came back for more after them. */
+    class Piece(val bytes: ByteArray) {
+        val isTaken = CompletableDeferred<Unit>()
+    }
+
+    private val pieces = Channel<Piece>(Channel.UNLIMITED)
+    private val answer = CompletableDeferred<CoapResponse>()
+
+    /** Whether the rest of the body will not come, so that nobody waits for an answer of the handler. */
+    @Volatile
+    var isAbandoned: Boolean = false
+        private set
+
+    /** The piece the handler has. */
+    private var current: Piece? = null
+
+    /**
+     * The body as the handler gets it. It goes by once: who collects it again gets what is left. Asking for more says that
+     * the piece before is done with. One that stops asking has maybe seen enough, and its answer tells ([answerAfter]).
+     */
+    private val body: Flow<ByteArray> = flow {
+        while (true) {
+            current?.isTaken?.complete(Unit)
+            val piece = pieces.receiveCatching()
+            piece.exceptionOrNull()?.let { throw it }
+            emit((piece.getOrNull() ?: break).also { current = it }.bytes)
+        }
+    }
+
+    /** Runs [handler] on the body, until it has an answer. It throws nothing but the cancellation of this coroutine. */
+    suspend fun run(handler: suspend (Flow<ByteArray>) -> CoapResponse) {
+        try {
+            answer.complete(handler(body))
+        } finally {
+            // Cancelled with the server: no request waits for it any more, but neither shall one that came just now.
+            answer.cancel()
+        }
+    }
+
+    /** Hands [bytes], the next ones of the body, to the handler; one that has its answer already gets no more. */
+    fun offer(bytes: ByteArray): Piece {
+        val piece = Piece(bytes)
+        if (answer.isCompleted || pieces.trySend(piece).isFailure) piece.isTaken.complete(Unit)
+        return piece
+    }
+
+    /** Nothing follows: the handler has got the whole body. */
+    fun end() {
+        pieces.close()
+    }
+
+    /** The rest will not come, for [reason], which the handler learns when it asks for more. */
+    fun abandon(reason: String) {
+        isAbandoned = true
+        pieces.close(CoapException(reason, CoapException.Reason.BLOCKWISE_FAILED))
+    }
+
+    /** Waits until the handler wants more than [piece], then null, or has an answer, maybe long before the end: then that. */
+    suspend fun answerAfter(piece: Piece): CoapResponse? = select {
+        answer.onAwait { it }
+        piece.isTaken.onAwait { null }
+    }
+
+    /** The answer of the handler, to the whole body. */
+    suspend fun answer(): CoapResponse = answer.await()
+}

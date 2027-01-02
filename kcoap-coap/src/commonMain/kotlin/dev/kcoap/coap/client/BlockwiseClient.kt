@@ -1,10 +1,12 @@
 package dev.kcoap.coap.client
 
 import dev.kcoap.coap.BlockOption
+import dev.kcoap.coap.BodySource
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.coap.CoapMessage
 import dev.kcoap.coap.CoapOptions
 import dev.kcoap.coap.CoapResponse
+import dev.kcoap.coap.asBodySource
 import dev.kcoap.coap.security.ClientMessageSecurity
 import dev.kcoap.coap.stack.BlockSizing
 import dev.kcoap.coap.stack.Blockwise
@@ -15,6 +17,7 @@ import dev.kcoap.common.ByteArrayBuilder
 import dev.kcoap.common.toHex
 import dev.kcoap.transport.Endpoint
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 
 /**
  * The client side of RFC 7959: uploads large request bodies in Block1 blocks and downloads large
@@ -24,15 +27,66 @@ import kotlinx.coroutines.currentCoroutineContext
 internal class BlockwiseClient(private val client: CoapClient) {
     private val config = client.config
 
-    /** Sends [request] (code, options, payload) and returns the whole response. */
-    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse =
-        checkNotNull(sendOrNull(peer, request, confirmable)) { "No response was wanted" }
+    /**
+     * Sends [request] (code, options, payload) and returns the whole response. Its body is [body] instead of the payload
+     * if that is not null, which is larger than a block.
+     */
+    suspend fun send(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): CoapResponse =
+        checkNotNull(begin(peer, request, confirmable, body)?.let { answer(peer, it, confirmable) }) { "No response was wanted" }
 
     /**
      * Like [send], but for a [request] that [wants no response][wantsNoResponse] null, once its last block arrived or
      * went out, or what the server answered all the same, as it came.
      */
-    suspend fun sendOrNull(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse? {
+    suspend fun sendOrNull(peer: Endpoint, request: CoapMessage, confirmable: Boolean): CoapResponse? =
+        begin(peer, request, confirmable)?.let { answer(peer, it, confirmable) }
+
+    /**
+     * Sends [request], and has [receive] take the body of the response in pieces. [call] is the one that its exchanges belong
+     * to, null without message security.
+     */
+    suspend fun <R> download(
+        peer: Endpoint,
+        request: CoapMessage,
+        confirmable: Boolean,
+        call: ProtectedCall?,
+        receive: suspend (StreamedResponse) -> R,
+    ): R {
+        val begun = if (call == null) begin(peer, request, confirmable) else withContext(call) { begin(peer, request, confirmable) }
+        return receive(peer, checkNotNull(begun) { "No response was wanted" }, confirmable, call, receive)
+    }
+
+    /** Has [receive] take the response that has [begun], its body in pieces. */
+    suspend fun <R> receive(
+        peer: Endpoint,
+        begun: Begun,
+        confirmable: Boolean,
+        call: ProtectedCall?,
+        receive: suspend (StreamedResponse) -> R,
+    ): R {
+        val first = begun.first
+        val isPart = asksForLaterBlock(begun.request)
+        val size = first.options.size2 ?: first.payloadSize.toLong().takeIf { first.options.block2?.more != true }
+        val options = if (isPart) first.options else StreamedResponse.withoutBlockOptions(first.options)
+        val reader = BlockReader(client, peer, begun.request, first, confirmable, call)
+        val response = StreamedResponse(first.code, options, size, config.maxResponseBodySize, reader)
+        try {
+            return receive(response)
+        } finally {
+            response.close()
+        }
+    }
+
+    /**
+     * What came back for a request that is sent whole: [first], the response or its first block, and the [request] that asks
+     * for the others. Not [isWhole] when that leaves out a body that was uploaded in blocks, and [isFinal] when the
+     * server ended the upload of one early, whose answer is no part of a larger body.
+     */
+    class Begun(val request: CoapMessage, val first: CoapMessage, val isWhole: Boolean, val isFinal: Boolean = false)
+
+    /** Sends [request] with its whole body, or [body] in its place; null when nothing came to one that wants no response. */
+    private suspend fun begin(peer: Endpoint, request: CoapMessage, confirmable: Boolean, body: BodySource? = null): Begun? {
+        if (body != null) return upload(peer, request, body, confirmable, config.preferredBlockSize, client.limits(peer), CarriedEcho())
         val reserve = client.securityReserve
         val limits = client.limits(peer)
         // §2.4 early negotiation: propose the configured block size for the response, unless the application has its own.
@@ -51,15 +105,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 client.exchangeOrNull(peer, single, confirmable, carried = echo) ?: return null
             } catch (e: CoapException) {
                 if (!leavesNoRoom(e, echo, room = 0) || request.payloadSize <= Blockwise.MIN_BLOCK_SIZE) throw e
-                return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
+                return upload(peer, request, request.payload.asBodySource(), confirmable, config.preferredBlockSize, limits, echo)
             }
             // RFC 7959 §2.9.3: 4.13 to a request without Block1 is a hint to try Block1.
             if (response.code == CoapCode.REQUEST_ENTITY_TOO_LARGE && request.payloadSize > Blockwise.MIN_BLOCK_SIZE) {
-                return upload(peer, request, confirmable, response.options.block1?.size, limits, echo)
+                return upload(peer, request, request.payload.asBodySource(), confirmable, response.options.block1?.size, limits, echo)
             }
-            return answer(peer, single, response, confirmable)
+            return Begun(single, response, isWhole = true)
         }
-        return upload(peer, request, confirmable, config.preferredBlockSize, limits, echo)
+        return upload(peer, request, request.payload.asBodySource(), confirmable, config.preferredBlockSize, limits, echo)
     }
 
     /**
@@ -71,7 +125,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
         failure.reason == CoapException.Reason.MESSAGE_TOO_LARGE && echo.size > room
 
     /**
-     * RFC 7959 §2.5: the body in Block1 blocks, in order, adapting to the server's preferred size. To a
+     * RFC 7959 §2.5: the [body] of [request] in Block1 blocks, in order, adapting to the server's preferred size. To a
      * peer that indicated BERT, without a configured or [preferredSize], the blocks are BERT blocks of as
      * many kibibytes as its Max-Message-Size takes (RFC 8323 §6). Not those that message security protects on their way
      * through a proxy: they get to the server as they are, and only the proxy is known to take BERT.
@@ -82,15 +136,15 @@ internal class BlockwiseClient(private val client: CoapClient) {
     private suspend fun upload(
         peer: Endpoint,
         request: CoapMessage,
+        body: BodySource,
         confirmable: Boolean,
         preferredSize: Int?,
         limits: MessageLimits,
         echo: CarriedEcho,
-    ): CoapResponse? {
+    ): Begun? {
         if (client.config.security != null && !client.endpoint.capabilities(peer).isOrdered) {
             client.endpoint.requestTags.sendsReplayableBlocks(OperationKey.ofUpload(peer, request))
         }
-        val body = request.payload
         val base = request.toBuilder().apply { payload = ByteArray(0) }.build()
         val reserve = client.securityReserve
         val options = request.options
@@ -103,7 +157,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
             echoRoom = echo.size
             val header = Blockwise.withLongestToken(base).toBuilder().options {
                 block1(BlockOption(BlockOption.MAX_NUMBER, true, 6))
-                size1(body.size.toLong())
+                size1(body.size)
                 echo.echo?.let { echo(it.value) }
             }.build()
             val bert = if (agreedSize == null && allowsBert) Blockwise.bertSizing(limits, header, reserve) else null
@@ -116,21 +170,22 @@ internal class BlockwiseClient(private val client: CoapClient) {
         val later = base.toBuilder().options { remove(CoapOptions.IF_NONE_MATCH.number) }.build()
         // RFC 7967 §2.1: 2 suppresses every 2.xx, the 2.31 the upload waits for included, so only the last block says it.
         val silencesContinue = (request.options.noResponse ?: 0) and NO_SUCCESS != 0
-        var offset = 0
+        var offset = 0L
         var restarted = false
         var isSentAgain = false
         var isBegunAgain = false
         var isApplied = false
         while (true) {
-            Blockwise.checkNumbered(body.size.toLong(), sizing.unit)
-            val end = minOf(body.size, offset + sizing.length(offset.toLong(), body.size))
+            Blockwise.checkNumbered(body.size, sizing.unit)
+            val end = minOf(body.size, offset + sizing.length(offset, body.size))
             val more = end < body.size
-            val option = sizing.option(offset.toLong(), more)
-            val block = (if (offset == 0) base else later).toBuilder().apply {
-                payload = body.copyOfRange(offset, end)
+            val option = sizing.option(offset, more)
+            val bytes = body.readForRequest(offset, (end - offset).toInt())
+            val block = (if (offset == 0L) base else later).toBuilder().apply {
+                payload = bytes
                 options {
                     block1(option)
-                    if (offset == 0) size1(body.size.toLong())
+                    if (offset == 0L) size1(body.size)
                     if (more && silencesContinue) remove(CoapOptions.NO_RESPONSE.number)
                     val preferred = config.preferredBlockSize
                     if (!more && preferred != null && CoapOptions.BLOCK2.number !in request.options) {
@@ -154,7 +209,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                     isSentAgain = false
                 }
                 sizing = sizingWithEcho()
-                offset = 0
+                offset = 0L
                 continue
             }
             val control = response.options.block1
@@ -164,7 +219,7 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 // §2.9.3: 4.13 with a smaller SZX is a hint to start over with that size.
                 sizing = BlockSizing.of(control.size)
                 agreedSize = control.size
-                offset = 0
+                offset = 0L
                 restarted = true
                 continue
             }
@@ -175,13 +230,13 @@ internal class BlockwiseClient(private val client: CoapClient) {
                 // it: a resource that asks itself, such as an EDHOC resource, does so once it had the whole body.
                 // Neither its 4.01 nor this 4.08 processed anything, so all blocks go again, each with the value.
                 sizing = sizingWithEcho()
-                offset = 0
+                offset = 0L
                 isSentAgain = true
                 continue
             }
-            if (!more) return answer(peer, later, response, confirmable, isWhole = false)
+            if (!more) return Begun(later, response, isWhole = false)
             val continues = response.code == CoapCode.CONTINUE || (response.code.isSuccess && control?.more == false)
-            if (!continues) return CoapResponse.from(response)
+            if (!continues) return Begun(later, response, isWhole = false, isFinal = true)
             // §2.3: a final answer to this block alone, which the server does not keep for the others.
             if (response.code != CoapCode.CONTINUE) isApplied = true
             // §2.3: use the server's preferred size from now on; the block number scales with it. A plain
@@ -198,18 +253,13 @@ internal class BlockwiseClient(private val client: CoapClient) {
     private suspend fun beginsAgainAfter(failure: CoapException): Boolean =
         currentCoroutineContext()[ProtectedCall]?.beginsAgainAfter(failure) == true
 
-    /** The response to [request] that starts with [first]; nobody waits for the rest of one that was not wanted. */
-    private suspend fun answer(
-        peer: Endpoint,
-        request: CoapMessage,
-        first: CoapMessage,
-        confirmable: Boolean,
-        isWhole: Boolean = true,
-    ): CoapResponse = if (request.options.wantsNoResponse) {
-        CoapResponse.from(first)
-    } else {
-        complete(peer, request, first, confirmable, isWhole = isWhole)
-    }
+    /** The whole response that has [begun]; nobody waits for the rest of one that was not wanted. */
+    private suspend fun answer(peer: Endpoint, begun: Begun, confirmable: Boolean): CoapResponse =
+        if (begun.isFinal || begun.request.options.wantsNoResponse) {
+            CoapResponse.from(begun.first)
+        } else {
+            complete(peer, begun.request, begun.first, confirmable, isWhole = begun.isWhole)
+        }
 
     /** What came of the attempts at a body whose blocks are fetched one by one. */
     sealed interface Body {
@@ -351,18 +401,19 @@ internal class BlockwiseClient(private val client: CoapClient) {
     }
 
     /** Whether [request] asks for a block after the first. A Block2 option too long to be read is the server's to refuse. */
-    private fun asksForLaterBlock(request: CoapMessage): Boolean {
+    fun asksForLaterBlock(request: CoapMessage): Boolean {
         val isReadable = request.options.first(CoapOptions.BLOCK2.number)?.isWellFormed == true
         return isReadable && (request.options.block2?.number ?: 0) > 0
     }
 
     /** An empty block with more to follow would have the client ask for the same block for ever ([Blockwise.fills]). */
-    private fun checkBlock(block: BlockOption, response: CoapMessage) {
+    fun checkBlock(block: BlockOption, response: CoapMessage) {
         if (Blockwise.fills(block, response.payloadSize)) return
         throw failed("Block ${block.number} of ${block.size} bytes, which more follow, has ${response.payloadSize}")
     }
 
-    private fun followUp(request: CoapMessage, control: BlockOption): CoapMessage = request.toBuilder().apply {
+    /** The request for the block that [control] names of the response to [request]. */
+    fun followUp(request: CoapMessage, control: BlockOption): CoapMessage = request.toBuilder().apply {
         // §2.4: further requests repeat the options with the Block2 control option (M = 0).
         // The body of a FETCH, or of a GET, says what is read. A server that keeps nothing needs it for each block.
         val readsWithBody = request.code == CoapCode.FETCH || request.code == CoapCode.GET

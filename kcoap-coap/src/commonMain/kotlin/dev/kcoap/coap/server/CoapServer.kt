@@ -40,6 +40,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -501,6 +503,7 @@ public class CoapServer private constructor(
         if (block1 != null) {
             val place = if (block1.number == 0L) own else places.find { it.hasUpload(key, now) } ?: own
             when (val result = place.receiveBlock1(key, request, block1, now, limits)) {
+                is BlockwiseServer.Block1Result.Streamed -> error("What is forwarded is assembled first")
                 is BlockwiseServer.Block1Result.Respond -> return Reply.Single(result.response)
                 is BlockwiseServer.Block1Result.Assembled -> {
                     effective = result.request
@@ -678,9 +681,10 @@ public class CoapServer private constructor(
         val echo = options.echo
         val key = OperationKey.of(peer, unprotected?.identity, request)
         val isQBlock = qBlockAccepted && QBlockServer.carriesQBlock(options)
-        if (block1 == null && options.qBlock1 == null && request.payloadSize > config.maxRequestBodySize) {
+        val streamed = streamedLimit(resource, request.code)
+        val limit = streamed ?: config.maxRequestBodySize.toLong()
+        if (block1 == null && options.qBlock1 == null && request.payloadSize > limit) {
             // RFC 7959 §2.9.3: a body of one message beyond the bound, Q-Block2 or not; Size1 says what fits.
-            val limit = config.maxRequestBodySize.toLong()
             return refused(CoapResponse.error(CoapCode.REQUEST_ENTITY_TOO_LARGE).withOptions { size1(limit) })
         }
         if (checksAddress && echo != null && addressVerification.verify(peer, echo, now)) {
@@ -722,21 +726,62 @@ public class CoapServer private constructor(
 
         var effective = request
         var block1Control: BlockOption? = null
+        var produced: CoapResponse? = null
         if (block1 != null) {
-            when (val result = blockwise.receiveBlock1(key, request, block1, now, limits)) {
+            val streaming = streamed?.let { maxSize ->
+                BlockwiseServer.Streaming(maxSize) { first -> stream(resource, contextOf(first, inbound, unprotected, resource)) }
+            }
+            when (val result = blockwise.receiveBlock1(key, request, block1, now, limits, streaming)) {
                 is BlockwiseServer.Block1Result.Respond -> return Reply.Single(result.response)
                 is BlockwiseServer.Block1Result.Assembled -> {
                     effective = result.request
                     block1Control = result.control
                 }
+                is BlockwiseServer.Block1Result.Streamed -> {
+                    effective = result.request
+                    if (!block1.more) {
+                        produced = result.stream.answer()
+                        block1Control = result.control
+                    } else {
+                        // RFC 7959 §2.9: an error may end the upload early. A success waits for the last block, which the
+                        // client has to send before it takes one for the answer to its request (§2.3).
+                        produced = result.stream.answerAfter(result.piece)?.takeUnless { it.isSuccess }
+                            ?: return Reply.Single(blockwise.goOn(result.control))
+                        blockwise.end(key, result.stream, endpoint.now())
+                    }
+                }
             }
         }
-        return handled(inbound, request, effective, block1Control, unprotected, target, key, now)
+        return handled(inbound, request, effective, block1Control, unprotected, target, key, now, produced)
     }
 
     /**
+     * How many bytes the body of a [method] request for [resource] may have when its handler takes that in pieces
+     * ([CoapResource.streamedBodyLimit]), or null when it gets the body whole.
+     */
+    internal fun streamedLimit(resource: CoapResource, method: CoapCode): Long? =
+        if (method in STREAMED_METHODS) resource.streamedBodyLimit(method) else null
+
+    /** A request body on its way to the handler of [resource], which starts now. */
+    private fun stream(resource: CoapResource, context: RequestContext): RequestBodyStream {
+        val stream = RequestBodyStream()
+        CoroutineScope(endpoint.scope.coroutineContext + handlers).launch(CoroutineName("coap-server-upload")) {
+            stream.run { body -> invoke(resource, context, stream) { resource.handleStreamed(context, body) } }
+        }
+        return stream
+    }
+
+    private fun contextOf(
+        request: CoapMessage,
+        inbound: InboundRequest,
+        unprotected: UnprotectedRequest?,
+        resource: CoapResource,
+    ) = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
+
+    /**
      * The reply of the resource of [target] to [request], after the checks of [answer]. [effective] is the request with
-     * its whole body, [block1Control] the Block1 option that acknowledges its last block, if it came in blocks.
+     * its whole body, [block1Control] the Block1 option that acknowledges its last block, if it came in blocks. For a
+     * handler that took the body in pieces, [produced] is what it answered.
      *
      * A function of its own because HotSpot never compiles one with more than 8,000 bytes of bytecode: as a part of
      * [answer] this had both run in the interpreter for every request.
@@ -750,6 +795,7 @@ public class CoapServer private constructor(
         target: Target,
         key: OperationKey,
         now: Duration,
+        produced: CoapResponse? = null,
     ): Reply.Single {
         val options = request.options
         val peer = inbound.peer
@@ -777,7 +823,7 @@ public class CoapServer private constructor(
             return challenge(peer, now)
         }
 
-        val context = RequestContext(effective, peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
+        val context = contextOf(effective, inbound, unprotected, resource)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
         var observation: ServerObservation? = null
@@ -789,7 +835,7 @@ public class CoapServer private constructor(
             null
         }
         var response = try {
-            val handled = acceptable(resource, options, invoke(resource, context))
+            val handled = acceptable(resource, options, produced ?: invoke(resource, context))
             var answer = entityTags.validated(effective, handled)
             if (pending != null && observable != null && observable.isObservable && answer.isSuccess) {
                 observation = ServerObservation(
@@ -857,7 +903,7 @@ public class CoapServer private constructor(
             observations.remove(inbound.peer, request.token, unprotected?.identity, ObserverRemoved.Reason.DEREGISTERED)
         }
         val observable = (resource as? ObservableResource)?.takeIf { it.isObservable }
-        val context = RequestContext(request, inbound.peer, unprotected?.identity, resource, inbound, inbound.peerIdentity, entityTags)
+        val context = contextOf(request, inbound, unprotected, resource)
         // A change counted from here on may be missing from the response: the observation notifies it (RFC 7641 §4.5).
         val changesSeen = observable?.changeCount ?: 0L
         val registering = options.observe == OBSERVE_REGISTER && isObserveMethod && observable != null
@@ -1103,14 +1149,37 @@ public class CoapServer private constructor(
      * outcome logged at DEBUG, or for any other exception a bare 5.00, a failure logged at ERROR. An expired
      * `withTimeout` of the handler's own is such a failure; only the cancellation of the server's coroutine passes.
      */
-    private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse = try {
-        resource.handle(context)
+    private suspend fun invoke(resource: CoapResource, context: RequestContext): CoapResponse = invoke(resource, context, stream = null) {
+        if (streamedLimit(resource, context.method) == null) {
+            resource.handle(context)
+        } else {
+            val body = context.payload
+            resource.handleStreamed(context, if (body.isEmpty()) emptyFlow() else flowOf(body))
+        }
+    }
+
+    /**
+     * Like the other one, for what [handler] answers. One that fails once the rest of its [stream] will not come does what it
+     * should, and nobody waits for its answer.
+     */
+    private suspend fun invoke(
+        resource: CoapResource,
+        context: RequestContext,
+        stream: RequestBodyStream?,
+        handler: suspend () -> CoapResponse,
+    ): CoapResponse = try {
+        // One smaller than a block is read at once, and is then a response like any other.
+        handler().held(Blockwise.MAX_BLOCK_SIZE)
     } catch (e: CoapResponseException) {
         log.debug { "Handler of ${resource.path} answered ${context.method} with ${e.response.code}" }
         e.response
     } catch (thrown: Throwable) {
         val e = failureOf(thrown)
-        log.error(e) { "Handler of ${resource.path} failed on ${context.method}" }
+        if (stream?.isAbandoned == true) {
+            log.debug { "Handler of ${resource.path} gave up ${context.method}: ${e.message}" }
+        } else {
+            log.error(e) { "Handler of ${resource.path} failed on ${context.method}" }
+        }
         CoapResponse(CoapCode.INTERNAL_SERVER_ERROR)
     }
 

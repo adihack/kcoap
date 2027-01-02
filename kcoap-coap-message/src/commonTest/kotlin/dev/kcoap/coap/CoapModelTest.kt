@@ -10,6 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class CoapModelTest {
     @Test
@@ -225,7 +226,7 @@ class CoapModelTest {
     }
 
     @Test
-    fun aResponseGivesOutASliceOfItsBody() {
+    fun aResponseGivesOutASliceOfItsBody() = runTest {
         val response = CoapResponse(CoapCode.CONTENT, payload = byteArrayOf(1, 2, 3, 4))
 
         assertContentEquals(byteArrayOf(2, 3), response.payloadSlice(1, 3))
