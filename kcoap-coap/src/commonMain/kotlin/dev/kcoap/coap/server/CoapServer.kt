@@ -773,10 +773,12 @@ public class CoapServer private constructor(
      * Whether [request] brings a block of a body for a handler that takes that in pieces over a connection with Q-Block1.
      * There the client sends all of the body at once (RFC 9177 Appendix B), and nothing can slow it down to the handler's
      * pace, as the answers to Block1 do. The client sends it that way after a 4.02.
+     *
+     * This comes before the check of the critical options, so the value of Q-Block1 may still be one nobody can read.
      */
     private fun pushesPastHandler(inbound: InboundRequest, request: CoapMessage, resource: CoapResource?): Boolean =
-        request.options.qBlock1 != null && !inbound.link.capabilities.hasMessageTypes && resource != null &&
-            streamedLimit(resource, request.code) != null
+        CoapOptions.Q_BLOCK1.number in request.options && !inbound.link.capabilities.hasMessageTypes &&
+            resource != null && streamedLimit(resource, request.code) != null
 
     /** How the handler of [resource] gets the body of a [method] request in pieces, or null when it does not. */
     private fun streaming(

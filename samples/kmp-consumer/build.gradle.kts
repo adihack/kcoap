@@ -24,7 +24,10 @@ kotlin {
             freeCompilerArgs.add("-Xjdk-release=17")
         }
     }
-    js { nodejs() }
+    js {
+        // runTest ends a test that hangs after a minute. Mocha would do so after 2 s, which a busy machine may need.
+        nodejs { testTask { useMocha { timeout = "2m" } } }
+    }
     wasmJs { nodejs() }
     linuxX64()
     linuxArm64 { binaries.test(listOf(NativeBuildType.RELEASE)) }

@@ -178,8 +178,7 @@ internal class ImpairedPathInteropTest : ForeignPeerTest(LibcoapProxy.IMAGE, Aio
         assertEquals((1..6).map { "$it" }, results.take(6).map { it.text })
         assertContentEquals(PeerRun.BIG, kcoap.stored)
         assertContentEquals(PeerRun.BIG, results[7].payload)
-        val counts = results[8].payloads.map { it.decodeToString().removePrefix("count ").toInt() }
-        assertEquals(counts.distinct().sorted(), counts, "an older state after a newer one")
+        results[8].assertCountsUp(size = 5)
         assertEquals("late", results[9].text)
         path.assertImpaired()
     }

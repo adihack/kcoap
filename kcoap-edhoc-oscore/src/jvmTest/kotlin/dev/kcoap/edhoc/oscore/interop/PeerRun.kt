@@ -4,6 +4,8 @@ import dev.kcoap.cbor.CborMap
 import dev.kcoap.cbor.CborText
 import dev.kcoap.cbor.CborValue
 import dev.kcoap.common.hexToBytes
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * What the client of a foreign peer did: the [results] of its steps, in their order, and its [log]. The client programs
@@ -14,6 +16,18 @@ internal class PeerRun(val results: List<Step>, val log: String) {
     class Step(val code: String?, val payloads: List<ByteArray>, val error: String?) {
         val payload: ByteArray get() = payloads.single()
         val text: String get() = payload.decodeToString()
+
+        /**
+         * Checks that an observation brought [size] states, which end with a number that counts up, and no older one
+         * after a newer. One may come twice, but not three times: the servers count up first and notify then, so what a
+         * handler answers in between already has the state that the notification brings (RFC 7641 §4.5 allows that).
+         */
+        fun assertCountsUp(size: Int) {
+            val counts = payloads.map { it.decodeToString().substringAfterLast(' ').toInt() }
+            assertEquals(size, counts.size, "$this")
+            assertEquals(counts.sorted(), counts, "an older state after a newer one: $this")
+            assertTrue(counts.zip(counts.drop(2)).all { (one, later) -> later > one }, "nothing new: $this")
+        }
 
         override fun toString(): String = error ?: "$code ${payloads.map { it.decodeToString() }}"
     }

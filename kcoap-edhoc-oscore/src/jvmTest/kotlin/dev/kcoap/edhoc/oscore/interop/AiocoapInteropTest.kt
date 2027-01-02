@@ -81,7 +81,7 @@ internal class AiocoapInteropTest : ForeignPeerTest(Aiocoap.IMAGE) {
         assertContentEquals(PeerRun.BIG, server.stored)
         for (body in results.slice(3..4)) assertContentEquals(PeerRun.BIG, body.payload)
         assertEquals(listOf("2.04 [1]", "2.04 [2]"), results.slice(5..6).map { "$it" })
-        assertEquals(4, results[7].payloads.distinctBy { it.decodeToString() }.size, "${results[7]}")
+        results[7].assertCountsUp(size = 4)
         assertEquals("2.05 [late]", "${results[8]}")
         assertEquals("4.04", results[9].code)
         assertTrue("</big>" in results[10].text, results[10].text)
