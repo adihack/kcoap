@@ -59,6 +59,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -623,9 +624,13 @@ class GuideExamplesTest {
                 val atLamp = TestRadio("lamp-7").also { it.other = atHub }
                 atHub.other = atLamp
                 val hub = hub(scope, port, atHub)
+                val isWorking = CompletableDeferred<Unit>()
                 hub.add(
                     object : CoapResource("never") {
-                        override suspend fun handleGet(context: RequestContext): CoapResponse = awaitCancellation()
+                        override suspend fun handleGet(context: RequestContext): CoapResponse {
+                            isWorking.complete(Unit)
+                            awaitCancellation()
+                        }
                     },
                 )
                 val lamp = radioClient(scope, atLamp)
@@ -635,7 +640,7 @@ class GuideExamplesTest {
                 client.close()
 
                 val waiting = async { runCatching { lamp.get("coap://hub/never") } }
-                while (hub.endpoint.stats().runningHandlers == 0) delay(10.milliseconds)
+                isWorking.await()
                 atLamp.lose("hub")
                 val failure = waiting.await().exceptionOrNull() as CoapException
                 assertEquals(Reason.SESSION_ENDED, failure.reason)

@@ -26,8 +26,8 @@ public fun interface TokenGenerator {
     public fun next(peer: Endpoint): ByteArray
 
     /**
-     * [peer] will never be used again: its DTLS session ended or its connection closed, and a new session or
-     * connection to the same peer has new keys. Per-peer state can go.
+     * [peer] is gone: its DTLS session ended, its connection closed, or the transport said that it left. A new session or
+     * connection to the same peer has new keys, and nothing waits for an answer from before. Per-peer state can go.
      */
     public fun forget(peer: Endpoint) {}
 

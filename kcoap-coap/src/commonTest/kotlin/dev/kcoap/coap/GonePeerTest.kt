@@ -22,7 +22,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -82,6 +84,33 @@ class GonePeerTest {
         val event = fixture.events.filterIsInstance<EndpointEvent.SessionEnded>().single()
         assertEquals(link.peer(fixture.address(servers[0].endpoint)), event.peer)
         assertEquals(SessionEndReason.TIMEOUT, event.reason)
+    }
+
+    /**
+     * Whoever waited for an answer may ask again the moment it hears that the peer is gone, also on another thread. The
+     * second request is for the peer that comes back, and does not end with what there was before.
+     */
+    @Test
+    fun aRequestSentAtOnceAfterTheEndIsNotPartOfIt() = runTest {
+        val fixture = StackFixture(this)
+        val (link, endpoint) = linkEndpoint(fixture)
+        val client = client(link, endpoint)
+        val server = fixture.server {
+            resource("never") { get { awaitCancellation() } }
+            resource("quick") { get { CoapResponse.content("here") } }
+        }
+        for (isAcknowledged in listOf(false, true)) {
+            // Unconfined runs the caller inside of what fails its request, as a thread of its own may.
+            val answer = async(Dispatchers.Unconfined) {
+                val first = runCatching { client.get(fixture.uri(server, "/never")) }.exceptionOrNull()
+                first to runCatching { client.get(fixture.uri(server, "/quick")).payloadAsText() }
+            }
+            if (isAcknowledged) delay(5.seconds)
+            link.disconnect(link.peer(fixture.address(server.endpoint)))
+            val (first, second) = answer.await()
+            assertEquals(CoapException.Reason.SESSION_ENDED, assertIs<CoapException>(first).reason)
+            assertEquals("here", second.getOrThrow())
+        }
     }
 
     /** Nothing is sent again to a peer that is gone, and its place under NSTART is free for the next message. */

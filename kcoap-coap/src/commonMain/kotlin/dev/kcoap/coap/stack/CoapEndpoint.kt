@@ -1031,14 +1031,19 @@ public class CoapEndpoint private constructor(
      * Everything bound to [link] ends with [cause]: the DTLS session to its peer ended (RFC 7252 §9.1.1), or
      * its connection closed (RFC 8323 §3.4, §7.4). Its exchanges fail, what the clients learned about the peer
      * and its token state go, and the server drops its observers and transfers.
+     *
+     * [endMessages] fails what the link still has to send. That runs once the exchanges are known: whoever waits for
+     * one of them may send the next request as soon as it fails, and a datagram link to the same peer is equal to the
+     * one that ended, so the new request would end with the old ones.
      */
-    internal suspend fun onLinkEnded(link: PeerLink, cause: CoapException) {
+    internal suspend fun onLinkEnded(link: PeerLink, cause: CoapException, endMessages: suspend () -> Unit = {}) {
         val peer = link.peer
         val bound = lock.withLock {
             tokens.forget(peer)
             exchanges.values.filter { it.link == link }
         }
         forgetPeer(peer)
+        endMessages()
         bound.forEach { it.fail(cause) }
         requestHandler.load()?.onSessionEnded(peer)
     }
