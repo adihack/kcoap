@@ -132,7 +132,41 @@ class TransferSharesTest {
     @Test
     fun anAnswerToAnUploadOutlivesWhatItsClientCanAskForAgain() = runTest {
         val fixture = StackFixture(this)
-        val server = fixture.server(CoapServerConfig(maxConcurrentTransfers = CAPACITY)) {
+        val server = fixture.largeAnswerServer()
+        val client = RawClient.of(fixture, server)
+        assertEquals(CoapCode.CHANGED, client.answer("r0", 0))
+        repeat(3 * CAPACITY) { client.part("r$it", 0) }
+        assertEquals(CoapCode.CHANGED, client.answer("r0", 1))
+
+        // With nothing else left, its oldest answer goes, and one it has all of before that.
+        repeat(CAPACITY) { client.answer("r${it + 1}", 0) }
+        assertEquals(CoapCode.CHANGED, client.answer("r0", 1), "under way")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, client.answer("r1", 1))
+        for (number in 1L..4L) client.answer("r$CAPACITY", number)
+        client.answer("r20", 0)
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, client.answer("r$CAPACITY", 1), "read to its end")
+        assertEquals(CoapCode.CHANGED, client.answer("r2", 1))
+    }
+
+    /** As above, when all the rest is under way: then what the client can ask for again is not kept at all. */
+    @Test
+    fun anAnswerToAnUploadDoesNotGiveWayToWhatItsClientCanAskForAgain() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.largeAnswerServer()
+        val client = RawClient.of(fixture, server)
+        repeat(CAPACITY - 1) { path -> for (number in 0L..1L) client.part("r$path", number) }
+        assertEquals(CoapCode.CHANGED, client.answer("r10", 0))
+
+        assertEquals(CoapCode.CONTENT, client.part("r20", 0).code)
+        assertEquals(listOf(client.endpoint), fixture.evicted(), "it is reported like one that was dropped")
+        assertEquals(CoapCode.CONTENT, client.part("r20", 1).code, "the handler runs again")
+        assertEquals(CoapCode.CHANGED, client.answer("r10", 1))
+        assertEquals(CAPACITY, server.stats().block2Transfers)
+    }
+
+    /** GET and PUT of `r0`, `r1` and so on are answered with five blocks of 64 bytes. */
+    private suspend fun StackFixture.largeAnswerServer(): CoapServer =
+        server(CoapServerConfig(maxConcurrentTransfers = CAPACITY)) {
             for (path in List(3 * CAPACITY) { "r$it" }) {
                 resource(path) {
                     get { CoapResponse.content(ByteArray(300)) }
@@ -140,22 +174,10 @@ class TransferSharesTest {
                 }
             }
         }
-        val client = RawClient.of(fixture, server)
-        suspend fun put(path: String) = client.ask(CoapCode.PUT, path) { block2(BlockOption(0, false, 2)) }
-        suspend fun next(path: String) = client.ask(CoapCode.PUT, path) { block2(BlockOption(1, false, 2)) }.code
-        assertEquals(CoapCode.CHANGED, put("r0").code)
-        repeat(3 * CAPACITY) { client.part("r$it", 0) }
-        assertEquals(CoapCode.CHANGED, next("r0"))
 
-        // With nothing else left, its oldest answer goes, and one it has all of before that.
-        repeat(CAPACITY) { put("r${it + 1}") }
-        assertEquals(CoapCode.CHANGED, next("r0"), "under way")
-        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, next("r1"))
-        for (number in 1L..4L) client.ask(CoapCode.PUT, "r$CAPACITY") { block2(BlockOption(number, false, 2)) }
-        put("r20")
-        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, next("r$CAPACITY"), "read to its end")
-        assertEquals(CoapCode.CHANGED, next("r2"))
-    }
+    /** Uploads to [path] when [number] is 0, and else asks for that block of the answer. */
+    private suspend fun RawClient.answer(path: String, number: Long): CoapCode =
+        ask(CoapCode.PUT, path) { block2(BlockOption(number, false, 2)) }.code
 
     /**
      * With the default limits, on a server that others keep busy: every upload makes it send more large notifications to
