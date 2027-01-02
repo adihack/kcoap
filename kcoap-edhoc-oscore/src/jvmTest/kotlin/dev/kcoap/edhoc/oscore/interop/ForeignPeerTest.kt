@@ -16,6 +16,7 @@ import dev.kcoap.cose.TrustedIssuers
 import dev.kcoap.crypto.backend.DefaultCryptoBackend
 import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.CredentialResolver
+import dev.kcoap.edhoc.EadHandler
 import dev.kcoap.edhoc.EdhocInitiatorConfig
 import dev.kcoap.edhoc.EdhocMethod
 import dev.kcoap.edhoc.EdhocResponderConfig
@@ -126,12 +127,14 @@ internal abstract class ForeignPeerTest(private vararg val images: String) {
         peers: List<PeerIdentity>,
         method: EdhocMethod = EdhocMethod.STATIC_DH_STATIC_DH,
         suites: List<CipherSuite> = listOf(CipherSuite.SUITE_2),
+        eadHandler: EadHandler = EadHandler.None,
     ): EdhocClientHandshake {
         val config = EdhocInitiatorConfig(
             method = method,
             cipherSuites = suites,
             credentials = own.map { it.local },
             credentialResolver = trust(peers),
+            eadHandler = eadHandler,
         )
         return EdhocClientHandshake.over(client, CoapUri.parse(server), config, crypto)
     }
@@ -182,10 +185,12 @@ internal abstract class ForeignPeerTest(private vararg val images: String) {
         methods: Set<EdhocMethod> = setOf(EdhocMethod.STATIC_DH_STATIC_DH),
         suites: List<CipherSuite> = listOf(CipherSuite.SUITE_2),
         sendMessage4: Boolean = false,
+        eadHandler: EadHandler = EadHandler.None,
     ): Pair<UdpDevice, String> {
         val port = Container.freePort()
         val trusted = peers.map { it.credential }
-        val responder = EdhocResponderConfig(methods, suites, own.map { it.local }, trust(peers))
+        val credentials = own.map { it.local }
+        val responder = EdhocResponderConfig(methods, suites, credentials, trust(peers), eadHandler = eadHandler)
         val device = UdpDevice.start(
             scope, crypto, responder, "127.0.0.1", admittedCredentials = trusted.toSet(), port = port,
             sendMessage4 = sendMessage4,

@@ -124,7 +124,7 @@ implemented last; the interfaces and rules around it are in place now (`architec
 | Cipher suites 2 **and** 3 (MUST) | done | RFC 9529 §3 (suite 2), libedhoc (suite 2) and Californium (both) |
 | `kid` credential identifiers (MUST) | done, incl. compact encoding and non-unique kids | RFC 9529 §3, §4.1.6–4.1.7, libedhoc interop (integer and byte-string kids), aiocoap, Californium |
 | EDHOC_Exporter (MUST) | done | RFC 9529 §2.6, §3.8, libedhoc interop (exporter, OSCORE secret and salt, before and after key update) |
-| EAD processing (MUST) | done: `EadHandler`, critical labels, padding | round trips, negative tests, libedhoc interop (padding, non-critical items) |
+| EAD processing (MUST) | done: `EadHandler`, critical labels, padding | round trips, negative tests, interop: padding and non-critical items to libedhoc, non-critical ones from aiocoap |
 | Error codes 1 and 2 (MUST) | done, plus 0 and 3 | RFC 9529 §3.2, negotiation tests, libedhoc and Californium interop (code 2 negotiation and code 1 in both directions) |
 | message_4 (MAY, but MUST where no app message flows Responder→Initiator) | done | RFC 9529 §2.4, §3.6, libedhoc interop |
 

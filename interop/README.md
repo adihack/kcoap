@@ -478,9 +478,13 @@ a client that runs a list of steps and prints one line for each; the comment at 
 makes the keys and credentials, fresh for each test, and writes them to a directory the container mounts. When a test
 fails, what the peer printed is in its message.
 
+aiocoap puts an EAD item that means nothing into one EDHOC message in 64, so that peers keep ignoring what they do not
+know (GREASE, draft-ietf-lake-edhoc-grease). Its programs here leave that out, so that every run has the same messages,
+and `--grease LENGTH` puts an item of that many bytes into each of them (`aiocoap/peer/grease.py`).
+
 | Test class | What runs, with kcoap as client and as server |
 |---|---|
-| `AiocoapEdhocInteropTest` (10) | The combined request, then GET, a body of several blocks each way, Observe and a separate response under the derived context; the sequential flow with message_4; credentials by value; a client whose credential kcoap does not know |
+| `AiocoapEdhocInteropTest` (13) | The combined request, then GET, a body of several blocks each way, Observe and a separate response under the derived context; the sequential flow with message_4; credentials by value; EAD items that kcoap does not know, in every message; a client whose credential kcoap does not know |
 | `CaliforniumEdhocInteropTest` (15) | The combined request with every method and each of the suites 0 to 3, 16 handshakes in each role; the same requests as above under the derived context; the sequential flow with and without message_4; `x5t`, `x5chain` and CCS by value with suites 0 and 2; CWTs by `kid` and by `kcwt` with the same suites and every method, where kcoap validates Californium's token by its issuer, and Californium is given kcoap's beforehand; error code 2 and the second attempt with a suite of SUITES_R; error code 1 for a credential the other side does not know |
 
 Deviations found, all on the peers' side, each pinned by the `upstream…` test named:
@@ -493,7 +497,13 @@ Deviations found, all on the peers' side, each pinned by the `upstream…` test 
    gets a plain 4.00 (`upstreamAiocoapServerAnswersAClientItDoesNotKnowWithoutAnEdhocError`), and a message_1 with a
    suite it does not have a plain 5.00 instead of error code 2 with SUITES_R (§6.3), so a client cannot negotiate with
    it (`upstreamAiocoapServerDoesNotNameItsSuites`). kcoap reports the failure with the response's code.
-3. **Californium's client drops the notifications of a server that follows RFC 8613.** By §4.1.3.5.2 the Inner Observe
+3. **lakers computes another MAC over a context of 256 bytes or more.** MAC_2 and MAC_3 are made by EDHOC_KDF, whose
+   `info` has context_2 or context_3 as a CBOR byte string (RFC 9528 §4.1.2). lakers 0.6.2 writes its length into one
+   byte, modulo 256, where two are needed, so the other side cannot verify the MAC. A CCS sent by value is in the context
+   twice and comes near the limit; with an EAD item of 40 bytes as well the handshake fails in both roles, and two peers
+   with lakers do not notice (`upstreamLakersComputesAnotherMacOverALongContext`). lakers has fixed it
+   ([lakers#429](https://github.com/lake-rs/lakers/pull/429)), after the 0.6.2 that is its latest package for Python.
+4. **Californium's client drops the notifications of a server that follows RFC 8613.** By §4.1.3.5.2 the Inner Observe
    value of a notification MUST be empty, and the client orders notifications by their Partial IVs. Californium takes
    the empty value for sequence number 0 and discards every notification after the first as old (`OptionJuggle.merge`,
    `ObserveNotificationOrderer`). Its own server writes a number into the inner option, against the same sentence, so
