@@ -1,6 +1,8 @@
 package dev.kcoap.coap
 
 import dev.kcoap.coap.client.CoapClientConfig
+import dev.kcoap.coap.client.QBlockClientConfig
+import dev.kcoap.coap.client.QBlockMode
 import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.CoapResource
 import dev.kcoap.coap.server.CoapResponseException
@@ -153,6 +155,22 @@ class StreamedUploadTest {
         assertFailsWith<CoapException> { client.put(uri, BodySource(10) { _, _ -> ByteArray(11) }) }
         assertFailsWith<CoapException> {
             client.put(uri, BodySource(BodySource.MAX_SIZE + 1) { _, length -> ByteArray(length) })
+        }
+    }
+
+    @Test
+    fun aSourceBeyondTheLargestBodyFailsTheRequest() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server { resource("upload") { put { CoapResponse.changed() } } }
+        for (mode in QBlockMode.entries) {
+            val client = fixture.client(CoapClientConfig { qBlock = QBlockClientConfig(mode) })
+            for (size in listOf(BodySource.MAX_SIZE + 1, 1L shl 31, (1L shl 32) + 5)) {
+                val body = BodySource(size) { _, _ -> error("nobody reads it") }
+                val failure = assertFailsWith<CoapException> {
+                    client.put(fixture.uri(server, "/upload"), body) { nonConfirmable() }
+                }
+                assertEquals(CoapException.Reason.BLOCKWISE_FAILED, failure.reason, "$mode, $size bytes")
+            }
         }
     }
 

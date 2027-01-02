@@ -326,6 +326,10 @@ public class CoapClient private constructor(
         require(body.size == 0L || request.options.contentFormat != null || request.method !in METHODS_WITH_FORMAT) {
             "The body of a ${request.method} needs a Content-Format (RFC 8132 §3)"
         }
+        if (body.size > BodySource.MAX_SIZE) {
+            val what = "A body of ${body.size} bytes is larger than ${BodySource.MAX_SIZE}"
+            throw CoapException(what, CoapException.Reason.BLOCKWISE_FAILED)
+        }
         if (body.size <= Blockwise.MAX_BLOCK_SIZE) {
             val whole = body.readForRequest(0, body.size.toInt())
             return request(request.toBuilder().apply { payload = whole }.build())

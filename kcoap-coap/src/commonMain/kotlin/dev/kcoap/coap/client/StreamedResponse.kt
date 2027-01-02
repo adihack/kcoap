@@ -11,6 +11,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -30,11 +31,22 @@ public class StreamedResponse internal constructor(
 ) {
     /** Where the pieces of a body come from, in order; each is asked for when the one before is done with. */
     internal fun interface PieceSource {
-        /** The next piece, which is not empty, or null after the last. */
-        suspend fun next(): ByteArray?
+        /**
+         * Calls [give] with the next piece, which is not empty, or returns without after the last. It counts as given from
+         * then on, also if this is cancelled before it returns.
+         */
+        suspend fun next(give: (ByteArray) -> Unit)
+    }
+
+    private class Piece(val bytes: ByteArray) {
+        var isGiven = false
     }
 
     private val lock = Mutex()
+
+    /** A piece that came just when the application stopped waiting for it, which gets it when it collects again. */
+    @Volatile
+    private var returned: Piece? = null
 
     @Volatile
     private var isOver = false
@@ -59,8 +71,22 @@ public class StreamedResponse internal constructor(
     public val body: Flow<ByteArray> = flow {
         while (true) {
             check(!isOver) { "The body of a response can be read in the block of download() only" }
-            emit(lock.withLock { source.next() } ?: break)
+            val piece = next() ?: break
+            try {
+                emit(piece)
+            } finally {
+                if (!piece.isGiven) returned = piece
+            }
         }
+    }.map { piece ->
+        // Nothing can be cancelled between here and the collector.
+        piece.isGiven = true
+        piece.bytes
+    }
+
+    private suspend fun next(): Piece? = lock.withLock {
+        if (returned == null) source.next { returned = Piece(it) }
+        returned.also { returned = null }
     }
 
     /**

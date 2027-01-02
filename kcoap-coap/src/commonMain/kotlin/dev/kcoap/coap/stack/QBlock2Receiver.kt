@@ -139,6 +139,9 @@ internal class QBlock2Receiver(
     /** With a [window]: the size of the body. */
     val size: Long get() = body?.size2 ?: 0L
 
+    /** With a [window]: whether all of the body is here, though [take] may not have given it out. */
+    val isWhole: Boolean get() = body?.received?.isComplete ?: false
+
     /** With a [window]: whether [take] gave out all of the body. */
     val isAtEnd: Boolean get() = body?.let { it.next >= it.count } ?: false
 
@@ -172,6 +175,7 @@ internal class QBlock2Receiver(
         if (isOtherBody && superseded.any { it.contentEquals(etag) }) return drop("A block of a superseded body")
         if (current != null && isOtherBody) {
             if (current.isDelivered && !mayStartOver) return drop("A block of another body after delivery")
+            if (!mayStartOver && isWhole) return drop("A block of another body after the whole one")
             if (!mayStartOver) return fail(CoapException.Reason.BLOCKWISE_FAILED, REPRESENTATION_CHANGED)
             // libcoap runs the handler again for block 0, or for any block once the body is gone from its cache. For a
             // request that left the body out, that is the answer to another one (RFC 8132 §2).

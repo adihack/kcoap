@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.selects.select
 
 /**
@@ -28,12 +29,17 @@ internal class RequestBodyStream {
      */
     class Streaming(val maxSize: Long, val begin: (CoapMessage) -> RequestBodyStream)
 
-    /** Some [bytes] of the body, and whether the handler came back for more after them. */
+    /** Some [bytes] of the body, whether the handler got them, and whether it came back for more after them. */
     class Piece(val bytes: ByteArray) {
+        var isGiven = false
         val isTaken = CompletableDeferred<Unit>()
     }
 
-    private val pieces = Channel<Piece>(Channel.UNLIMITED)
+    /** A piece that came just when the handler stopped waiting for it, which gets it when it collects again. */
+    @Volatile
+    private var returned: Piece? = null
+
+    private val pieces = Channel<Piece>(Channel.UNLIMITED, onUndeliveredElement = { returned = it })
     private val answer = CompletableDeferred<CoapResponse>()
 
     /** Why the rest of the body will not come, once it is known that it will not. */
@@ -53,11 +59,21 @@ internal class RequestBodyStream {
     private val body: Flow<ByteArray> = flow {
         while (true) {
             current?.isTaken?.complete(Unit)
-            val piece = pieces.receiveCatching()
+            val piece = returned?.also { returned = null } ?: pieces.receiveCatching().getOrNull()
             // Before what still waits here, which is of no use without the rest.
             failure?.let { throw it }
-            emit((piece.getOrNull() ?: break).also { current = it }.bytes)
+            if (piece == null) break
+            try {
+                emit(piece)
+            } finally {
+                if (!piece.isGiven) returned = piece
+            }
         }
+    }.map { piece ->
+        // Nothing can be cancelled between here and the handler.
+        piece.isGiven = true
+        current = piece
+        piece.bytes
     }
 
     /** Runs [handler] on the body, until it has an answer. It throws nothing but the cancellation of this coroutine. */

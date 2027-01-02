@@ -37,6 +37,13 @@ than it is used.
 - **Over TCP and WebSockets what is taken in pieces comes with Block1 and Block2**, also where Q-Block is on. There Q-Block
   sends the whole body at once (RFC 9177 Appendix B), and nothing could hold it back without stopping the connection for
   all other requests. A server answers such an upload with 4.02, on which the client turns to Block1.
+- **An answer before the last block ends the upload.** An error goes out at once and again with each later set of blocks,
+  since it may get lost as well. The blocks that the handler no longer wants make room for the rest.
+- **A collector that is cancelled loses nothing.** Collecting again goes on behind the last piece that the collector got,
+  so a timeout around `collect` is a fair way to wait.
+- **The first block of a Non-confirmable Q-Block2 download waits** when the request went out more than once, until no
+  second response can follow. A server that is slow to answer responds to each copy, each time with an ETag of its own,
+  and a piece that the application has cannot be taken back.
 
 Not chosen: kotlinx-io's `RawSource` and `RawSink` in the API. They block a thread, and would make a library that is still
 changing part of kcoap's API. An adapter to them is a few lines.
@@ -44,6 +51,7 @@ changing part of kcoap's API. An adapter to them is a few lines.
 ## Consequences
 
 - A retransmitted or repeated block costs another read. A source on a slow medium should keep what it read last.
+- A client that sends a source over TCP or WebSockets with Q-Block on has queued all of it before it can read an error.
 - A source can fail in the middle. The server then answers that block with 5.00, and a client's request fails with the
   exception as its cause.
 - A download in Block2 blocks goes on after a failure, because the server's ETag names the body. With Q-Block2 it does not

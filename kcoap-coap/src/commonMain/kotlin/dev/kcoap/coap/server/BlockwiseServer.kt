@@ -369,6 +369,11 @@ internal class BlockwiseServer(
         val sizing = (if (bertWanted) Blockwise.bertSizing(limits, header.toMessage(token), reserve) else null)
             ?: Blockwise.fittingBlockSize(limits, header.toMessage(token), reserve, limit)?.let(BlockSizing::of)
             ?: return Cut(CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, "Response options do not fit a message"))
+        if (total > (BlockOption.MAX_NUMBER + 1) * sizing.unit) {
+            // Told at once, and not after the 2^20 blocks that there are numbers for.
+            val what = "A body of $total bytes needs more than 2^20 blocks of ${sizing.unit} bytes"
+            return Cut(CoapResponse.error(CoapCode.INTERNAL_SERVER_ERROR, what))
+        }
         val isMultiBlock = total > sizing.chunk
         val full = if (needsETag && isMultiBlock) {
             // The one place that takes all of the body, and once per representation: the kept one has its ETag, as has one

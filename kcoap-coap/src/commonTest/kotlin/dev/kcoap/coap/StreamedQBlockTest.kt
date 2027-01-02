@@ -4,6 +4,7 @@ import dev.kcoap.coap.client.CoapClient
 import dev.kcoap.coap.client.CoapClientConfig
 import dev.kcoap.coap.client.QBlockClientConfig
 import dev.kcoap.coap.client.QBlockMode
+import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AmplificationPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
@@ -22,6 +23,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
@@ -217,6 +219,71 @@ class StreamedQBlockTest {
         val answer = setup.client.put(setup.uri("/upload"), large.asBodySource()) { nonConfirmable() }
         assertEquals(CoapCode.CHANGED, answer.code)
         assertEquals(47, setup.messages.count { it.options.qBlock1 != null && it.isRequest })
+        setup.assertDone()
+    }
+
+    /** What the handler did not take is dropped then, or it would fill the window and hold back the rest of the body. */
+    @Test
+    fun aHandlerWithItsAnswerLetsALongUploadPass() = runTest(timeout = 2.minutes) {
+        for (isConfirmable in listOf(false, true)) {
+            for (pause in listOf(0.seconds, 1.seconds, 20.seconds)) {
+                val setup = setup(maxRequestBodySize = 20 * 64) {
+                    resource("upload") {
+                        putStreamed(maxSize = 100_000) { body ->
+                            body.first()
+                            delay(pause)
+                            CoapResponse.changed()
+                        }
+                    }
+                }
+                val body = Random(1).nextBytes(20_000).asBodySource()
+                // A handler that pauses for so long ends a Confirmable upload, whose client does not slow down for it.
+                if (isConfirmable && pause > 1.seconds) continue
+                val answer = setup.client.put(setup.uri("/upload"), body) { if (!isConfirmable) nonConfirmable() }
+                assertEquals(CoapCode.CHANGED, answer.code, "Confirmable: $isConfirmable, pause $pause")
+                setup.assertDone()
+            }
+        }
+    }
+
+    @Test
+    fun anErrorThatComesWhenTheWindowIsFullReachesTheClient() = runTest(timeout = 2.minutes) {
+        val setup = setup(maxRequestBodySize = 20 * 64) {
+            resource("upload") {
+                putStreamed(maxSize = 100_000) { body ->
+                    body.first()
+                    delay(20.seconds)
+                    CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT)
+                }
+            }
+        }
+        val source = Random(1).nextBytes(20_000).asBodySource()
+        val answer = setup.client.put(setup.uri("/upload"), source) { nonConfirmable() }
+        assertEquals(CoapCode.UNSUPPORTED_CONTENT_FORMAT, answer.code)
+        setup.assertDone()
+    }
+
+    /** A Non-confirmable answer that got lost comes again with the next set, or the client would go on into the void. */
+    @Test
+    fun anErrorBeforeTheEndThatGotLostComesAgain() = runTest(timeout = 2.minutes) {
+        val setup = setup {
+            resource("upload") {
+                putStreamed(maxSize = 100_000) { body ->
+                    body.first()
+                    CoapResponse.error(CoapCode.UNSUPPORTED_CONTENT_FORMAT)
+                }
+            }
+        }
+        var losses = 2
+        setup.fixture.network.filter = { datagram ->
+            val isError = UdpMessageCodec.decode(datagram.bytes).code == CoapCode.UNSUPPORTED_CONTENT_FORMAT
+            !isError || losses-- <= 0
+        }
+        val source = Random(1).nextBytes(20_000).asBodySource()
+        val answer = setup.client.put(setup.uri("/upload"), source) { nonConfirmable() }
+        assertEquals(CoapCode.UNSUPPORTED_CONTENT_FORMAT, answer.code)
+        val blocks = setup.messages.count { it.options.qBlock1 != null && it.isRequest }
+        assertTrue(blocks <= 40, "$blocks of 313 blocks went out")
         setup.assertDone()
     }
 
@@ -421,6 +488,58 @@ class StreamedQBlockTest {
         setup.assertDone()
     }
 
+    /** What is no body in blocks gives the slot back as well, and so does a body that comes with Block2. */
+    @Test
+    fun anApplicationMaySendOtherRequestsWhenTheResponseIsWhole() = runTest {
+        val setup = setup {
+            resource("small") { get { CoapResponse.content("abc") } }
+            resource("progress") { put { CoapResponse.changed() } }
+        }
+        val start = setup.fixture.now
+        setup.client.download(setup.uri("/small"), { nonConfirmable() }) { response ->
+            setup.client.put(setup.uri("/progress"), byteArrayOf(1)) { nonConfirmable() }
+            assertEquals("abc", response.toResponse().payloadAsText())
+        }
+        assertTrue(setup.fixture.now - start < 1.seconds, "it took ${setup.fixture.now - start}")
+        setup.assertDone()
+    }
+
+    /**
+     * A server that needs longer than NON_RECEIVE_TIMEOUT gets the request again and answers it twice, each time with a body
+     * of its own (RFC 9177 §4.4). The application gets one of them, and it is the one that the server goes on with.
+     */
+    @Test
+    fun aServerThatIsSlowToAnswerDoesNotFailTheDownload() = runTest(timeout = 2.minutes) {
+        for (pause in listOf(5.seconds, 13.seconds, 30.seconds)) {
+            val setup = setup {
+                resource("firmware") {
+                    get {
+                        delay(pause)
+                        CoapResponse.content(large.asBodySource(), version)
+                    }
+                }
+            }
+            val pieces = setup.client.download(setup.uri("/firmware"), { nonConfirmable() }) { it.body.toListSlowly() }
+            assertContentEquals(large, pieces.joined(), "$pause")
+            setup.assertDone()
+        }
+    }
+
+    /** A lost copy of the request is not waited for longer than an answer to it can take. */
+    @Test
+    fun aRequestThatGotLostDoesNotHoldUpTheDownload() = runTest {
+        val setup = setup { firmware() }
+        setup.fixture.network.conditions = LinkConditions(latency = 50.milliseconds)
+        var requests = 0
+        setup.fixture.network.filter = { it.from != setup.fixture.address(setup.client.endpoint) || requests++ > 0 }
+        val start = setup.fixture.now
+        setup.client.download(setup.uri("/firmware"), { nonConfirmable() }) { response ->
+            assertTrue(setup.fixture.now - start < 5.seconds, "it began after ${setup.fixture.now - start}")
+            assertContentEquals(large, response.body.toList().joined())
+        }
+        setup.assertDone()
+    }
+
     @Test
     fun aDownloadMayEndEarly() = runTest {
         val setup = setup { firmware() }
@@ -606,11 +725,8 @@ class StreamedQBlockTest {
         server.script = { from, request ->
             val block = request.options.block2 ?: BlockOption(0, false, 2)
             val end = minOf(large.size.toLong(), block.offset + 64).toInt()
-            send(from, CoapMessage.response(request, CoapCode.CONTENT) {
-                type = CoapMessageType.ACK
-                messageId = request.messageId
-                payload = large.copyOfRange(block.offset.toInt(), end)
-                options { block2(BlockOption(block.number, end < large.size, 2)) }
+            send(from, nonResponse(request, CoapCode.CONTENT, large.copyOfRange(block.offset.toInt(), end)) {
+                block2(BlockOption(block.number, end < large.size, 2))
             })
             true
         }
@@ -620,8 +736,10 @@ class StreamedQBlockTest {
             qBlock = QBlockClientConfig(QBlockMode.ASSUME_SUPPORTED)
         })
 
-        val pieces = client.download(server.uri("/firmware")) { it.body.toList() }
+        val start = fixture.now
+        val pieces = client.download(server.uri("/firmware"), { nonConfirmable() }) { it.body.toList() }
 
+        assertTrue(fixture.now - start < 1.seconds, "it took ${fixture.now - start}")
         assertEquals(List(46) { 64 } + 56, pieces.map { it.size })
         assertContentEquals(large, pieces.joined())
         val requests = fixture.sentBy(client.endpoint).filter { it.isRequest }

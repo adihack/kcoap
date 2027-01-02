@@ -32,6 +32,8 @@ internal class PartialBody(
 
     /** Tells the [receiver] how far the handler is, before it decides anything. */
     fun settle(now: Duration) {
+        // A handler that has its answer comes back for nothing more.
+        if (stream?.answerNow() != null) waiting.clear()
         while (waiting.firstOrNull()?.isTaken?.isCompleted == true) waiting.removeFirst()
         receiver.onTaken(now, waiting.size)
     }

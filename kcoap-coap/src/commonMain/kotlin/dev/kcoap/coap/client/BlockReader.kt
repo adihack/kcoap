@@ -47,13 +47,13 @@ internal class BlockReader(
         }
     }
 
-    override suspend fun next(): ByteArray? {
-        if (isComplete) return null
+    override suspend fun next(give: (ByteArray) -> Unit) {
+        if (isComplete) return
         val payload = if (hasBegun) nextBlock() else head.payload
         hasBegun = true
         offset += payload.size
         isComplete = last?.more != true
-        return payload.takeIf { it.isNotEmpty() }
+        if (payload.isNotEmpty()) give(payload)
     }
 
     private suspend fun nextBlock(): ByteArray {

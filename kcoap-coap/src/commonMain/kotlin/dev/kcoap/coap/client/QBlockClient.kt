@@ -251,8 +251,8 @@ internal class QBlockClient(private val client: CoapClient) {
                 null -> {
                     val head = transfer.head
                     val options = StreamedResponse.withoutBlockOptions(head.options)
-                    StreamedResponse(head.code, options, transfer.size, client.config.maxResponseBodySize) {
-                        inCall { transfer.next() }
+                    StreamedResponse(head.code, options, transfer.size, client.config.maxResponseBodySize) { give ->
+                        inCall { transfer.next(give) }
                     }
                 }
                 is Outcome.Done -> whole(outcome.response)
@@ -280,8 +280,9 @@ internal class QBlockClient(private val client: CoapClient) {
     private fun whole(response: CoapResponse): StreamedResponse {
         var rest: ByteArray? = response.payload.takeIf { it.isNotEmpty() }
         val size = response.payloadSize.toLong()
-        return StreamedResponse(response.code, response.options, size, client.config.maxResponseBodySize) {
-            rest.also { rest = null }
+        return StreamedResponse(response.code, response.options, size, client.config.maxResponseBodySize) { give ->
+            rest?.let(give)
+            rest = null
         }
     }
 
@@ -355,9 +356,16 @@ internal class QBlockClient(private val client: CoapClient) {
         val sequence: Int?,
         val generation: Int,
         val echo: BoundEcho?,
+        val sentAt: Duration,
         val blocks: List<BlockOption>? = null,
         val isEchoRetry: Boolean = false,
     ) {
+        /** Whether this is the request itself, or a copy of it, and not a part of its body or a request for blocks. */
+        val isOriginal: Boolean get() = sequence == null && blocks == null
+
+        /** How long the first response to it took, once there is one. */
+        var answerTime: Duration? = null
+
         /** Whether message security protects the request, and so verifies and orders what answers it. */
         val isProtected: Boolean get() = exchange.protectedRequest != null
     }
@@ -522,31 +530,56 @@ internal class QBlockClient(private val client: CoapClient) {
         val head: CoapMessage get() = checkNotNull(receiver?.head) { "No block of the body came" }
         val size: Long get() = checkNotNull(receiver).size
 
+        /**
+         * Until when another body may still take the place of the one that comes, or null. A server that takes longer than
+         * NON_RECEIVE_TIMEOUT for its answer gets the request more than once, answers each copy with a body of its own (RFC
+         * 9177 §4.4), and keeps only the last. The application that has a part of one cannot go over to the next, so it gets
+         * nothing before the other copies are answered, or had twice the time that the first answer took.
+         */
+        private fun replaceableUntil(): Duration? {
+            if (!isBeginning || receiver?.isWhole == true) return null
+            val originals = sent.values.filter { it.isOriginal }
+            val answerTime = originals.mapNotNull { it.answerTime }.maxOrNull() ?: return null
+            return originals.filter { it.answerTime == null }.maxOfOrNull { it.sentAt + answerTime * 2 }
+        }
+
+        /** Whether the application has nothing of the response yet, for a download in pieces. */
+        private var isBeginning = false
+
         /** Runs until the first block of the body came, then null, or until there is none to take in pieces. */
         suspend fun begin(): Outcome? {
+            isBeginning = true
             start()
             while (true) {
-                outcome?.let { return it }
-                if (receiver?.head != null) break
+                outcome?.let {
+                    // What the application does next, or RFC 7959 in place of this, needs the slot.
+                    end()
+                    return it
+                }
+                if (receiver?.head != null && replaceableUntil()?.let { endpoint.now() < it } != true) break
                 step()
             }
+            isBeginning = false
             releaseLease()
             return null
         }
 
-        /** The next piece of the body, or null after the last. What came while the application had the one before waits. */
-        suspend fun next(): ByteArray? {
+        /**
+         * Calls [give] with the next piece of the body, or returns without after the last. What came while the application
+         * had the one before waits.
+         */
+        suspend fun next(give: (ByteArray) -> Unit) {
             failure?.let { throw it }
             val receiver = checkNotNull(receiver)
             lastActivity = endpoint.now()
             receiver.onResumed(lastActivity)
             while (true) {
-                val piece = receiver.take()
+                val piece = receiver.take()?.also(give)
                 when {
                     receiver.isAtEnd -> end()
                     piece != null -> releaseLease()
                 }
-                if (piece != null || receiver.isAtEnd) return piece
+                if (piece != null || receiver.isAtEnd) return
                 try {
                     step()
                 } catch (e: CoapException) {
@@ -852,6 +885,7 @@ internal class QBlockClient(private val client: CoapClient) {
             when (event) {
                 is ExchangeEvent.Response -> {
                     val message = event.message
+                    if (origin.answerTime == null) origin.answerTime = now - origin.sentAt
                     if (isObserving) {
                         onObserved(origin, message)
                     } else {
@@ -967,7 +1001,8 @@ internal class QBlockClient(private val client: CoapClient) {
         private fun nextDeadline(): Duration {
             if (isObserving) return notification?.receiver?.nextDeadline() ?: Duration.INFINITE
             val machine = sender?.takeIf { !it.isFinished }?.nextDeadline() ?: receiver?.nextDeadline()
-            return listOfNotNull(machine, unansweredDeadline(), lastActivity + client.requestTimeout).min()
+            val silence = lastActivity + client.requestTimeout
+            return listOfNotNull(machine, unansweredDeadline(), replaceableUntil(), silence).min()
         }
 
         /**
@@ -1028,7 +1063,7 @@ internal class QBlockClient(private val client: CoapClient) {
                 echo = echo,
                 security = security,
             )
-            sent[exchange.key.token] = Sent(exchange, sequence, generation, echo, blocks, isEchoRetry)
+            sent[exchange.key.token] = Sent(exchange, sequence, generation, echo, endpoint.now(), blocks, isEchoRetry)
             if (message.options.observe == 0L) observer?.onRegistering(exchange.token, exchange.protectedRequest)
             lastActivity = endpoint.now()
             return exchange

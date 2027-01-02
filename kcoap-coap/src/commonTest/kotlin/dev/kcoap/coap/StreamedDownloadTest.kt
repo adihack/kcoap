@@ -310,6 +310,20 @@ class StreamedDownloadTest {
         assertEquals(listOf(3), source.lengths)
     }
 
+    /** Block numbers have 20 bits (RFC 7959 §2.2). */
+    @Test
+    fun aBodyWithTooManyBlocksFailsAtOnce() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server {
+            val large = BodySource(BodySource.MAX_SIZE) { _, length -> ByteArray(length) }
+            resource("large") { get { CoapResponse.content(large, version) } }
+        }
+        for ((blockSize, code) in listOf(512 to CoapCode.INTERNAL_SERVER_ERROR, 1024 to CoapCode.CONTENT)) {
+            val client = fixture.client(CoapClientConfig { preferredBlockSize = blockSize })
+            assertEquals(code, client.download(fixture.uri(server, "/large")) { it.code }, "blocks of $blockSize bytes")
+        }
+    }
+
     @Test
     fun aSourceThatFailsIsAnInternalError() = runTest {
         val fixture = StackFixture(this)

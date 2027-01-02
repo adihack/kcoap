@@ -176,9 +176,10 @@ internal class QBlockServer(
     /**
      * A Q-Block1 body that was completed: the final [response] (null while the handler still runs), the
      * number of the block that completed it and that block's request ([completing]), the ETag of the Q-Block2
-     * body that carried the response, if one did, and the [observation] a FETCH registration added.
+     * body that carried the response, if one did, and the [observation] a FETCH registration added. One that the handler
+     * [ended early][isEarly] did not get all of its blocks.
      */
-    private class CompletedBody(val completingNumber: Long) {
+    private class CompletedBody(val completingNumber: Long, val isEarly: Boolean) {
         var response: CoapResponse? = null
         var etag: ByteArray? = null
         var completing: QBlockRequest? = null
@@ -279,7 +280,7 @@ internal class QBlockServer(
         streaming: RequestBodyStream.Streaming?,
     ): Upload {
         completed.get(key, now)?.let { record ->
-            val isFinal = !block.more || block.number == record.completingNumber
+            val isFinal = !block.more || block.number == record.completingNumber || showsLoss(record, block.number)
             return if (isFinal && record.response != null) Upload.Repeat(record) else Upload.Duplicate
         }
         var isFirst = false
@@ -309,16 +310,30 @@ internal class QBlockServer(
             return Upload.Next(body, action, piece, body.isBehind(timing.maxPayloads))
         }
         removePartial(body)
-        val (record, evicted) = complete(key, block, now)
+        val (record, evicted) = complete(key, block, now, isEarly = false)
         return Upload.Next(body, action, piece, record = record, evicted = evicted)
+    }
+
+    /**
+     * Whether block [num] shows that the client did not get the response that ended its upload early: it begins another set.
+     * With the response a client sends no more, and without one it would go on until it may send no further block (§7.2).
+     */
+    private fun showsLoss(record: CompletedBody, num: Long): Boolean {
+        val set = timing.sets.of(num)
+        return record.isEarly && set > timing.sets.of(record.completingNumber) && num == timing.sets.first(set)
     }
 
     /**
      * Under [lock]: the body with [key] ended with [block]. From now on a copy of a block is a duplicate of a completed
      * body, also while the handler runs. Returns the record of it, and the peer whose record gave way.
      */
-    private fun complete(key: OperationKey, block: BlockOption, now: Duration): Pair<CompletedBody, Endpoint?> {
-        val record = CompletedBody(block.number)
+    private fun complete(
+        key: OperationKey,
+        block: BlockOption,
+        now: Duration,
+        isEarly: Boolean,
+    ): Pair<CompletedBody, Endpoint?> {
+        val record = CompletedBody(block.number, isEarly)
         val evicted = completed.put(key, record, now)?.peer
         ensureSweeper()
         return record to evicted
@@ -345,7 +360,7 @@ internal class QBlockServer(
             // Another request of the body got the answer, or its last block came meanwhile and will.
             if (body.isDropped) return Reply.None
             removePartial(body)
-            complete(body.key, checkNotNull(ref.request.options.qBlock1), endpoint.now())
+            complete(body.key, checkNotNull(ref.request.options.qBlock1), endpoint.now(), isEarly = true)
         }
         evicted?.let { endpoint.report(EndpointEvent.LimitReached(it, Limit.CACHED_BODIES)) }
         return complete(ref, resource, body.key, opening(ref.request), record, limits, error)
