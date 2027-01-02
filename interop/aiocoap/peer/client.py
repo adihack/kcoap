@@ -1,6 +1,7 @@
 """An aiocoap client for kcoap's interop tests.
 
-client.py [--credentials FILE] [--keep-context] [--timeout SECONDS] [--ack-timeout SECONDS] BASE STEP...
+client.py [--credentials FILE] [--keep-context] [--grease LENGTH] [--timeout SECONDS] [--ack-timeout SECONDS] BASE
+          STEP...
 
 It runs the steps one after the other, all from one endpoint, against the server BASE (such as coap://127.0.0.1:5683),
 and prints one line for each:
@@ -16,8 +17,9 @@ or "error TYPE: MESSAGE" for a step that got no response. Everything else goes t
 --credentials names a file in aiocoap's credentials format, in CBOR or its diagnostic notation, for OSCORE or for EDHOC.
 aiocoap 0.4.18 runs EDHOC again for every request, since TransportOSCORE keeps the context it made under another
 object than the one it looks in; only the blocks of one body share a context. --keep-context keeps the first context for
-the steps that follow, as aiocoap means to. --ack-timeout sets ACK_TIMEOUT (RFC 7252, Section 4.8), for a path that loses
-messages: 2 s when it is not given.
+the steps that follow, as aiocoap means to. --grease puts an EAD item of LENGTH bytes that means nothing into every
+EDHOC message, which has none otherwise (grease.py). --ack-timeout sets ACK_TIMEOUT (RFC 7252, Section 4.8), for a path
+that loses messages: 2 s when it is not given.
 """
 
 import argparse
@@ -29,6 +31,7 @@ from pathlib import Path
 import aiocoap
 from aiocoap.edhoc import EdhocCredentials, load_cbor_or_edn
 from aiocoap.numbers.constants import TransportTuning
+from grease import grease_every_message
 
 
 def keep_contexts():
@@ -78,6 +81,7 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--credentials")
     parser.add_argument("--keep-context", action="store_true")
+    parser.add_argument("--grease", type=int)
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--ack-timeout", type=float, default=TransportTuning.ACK_TIMEOUT)
     parser.add_argument("base")
@@ -85,6 +89,7 @@ async def main():
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG, stream=sys.stderr)
     TransportTuning.ACK_TIMEOUT = arguments.ack_timeout
+    grease_every_message(arguments.grease)
     if arguments.keep_context:
         keep_contexts()
 

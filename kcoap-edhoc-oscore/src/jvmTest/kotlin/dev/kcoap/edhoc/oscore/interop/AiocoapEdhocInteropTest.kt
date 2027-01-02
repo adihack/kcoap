@@ -3,9 +3,14 @@ package dev.kcoap.edhoc.oscore.interop
 import dev.kcoap.coap.CoapCode
 import dev.kcoap.edhoc.CipherSuite
 import dev.kcoap.edhoc.CredentialIdentifier
+import dev.kcoap.edhoc.EadHandler
+import dev.kcoap.edhoc.EadItem
+import dev.kcoap.edhoc.EdhocException
+import dev.kcoap.edhoc.EdhocMessage
 import dev.kcoap.edhoc.oscore.EdhocIdentity
 import dev.kcoap.edhoc.oscore.EdhocTransferException
 import dev.kcoap.oscore.OscoreClient
+import java.util.Collections
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -83,6 +88,51 @@ internal class AiocoapEdhocInteropTest : ForeignPeerTest(Aiocoap.IMAGE) {
             security.protect(client, server, protection)
             assertIs<CredentialIdentifier.Kccs>(session.edhoc.peerCredentialIdentifier)
             assertEquals("2.05 Content ${Aiocoap.CLIENT_NAME}", client.read("$server/whoami"))
+        }
+    }
+
+    /** EAD_2 and EAD_4 have an item that kcoap does not know. It is not critical, so it is ignored (RFC 9528 §3.8). */
+    @Test
+    fun rfc9528Section3_8UnknownItemsAreIgnoredAsClient() = runBlocking<Unit> {
+        val server = startAiocoap(grease = 40)
+        val (client, security) = newClient()
+        val items = ReceivedItems()
+        withTimeout(60.seconds) {
+            val handshake = handshake(client, server, listOf(kcoap), listOf(aiocoap), eadHandler = items)
+            security.protect(client, server, OscoreClient(handshake.run(expectMessage4 = true).oscore))
+            assertEquals("2.05 Content ${Aiocoap.CLIENT_NAME}", client.read("$server/whoami"))
+        }
+        assertEquals(listOf(EdhocMessage.MESSAGE_2 to grease(40), EdhocMessage.MESSAGE_4 to grease(40)), items.all)
+    }
+
+    /**
+     * Pins lakers 0.6.2: when context_2 or context_3 (RFC 9528 §5.3.2, §5.4.2) has 256 bytes or more, lakers writes
+     * its length into one byte, modulo 256, where the `info` of EDHOC_KDF (§4.1.2) has the two-byte length of a CBOR
+     * byte string. So its MAC is not kcoap's, and the handshake fails. A credential sent by value, which is in the
+     * context twice, comes near the limit, and an EAD item of 40 bytes goes over it. lakers fixed it after 0.6.2
+     * (https://github.com/lake-rs/lakers/pull/429): with the next release the handshakes with 40 bytes complete and this
+     * test fails: then expect them to.
+     */
+    @Test
+    fun upstreamLakersComputesAnotherMacOverALongContext() = runBlocking<Unit> {
+        for ((length, isRight) in listOf(30 to true, 40 to false)) {
+            val server = startAiocoap(sendsByValue = true, grease = length)
+            val (client, _) = newClient()
+            withTimeout(60.seconds) {
+                val result = runCatching { handshake(client, server, listOf(kcoap), listOf(aiocoap)).run() }
+                assertEquals(isRight, result.isSuccess, "$length bytes: $result")
+                if (!isRight) {
+                    val failure = assertIs<EdhocException>(result.exceptionOrNull())
+                    assertEquals("Verification of Signature_or_MAC_2 failed", failure.message)
+                }
+            }
+
+            val (device, base) = startDevice(listOf(kcoap), listOf(aiocoap))
+            val credentials = Aiocoap.clientCredentials(base, aiocoap, kcoap, sendsByValue = true)
+            val run = Aiocoap.client(conf, base, "GET lights", credentials = credentials, grease = length)
+            assertEquals(if (isRight) 1 else 0, device.lights.size, "$length bytes: ${run.log}")
+            assertEquals(if (isRight) 1 else 0, device.established.size)
+            closeEverything()
         }
     }
 
@@ -172,6 +222,23 @@ internal class AiocoapEdhocInteropTest : ForeignPeerTest(Aiocoap.IMAGE) {
         assertIs<CredentialIdentifier.Kccs>(identity.peerCredentialIdentifier)
     }
 
+    /** The same of EAD_1, which also asks for the credential by value (label 15), and EAD_3 (RFC 9528 §3.8). */
+    @Test
+    fun rfc9528Section3_8UnknownItemsAreIgnoredAsServer() = runBlocking<Unit> {
+        val items = ReceivedItems()
+        val (device, base) = startDevice(listOf(kcoap), listOf(aiocoap), eadHandler = items)
+        val credentials = Aiocoap.clientCredentials(base, aiocoap, kcoap)
+        val run = Aiocoap.client(conf, base, "GET lights", credentials = credentials, grease = 40)
+        assertEquals("on", run.results.single().text, run.log)
+        assertEquals(1, device.established.size)
+        val expected = listOf(
+            EdhocMessage.MESSAGE_1 to EadItem(15),
+            EdhocMessage.MESSAGE_1 to grease(40),
+            EdhocMessage.MESSAGE_3 to grease(40),
+        )
+        assertEquals(expected, items.all)
+    }
+
     /**
      * Pins aiocoap 0.4.18: its client runs EDHOC again for every request, since it keeps the context under another
      * object than the one it looks in (`TransportOSCORE._established_context`). kcoap serves each under its own
@@ -201,10 +268,24 @@ internal class AiocoapEdhocInteropTest : ForeignPeerTest(Aiocoap.IMAGE) {
 
     // ---------------------------------------------------------------- set-up
 
-    private suspend fun startAiocoap(sendsByValue: Boolean = false): String {
+    /** What the peer's `--grease` puts into an EAD field. */
+    private fun grease(length: Int) = EadItem(44975, ByteArray(length))
+
+    /** Knows no EAD item, and keeps those it is asked about. */
+    private class ReceivedItems : EadHandler {
+        val all: MutableList<Pair<EdhocMessage, EadItem>> = Collections.synchronizedList(mutableListOf())
+
+        override suspend fun consume(message: EdhocMessage, item: EadItem): Boolean {
+            all += message to item
+            return false
+        }
+    }
+
+    private suspend fun startAiocoap(sendsByValue: Boolean = false, grease: Int? = null): String {
         val port = Container.freePort()
         val credentials = Aiocoap.serverCredentials(port, aiocoap, kcoap, sendsByValue)
-        closeAfterTest(Aiocoap.startServer(conf, port, credentials, isProtected = true), "aiocoap-$port")
+        val server = Aiocoap.startServer(conf, port, credentials, isProtected = true, grease = grease)
+        closeAfterTest(server, "aiocoap-$port")
         return "coap://127.0.0.1:$port"
     }
 }

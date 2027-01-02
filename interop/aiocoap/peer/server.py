@@ -1,6 +1,6 @@
 """An aiocoap server for kcoap's interop tests.
 
-server.py --port PORT [--credentials FILE] [--protected] [--ack-timeout SECONDS]
+server.py --port PORT [--credentials FILE] [--protected] [--grease LENGTH] [--ack-timeout SECONDS]
 
 It serves on 127.0.0.1, UDP and TCP:
 
@@ -14,8 +14,9 @@ It serves on 127.0.0.1, UDP and TCP:
 
 --credentials names a file in aiocoap's credentials format, in CBOR or its diagnostic notation: an EDHOC identity for
 "coap://127.0.0.1:PORT/*" and the clients it knows, or OSCORE contexts. With it the server takes OSCORE requests, and
-EDHOC at /.well-known/edhoc. --protected makes every resource refuse a request that came without OSCORE. --ack-timeout
-sets ACK_TIMEOUT (RFC 7252, Section 4.8), for a path that loses messages: 2 s when it is not given.
+EDHOC at /.well-known/edhoc. --protected makes every resource refuse a request that came without OSCORE. --grease puts
+an EAD item of LENGTH bytes that means nothing into every EDHOC message, which has none otherwise (grease.py).
+--ack-timeout sets ACK_TIMEOUT (RFC 7252, Section 4.8), for a path that loses messages: 2 s when it is not given.
 """
 
 import argparse
@@ -29,6 +30,7 @@ from aiocoap.edhoc import load_cbor_or_edn
 from aiocoap.numbers.constants import TransportTuning
 from aiocoap.oscore_sitewrapper import OscoreSiteWrapper
 from aiocoap.transports.oscore import OSCOREAddress
+from grease import grease_every_message
 
 BIG = bytes(ord("a") + i % 26 for i in range(3000))
 
@@ -95,9 +97,11 @@ async def main():
     parser.add_argument("--port", type=int, default=5683)
     parser.add_argument("--credentials")
     parser.add_argument("--protected", action="store_true")
+    parser.add_argument("--grease", type=int)
     parser.add_argument("--ack-timeout", type=float, default=TransportTuning.ACK_TIMEOUT)
     arguments = parser.parse_args()
     TransportTuning.ACK_TIMEOUT = arguments.ack_timeout
+    grease_every_message(arguments.grease)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("coap-server").setLevel(logging.DEBUG)
 

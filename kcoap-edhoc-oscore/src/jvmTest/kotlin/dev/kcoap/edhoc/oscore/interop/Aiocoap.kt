@@ -16,7 +16,8 @@ import kotlin.time.DurationUnit
  * aiocoap 0.4.18 (Python), whose EDHOC is lakers 0.6.2 (Rust), from the `kcoap/aiocoap` image
  * (`interop/aiocoap/Dockerfile`): its server and its client, as `interop/aiocoap/peer/` runs them.
  *
- * lakers has method 3 with cipher suite 2 only, and CCS credentials, named by `kid` or sent by value.
+ * lakers has method 3 with cipher suite 2 only, and CCS credentials, named by `kid` or sent by value. By chance aiocoap
+ * adds EAD items that mean nothing; its programs here do it only when a test asks for them (`peer/grease.py`).
  */
 internal object Aiocoap {
     /** The image to run; `KCOAP_AIOCOAP_IMAGE` selects another build. */
@@ -25,23 +26,28 @@ internal object Aiocoap {
     /** The name `/whoami` of [startServer] gives the client that [serverCredentials] knows. */
     const val CLIENT_NAME: String = ":kcoap-client"
 
-    /** Starts `server.py` on 127.0.0.1:[port], and suspends until it is up. [ackTimeout] is its ACK_TIMEOUT. */
+    /**
+     * Starts `server.py` on 127.0.0.1:[port], and suspends until it is up. [ackTimeout] is its ACK_TIMEOUT. With [grease]
+     * each of its EDHOC messages has an EAD item of so many bytes that means nothing.
+     */
     suspend fun startServer(
         conf: File,
         port: Int,
         credentials: CborMap? = null,
         isProtected: Boolean = false,
         ackTimeout: Duration = 2.seconds,
+        grease: Int? = null,
     ): Container {
         val arguments = listOf("--port", "$port", "--ack-timeout", ackTimeout.inSeconds()) +
-            credentialArguments(conf, "server", credentials) + if (isProtected) listOf("--protected") else emptyList()
+            credentialArguments(conf, "server", credentials) + greaseArguments(grease) +
+            if (isProtected) listOf("--protected") else emptyList()
         return Container.start(IMAGE, conf, "server", *arguments.toTypedArray()).ready()
     }
 
     /**
      * Runs `client.py` against [base] with [steps], such as `GET hello`, one after the other from one endpoint. With
-     * [keepsContext] it uses the first EDHOC context for all of them, instead of a new one for each. [ackTimeout] is its
-     * ACK_TIMEOUT.
+     * [keepsContext] it uses the first EDHOC context for all of them, instead of a new one for each. [ackTimeout] and
+     * [grease] are as for [startServer].
      */
     fun client(
         conf: File,
@@ -51,15 +57,19 @@ internal object Aiocoap {
         keepsContext: Boolean = false,
         stepLimit: Duration = 30.seconds,
         ackTimeout: Duration = 2.seconds,
+        grease: Int? = null,
     ): PeerRun {
         val arguments = credentialArguments(conf, "client", credentials) +
-            (if (keepsContext) listOf("--keep-context") else emptyList()) +
+            (if (keepsContext) listOf("--keep-context") else emptyList()) + greaseArguments(grease) +
             listOf("--timeout", stepLimit.inSeconds(), "--ack-timeout", ackTimeout.inSeconds(), base) + steps
         val limit = stepLimit * steps.size + 60.seconds
         return PeerRun.of(Container.run(IMAGE, conf, "client", *arguments.toTypedArray(), limit = limit), steps.size)
     }
 
     private fun Duration.inSeconds(): String = "${toDouble(DurationUnit.SECONDS)}"
+
+    private fun greaseArguments(grease: Int?): List<String> =
+        if (grease == null) emptyList() else listOf("--grease", "$grease")
 
     private fun credentialArguments(conf: File, side: String, credentials: CborMap?): List<String> {
         if (credentials == null) return emptyList()
