@@ -238,6 +238,7 @@ The modules that an application adds:
 | [`kcoap-crypto-default`](kcoap-crypto-default/README.md) | The platform's cryptography, through cryptography-kotlin |
 | [`kcoap-crypto-bc`](kcoap-crypto-bc/README.md) | Bouncy Castle for the JVM and Android: ML-KEM, ML-DSA, and what Android lacks |
 | [`kcoap-crypto-pq`](kcoap-crypto-pq/README.md) | ML-KEM and ML-DSA for every platform, in common Kotlin |
+| [`kcoap-crypto-keystore`](kcoap-crypto-keystore/README.md) | Private keys that stay in a key store: Android KeyStore, PKCS#11, Secure Enclave, WebCrypto |
 | [`kcoap-transport-ktor`](kcoap-transport-ktor/README.md) | UDP and TCP, and on the JVM and Android `coaps+tcp` |
 | [`kcoap-transport-ktor-websocket`](kcoap-transport-ktor-websocket/README.md) | The WebSocket client, browsers included |
 | [`kcoap-transport-ktor-websocket-server`](kcoap-transport-ktor-websocket-server/README.md) | The WebSocket server, standalone or in a ktor application |

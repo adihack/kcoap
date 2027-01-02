@@ -23,6 +23,10 @@ outlive its socket.
 - **`X509Certificate.subjectAttribute(oid)` and `issuerAttribute(oid)`** read an attribute of a name by its object
   identifier, for devices whose identity is neither in the commonName nor in the subjectAltName.
 - **`CoapRequest.avoidsQBlock`** sends a request with Block1 and Block2 where Q-Block is on.
+- **Private keys that stay in a key store**: the new module [`kcoap-crypto-keystore`](kcoap-crypto-keystore/README.md) lets
+  EDHOC authenticate with a key in the Android KeyStore, a PKCS#11 token, Apple's Secure Enclave or Keychain, or with a
+  WebCrypto key that no script can read, and takes stores of your own. Not tried on hardware yet
+  ([ADR 0031](docs/adr/0031-keys-in-key-stores.md)).
 - **Links of your own.** A datagram transport can say of any peer that it is gone, not only of a DTLS session
   (`DatagramEvent.SessionEnded`), and how large a packet each peer takes (`DatagramTransport.maxDatagramSize(to)`).
   `CombinedTransport` makes one endpoint of several links, for example UDP and BLE.

@@ -24,3 +24,4 @@ dev.kcoap.transport.ktor.AndroidServerTlsStreamTest brings Conscrypt for a JVM
 dev.kcoap.oscore.FileSequenceNumberStoreTest#theReadmeAndTheAndroidSampleHaveTheStoreTestedHere reads files of the repository
 dev.kcoap.oscore.FileSequenceNumberStoreTest#theReadmeHasTheNativeStoreThatItsOwnTestRuns reads files of the repository
 dev.kcoap.oscore.FileSequenceNumberStoreTest#aKilledProcessNeverUsesANumberAgain starts a JVM
+dev.kcoap.crypto.keystore.JcaKeyStoreTest#aWrongPasswordIsAStoredKeyException needs a PKCS#12 store that asks for the password of a key, which Android's does not

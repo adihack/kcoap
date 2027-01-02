@@ -17,9 +17,9 @@ val kcoapVersion: String = providers.gradleProperty("kcoap.version").orElse(
 /** Every module that has a jvm artifact and is published. */
 val kcoapModules = listOf(
     "kcoap-common", "kcoap-crypto", "kcoap-crypto-default", "kcoap-crypto-bc", "kcoap-crypto-pq",
-    "kcoap-crypto-testsuite", "kcoap-cbor", "kcoap-cose", "kcoap-transport", "kcoap-testkit", "kcoap-transport-ktor",
-    "kcoap-transport-ktor-websocket", "kcoap-transport-ktor-websocket-server", "kcoap-coap-message", "kcoap-coap",
-    "kcoap-oscore", "kcoap-edhoc", "kcoap-edhoc-oscore",
+    "kcoap-crypto-keystore", "kcoap-crypto-testsuite", "kcoap-cbor", "kcoap-cose", "kcoap-transport", "kcoap-testkit",
+    "kcoap-transport-ktor", "kcoap-transport-ktor-websocket", "kcoap-transport-ktor-websocket-server",
+    "kcoap-coap-message", "kcoap-coap", "kcoap-oscore", "kcoap-edhoc", "kcoap-edhoc-oscore",
 )
 val kcoapTestJars = files(
     kcoapModules.map { layout.settingsDirectory.file("../../$it/build/libs/$it-$kcoapVersion-tests.jar") },

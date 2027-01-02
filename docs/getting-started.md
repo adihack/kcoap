@@ -120,7 +120,8 @@ as dependencies of these. Every artifact below is in `kcoap-bom`.
 | EDHOC over another carrier | `kcoap-edhoc`, `kcoap-crypto-default` | The sans-IO `EdhocInitiator` and `EdhocResponder`, independent of CoAP |
 | Post-quantum EDHOC (suite -24: ML-KEM-512, ML-DSA-44) | add `kcoap-crypto-pq`, or on the JVM and Android `kcoap-crypto-bc` | `PostQuantumCryptoBackend(classical = DefaultCryptoBackend())` runs on every target, `BouncyCastleCryptoBackend` is the better choice where it runs ([which when](../kcoap-crypto-pq/README.md#which-module-when)) |
 | Tests without a network | `kcoap-testkit` (test scope) | A lossy in-memory network and in-memory TCP and WebSocket connections on virtual time |
-| A crypto backend of your own (key store, HSM) | `kcoap-crypto`; `kcoap-crypto-testsuite` (test scope) | The `CryptoBackend` SPI and the conformance suite every backend's tests extend ([key stores](../kcoap-crypto/README.md#keys-in-a-key-store)) |
+| The private key in a key store (Android KeyStore, PKCS#11, Secure Enclave, WebCrypto) | add `kcoap-crypto-keystore` | `KeyStoreCryptoBackend(DefaultCryptoBackend())` and a class per platform for the key ([README](../kcoap-crypto-keystore/README.md)) |
+| A crypto backend of your own | `kcoap-crypto`; `kcoap-crypto-testsuite` (test scope) | The `CryptoBackend` SPI and the conformance suite every backend's tests extend |
 
 ### By transport
 

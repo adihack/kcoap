@@ -52,7 +52,7 @@ git push origin v0.2.0
    ```
 
    `scripts/check-status` compares SECURITY.md, README.md, getting started, platforms and the READMEs of kcoap-bom,
-   kcoap-crypto-bc and kcoap-crypto-pq with the changelog, and nothing else. Sentences about what the new version
+   kcoap-crypto-bc, -pq and -keystore with the changelog, and nothing else. Sentences about what the new version
    will bring go, such as "until it is out". The website waits until [after the release](#after-the-release).
 4. If `release.yml` or `build-logic` changed since the last release, there was a [release
    candidate](#a-release-candidate).

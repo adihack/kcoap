@@ -102,6 +102,7 @@ Two plugins are added on top of the tiers:
          kcoap-crypto-default ──► kcoap-crypto, impl kcoap-common, impl cryptography-kotlin   UNIVERSAL
          kcoap-crypto-bc      ──► kcoap-crypto, impl kcoap-common, impl bcprov                JVM_LIBRARY
          kcoap-crypto-pq      ──► kcoap-crypto, impl kcoap-common                             UNIVERSAL
+         kcoap-crypto-keystore ──► kcoap-crypto, impl coroutines; the platform's key stores   UNIVERSAL
          kcoap-transport-ktor ──► kcoap-coap, kcoap-transport, kcoap-common, ktor-network(-tls)  SOCKETS
          kcoap-transport-ktor-websocket ──► kcoap-transport, ktor-client-core;
                impl engine: Darwin on Apple, CIO on jvm/linux, JS engine on web               UNIVERSAL
@@ -110,7 +111,7 @@ Two plugins are added on top of the tiers:
          kcoap-crypto-testsuite [NEW] ──► kcoap-crypto, kotlin-test         UNIVERSAL, published
          kcoap-bom [NEW]  java-platform, constraints generated from the published-module list
          samples/{jvm,android,js}-consumer [NEW]  included builds, CI only, not published
- PLANNED kcoap-apple (E4), key-store adapters (E7), JVM TLS listener (T1),
+ PLANNED kcoap-apple (E4), JVM TLS listener (T1),
          Network.framework adapter (E10), HTTP transport (RFC 8613 §11)
 ```
 
@@ -132,6 +133,7 @@ Two plugins are added on top of the tiers:
 | kcoap-crypto-default | cryptography-kotlin adapter: JDK, CryptoKit and CommonCrypto, OpenSSL 3, WebCrypto | see graph | UNIVERSAL |
 | kcoap-crypto-bc | ML-KEM / ML-DSA decorator; `classical` is required | see graph | JVM_LIBRARY |
 | kcoap-crypto-pq | The same decorator in common Kotlin (E3) | see graph | UNIVERSAL, held to the rules of a core |
+| kcoap-crypto-keystore | Keys that stay in a key store: the decorator, and a key class for JCA, `SecKey` and WebCrypto (E7) | see graph | UNIVERSAL |
 | kcoap-transport-ktor | UDP and TCP on ktor-network; TLS client after T1 | see graph | SOCKETS |
 | kcoap-transport-ktor-websocket | `coap+ws`/`coaps+ws` connector, the browser transport | see graph | UNIVERSAL |
 | kcoap-transport-ktor-websocket-server | WebSocket listener; the application chooses the ktor engine | see graph | SOCKETS |
@@ -168,7 +170,7 @@ Two plugins are added on top of the tiers:
 | IP literals | kcoap-transport `IpLiteral` | Everywhere |
 | TLS | Inside each connector or listener (runtime TLS stack) | Stream transports |
 
-Runtime adapters live only in `kcoap-crypto-*`, `kcoap-transport-*`, and the future key-store and `kcoap-apple` modules.
+Runtime adapters live only in `kcoap-crypto-*`, `kcoap-transport-*`, and the future `kcoap-apple` module.
 
 ### 2.6 Dependency sets per use case
 
@@ -227,7 +229,7 @@ public interface CryptoBackend {
   - `suspend fun EdhocInitiatorConfig.supportedBy(crypto)` (and the Responder equivalent) is the fail-fast helper. `EdhocServer` and `EdhocClientHandshake` call it at startup. It throws `IllegalArgumentException` naming the dropped suites if nothing remains or if `initialCipherSuite` was dropped.
   - A Responder whose selected suite is not runnable answers with EDHOC error code 2 and a SUITES_R it can run (RFC 9528 §6.3).
   - OSCORE `derive` keeps its eager check. It is a configuration mistake, so it throws `IllegalArgumentException`.
-- **Composition is Kotlin delegation only,** for example `KeyStoreBackend(software = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend()))`.
+- **Composition is Kotlin delegation only,** for example `KeyStoreCryptoBackend(software = BouncyCastleCryptoBackend(classical = DefaultCryptoBackend()))`.
 - **DefaultCryptoBackend.** `final`, a public no-argument constructor and an internal provider constructor (needed by the memo test). cryptography-core moves to `implementation` scope. A provider-choice API, for example for a FIPS JCA provider, can be added later as an additive change.
 
 ### 3.2 Transports and connection management
@@ -364,8 +366,8 @@ The table goes into docs/architecture.md.
 
 - **Keys.**
   - `PrivateKey` is an opaque handle with `destroy()`.
-  - A key-store adapter decorates the software backend and overrides `sign`, `keyAgreement` and `decapsulate` for its own key subtype.
-  - Future thin adapters: Android KeyStore, Secure Enclave and Keychain, non-extractable WebCrypto `CryptoKey`, PKCS#11. The cores do not change for any of them.
+  - `KeyStoreCryptoBackend` of kcoap-crypto-keystore decorates the software backend and overrides `sign` and `keyAgreement` for keys that compute themselves ([ADR 0031](adr/0031-keys-in-key-stores.md)). EDHOC decapsulates with ephemeral keys only, which stay in software.
+  - Thin adapters in the same module: Android KeyStore and PKCS#11 (JCA), Secure Enclave and Keychain (`SecKey`), non-extractable WebCrypto `CryptoKey`. The cores did not change for any of them.
 - **Durable state.** `SequenceNumberStore`, `MutableSecurityContextRepository` and a future DTLS session cache are SPIs the application supplies. The README gives recipes per runtime, each stating that `store()` is durable before it returns. There are no store modules in the core.
 
 ### 3.10 Platform support policy
@@ -1105,7 +1107,7 @@ Parallel from the start: C1, S1, A1, A2. Then A3 runs alongside A4, W1 alongside
 | E4. kcoap-apple | Curated Swift facade, owned scope, optional SKIE, XCFramework as an SPM binary target |
 | E5. linuxArm64 | Done: in UNIVERSAL and SOCKETS, tested on an ARM machine in CI ([testing](testing.md#on-arm-linux)) |
 | E6. Large-body streaming | New functions alongside the ByteArray API |
-| E7. Key-store and platform validator adapters | §3.9 |
+| E7. Key-store and platform validator adapters | The key stores landed as kcoap-crypto-keystore ([ADR 0031](adr/0031-keys-in-key-stores.md)); the validators on the platform's trust store are open (roadmap 13) |
 | E8. Message-level AES-CCM on WebCrypto | Only if a browser benchmark shows the need |
 | E9. Mobile lifecycle | Transport-failure semantics, re-observe helper, keepalive policy, transport rebind |
 | E10. Network.framework adapter | Trigger: iOS cellular or VPN On Demand needs, multicast, entitlements |

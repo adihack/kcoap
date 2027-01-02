@@ -43,6 +43,7 @@ body:
         - kcoap-crypto-default
         - kcoap-crypto-bc
         - kcoap-crypto-pq
+        - kcoap-crypto-keystore
         - kcoap-crypto-testsuite
         - kcoap-transport
         - kcoap-transport-ktor

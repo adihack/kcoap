@@ -86,10 +86,11 @@ Pages; `./gradlew dokkaGenerate` builds it into `build/dokka/html`.
 | [API reference](https://adihack.github.io/kcoap/) | Every public declaration with its KDoc (Dokka); published by each release |
 | [kcoap-bom](../kcoap-bom/README.md) | The bill of materials: one version for every published module, for Gradle and Maven builds, and how its constraints are generated |
 | [kcoap-common](../kcoap-common/README.md) | Logging API and sinks, hex, constant-time helpers, the opt-in markers, `KcoapException`, the root of every protocol's exception |
-| [kcoap-crypto](../kcoap-crypto/README.md) | The `CryptoBackend` SPI and its contract, the common-code blocks (AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER), X.509 parsing and path validation, keys in a key store |
+| [kcoap-crypto](../kcoap-crypto/README.md) | The `CryptoBackend` SPI and its contract, the common-code blocks (AES-CCM, HKDF, SHAKE256, KMAC256, SEC1 points, ECDSA DER), X.509 parsing and path validation |
 | [kcoap-crypto-default](../kcoap-crypto-default/README.md) | The default backend per platform, its capabilities and fallbacks, and its R8 rules |
 | [kcoap-crypto-bc](../kcoap-crypto-bc/README.md) | The Bouncy Castle backend: ML-KEM and ML-DSA, and what Android's own providers lack |
 | [kcoap-crypto-pq](../kcoap-crypto-pq/README.md) | ML-KEM and ML-DSA in common Kotlin for every target: when to take it, what it cannot promise, how fast it is |
+| [kcoap-crypto-keystore](../kcoap-crypto-keystore/README.md) | Private keys that stay in a key store: what each store can do, how to use a key from it on Android, with PKCS#11, on Apple platforms and in browsers, and a store of your own |
 | [kcoap-crypto-testsuite](../kcoap-crypto-testsuite/README.md) | The conformance suite every crypto backend's tests extend: the capability contract, NIST's ACVP vectors, the capability report per target |
 | [kcoap-cbor](../kcoap-cbor/README.md) | CBOR and CBOR sequences |
 | [kcoap-cose](../kcoap-cose/README.md) | COSE messages, keys and CBOR Web Tokens |

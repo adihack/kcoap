@@ -44,8 +44,9 @@ In order, as far as the order is known:
    |---|---|---|---|---|
    | 13 | Certificate validators on the platform's own trust store (JVM `CertPathValidator`, Android, Apple `SecTrust`), behind `CertificateValidator` | `kcoap-crypto` | the same fixtures | todo. `X509PathValidator` in common code is done (E2): it takes explicit trust anchors, and has no revocation and no RSA |
 
-   Then key-store adapters as `CryptoBackend` decorators (E7: Android KeyStore, Secure Enclave, non-extractable
-   WebCrypto keys, PKCS#11), and message-level AES-CCM on WebCrypto only if a browser benchmark asks for it (E8).
+   Keys in key stores are done (E7, [`kcoap-crypto-keystore`](../kcoap-crypto-keystore/README.md)), and wait for a run on
+   hardware: a phone, a Secure Enclave, a token. Message-level AES-CCM on WebCrypto only if a browser benchmark asks for
+   it (E8).
 3. **The rest of the RFCs.** The open MUSTs the [checklist](checklist.md#biggest-gaps) lists in order:
    multicast (RFC 7252), the companions' gaps, EDHOC's reverse flow and suite 25;
    each lands with its libcoap or libedhoc cross-test.
