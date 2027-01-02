@@ -5,17 +5,20 @@ import dev.kcoap.coap.codec.UdpMessageCodec
 import dev.kcoap.coap.server.AccessPolicy
 import dev.kcoap.coap.server.CoapServer
 import dev.kcoap.coap.server.CoapServerConfig
+import dev.kcoap.coap.server.ObservableResource
 import dev.kcoap.coap.stack.EndpointEvent
 import dev.kcoap.coap.stack.EndpointEvent.LimitReached.Limit
 import dev.kcoap.testkit.LinkConditions
 import dev.kcoap.transport.Endpoint
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 /** Who loses a Block1 upload or a cached Block2 representation when `maxConcurrentTransfers` is reached. */
@@ -120,6 +123,83 @@ class TransferSharesTest {
 
         reader.part("r50", 1)
         assertEquals(1, fixture.evicted().size, "the transfer just started is still there")
+    }
+
+    /**
+     * RFC 7252 §5.1: what a GET or FETCH brought can be asked for again, and the answer to a PUT only by uploading again.
+     * So a client whose share is full of both loses the former.
+     */
+    @Test
+    fun anAnswerToAnUploadOutlivesWhatItsClientCanAskForAgain() = runTest {
+        val fixture = StackFixture(this)
+        val server = fixture.server(CoapServerConfig(maxConcurrentTransfers = CAPACITY)) {
+            for (path in List(3 * CAPACITY) { "r$it" }) {
+                resource(path) {
+                    get { CoapResponse.content(ByteArray(300)) }
+                    put { CoapResponse(CoapCode.CHANGED, payload = ByteArray(300)) }
+                }
+            }
+        }
+        val client = RawClient.of(fixture, server)
+        suspend fun put(path: String) = client.ask(CoapCode.PUT, path) { block2(BlockOption(0, false, 2)) }
+        suspend fun next(path: String) = client.ask(CoapCode.PUT, path) { block2(BlockOption(1, false, 2)) }.code
+        assertEquals(CoapCode.CHANGED, put("r0").code)
+        repeat(3 * CAPACITY) { client.part("r$it", 0) }
+        assertEquals(CoapCode.CHANGED, next("r0"))
+
+        // With nothing else left, its oldest answer goes, and one it has all of before that.
+        repeat(CAPACITY) { put("r${it + 1}") }
+        assertEquals(CoapCode.CHANGED, next("r0"), "under way")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, next("r1"))
+        for (number in 1L..4L) client.ask(CoapCode.PUT, "r$CAPACITY") { block2(BlockOption(number, false, 2)) }
+        put("r20")
+        assertEquals(CoapCode.REQUEST_ENTITY_INCOMPLETE, next("r$CAPACITY"), "read to its end")
+        assertEquals(CoapCode.CHANGED, next("r2"))
+    }
+
+    /**
+     * With the default limits, on a server that others keep busy: every upload makes it send more large notifications to
+     * the same client than that has a share for.
+     */
+    @Test
+    fun aClientThatObservesALargeResourceOftenGetsTheAnswerToItsUpload() = runTest {
+        val fixture = StackFixture(this)
+        var state = 0
+        lateinit var observed: ObservableResource
+        val server = fixture.server {
+            resource("other") { get { CoapResponse.content(ByteArray(3000)) } }
+            observed = resource("large") {
+                observable()
+                get { CoapResponse.content(ByteArray(3000) { state.toByte() }) }
+                put {
+                    state++
+                    observed.notifyObservers()
+                    CoapResponse(CoapCode.CHANGED, payload = ByteArray(3000) { state.toByte() })
+                }
+            }
+        }
+        val client = fixture.client()
+        val observations = 20
+        val latest = IntArray(observations)
+        repeat(observations) { index ->
+            backgroundScope.launch {
+                val notifications = client.observe(fixture.uri(server, "/large?n=$index"))
+                notifications.collect { latest[index] = it.payload.last().toInt() }
+            }
+        }
+        delay(10.seconds)
+        assertEquals(observations, server.stats().observers)
+        val capacity = server.config.maxConcurrentTransfers
+        repeat(capacity - observations) { RawClient.of(fixture, server).part("other", 0) }
+        assertEquals(capacity, server.stats().block2Transfers, "as many as there is room for")
+
+        for (upload in 1..3) {
+            val answer = client.put(fixture.uri(server, "/large"), ByteArray(10))
+            assertEquals(CoapCode.CHANGED, answer.code)
+            assertContentEquals(ByteArray(3000) { upload.toByte() }, answer.payload)
+            delay(10.seconds)
+            assertEquals(List(observations) { upload }, latest.toList(), "what was given up is asked for again")
+        }
     }
 
     /** RFC 7959 §2.4, §2.5: the transfers of verified clients and those of the others, when nobody asks any more. */
