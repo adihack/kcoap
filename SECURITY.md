@@ -14,11 +14,11 @@ fixes, so upgrade to the latest one.
 | latest 0.x release | yes |
 | older 0.x releases | no |
 
-The latest release is 0.2.0-rc1. It is the release candidate of 0.2.0, on GitHub Packages and not on Maven Central
+The latest release is 0.2.0-rc2. It is a release candidate of 0.2.0, on GitHub Packages and not on Maven Central
 ([how to add it](docs/getting-started.md#add-kcoap-to-a-build)).
 
-**Do not use 0.1.0**, the version on Maven Central. 0.2.0-rc1 closes more than 40 weaknesses in it, which
-[CHANGELOG.md](CHANGELOG.md) lists under "Security".
+**Do not use 0.1.0**, the version on Maven Central. 0.2.0-rc2 closes more than 40 weaknesses in it, which
+[CHANGELOG.md](CHANGELOG.md) lists under "Security" of 0.2.0-rc1.
 
 ## How to report
 
@@ -34,7 +34,7 @@ The latest release is 0.2.0-rc1. It is the release candidate of 0.2.0, on GitHub
 
 | Item | Examples |
 |---|---|
-| Affected module and version | `kcoap-oscore` 0.2.0-rc1, or the commit of `main` |
+| Affected module and version | `kcoap-oscore` 0.2.0-rc2, or the commit of `main` |
 | Platform and crypto backend | JVM 21, Android API 26, iOS, Linux native, a browser, Node.js; `kcoap-crypto-default`, `kcoap-crypto-bc`, `kcoap-crypto-pq` or your own `CryptoBackend` |
 | Transport | UDP, TCP, TLS or WebSocket, and the URI scheme |
 | Security mode | no security; OSCORE with its AEAD and HKDF algorithms; EDHOC with its method, cipher suite and credential type; the EDHOC + OSCORE combined request |

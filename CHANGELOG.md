@@ -6,8 +6,27 @@ API; every breaking change is listed here with a migration note.
 
 ## Unreleased
 
-Since 0.2.0-rc1. Clients that observe over UDP find out by themselves that a server restarted, and an endpoint can
-outlive its socket.
+## 0.2.0-rc2 - 2027-01-02
+
+**This is the second release candidate of 0.2.0**, for trying kcoap in real applications. Like the first it is on GitHub
+Packages only, not on Maven Central ([how to add it](docs/getting-started.md#add-kcoap-to-a-build)). New since 0.2.0-rc1:
+
+- Private keys can stay in a key store: the Android KeyStore, Apple's Secure Enclave or Keychain, a PKCS#11 token, or
+  WebCrypto. The new module is `kcoap-crypto-keystore`. It has not been tried on real hardware.
+- Files that are too large to hold in memory go up and down in pieces, to any number of devices at once.
+- Observations over UDP notice by themselves that the server restarted. An application can go on after a change of the
+  network or, on iOS, after it was suspended.
+- A link of your own, such as BLE, can say that one device is gone, and one endpoint can serve several links.
+- EDHOC with P-256 works in Safari. 0.2.0-rc1 had only suites 0 and 1 there.
+- kcoap's tests also run in Safari and, on the JVM, on Windows.
+
+**Upgrading from 0.2.0-rc1:** raise the version of `kcoap-bom` and compile again, also libraries of your own that use
+kcoap. An observation can now fail where it used to stay silent, and two types of the datagram transports changed:
+*Changed* has the migration notes.
+
+**Do not use 0.1.0**, the version on Maven Central. The entry of
+[0.2.0-rc1](CHANGELOG.md#020-rc1---2026-12-31) lists more than 40 weaknesses in it, everything else that is new since
+then, and what is still missing.
 
 ### Added
 
@@ -51,6 +70,8 @@ outlive its socket.
   exhaustive `when` over it needs a branch.
 - **`DatagramEvent.SessionEnded.endpoint` and `SessionEndedException.endpoint` are an `Endpoint`**, no longer an
   `Endpoint.Secure`. *Migration:* code that reads the session of it has to ask for `Endpoint.Secure` first.
+- **The constructors of `CoapRequest` and `SoftwarePrivateKey` have one more parameter**, which has a default.
+  *Migration:* none in the source, but a library that was compiled against 0.2.0-rc1 has to be compiled again.
 
 ### Fixed
 

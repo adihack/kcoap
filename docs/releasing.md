@@ -74,13 +74,14 @@ point above holds for it, with these differences:
 - **Its artifacts are on GitHub Packages only**, so the install instructions in the README and in [getting
   started](getting-started.md#add-kcoap-to-a-build) have that repository, and say how to get the token it asks for. The
   final release brings `mavenCentral()` alone back. `scripts/check-status` fails when they do not fit the version.
-- **Its entry in CHANGELOG.md has everything new since the last final release.** The final release takes the entry over:
-  it gets the new heading, and says first what changed since the candidate.
+- **The first candidate's entry in CHANGELOG.md has everything new since the last final release**, and the entry of each
+  later one what changed since the candidate before it. The final release joins them under its own heading, and says
+  first what changed since the last candidate.
 - **GitHub does not call it the latest release**, and shows the last final one as that. Where people should rather take
-  the candidate, as with 0.2.0-rc1 because nobody should use 0.1.0, change it by hand after the run:
+  the candidate, as with those of 0.2.0 because nobody should use 0.1.0, change it by hand after the run:
 
   ```bash
-  gh release edit v0.2.0-rc1 --prerelease=false --latest
+  gh release edit v0.2.0-rc2 --prerelease=false --latest
   ```
 - **`kcoap.version` stays**, `0.2.0-SNAPSHOT` here.
 

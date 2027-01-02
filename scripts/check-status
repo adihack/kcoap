@@ -154,8 +154,8 @@ MISSING = [
 
 # Module READMEs with a version in their install instructions. For a module that the latest release does not have yet, the
 # release it comes with, which the README names until there is a later one.
-INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": "0.2.0-rc1",
-             "kcoap-crypto-keystore/README.md": "0.2.0"}
+INSTALLED = {"kcoap-crypto-bc/README.md": None, "kcoap-crypto-pq/README.md": None,
+             "kcoap-crypto-keystore/README.md": None}
 
 STATUSES = ("Done", "Partial", "To do", "Deferred")
 # "coap-core-x3", but not the anchor "#coap-core-and-companions" or a file name such as "edhoc-oscore-1.md".

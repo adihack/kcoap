@@ -31,9 +31,9 @@ works like HTTP, with requests, responses and URIs, but in small messages over U
 a resource changes. OSCORE (RFC 8613) encrypts the messages end to end, also through proxies, and EDHOC (RFC 9528)
 agrees on the keys for that. kcoap has all three, for clients and servers.
 
-> **The latest release is 0.2.0-rc1**, the release candidate of 0.2.0. Try it in your application and
+> **The latest release is 0.2.0-rc2**, a release candidate of 0.2.0. Try it in your application and
 > [tell what you find](https://github.com/adihack/kcoap/issues/new/choose). **Do not use 0.1.0**, the version on Maven
-> Central: 0.2.0-rc1 closes more than 40 weaknesses in it ([changelog](CHANGELOG.md)).
+> Central: 0.2.0-rc2 closes more than 40 weaknesses in it ([changelog](CHANGELOG.md)).
 
 ## What works and what does not
 
@@ -54,14 +54,14 @@ have a client over WebSockets and reach devices through a proxy. Know this befor
   ([TLS per runtime](docs/platforms.md#tls-support-per-runtime)).
 - **Certificates** can be pinned or validated up to an authority of yours in EDHOC, and CBOR Web Tokens likewise.
   [Revocation is not checked](kcoap-crypto/README.md#certificates), and RSA is not supported there.
-- **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more. The release after 0.2.0-rc1 can also send
-  and take them [in pieces](docs/guide-client-server.md#large-files).
+- **Bodies are held in memory as a whole**, up to 1 MiB unless you allow more. For larger files there are functions that
+  send and take them [in pieces](docs/guide-client-server.md#large-files).
 - **Missing from the RFCs:** multicast and HTTP proxies in CoAP, OSCORE over HTTP, and the reverse message flow in EDHOC.
   The [table below](#protocol-support) and the [checklist](docs/checklist.md) have the rest.
 
 ## Installation
 
-0.2.0-rc1 is on GitHub Packages, which asks for a token even for public packages:
+0.2.0-rc2 is on GitHub Packages, which asks for a token even for public packages:
 [make one](https://github.com/settings/tokens/new?scopes=read:packages&description=kcoap) that can only read packages, and
 put `kcoapUsername=<your GitHub name>` and `kcoapPassword=<the token>` into `~/.gradle/gradle.properties`. Maven Central
 gets kcoap again with 0.2.0. The bill of materials, `kcoap-bom`, gives every kcoap module the same version:
@@ -78,7 +78,7 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc2"))
     implementation("dev.kcoap:kcoap-edhoc-oscore")   // EDHOC and OSCORE over CoAP; brings the CoAP stack
     implementation("dev.kcoap:kcoap-crypto-default") // the platform's cryptography
     implementation("dev.kcoap:kcoap-transport-ktor") // UDP and TCP sockets

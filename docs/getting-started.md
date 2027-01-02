@@ -6,14 +6,14 @@ on the loopback interface with the platform's cryptography, by
 `kcoap-edhoc-oscore/src/jvmTest/kotlin/dev/kcoap/edhoc/oscore/GettingStartedExamplesTest.kt` (on free ports
 instead of 5683).
 
-> **Before 1.0, a minor release may break the API.** The latest release is 0.2.0-rc1, the release candidate of 0.2.0. Do
-> not use 0.1.0: 0.2.0-rc1 closes more than 40 weaknesses in it. Every breaking change is listed in the
+> **Before 1.0, a minor release may break the API.** The latest release is 0.2.0-rc2, a release candidate of 0.2.0. Do
+> not use 0.1.0: 0.2.0-rc2 closes more than 40 weaknesses in it. Every breaking change is listed in the
 > [changelog](../CHANGELOG.md) with a migration note, and [versioning](versioning.md) says what each kind of release may
 > change.
 
 ## Add kcoap to a build
 
-0.2.0-rc1 is on [GitHub Packages](https://github.com/adihack/kcoap/packages), under the group `dev.kcoap`. Maven Central
+0.2.0-rc2 is on [GitHub Packages](https://github.com/adihack/kcoap/packages), under the group `dev.kcoap`. Maven Central
 has 0.1.0 only and gets kcoap again with 0.2.0. GitHub asks for a token even for public packages. Make a [personal access
 token (classic)](https://github.com/settings/tokens/new?scopes=read:packages&description=kcoap) with nothing but
 `read:packages`, and keep it out of your project, in Gradle's own directory:
@@ -44,7 +44,7 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
+    implementation(platform("dev.kcoap:kcoap-bom:0.2.0-rc2"))
     implementation("dev.kcoap:kcoap-edhoc-oscore")   // EDHOC and OSCORE over CoAP; brings the CoAP stack
     implementation("dev.kcoap:kcoap-crypto-default") // the platform's cryptography
     implementation("dev.kcoap:kcoap-transport-ktor") // UDP and TCP sockets
@@ -69,7 +69,7 @@ need Kotlin 2.5:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0-rc1"))
+            implementation(project.dependencies.platform("dev.kcoap:kcoap-bom:0.2.0-rc2"))
             implementation("dev.kcoap:kcoap-edhoc-oscore")
             implementation("dev.kcoap:kcoap-crypto-default")
             implementation("dev.kcoap:kcoap-transport-ktor-websocket") // every target, browsers included
@@ -92,9 +92,9 @@ Build the release yourself, into the local Maven repository of your computer. Th
 while the first time, since Gradle downloads the compilers for every platform:
 
 ```bash
-git clone --depth 1 --branch v0.2.0-rc1 https://github.com/adihack/kcoap.git
+git clone --depth 1 --branch v0.2.0-rc2 https://github.com/adihack/kcoap.git
 cd kcoap
-./gradlew publishToMavenLocal -Pkcoap.version=0.2.0-rc1
+./gradlew publishToMavenLocal -Pkcoap.version=0.2.0-rc2
 ```
 
 Then this takes the place of the `maven("https://maven.pkg.github.com/…")` block above:
